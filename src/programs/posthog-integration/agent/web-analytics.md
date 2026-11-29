@@ -68,11 +68,6 @@ instrumented events that read as a conversion instead.
 
 ### 4. Ask once
 
-When your task input has `reportOnly: true`, the run is in CI and nobody can
-answer. Skip this step and step 5: make no `wizard_ask` call and create or
-change nothing in PostHog. Report the goal options, the domain and the extras
-you would have proposed, best first, so the user can create them later.
-
 Make one `wizard_ask` call, with `subject: "web-analytics"`, holding only the
 questions that apply:
 
@@ -111,4 +106,4 @@ goal preselected:
 `<PostHog app URL>/project/<project id>/web?conversionGoal.actionId=<action id>`.
 
 Your `complete_task` status is `done` when a conversion goal exists at the end,
-and `not needed` when the user skipped it or the run was report-only.
+and `not needed` when the user skipped it.

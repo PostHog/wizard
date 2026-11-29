@@ -82,6 +82,15 @@ const POSTHOG_CAPTURE = /posthog\??\.capture\(\s*['"`]([^'"`]+)['"`]/g;
 /** A route a router declares in code, such as `<Route path="/signup">` or `{ path: '/signup' }`. */
 const DECLARED_ROUTE = /\bpath\s*[=:]\s*\{?\s*['"`](\/[^'"`]*)['"`]/g;
 
+/**
+ * Every value the scan keeps from the repo reaches a prompt, so it keeps only
+ * short ones that read as an event, a URL path or a file path. Anything else,
+ * such as text with newlines or a sentence-long name, is dropped, not trimmed.
+ */
+const SAFE_EVENT = /^[\w $.:-]{1,64}$/;
+const SAFE_ROUTE = /^\/[\w\-.~:$@+*()[\]/]{0,100}$/;
+const SAFE_FILE = /^[\w\-.~$@+()[\] /]{1,200}$/;
+
 const SOURCE_FILE = /\.(tsx?|jsx?|mjs|vue|svelte|astro|html)$/i;
 const TEST_FILE =
   /(\.test\.|\.spec\.|\.stories\.|__tests__|__mocks__|\/e2e\/|\/tests?\/)/i;
@@ -152,12 +161,17 @@ function evidenceFor(
 
   const declared = [...content.matchAll(DECLARED_ROUTE)]
     .map((match) => match[1])
-    .find((declaredRoute) => routeKind(declaredRoute) === kind);
+    .find(
+      (declaredRoute) =>
+        SAFE_ROUTE.test(declaredRoute) && routeKind(declaredRoute) === kind,
+    );
   const fileRoute =
-    route !== undefined && routeKind(route) === kind ? route : undefined;
+    route !== undefined && SAFE_ROUTE.test(route) && routeKind(route) === kind
+      ? route
+      : undefined;
   const matchedRoute = fileRoute ?? declared;
   if (matchedRoute) {
-    signals.push(`route ${matchedRoute}`);
+    signals.push(`route ${JSON.stringify(matchedRoute)}`);
     score += 3;
   }
 
@@ -168,9 +182,9 @@ function evidenceFor(
 
   let posthogEvent: string | undefined;
   for (const match of content.matchAll(POSTHOG_CAPTURE)) {
-    if (NAME_WORDS[kind].test(match[1])) {
+    if (SAFE_EVENT.test(match[1]) && NAME_WORDS[kind].test(match[1])) {
       posthogEvent = match[1];
-      signals.push(`captures "${match[1]}"`);
+      signals.push(`captures ${JSON.stringify(match[1])}`);
       score += 4;
       break;
     }
@@ -218,10 +232,15 @@ export function scanConversionCandidates(installDir: string): ConversionScan {
       if (filesRead >= MAX_FILES_READ) return;
       if (!SOURCE_FILE.test(name)) return;
       const file = path.relative(installDir, fullPath);
-      if (TEST_FILE.test(`/${file.split(path.sep).join('/')}`)) return;
+      const posixFile = file.split(path.sep).join('/');
+      if (!SAFE_FILE.test(posixFile) || TEST_FILE.test(`/${posixFile}`)) return;
 
       const route = routeForFile(file);
-      if (route !== undefined && isSuccessRoute(route))
+      if (
+        route !== undefined &&
+        SAFE_ROUTE.test(route) &&
+        isSuccessRoute(route)
+      )
         successRoutes.add(route);
 
       const content = readProjectFile(fullPath);
@@ -249,9 +268,8 @@ export function scanConversionCandidates(installDir: string): ConversionScan {
   return { candidates, successRoutes: [...successRoutes].sort() };
 }
 
-/** One line per candidate, for the task input and the facts every task reads. */
+/** One line per candidate for the facts every task reads. Values from the repo stay JSON-quoted. */
 export function describeCandidate(candidate: ConversionCandidate): string {
-  return `${candidate.label} (${candidate.signals.join(
-    ', ',
-  )}; ${candidate.files.join(', ')})`;
+  const files = candidate.files.map((file) => JSON.stringify(file)).join(', ');
+  return `${candidate.label} (${candidate.signals.join(', ')}; ${files})`;
 }

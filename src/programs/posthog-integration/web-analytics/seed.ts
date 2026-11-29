@@ -10,6 +10,12 @@ import {
 /** Task type of the seeded web analytics step, as `agent/web-analytics.md` declares it. */
 export const WEB_ANALYTICS_TASK_TYPE = 'web-analytics';
 
+/**
+ * The same step for a run where nobody can confirm a change (CI). Its prompt
+ * holds no PostHog tool, so it can only report what it would propose.
+ */
+export const WEB_ANALYTICS_REPORT_TASK_TYPE = 'web-analytics-report';
+
 /** Launch flag: the step runs only where it reads 'true', so a failed flag fetch leaves it out. */
 export const WIZARD_WEB_ANALYTICS_SETUP_FLAG_KEY = 'wizard-web-analytics-setup';
 
@@ -38,7 +44,7 @@ export function webAnalyticsExcludedTypes(
 ): string[] {
   return flags[WIZARD_WEB_ANALYTICS_SETUP_FLAG_KEY] === 'true'
     ? []
-    : [WEB_ANALYTICS_TASK_TYPE];
+    : [WEB_ANALYTICS_TASK_TYPE, WEB_ANALYTICS_REPORT_TASK_TYPE];
 }
 
 /**
@@ -67,9 +73,9 @@ export function webAnalyticsFacts(
  *
  * Seeded for a project that serves a web UI. Every change it makes in PostHog
  * is confirmed first, so a run where nobody can answer `wizard_ask` (CI) gets
- * it in report-only mode: no notice, nothing created, the proposal reported.
- * The launch flag removes the type from the run, and the runner then drops
- * this seed.
+ * the report-only type instead: no notice, no PostHog tool, the proposal
+ * reported. The launch flag removes both types from the run, and the runner
+ * then drops this seed.
  */
 export function webAnalyticsSeedTasks(sess: ProgramSession): SeedTask[] {
   if (!servesWebUi(sess)) return [];
@@ -89,8 +95,8 @@ export function webAnalyticsSeedTasks(sess: ProgramSession): SeedTask[] {
   if (shouldDisableAsk(sess)) {
     return [
       {
-        type: WEB_ANALYTICS_TASK_TYPE,
-        inputs: { ...inputs, reportOnly: true },
+        type: WEB_ANALYTICS_REPORT_TASK_TYPE,
+        inputs,
       },
     ];
   }

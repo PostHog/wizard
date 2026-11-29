@@ -73,8 +73,9 @@ in the default install, so it hooks into the existing flow in three places:
   the event the goal needs gets instrumented in the same run.
 - `seedTasks` queues a runner-seeded `web-analytics` task for `webFrontend`
   projects. When someone can answer, it shows a consent notice at the start,
-  like `warehouse`. In CI it is queued with `reportOnly: true` and no notice:
-  the task reports what it would propose and changes nothing.
+  like `warehouse`. In CI it queues `web-analytics-report` with no notice
+  instead: that task has no PostHog tool and no `wizard_ask`, so it reports
+  what it would propose and can change nothing.
 
 **Confirm and apply.** `agent/web-analytics.md` runs after `capture` and
 `review`. It edits no code, and it makes one `wizard_ask` call with up to four
@@ -137,8 +138,8 @@ against a real app and model.** The prompt is untested with a live model.
    `instrument-reverse-proxy` skill. The step never calls `proxy-create`.
 5. **Ranking.** When sign up and checkout both read as conversions, sign up
    comes first.
-6. **CI.** Report only: the step runs with `reportOnly: true`, asks nothing and
-   creates nothing.
+6. **CI.** Report only: the step runs as `web-analytics-report`, which holds no
+   PostHog tool, so it asks nothing and creates nothing.
 
 ## Open questions
 
