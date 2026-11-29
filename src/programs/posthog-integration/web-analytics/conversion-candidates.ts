@@ -38,7 +38,7 @@ const LABELS: Record<ConversionKind, string> = {
   contact: 'Contact form',
 };
 
-/** Tie-break order: the conversion most products count first. */
+/** Tie-break order: sign up beats checkout, since most products count it first. */
 const KIND_ORDER: readonly ConversionKind[] = [
   'signup',
   'checkout',
@@ -82,12 +82,15 @@ const POSTHOG_CAPTURE = /posthog\??\.capture\(\s*['"`]([^'"`]+)['"`]/g;
 /** A route a router declares in code, such as `<Route path="/signup">` or `{ path: '/signup' }`. */
 const DECLARED_ROUTE = /\bpath\s*[=:]\s*\{?\s*['"`](\/[^'"`]*)['"`]/g;
 
-const SOURCE_FILE = /\.(tsx?|jsx?|mjs|vue|svelte|astro|html|erb|php|py)$/i;
+const SOURCE_FILE = /\.(tsx?|jsx?|mjs|vue|svelte|astro|html)$/i;
 const TEST_FILE =
   /(\.test\.|\.spec\.|\.stories\.|__tests__|__mocks__|\/e2e\/|\/tests?\/)/i;
 
-/** Route roots whose subfolders and files are URL paths. */
-const ROUTE_ROOTS = new Set(['app', 'pages', 'routes', 'views', 'templates']);
+/**
+ * Route roots whose subfolders and files are URL paths. Only web frontends get
+ * the step, so server templates (Django, Rails, Laravel) are not scanned.
+ */
+const ROUTE_ROOTS = new Set(['app', 'pages', 'routes', 'views']);
 
 /** File names that stand for their folder's route. */
 const INDEX_NAMES = /^(page|index|\+page|route|\+page\.server|layout)$/i;

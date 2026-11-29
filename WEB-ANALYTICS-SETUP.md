@@ -39,9 +39,9 @@ orchestrator over Pi, and its task graph is declared in
 
 | # | Item | Supported today in the MCP/API | Prototype |
 |---|---|---|---|
-| 1 | `$pageview` on every route, including SPA history changes (`defaults: '2025-05-24'`+ or `capture_pageview: 'history_change'`) | code only | checks it, reports a gap |
+| 1 | `$pageview` on every route, including SPA history changes (`defaults: '2025-05-24'`+ or `capture_pageview: 'history_change'`) | code only | checks it, reports a gap, never edits `init` |
 | 2 | `$pageleave` (bounce rate, session duration) | code; on with `defaults` | not checked |
-| 3 | Reverse proxy | `proxy-*` tools; context-mill skill | reports status, links the fix |
+| 3 | Reverse proxy | `proxy-*` tools; context-mill skill | reports status, points to the proxy guide and skill, never calls `proxy-create` |
 | 4 | Site domain in authorized URLs (`app_urls`) | `project-get`, `project-settings-update` | asks, then appends |
 | 5 | Web vitals, heatmaps | `project-settings-update` (`autocapture_web_vitals_opt_in`, `heatmaps_opt_in`) | asks, then turns them on |
 | 6 | A conversion goal | `action-create` works. A **saved goal does not exist**: it lives only in the URL and localStorage | creates the action, links it preselected |
@@ -61,9 +61,9 @@ kind is scored on evidence:
 - an existing `posthog.capture` with a matching name: +4
 - a form in a file that already has evidence: +2
 
-It also lists success routes, such as `/thank-you`. Tests and stories are
-skipped, and the walk is bounded. The ranking breaks ties in the order sign up,
-checkout, demo, contact.
+It also lists success routes, such as `/thank-you`. Tests, stories and server
+templates (`.py`, `.erb`, `.php`, `templates/`) are skipped, and the walk is
+bounded. The ranking breaks ties in the order sign up, checkout, demo, contact.
 
 **Wire into the existing flow.** There's no new program. The setup should land
 in the default install, so it hooks into the existing flow in three places:
@@ -72,8 +72,9 @@ in the default install, so it hooks into the existing flow in three places:
 - `detectedFacts` tells every task, including `capture`, the top conversion. So
   the event the goal needs gets instrumented in the same run.
 - `seedTasks` queues a runner-seeded `web-analytics` task for `webFrontend`
-  projects when someone can answer. It never runs in CI. It shows a consent
-  notice at the start, like `warehouse`.
+  projects. When someone can answer, it shows a consent notice at the start,
+  like `warehouse`. In CI it is queued with `reportOnly: true` and no notice:
+  the task reports what it would propose and changes nothing.
 
 **Confirm and apply.** `agent/web-analytics.md` runs after `capture` and
 `review`. It edits no code, and it makes one `wizard_ask` call with up to four
@@ -98,10 +99,11 @@ These changes are all in the wizard:
 - `src/programs/posthog-integration/web-analytics/`: the scanner and the
   seed/flag/fact wiring
 - `agent/web-analytics.md`, registered in `agent-prompts.ts`
-- 17 tests in `__tests__/web-analytics.test.ts`. They use temp-dir fixture apps:
-  a Next.js SaaS, a marketing site, a React SPA with an existing capture, and an
-  empty app. They cover the ranking, the routes, the CI, non-web and flag gating,
-  and the facts.
+- 23 tests in `__tests__/web-analytics.test.ts`. They use temp-dir fixture apps:
+  a Next.js SaaS, a marketing site, a React SPA with an existing capture, a
+  server-template app and an empty app. They cover the ranking and its tie, the
+  routes, the report-only CI seed, non-web and flag gating, the facts, and the
+  prompt rules for each decision below.
 - Two existing test setups were adjusted. The warehouse seed test now builds a
   real session, and the flag-gating test sets the new flag.
 
@@ -121,23 +123,26 @@ against a real app and model.** The prompt is untested with a live model.
    review, and an action in PostHog. The report links web analytics with the
    goal selected.
 
+## Decisions
+
+1. **Conversion goal.** Keep the link workaround: create an action and hand back
+   `/project/<id>/web?conversionGoal.actionId=<n>`. No saved-goal backend in this
+   PR. `docs/proposals/web-analytics-conversion-goal-api.md` stays as the
+   follow-up.
+2. **SPA pageview gaps.** Reported in the handoff, with the one-line fix. The
+   step never changes `init`.
+3. **Server-rendered apps.** Only `webFrontend` projects get the step. Django,
+   Rails and Laravel don't, and the scanner no longer reads their templates.
+4. **Reverse proxy.** The report points to the proxy guide and the
+   `instrument-reverse-proxy` skill. The step never calls `proxy-create`.
+5. **Ranking.** When sign up and checkout both read as conversions, sign up
+   comes first.
+6. **CI.** Report only: the step runs with `reportOnly: true`, asks nothing and
+   creates nothing.
+
 ## Open questions
 
-1. **A saved goal.** Should PostHog store a default web analytics conversion
-   goal? See `docs/proposals/web-analytics-conversion-goal-api.md`. Until then
-   the goal is only an action and a link.
-2. **Code fixes.** The step can't edit code, because it runs after review. Should
-   an SPA without history pageviews be fixed in `init` instead, by a fact or a
-   commandment, rather than reported?
-3. **Server-rendered apps.** Django, Rails and Laravel templates don't set
-   `webFrontend`, so they get no step. Should they?
-4. **Reverse proxy.** Should the step offer the managed proxy (`proxy-create`
-   plus a DNS step), or keep pointing to the skill?
-5. **Ranking.** Should sign up beat checkout on a tie? E-commerce would want
-   checkout first. Should `product_category` from Decisions reorder the kinds?
-6. **CI runs.** The step is skipped in CI. Should CI create the top candidate
-   unconfirmed, or only report it?
-7. **Seeding cost.** `seedTasks` gets no flags, so the scan runs even with the
+1. **Seeding cost.** `seedTasks` gets no flags, so the scan runs even with the
    flag off. The scan is bounded, but passing flags to `seedTasks` would skip it.
 
 ## Next steps

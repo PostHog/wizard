@@ -22,6 +22,7 @@ import {
   WIZARD_WEB_ANALYTICS_SETUP_FLAG_KEY,
 } from '@programs/posthog-integration';
 import { buildSession } from '@services/session';
+import { AGENT_PROMPTS } from '../agent-prompts';
 import {
   routeForFile,
   scanConversionCandidates,
@@ -135,6 +136,34 @@ describe('scanConversionCandidates', () => {
     });
   });
 
+  it('puts sign up before checkout when their evidence ties', () => {
+    const scan = scanConversionCandidates(
+      project({
+        'app/checkout/page.tsx': 'export default function Checkout() {}',
+        'app/signup/page.tsx': 'export default function SignUp() {}',
+      }),
+    );
+
+    expect(scan.candidates.map((c) => [c.kind, c.score])).toEqual([
+      ['signup', 3],
+      ['checkout', 3],
+    ]);
+  });
+
+  it('does not read server templates or server code', () => {
+    const scan = scanConversionCandidates(
+      project({
+        'templates/signup.html': '<form method="post"></form>',
+        'app/views/checkout.html.erb': '<form method="post"></form>',
+        'accounts/views.py':
+          "def signup(request):\n    posthog.capture('user_signed_up')",
+        'resources/views/contact.php': '<form method="post"></form>',
+      }),
+    );
+
+    expect(scan).toEqual({ candidates: [], successRoutes: [] });
+  });
+
   it('proposes nothing where the code has no conversion flow', () => {
     const scan = scanConversionCandidates(
       project({ 'app/about/page.tsx': '<form onSubmit={search} />' }),
@@ -178,12 +207,25 @@ describe('web analytics seed task', () => {
     expect(task.notice?.body[1]).toMatch(/didn't find/);
   });
 
-  it('queues nothing for a project without a web UI', () => {
+  it('queues nothing for a project without a web UI, in CI or not', () => {
     expect(seed(session({ integration: Integration.django }))).toEqual([]);
+    expect(
+      seed(session({ integration: Integration.django, ci: true })),
+    ).toEqual([]);
   });
 
-  it('queues nothing in CI, where nobody can confirm the goal', () => {
-    expect(seed(session({ ci: true }))).toEqual([]);
+  it('queues a report-only step in CI, with no notice, where nobody can confirm the goal', () => {
+    const [ciTask] = seed(session({ ci: true }));
+
+    expect(ciTask.notice).toBeUndefined();
+    expect(ciTask.inputs).toMatchObject({
+      reportOnly: true,
+      conversionCandidates: [
+        expect.objectContaining({ kind: 'signup' }),
+        expect.objectContaining({ kind: 'checkout' }),
+      ],
+    });
+    expect(seed(session())[0].inputs).not.toHaveProperty('reportOnly');
   });
 
   it("runs only where its launch flag reads 'true'", () => {
@@ -211,5 +253,35 @@ describe('web analytics seed task', () => {
       ),
     ]);
     expect(facts({})).toEqual([]);
+    expect(
+      posthogIntegration.detectedFacts!(flagOn, session({ ci: true })),
+    ).toEqual([]);
+  });
+});
+
+describe('web analytics task prompt', () => {
+  const prompt = AGENT_PROMPTS['web-analytics'];
+
+  it('creates and changes nothing in a report-only run', () => {
+    expect(prompt).toMatch(
+      /`reportOnly: true`[^#]*make no `wizard_ask` call and create or\s+change nothing in PostHog/,
+    );
+  });
+
+  it('points to the reverse proxy guide and never creates a proxy', () => {
+    expect(prompt).toContain('https://posthog.com/docs/advanced/proxy');
+    expect(prompt).toMatch(/never call `proxy-create`/);
+  });
+
+  it('reports an SPA pageview gap without editing code', () => {
+    expect(prompt).toMatch(
+      /Report\s+the gap only: this step never edits the init/,
+    );
+  });
+
+  it('hands back the goal as a preselected web analytics link', () => {
+    expect(prompt).toContain(
+      '/project/<project id>/web?conversionGoal.actionId=<action id>',
+    );
   });
 });

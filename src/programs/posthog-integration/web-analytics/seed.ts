@@ -65,28 +65,40 @@ export function webAnalyticsFacts(
  * conversion goal with the user and creates it, adds the site's domain to the
  * authorized URLs, and checks pageview capture.
  *
- * Seeded for a project that serves a web UI, in a run where someone can answer
- * `wizard_ask`, since every change it makes in PostHog is confirmed first. The
- * launch flag removes the type from the run, and the runner then drops this seed.
+ * Seeded for a project that serves a web UI. Every change it makes in PostHog
+ * is confirmed first, so a run where nobody can answer `wizard_ask` (CI) gets
+ * it in report-only mode: no notice, nothing created, the proposal reported.
+ * The launch flag removes the type from the run, and the runner then drops
+ * this seed.
  */
 export function webAnalyticsSeedTasks(sess: ProgramSession): SeedTask[] {
-  if (!servesWebUi(sess) || shouldDisableAsk(sess)) return [];
+  if (!servesWebUi(sess)) return [];
   const scan = conversionScan(sess);
+  const inputs = {
+    conversionCandidates: scan.candidates.map((c) => ({
+      kind: c.kind,
+      label: c.label,
+      files: c.files,
+      route: c.route,
+      posthogEvent: c.posthogEvent,
+      signals: c.signals,
+    })),
+    successRoutes: scan.successRoutes,
+  };
+
+  if (shouldDisableAsk(sess)) {
+    return [
+      {
+        type: WEB_ANALYTICS_TASK_TYPE,
+        inputs: { ...inputs, reportOnly: true },
+      },
+    ];
+  }
 
   return [
     {
       type: WEB_ANALYTICS_TASK_TYPE,
-      inputs: {
-        conversionCandidates: scan.candidates.map((c) => ({
-          kind: c.kind,
-          label: c.label,
-          files: c.files,
-          route: c.route,
-          posthogEvent: c.posthogEvent,
-          signals: c.signals,
-        })),
-        successRoutes: scan.successRoutes,
-      },
+      inputs,
       notice: {
         title: 'Set up web analytics',
         body: [

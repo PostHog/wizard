@@ -29,11 +29,15 @@ every route when the init sets `defaults` to `'2025-05-24'` or a later date, or
 sets `capture_pageview: 'history_change'`, or when the app captures `$pageview`
 itself on each router change. A multi-page app, where every route is a full page
 load, is covered by the default. Where an SPA is covered by none of these, say so
-in your handoff's `conflict` with the one-line init change that fixes it.
+in your handoff's `conflict` with the one-line init change that fixes it. Report
+the gap only: this step never edits the init or any other code.
 
 Note the `api_host` too. A host on the app's own domain is a reverse proxy. A
 `*.posthog.com` host means ad blockers can drop events: say in your report that
-a reverse proxy fixes this, and do not set one up here.
+a reverse proxy fixes this, and point to the reverse proxy guide,
+https://posthog.com/docs/advanced/proxy, which the `instrument-reverse-proxy`
+skill follows. Do not set one up here: never call `proxy-create` or any other
+tool that creates or changes a proxy.
 
 ### 2. Find the site's domain
 
@@ -47,7 +51,8 @@ domain `app_urls` already lists needs nothing.
 ### 3. Choose the conversion goal options
 
 Your task input carries `conversionCandidates` from the wizard's scan, best
-first, and `successRoutes`. The `capture` handoff and
+first, and `successRoutes`. Keep that order: where sign up and checkout both
+read as conversions, sign up comes first. The `capture` handoff and
 `.posthog-wizard-cache/.posthog-events.json` name the events this run
 instrumented. Turn each candidate into a goal definition, in this order:
 
@@ -62,6 +67,11 @@ name it in your report as an event to add. With no candidates, offer the
 instrumented events that read as a conversion instead.
 
 ### 4. Ask once
+
+When your task input has `reportOnly: true`, the run is in CI and nobody can
+answer. Skip this step and step 5: make no `wizard_ask` call and create or
+change nothing in PostHog. Report the goal options, the domain and the extras
+you would have proposed, best first, so the user can create them later.
 
 Make one `wizard_ask` call, with `subject: "web-analytics"`, holding only the
 questions that apply:
@@ -101,4 +111,4 @@ goal preselected:
 `<PostHog app URL>/project/<project id>/web?conversionGoal.actionId=<action id>`.
 
 Your `complete_task` status is `done` when a conversion goal exists at the end,
-and `not needed` when the user skipped it.
+and `not needed` when the user skipped it or the run was report-only.
