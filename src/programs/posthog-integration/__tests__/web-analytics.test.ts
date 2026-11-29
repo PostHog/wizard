@@ -287,6 +287,15 @@ describe('web analytics seed task', () => {
 describe('web analytics task prompt', () => {
   const prompt = AGENT_PROMPTS['web-analytics'];
 
+  it.each(['web-analytics', 'web-analytics-report'])(
+    '%s cannot write .env files through the always-on wizard tool',
+    (type) => {
+      expect(AGENT_PROMPTS[type]).toMatch(
+        /^disallowedTools: \[.*\bmcp__wizard-tools__set_env_values\b.*\]$/m,
+      );
+    },
+  );
+
   it('points to the reverse proxy guide and never creates a proxy', () => {
     expect(prompt).toContain('https://posthog.com/docs/advanced/proxy');
     expect(prompt).toMatch(/never call `proxy-create`/);

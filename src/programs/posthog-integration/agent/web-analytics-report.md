@@ -9,7 +9,7 @@ model_sdk: claude-sonnet-5
 effort_sdk: medium
 skipWhen: [webFrontend:no]
 allowedTools: [Read, Glob, Grep]
-disallowedTools: [Write, Edit, Bash, enqueue_task, wizard_ask, posthog_exec]
+disallowedTools: [Write, Edit, Bash, enqueue_task, wizard_ask, posthog_exec, mcp__wizard-tools__set_env_values]
 dependsOn: [capture, review]
 ---
 

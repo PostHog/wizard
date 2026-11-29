@@ -10,7 +10,7 @@ effort_sdk: medium
 skills: [integration-mcp]
 skipWhen: [webFrontend:no]
 allowedTools: [Read, Glob, Grep, wizard_ask, posthog_exec]
-disallowedTools: [Write, Edit, Bash, enqueue_task]
+disallowedTools: [Write, Edit, Bash, enqueue_task, mcp__wizard-tools__set_env_values]
 dependsOn: [capture, review]
 ---
 
