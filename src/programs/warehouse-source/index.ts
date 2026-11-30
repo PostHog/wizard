@@ -2,19 +2,30 @@ import type { ProgramConfig } from '@programs/program-contract';
 import type { ProgramRun } from '@programs/program-contract';
 import type { ProgramSession } from '@programs/program-contract';
 import { LONGER_ASK_TIMEOUT_MS } from '@shared/ask-policy';
-import { WAREHOUSE_SOURCE_SCOPE_ADDITIONS } from '../shared/program-scopes';
+import {
+  CATALOG_HINTS_SCOPE_ADDITIONS,
+  WAREHOUSE_SOURCE_SCOPE_ADDITIONS,
+} from '../shared/program-scopes';
 import {
   detectWarehousePrerequisites,
   WAREHOUSE_ABORT_CASES,
 } from './detect.js';
 import { getDetectedWarehouseSources } from '@services/warehouse-sources';
+import { catalogHintsSection, getCatalogHints } from './catalog-hints.js';
+
+function buildPrompt(session: ProgramSession): string {
+  return [
+    sourcesPrompt(session),
+    catalogHintsSection(getCatalogHints(session)),
+  ].join('\n\n');
+}
 
 /**
  * Inject the detected sources (and their creation mode) into the prompt so the
  * skill knows what to set up. The *how* — in-CLI creation vs deep-link, field
  * collection, validation — lives in the skill, not here.
  */
-function buildPrompt(session: ProgramSession): string {
+function sourcesPrompt(session: ProgramSession): string {
   const sources = getDetectedWarehouseSources(session);
   if (sources.length === 0) {
     return 'Set up a data warehouse source for this project.';
@@ -50,7 +61,10 @@ export const config: ProgramConfig = {
   skillId: 'data-warehouse-source-setup',
   onReady: (ctx) =>
     detectWarehousePrerequisites(ctx.session, ctx.setFrameworkContext),
-  oauthScopeAdditions: WAREHOUSE_SOURCE_SCOPE_ADDITIONS,
+  oauthScopeAdditions: [
+    ...WAREHOUSE_SOURCE_SCOPE_ADDITIONS,
+    ...CATALOG_HINTS_SCOPE_ADDITIONS,
+  ],
   // No health-check screen in the TUI flow; the run skips the readiness check.
   healthCheck: false,
   reportFile: 'posthog-warehouse-report.md',

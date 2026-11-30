@@ -20,6 +20,21 @@ describe('posthog-integration scopes', () => {
   });
 });
 
+/** The MCP server hides the catalog hints tool from a token without `warehouse_table:write`. */
+describe('warehouse-source scopes', () => {
+  it('can send catalog hints', () => {
+    expect(getOAuthScopesForProgram('warehouse-source')).toContain(
+      'warehouse_table:write',
+    );
+  });
+
+  it('is the only program that asks to write table descriptions', () => {
+    expect(getOAuthScopesForProgram('posthog-integration')).not.toContain(
+      'warehouse_table:write',
+    );
+  });
+});
+
 /**
  * Run 69afc6f8 requested only the base set, so the PostHog MCP served a
  * catalog without the scanner tools: every scanner task took its "tool

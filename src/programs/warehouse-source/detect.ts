@@ -13,6 +13,7 @@ import type { AbortCase } from '@agent/types';
 import { discoveredWarehouseSources } from '@services/project-discovery';
 import { tagDiscovery } from '@services/project-discovery';
 import { DETECTED_WAREHOUSE_SOURCES_KEY } from '@services/warehouse-sources';
+import { detectCatalogHints } from './catalog-hints.js';
 
 /** Structured detection errors rendered by the intro screen. */
 export type WarehouseDetectError =
@@ -86,6 +87,8 @@ export async function detectWarehousePrerequisites(
     return;
   }
 
+  const catalogHints = await detectCatalogHints(session, setFrameworkContext);
+
   // Tag every subsequent event (agent started/completed, setup wizard
   // finished, …) with what was detected — without this the analytics can't
   // say which source types a run attempted, only that a run happened.
@@ -93,6 +96,9 @@ export async function detectWarehousePrerequisites(
     warehouse_source_kinds: sources.map((s) => s.kind).join(','),
     warehouse_source_modes: sources.map((s) => `${s.kind}:${s.mode}`).join(','),
     warehouse_source_count: sources.length,
+    warehouse_catalog_orms: [
+      ...new Set(catalogHints.signals.map((s) => s.orm)),
+    ].join(','),
   });
 
   setFrameworkContext(DETECTED_WAREHOUSE_SOURCES_KEY, sources);
