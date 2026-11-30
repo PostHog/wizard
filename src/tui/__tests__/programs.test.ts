@@ -2,9 +2,9 @@ import { tuiView } from '@tui/__tests__/helpers/tui-view.no-jest';
 import { RunPhase } from '@shared/run-state';
 import { WizardReadiness } from '@shared/health-checks/readiness';
 import { programSequence, ScreenId } from '@tui/screen-sequences';
-import { Program, type ProgramId } from '@programs';
+import { Program, PROGRAM_REGISTRY, type ProgramId } from '@programs';
 import { McpScreenId } from '@tui/tools/mcp';
-import { SourceMapsScreenId } from '@tui/programs/error-tracking-upload-source-maps';
+import { getTuiProgram } from '@tui/programs';
 import { Tool } from '@tools';
 
 function getEntry(program: ProgramId, id: string) {
@@ -80,18 +80,41 @@ describe('programSequence', () => {
     });
   });
 
-  describe('Source maps flow', () => {
-    it('detect screen stays incomplete until a project is selected', () => {
-      const entry = getEntry(
-        Program.ErrorTrackingUploadSourceMaps,
-        SourceMapsScreenId.Detect,
-      );
+  describe('Shared project picker step', () => {
+    it('stays hidden until the run offers a choice, and holds until a project is confirmed', () => {
+      const entry = getEntry(Program.ErrorTracking, ScreenId.ProjectPicker);
       const view = tuiView({});
+      expect(entry.show?.(view)).toBe(false);
 
+      view.projectSelection = {
+        selection: {
+          repoType: 'monorepo',
+          projects: [],
+          selectedProjectPath: '.',
+          isDiscoveryComplete: true,
+        },
+        ranking: false,
+        confirmedProjectPath: null,
+      };
+      expect(entry.show?.(view)).toBe(true);
       expect(entry.isComplete?.(view)).toBe(false);
 
-      view.session.frameworkContext = { sourceMapsSelectedVariant: 'nextjs' };
+      view.projectSelection.confirmedProjectPath = 'apps/web';
       expect(entry.isComplete?.(view)).toBe(true);
+    });
+
+    it('is in the flow of every program that picks its project', () => {
+      const missing = PROGRAM_REGISTRY.filter(
+        (config) => config.appliesTo !== undefined,
+      )
+        .filter(
+          (config) =>
+            !getTuiProgram(config.id).flow.some(
+              (step) => step.screenId === ScreenId.ProjectPicker,
+            ),
+        )
+        .map((config) => config.id);
+      expect(missing).toEqual([]);
     });
   });
 

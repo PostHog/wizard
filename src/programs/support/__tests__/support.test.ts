@@ -15,10 +15,6 @@ import type { Credentials } from '@shared/api';
 import { Integration } from '@shared/constants';
 import { ErrorCodes } from '@shared/errors';
 
-vi.mock('@services/detection/project-scope', () => ({
-  scopeInstallDirToProject: vi.fn().mockResolvedValue(undefined),
-}));
-
 // The CI pre-run's context scan is not under test here.
 vi.mock(import('@services/detection/context'), async (importOriginal) => ({
   ...(await importOriginal()),

@@ -14,6 +14,8 @@ const METRICS_REPORT_FILE = 'posthog-metrics-report.md';
  * single "add metrics to a project" flow is the only action.
  */
 export const config: ProgramConfig = {
+  // Any app or server project.
+  appliesTo: (traits) => traits.projectRole === 'app',
   command: 'metrics',
   description: 'Add PostHog application metrics to your project',
   id: 'metrics',

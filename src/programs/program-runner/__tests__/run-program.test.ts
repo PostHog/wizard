@@ -6,7 +6,6 @@ import {
   Harness,
   Integration,
   Sequence,
-  WIZARD_PROJECT_DISCOVERY_FLAG_KEY,
   WIZARD_VERSIONED_SDK_SKILLS_FLAG_KEY,
 } from '@shared/constants';
 import { HostResolution } from '@shared/host-resolution';
@@ -197,9 +196,10 @@ const store = (fields: Partial<WizardSession> = {}) => {
 };
 
 /** The metrics program with the test's run definition laid over it. */
+/** A plain program by default: it picks no project, whatever the registered config says. */
 const input = (over: Partial<ProgramInput> = {}): ProgramInput => ({
   store: store(),
-  config: { run },
+  config: { run, appliesTo: undefined },
   ...over,
 });
 
@@ -1416,17 +1416,16 @@ describe('runProgram', () => {
   });
 
   it("pre-installs error-tracking's posthog-cli for the project the host picks before its run step", async () => {
-    const s = store({ detectionComplete: true });
-    const host = workflow((step) => {
-      // The TUI's project pick lands before it confirms the run step.
-      if (step.kind === 'run') s.update({ integration: Integration.swift });
-      return true;
+    // Detection found the framework of the project the run works in.
+    const s = store({
+      detectionComplete: true,
+      integration: Integration.swift,
     });
 
     await runProgram(
       'error-tracking',
       { store: s, credentials },
-      { workflow: host },
+      { workflow: workflow() },
     );
 
     expect(preinstallPostHogCliOnce).toHaveBeenCalledWith(
@@ -1443,7 +1442,6 @@ describe('runProgram', () => {
       runSteps: {
         'integrate-run': {
           runProgramId: 'metrics',
-          targetDir: () => '/project/apps/web',
           onRunPrep: prep,
         },
       },
@@ -1470,7 +1468,8 @@ describe('runProgram', () => {
         programId: 'metrics',
         composed: true,
       });
-      expect(agentInput(0).installDir).toBe('/project/apps/web');
+      // Every run works in the project the run works in.
+      expect(agentInput(0).installDir).toBe('/project');
       expect(agentConfig(1)).toMatchObject({
         programId: 'self-driving',
         composed: false,
@@ -1672,7 +1671,6 @@ describe('runProgram', () => {
       expect(s.session.runProject).toBe('.');
     });
 
-    const DISCOVERY_ON = { 'wizard-project-discovery': 'one-project' };
     const everyProject = { run, appliesTo: () => true };
 
     it('asks the host which project to work in, and works in the pick', async () => {
@@ -1686,7 +1684,7 @@ describe('runProgram', () => {
 
       const result = await runProgram(
         'metrics',
-        input({ store: s, config: everyProject, wizardFlags: DISCOVERY_ON }),
+        input({ store: s, config: everyProject }),
         { credentials: login(), workflow: host },
       );
 
@@ -1710,11 +1708,10 @@ describe('runProgram', () => {
         return Promise.resolve(true);
       });
 
-      await runProgram(
-        'metrics',
-        input({ store: s, config: everyProject, wizardFlags: DISCOVERY_ON }),
-        { credentials: login(), workflow: host },
-      );
+      await runProgram('metrics', input({ store: s, config: everyProject }), {
+        credentials: login(),
+        workflow: host,
+      });
 
       expect(agentInput().installDir).toBe(repo);
     });
@@ -1758,7 +1755,6 @@ describe('runProgram', () => {
           input({
             store: s,
             config: noFrameworkAtRoot,
-            wizardFlags: DISCOVERY_ON,
           }),
           { credentials: login(), workflow: host },
         );
@@ -1779,55 +1775,12 @@ describe('runProgram', () => {
           input({
             store: pairStore(),
             config: noFrameworkAtRoot,
-            wizardFlags: DISCOVERY_ON,
           }),
           { credentials: login(), workflow: picking(undefined) },
         );
 
         expect(result.outcome).toBe(RunOutcome.Failed);
         expect(result.failure?.code).toBe(ErrorCodes.DetectNoFramework);
-        expect(runAgent).not.toHaveBeenCalled();
-      });
-
-      it('keeps the mode the host showed the person, whatever the flag says after login', async () => {
-        const flagOnThenOff = () =>
-          vi
-            .mocked(analytics.getAllFlagsForWizard)
-            .mockResolvedValueOnce(DISCOVERY_ON);
-        // Without the host's mode, login turns discovery off and the root's failure stands.
-        flagOnThenOff();
-        const unpinned = await runProgram(
-          'metrics',
-          input({ store: pairStore(), config: noFrameworkAtRoot }),
-          { credentials: login(), workflow: picking('apps/api') },
-        );
-        expect(unpinned.failure?.code).toBe(ErrorCodes.DetectNoFramework);
-
-        flagOnThenOff();
-        const s = pairStore();
-        const pinned = await runProgram(
-          'metrics',
-          input({
-            store: s,
-            config: noFrameworkAtRoot,
-            discoveryMode: 'one-project',
-          }),
-          { credentials: login(), workflow: picking('apps/api') },
-        );
-        expect(pinned.outcome).toBe(RunOutcome.Success);
-        expect(s.session.runProject).toBe('apps/api');
-      });
-
-      it('stops at once with the flag off, as before', async () => {
-        const host = picking('apps/api');
-        const result = await runProgram(
-          'metrics',
-          input({ store: pairStore(), config: noFrameworkAtRoot }),
-          { credentials: login(), workflow: host },
-        );
-
-        expect(result.failure?.code).toBe(ErrorCodes.DetectNoFramework);
-        expect(host.steps).toEqual([]);
         expect(runAgent).not.toHaveBeenCalled();
       });
     });
@@ -1863,7 +1816,6 @@ describe('runProgram', () => {
         input({
           store: s,
           config: { ...everyProject, rankWith: ['agentic'] },
-          wizardFlags: DISCOVERY_ON,
         }),
         { credentials: login(), workflow: host },
       );
@@ -1894,7 +1846,6 @@ describe('runProgram', () => {
         input({
           store: s,
           config: { ...everyProject, rankWith: ['agentic'] },
-          wizardFlags: DISCOVERY_ON,
         }),
         { credentials: login() },
       );
@@ -1925,7 +1876,6 @@ describe('runProgram', () => {
         input({
           store: s,
           config: { ...everyProject, rankWith: ['agentic'] },
-          wizardFlags: DISCOVERY_ON,
         }),
         { credentials: login() },
       );
@@ -1951,11 +1901,10 @@ describe('runProgram', () => {
       const s = new SessionStore(buildSession({ installDir: repo, ci: true }));
       const config = { ...everyProject, rankWith: ['agentic' as const] };
 
-      const result = await runProgram(
-        'metrics',
-        input({ store: s, config, wizardFlags: DISCOVERY_ON }),
-        { credentials: login(), signal: controller.signal },
-      );
+      const result = await runProgram('metrics', input({ store: s, config }), {
+        credentials: login(),
+        signal: controller.signal,
+      });
       vi.mocked(analytics.wizardCapture).mockClear();
       reply({
         repoType: 'single',
@@ -1981,72 +1930,22 @@ describe('runProgram', () => {
       );
     });
 
-    it('reads the project again when login turns discovery on', async () => {
-      fs.mkdirSync(path.join(repo, 'apps/web/src'));
-      vi.mocked(analytics.getAllFlagsForWizard)
-        .mockResolvedValueOnce({})
-        .mockResolvedValueOnce(DISCOVERY_ON);
-      const onReady = vi.fn();
-      const s = new SessionStore(
-        buildSession({ installDir: path.join(repo, 'apps/web/src') }),
-      );
-
-      const result = await runProgram(
-        'metrics',
-        input({ store: s, config: { run, onReady } }),
-        { credentials: login() },
-      );
-
-      expect(result.outcome).toBe(RunOutcome.Success);
-      // Once before login, in the folder the run started in, and once after, in its project.
-      expect(onReady).toHaveBeenCalledTimes(2);
-      expect(s.session.runProject).toBe('apps/web');
-      expect(agentInput().installDir).toBe(path.join(repo, 'apps/web'));
-    });
-
-    it('reads --project from the workspace root with the flag off too', async () => {
-      // Discovery roots at the run directory here, so the member is its `.`.
-      const inMember = () =>
-        new SessionStore(
-          buildSession({ installDir: path.join(repo, 'apps/web') }),
-        );
-      const s = inMember();
-      const result = await runProgram(
-        'metrics',
-        input({ store: s, project: 'apps/web' }),
-        { credentials: login() },
-      );
-      expect(result.outcome).toBe(RunOutcome.Success);
-      expect(s.session.runProject).toBe('.');
-      expect(agentInput().installDir).toBe(path.join(repo, 'apps/web'));
-
-      // A sibling is outside the run directory, which a run with the flag off never leaves.
-      const sibling = await runProgram(
-        'metrics',
-        input({ store: inMember(), project: 'apps/api' }),
-        { credentials: login() },
-      );
-      expect(sibling.failure?.code).toBe(ErrorCodes.DetectBadDirectory);
-    });
-
-    it('asks nobody without a host, or with the flag off', async () => {
+    it('asks nobody without a host, and never for a program that picks no project', async () => {
       await runProgram(
         'metrics',
         input({
           store: pairStore(),
           config: everyProject,
-          wizardFlags: DISCOVERY_ON,
         }),
         { credentials: login() },
       );
       expect(agentInput().installDir).toBe(repo);
 
       const host = workflow();
-      await runProgram(
-        'metrics',
-        input({ store: pairStore(), config: everyProject }),
-        { credentials: login(), workflow: host },
-      );
+      await runProgram('metrics', input({ store: pairStore() }), {
+        credentials: login(),
+        workflow: host,
+      });
       expect(host.steps.some((step) => step.kind === 'project-selection')).toBe(
         false,
       );
@@ -2058,7 +1957,6 @@ describe('runProgram', () => {
         input({
           store: pairStore(),
           config: everyProject,
-          wizardFlags: DISCOVERY_ON,
         }),
         {
           credentials: login(),
@@ -2070,52 +1968,50 @@ describe('runProgram', () => {
     });
 
     it('works in the project a launch below it started in', async () => {
-      vi.mocked(analytics.getAllFlagsForWizard).mockResolvedValue({
-        [WIZARD_PROJECT_DISCOVERY_FLAG_KEY]: 'one-project',
-      });
       fs.mkdirSync(path.join(repo, 'apps/web/src'));
       const s = new SessionStore(
         buildSession({ installDir: path.join(repo, 'apps/web/src') }),
       );
-      try {
-        await runProgram('metrics', input({ store: s }), {
-          credentials: login(),
-        });
-      } finally {
-        vi.mocked(analytics.getAllFlagsForWizard).mockResolvedValue({});
-      }
+      await runProgram('metrics', input({ store: s }), {
+        credentials: login(),
+      });
 
       expect(s.session.runProject).toBe('apps/web');
       expect(agentInput().installDir).toBe(path.join(repo, 'apps/web'));
     });
 
-    it('reads the traits of the sub-folder a composed step runs in', async () => {
+    it('runs a composed step in the project the run works in, on its own copy of the session', async () => {
       const s = pairStore();
-      await runDiscovery({ id: 'self-driving' }, s.readyContext());
-      s.setDetectionComplete();
+      const prepped: string[] = [];
       const composed = {
         run,
         runSteps: {
           'integrate-run': {
             runProgramId: 'metrics' as const,
-            targetDir: () => path.join(repo, 'apps/web'),
+            onRunPrep: (session: ProgramSession) => {
+              prepped.push(session.installDir);
+              session.frameworkContext.prepped = true;
+              return Promise.resolve();
+            },
           },
         },
       };
 
       const result = await runProgram(
         'self-driving',
-        input({ store: s, config: composed }),
+        input({ store: s, config: composed, project: 'apps/web' }),
         { credentials: login(), workflow: workflow() },
       );
 
       expect(result.outcome).toBe(RunOutcome.Success);
+      expect(prepped).toEqual([path.join(repo, 'apps/web')]);
       expect(agentInput(0).installDir).toBe(path.join(repo, 'apps/web'));
       // apps/web holds posthog-js; the root project does not.
       expect(agentConfig(0).traitKeys?.()).toMatchObject({
         posthogInstalled: ['yes'],
       });
-      expect(s.session.runProject).toBe('.');
+      // The prep's writes stay on the step's copy.
+      expect(s.session.frameworkContext.prepped).toBeUndefined();
     });
 
     it('propagates wizard-versioned-sdk-skills into traits, matchKeys, and scopeToProject only when true', async () => {
@@ -2165,7 +2061,7 @@ describe('runProgram', () => {
       ]);
     });
 
-    it('checks SDK minimums against the scoped runStep target directory', async () => {
+    it("checks SDK minimums against the pair's project", async () => {
       fs.writeFileSync(
         path.join(repo, 'apps/api/package.json'),
         JSON.stringify({ dependencies: { 'posthog-node': '4.3.0' } }),
@@ -2177,13 +2073,8 @@ describe('runProgram', () => {
         'metrics',
         input({
           store: s,
-          config: {
-            run,
-            sdkFeature: 'errorTracking',
-            runSteps: {
-              run: { targetDir: () => path.join(repo, 'apps/api') },
-            },
-          },
+          project: 'apps/api',
+          config: { run, sdkFeature: 'errorTracking' },
           wizardFlags: { [WIZARD_VERSIONED_SDK_SKILLS_FLAG_KEY]: 'true' },
         }),
         { credentials: login(), workflow: workflow() },
@@ -2233,7 +2124,11 @@ describe('runProgram', () => {
   });
 
   describe('Decisions as a source', () => {
-    const asks = { run, rankWith: ['decisions' as const] };
+    const asks = {
+      run,
+      rankWith: ['decisions' as const],
+      appliesTo: undefined,
+    };
 
     it('asks nothing for a program that does not rank with Decisions', async () => {
       await runProgram('metrics', input(), { credentials: login() });
@@ -2242,7 +2137,6 @@ describe('runProgram', () => {
 
     const COMPARE = { 'wizard-decisions-detection': 'compare' };
     const TRAITS = { 'wizard-decisions-detection': 'traits' };
-    const DISCOVERING = { 'wizard-project-discovery': 'one-project' };
 
     it('asks nothing while its flag is off, absent or unreadable', async () => {
       const s = store();
@@ -2266,8 +2160,6 @@ describe('runProgram', () => {
       for (const wizardFlags of [
         COMPARE,
         { 'wizard-decisions-detection': 'true' },
-        // Discovery on does not turn a comparison into traits.
-        { ...COMPARE, ...DISCOVERING },
       ]) {
         vi.mocked(runDecisionsSource).mockClear();
         await runProgram('metrics', input({ config: asks, wizardFlags }), {
@@ -2280,25 +2172,10 @@ describe('runProgram', () => {
       }
     });
 
-    it('asks beside the run, with nowhere to write traits, while project discovery is off', async () => {
+    it('writes its answers as traits when the flag says traits', async () => {
       await runProgram(
         'metrics',
         input({ config: asks, wizardFlags: TRAITS }),
-        { credentials: login() },
-      );
-      expect(runDecisionsSource).toHaveBeenCalledOnce();
-      expect(vi.mocked(runDecisionsSource).mock.calls[0][1]).toMatchObject({
-        programId: 'metrics',
-      });
-      expect(
-        vi.mocked(runDecisionsSource).mock.calls[0][1].sink,
-      ).toBeUndefined();
-    });
-
-    it('writes its answers as traits once project discovery is on', async () => {
-      await runProgram(
-        'metrics',
-        input({ config: asks, wizardFlags: { ...TRAITS, ...DISCOVERING } }),
         { credentials: login() },
       );
       const asked = vi.mocked(runDecisionsSource).mock.calls[0][1];
@@ -2332,7 +2209,7 @@ describe('runProgram', () => {
           input({
             store: new SessionStore(buildSession({ installDir: repo })),
             config: { ...asks, appliesTo: () => true },
-            wizardFlags: { ...TRAITS, ...DISCOVERING },
+            wizardFlags: TRAITS,
           }),
           { credentials: login(), workflow: host },
         );
@@ -2351,7 +2228,7 @@ describe('runProgram', () => {
           input({
             store: new SessionStore(buildSession({ installDir: repo })),
             config: { ...asks, appliesTo: () => true },
-            wizardFlags: { ...COMPARE, ...DISCOVERING },
+            wizardFlags: COMPARE,
           }),
           { credentials: login(), workflow: host },
         );

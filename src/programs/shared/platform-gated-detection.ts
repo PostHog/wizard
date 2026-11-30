@@ -4,10 +4,10 @@ import { detectFramework } from '@services/detection';
 import { detectPostHogIntegration } from '@services/detection';
 import { gatherFrameworkContext } from '@services/detection';
 import { noteDetectedFramework } from '@services/detection';
-import { scopeInstallDirToProject } from '@services/detection';
 import { FRAMEWORK_REGISTRY } from '@services/frameworks';
 import type {
   CiRunnerContext,
+  ProgramConfig,
   ProgramReadyContext,
   ProgramSession,
 } from '@programs/program-contract';
@@ -15,6 +15,10 @@ import {
   abortNoFrameworkDetected,
   type NoFrameworkGuidance,
 } from './abort-no-framework';
+import {
+  UNSUPPORTED_FRAMEWORK,
+  UNSUPPORTED_PLATFORM,
+} from './project-exclusions';
 
 /** The platforms a program runs on, and how it stops on the others. */
 export interface PlatformGate {
@@ -23,6 +27,30 @@ export interface PlatformGate {
   abortUnsupported: (integration: Integration) => never;
   /** Overrides the no-framework abort's message and docs link. */
   noFramework?: NoFrameworkGuidance;
+}
+
+/** The project selection rules of a platform-gated program: an app on a platform it supports. */
+export function platformGatedSelection(
+  gate: Pick<PlatformGate, 'supported'>,
+): Pick<ProgramConfig, 'appliesTo' | 'exclusion'> {
+  return {
+    appliesTo: (traits) =>
+      traits.projectRole === 'app' &&
+      traits.framework !== undefined &&
+      gate.supported.has(traits.framework),
+    exclusion: (traits) => {
+      if (
+        traits.projectRole === 'library' ||
+        traits.projectRole === 'tooling'
+      ) {
+        return undefined;
+      }
+      if (traits.framework === undefined) return UNSUPPORTED_FRAMEWORK;
+      return gate.supported.has(traits.framework)
+        ? undefined
+        : UNSUPPORTED_PLATFORM;
+    },
+  };
 }
 
 async function detectSupportedFramework(
@@ -57,8 +85,8 @@ export function platformGatedOnReady(
 }
 
 /**
- * `ciPreRun`, the headless `onReady`: scope the install dir to the project
- * (monorepos), gate the platform, then record the framework on the session.
+ * `ciPreRun`, the headless `onReady`: gate the platform, then record the
+ * framework on the session.
  * The orchestrator picks the framework's pack from `session.integration`, as
  * the project's `framework` trait; `session.skillId` gets the framework id for
  * the screens that show the skill's source.
@@ -67,8 +95,6 @@ export function platformGatedCiPreRun(
   gate: PlatformGate,
 ): (session: ProgramSession, runner: CiRunnerContext) => Promise<void> {
   return async (session, runner) => {
-    await scopeInstallDirToProject(session, runner);
-
     const integration = await detectSupportedFramework(
       session.installDir,
       gate,

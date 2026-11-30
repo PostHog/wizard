@@ -22,10 +22,7 @@ vi.mock(
     ).withFixtureCatalog(await importOriginal()),
 );
 
-import {
-  Integration,
-  WIZARD_PROJECT_DISCOVERY_FLAG_KEY,
-} from '@shared/constants';
+import { Integration } from '@shared/constants';
 import { analytics } from '@utils/analytics';
 import type { ProgramConfig } from '@programs/program-contract';
 import {
@@ -53,12 +50,16 @@ function write(file: string, content = ''): void {
 const pkg = (deps: Record<string, string> = {}): string =>
   JSON.stringify({ dependencies: deps });
 
-/** posthog-integration's rule: an app with a framework that PostHog is not in yet. */
-const PROGRAM: Pick<ProgramConfig, 'appliesTo'> = {
+/** posthog-integration's rules: an app with a framework that PostHog is not in yet, and its own reason for one it is in. */
+const PROGRAM: Pick<ProgramConfig, 'appliesTo' | 'exclusion'> = {
   appliesTo: (traits) =>
     traits.projectRole === 'app' &&
     traits.framework !== undefined &&
     traits.posthogInstalled !== 'yes',
+  exclusion: (traits) =>
+    traits.posthogInstalled === 'yes'
+      ? { reason: 'has-posthog', label: 'already has PostHog' }
+      : undefined,
 };
 
 /** A pnpm monorepo with two apps to offer, one that has PostHog, and a library. */
@@ -99,9 +100,7 @@ beforeEach(() => {
     fs.mkdtempSync(path.join(os.tmpdir(), 'project-selection-')),
   );
   vi.mocked(analytics.wizardCapture).mockClear();
-  vi.mocked(analytics.getAllFlagsForWizard).mockResolvedValue({
-    [WIZARD_PROJECT_DISCOVERY_FLAG_KEY]: 'one-project',
-  });
+  vi.mocked(analytics.getAllFlagsForWizard).mockResolvedValue({});
 });
 
 afterEach(() => fs.rmSync(repo, { recursive: true, force: true }));
@@ -116,13 +115,17 @@ describe('buildProjectSelection', () => {
       frameworkName: 'Next.js',
     });
     expect(row(projectSelection, 'apps/admin')?.eligible).toBe(true);
+    // The program's own reason, with its words.
     expect(row(projectSelection, 'apps/docs')).toMatchObject({
       eligible: false,
       exclusionReason: 'has-posthog',
+      exclusionLabel: 'already has PostHog',
     });
+    // A shared reason, where the program gives none.
     expect(row(projectSelection, 'packages/ui')).toMatchObject({
       eligible: false,
       exclusionReason: 'library',
+      exclusionLabel: 'library',
     });
     // The root only holds the apps, so the run starting there does not offer it.
     expect(row(projectSelection, '.')).toMatchObject({
@@ -337,15 +340,54 @@ describe('pickLeavesRunProject', () => {
     expect(pickLeavesRunProject(session, PROGRAM)).toBe(false);
   });
 
-  it('does not hold with discovery off, or for a program that picks no project', async () => {
-    const on = await discovered();
-    expect(pickLeavesRunProject(on.session, {})).toBe(false);
+  it('does not hold for a program that picks no project', async () => {
+    const { session } = await discovered();
+    expect(pickLeavesRunProject(session, {})).toBe(false);
+  });
+});
+
+describe("a program's own rules", () => {
+  it('starts on the project the program names, ahead of the main app', async () => {
+    const store = await discovered();
+    setTrait(store.readyContext(), 'apps/web', 'mainApp', 'yes', 'agentic');
+    const selection = buildProjectSelection(store.session, {
+      ...PROGRAM,
+      defaultProject: (eligible) =>
+        eligible.find((project) => project.traits.framework === Integration.vue)
+          ?.path,
+    });
+    expect(selection.selectedProjectPath).toBe('apps/admin');
+  });
+
+  it('ignores a default that is not an eligible project, and keeps the project a run started in', async () => {
+    const atRoot = await discovered();
+    const named = { ...PROGRAM, defaultProject: () => 'apps/docs' };
+    // apps/docs has PostHog, so it is not eligible: the shared default stands.
+    expect(
+      buildProjectSelection(atRoot.session, named).selectedProjectPath,
+    ).toBe('.');
 
     fs.rmSync(repo, { recursive: true, force: true });
     fs.mkdirSync(repo);
-    vi.mocked(analytics.getAllFlagsForWizard).mockResolvedValue({});
-    const off = await discovered();
-    expect(pickLeavesRunProject(off.session, PROGRAM)).toBe(false);
+    const inMember = await discovered('apps/admin');
+    expect(
+      buildProjectSelection(inMember.session, {
+        ...PROGRAM,
+        defaultProject: () => 'apps/web',
+      }).selectedProjectPath,
+    ).toBe('apps/admin');
+  });
+
+  it('falls back to a shared reason where the program gives none', async () => {
+    const { session } = await discovered();
+    const selection = buildProjectSelection(session, {
+      appliesTo: (traits) => traits.framework === Integration.nextjs,
+    });
+    expect(row(selection, 'apps/admin')).toMatchObject({
+      eligible: false,
+      exclusionReason: 'not-applicable',
+      exclusionLabel: 'not set up by this command',
+    });
   });
 });
 

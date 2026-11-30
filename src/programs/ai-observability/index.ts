@@ -15,6 +15,9 @@ const AI_OBSERVABILITY_REPORT_FILE = 'posthog-ai-observability-report.md';
  * "add AIO to a project" flow is the only action.
  */
 export const config: ProgramConfig = {
+  // A project that calls an LLM API.
+  appliesTo: (traits) => traits.callsLlmApi === 'yes',
+  exclusion: () => ({ reason: 'no-llm-calls', label: 'no LLM calls found' }),
   rankWith: ['decisions'],
   decisions: ['calls_llm_api'],
   binding: {

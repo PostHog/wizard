@@ -44,17 +44,10 @@ import {
   buildProjectSelection,
   getProjects,
   getTraits,
-  DETECTED_PROJECT_KEY,
-  detectedProjectOf,
-  getDiscovery,
   maySendDiscovery,
   picksProject,
   askUserToSelectProject,
   shouldRankProjects,
-  projectDiscoveryMode,
-  projectFromWorkspaceRoot,
-  projectPathOf,
-  rediscoverAfterLogin,
   reportDiscovery,
   reportProjectsDiscovered,
   reportProjectsSelected,
@@ -131,7 +124,7 @@ function snapshotProgramInput(input: ProgramInput): ProgramInput {
 type PlannedRun = {
   stepId: string; // the host's step: a `runSteps` key, or `run`
   config: ProgramConfig; // the program whose agent runs
-  runStep?: ProgramRunStep; // the run's directory and prep
+  runStep?: ProgramRunStep; // the run's prep, or the program it composes
   own: boolean; // the program's own run, not a composed one
 };
 
@@ -224,41 +217,19 @@ async function invokeProgram(
       }),
     );
 
-  /** Discovery changed mode after the program's detection ran. */
-  let redetect = false;
-  /**
-   * Discovery under the mode the run now knows. Discovery first runs before
-   * login, as an anonymous user. A mode or a flag snapshot the caller gave the
-   * run says the mode at once, and otherwise the flag is read again once
-   * someone is logged in. A no-op when the mode did not change.
-   */
-  const settleDiscoveryMode = async (): Promise<void> => {
-    const known =
-      input.discoveryMode ??
-      (input.wizardFlags && projectDiscoveryMode(input.wizardFlags));
-    if (known === undefined && !store.session.credentials) return;
-    const before = getDiscovery(store.session)?.mode;
-    await park(rediscoverAfterLogin(config, store.readyContext(), known));
-    // What detection read under the old mode is read again before any agent runs.
-    if (getDiscovery(store.session)?.mode !== before) redetect = true;
-  };
   /**
    * The picker can still move the run: no caller named a project, and the
    * selection has an eligible one other than the project the run started in.
    * What stops the run in that first project then waits for the pick, so a
    * workspace root with no framework of its own still reaches the picker.
    */
-  const mayMove = async (): Promise<boolean> => {
-    if (!config.appliesTo || input.project !== undefined) return false;
-    await settleDiscoveryMode();
-    return (
-      picksProject(store.session, config) &&
-      buildProjectSelection(store.session, config).projects.some(
-        (project) =>
-          project.eligible && project.path !== store.session.runProject,
-      )
+  const mayMove = (): boolean =>
+    picksProject(config) &&
+    input.project === undefined &&
+    buildProjectSelection(store.session, config).projects.some(
+      (project) =>
+        project.eligible && project.path !== store.session.runProject,
     );
-  };
   /** What stopped the run in the project it started in, kept while the picker can move it. */
   let stopped: (() => ProgramRunOutcome) | null = null;
 
@@ -267,8 +238,7 @@ async function invokeProgram(
     if (
       !store.session.detectionComplete ||
       (input.project !== undefined &&
-        projectFromWorkspaceRoot(store.session, input.project) !==
-          store.session.runProject)
+        input.project !== store.session.runProject)
     ) {
       await detectProgram(
         config,
@@ -291,7 +261,7 @@ async function invokeProgram(
           code: error.code,
           message: error.message,
         });
-      if (!(await mayMove())) return stop();
+      if (!mayMove()) return stop();
       stopped = stop;
     } else if (signal.aborted) return cancelled();
     else {
@@ -307,7 +277,7 @@ async function invokeProgram(
   const blocked = stopped ? null : detectionFailure(config, store.session);
   if (blocked) {
     const stop = () => settle(RunOutcome.Failed, blocked);
-    if (!(await mayMove())) return stop();
+    if (!mayMove()) return stop();
     stopped = stop;
   }
   // The run is one (program, project) pair: its skills resolve for its own project.
@@ -326,8 +296,9 @@ async function invokeProgram(
   // Started before the run resolves: an audit seeds the ledger from inside its recipe.
   const installDir = store.session.installDir;
   const ledgerFile = config.auditLedgerFile;
-  const ledger = ledgerFile
-    ? startAuditLedgerWatcher(installDir, ledgerFile, runner)
+  let ledgerDir = installDir;
+  let ledger = ledgerFile
+    ? startAuditLedgerWatcher(ledgerDir, ledgerFile, runner)
     : null;
   let ledgerReleased = false;
   const releaseLedger = () => {
@@ -336,7 +307,15 @@ async function invokeProgram(
     // Read a last write the watch debounce hasn't picked up before stopping.
     ledger?.refresh();
     ledger?.stop();
-    removeAuditLedger(installDir, ledgerFile);
+    removeAuditLedger(ledgerDir, ledgerFile);
+  };
+  /** The ledger follows a run the pick moved: the old directory's is removed and the new one's is watched. */
+  const moveLedger = (dir: string): void => {
+    if (!ledgerFile) return;
+    releaseLedger();
+    ledgerDir = dir;
+    ledger = startAuditLedgerWatcher(ledgerDir, ledgerFile, runner);
+    ledgerReleased = false;
   };
   const unregisterLedger = ledger ? registerCleanup(releaseLedger) : undefined;
   let plainSettings: { backedUp: boolean } | undefined;
@@ -361,7 +340,7 @@ async function invokeProgram(
       } catch (error) {
         if (!(error instanceof ProgramAbort)) throw error;
         const stop = () => fail(error.message, error.code);
-        if (!(await mayMove())) return stop();
+        if (!mayMove()) return stop();
         stopped = stop;
       }
     }
@@ -386,7 +365,7 @@ async function invokeProgram(
       payloads: { ...input.wizardFlagPayloads },
     };
     try {
-      // A plain run's directory is known now, so its settings are checked before login. A scoped or composed run checks its own after its prep.
+      // A plain run's settings are checked before login. A prepared or composed run checks its own after its prep.
       if (plannedRuns.some((planned) => !planned.runStep)) {
         const settings = await checkSettingsConflicts(programId, installDir, {
           workflow: options.workflow,
@@ -399,8 +378,6 @@ async function invokeProgram(
         plainSettings = settings;
       }
       credentials = await login();
-      // Discovery ran before login; the flag can answer differently for the person.
-      await settleDiscoveryMode();
       reportDiscovery(store);
       if (needsAiApproval(store.session, credentials)) {
         if (!options.workflow) {
@@ -442,10 +419,8 @@ async function invokeProgram(
       versionedSdkSkills,
     );
     if (versionedSdkSkills) settleProjects(store.readyContext());
-    // The answers become traits only when the flag says so and project discovery is on.
-    const decisionsAsTraits =
-      use === 'traits' &&
-      (getDiscovery(store.session)?.mode ?? 'off') !== 'off';
+    // The answers become traits only when the flag says so.
+    const decisionsAsTraits = use === 'traits';
     /** One Decisions call about the project the run works in now. */
     const askDecisions = (rankProjects: boolean) =>
       runDecisionsSource(decisionKeys(config, plannedRuns), {
@@ -458,12 +433,10 @@ async function invokeProgram(
       });
     // A comparison waits for the pick, so it describes the project the run works in.
     const compareAfterPick =
-      use !== 'off' &&
-      !decisionsAsTraits &&
-      picksProject(store.session, config);
+      use !== 'off' && !decisionsAsTraits && picksProject(config);
     if (use !== 'off' && !compareAfterPick) {
       // Only a program that picks its project reads a ranking of them.
-      const asking = askDecisions(picksProject(store.session, config));
+      const asking = askDecisions(picksProject(config));
       if (decisionsAsTraits) {
         // The run waits for the answers it will read as traits.
         try {
@@ -478,9 +451,8 @@ async function invokeProgram(
       }
     }
 
-    // One project per run: with discovery on, the host picks among the projects the program is offered.
-    const picks = picksProject(store.session, config);
-    if (picks || redetect) {
+    // One project per run: the host picks among the projects the program is offered.
+    if (picksProject(config)) {
       const ciRunner = {
         log: runner.log,
         authenticate: async () => {
@@ -489,45 +461,24 @@ async function invokeProgram(
         onProgress: emit,
       } satisfies CiRunnerContext;
       try {
-        let target: string | null = store.session.runProject;
-        if (picks) {
-          target = await park(
-            pickProject(config, store, {
-              requestedProjectPath:
-                input.project === undefined
-                  ? undefined
-                  : projectFromWorkspaceRoot(store.session, input.project),
-              workflow: options.workflow,
-              emit,
-              signal,
-            }),
-          );
-          if (target === null) return abort('Project selection cancelled.');
-        }
-        const moves = target !== store.session.runProject;
-        // A pick elsewhere moves the run. A mode that changed reads the same project again under the new one.
-        if (moves || redetect) {
-          redetect = false;
-          const detectedIn = store.session.installDir;
-          const resetSettings = (): void => {
-            // The settings were checked for the directory the run started in.
-            if (plainSettings?.backedUp) restoreClaudeSettings(installDir);
-            plainSettings = undefined;
-          };
-          if (moves) resetSettings();
+        const target = await park(
+          pickProject(config, store, {
+            requestedProjectPath: input.project,
+            workflow: options.workflow,
+            emit,
+            signal,
+          }),
+        );
+        if (target === null) return abort('Project selection cancelled.');
+        // A pick elsewhere moves the run.
+        if (target !== store.session.runProject) {
+          // The settings were checked for the directory the run started in.
+          if (plainSettings?.backedUp) restoreClaudeSettings(installDir);
+          plainSettings = undefined;
           // What stopped the run where it was first detected no longer applies.
           stopped = null;
-          // Only a pick names a project; without one the run stays in the project it started in.
-          await detectProgram(
-            config,
-            store,
-            ciRunner,
-            moves ? target : undefined,
-          );
-          // A run that started below its project moves up to it without a pick.
-          if (!moves && store.session.installDir !== detectedIn) {
-            resetSettings();
-          }
+          await detectProgram(config, store, ciRunner, target);
+          moveLedger(store.session.installDir);
           const unmet = detectionFailure(config, store.session);
           if (unmet) return settle(RunOutcome.Failed, unmet);
           run = await resolveRun(config, store, runner);
@@ -576,7 +527,7 @@ async function invokeProgram(
       ownRun: AgentRunDefinition | undefined,
       checked: { backedUp: boolean } | undefined,
     ): Promise<RunResult | ProgramRunOutcome> => {
-      // A scoped run works on its own copy of the session; its writes don't leak into later runs.
+      // A prepared run works on its own copy of the session; its writes don't leak into later runs.
       const scoped = planned.runStep
         ? await scopeSession(planned.runStep, store.session, runner)
         : null;
@@ -599,8 +550,11 @@ async function invokeProgram(
         });
       }
       const runDir = session().installDir;
+      // A run with prep resolves on the session its prep wrote to, so it reads what the prep found.
       const agentRun =
-        ownRun ?? (await resolveRun(planned.config, store, runner, scoped));
+        ownRun && !(scoped && typeof planned.config.run === 'function')
+          ? ownRun
+          : await resolveRun(planned.config, store, runner, scoped);
       if (!ownRun) {
         analytics.wizardCapture('agent started', {
           integration: agentRun.integrationLabel,
@@ -669,7 +623,6 @@ async function invokeProgram(
             seedTasks: planned.config.seedTasks
               ? () => planned.config.seedTasks!(session())
               : undefined,
-            // The session's own run project: a step scoped to a sub-folder reads that folder's traits.
             matchKeys: () => toMatchKeys(getTraits(session())),
             traitKeys: () => toTraitKeys(getTraits(session())),
             reportDiscoveryTelemetry: () => maySendDiscovery(session()),
@@ -932,31 +885,18 @@ async function resolveRun(
   return store.edit((draft) => run(draft, runner));
 }
 
-/** The session a scoped run works on: the step's directory and its own framework context, after any prep. */
+/** The session a prepared run works on: a copy with its own framework context, after the step's prep. */
 async function scopeSession(
   runStep: ProgramRunStep,
   live: WizardSession,
   runner: RunnerContext,
 ): Promise<WizardSession | null> {
-  if (!runStep.targetDir && !runStep.onRunPrep) return null;
-  const installDir = runStep.targetDir
-    ? runStep.targetDir(live)
-    : live.installDir;
-  const runProject = projectPathOf(live, installDir) ?? live.runProject;
+  if (!runStep.onRunPrep) return null;
   const session: WizardSession = {
     ...live,
-    installDir,
-    // The step's directory is its run project, so its traits are that directory's.
-    runProject,
-    frameworkContext: {
-      ...live.frameworkContext,
-      // The detection fields copied here still describe the project they were read in.
-      ...(runProject !== live.runProject && {
-        [DETECTED_PROJECT_KEY]: detectedProjectOf(live),
-      }),
-    },
+    frameworkContext: { ...live.frameworkContext },
   };
-  if (runStep.onRunPrep) await runStep.onRunPrep(session, runner.log);
+  await runStep.onRunPrep(session, runner.log);
   return session;
 }
 

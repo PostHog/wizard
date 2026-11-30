@@ -36,10 +36,6 @@ import {
 import { McpOutcome } from '@shared/run-state';
 import { OutroKind } from '@shared/outro';
 import type { AskAnswers } from '@agent/types';
-import {
-  SOURCE_MAPS_CONTEXT_KEYS,
-  VARIANT_DISPLAY_NAME,
-} from '@programs/error-tracking-upload-source-maps';
 import { CHOSEN_WAREHOUSE_DESTINATION_KEY } from '@programs/warehouse-destination';
 import {
   GITHUB_REQUIRED_BODY,
@@ -98,13 +94,8 @@ export const NO_ACTION_SCREENS: ReadonlySet<string> = new Set<string>([
   // The agent advances the audit run, the same way it advances `run`.
   AuditScreenId.Run,
   PosthogDoctorScreenId.Report,
-  // The detector + picker are interactive; no headless e2e drives this screen.
-  SelfDrivingScreenId.IntegrationDetect,
   SelfDrivingScreenId.IntegrationCheck,
-  SelfDrivingScreenId.IntegrationDetect,
   SelfDrivingScreenId.Handoff,
-  // The e2e host injects the pick, as it does for self-driving's detect screen.
-  ErrorTrackingScreenId.Detect,
   Overlay.ManagedSettings,
   Overlay.AuthError,
   Overlay.SessionTimeout,
@@ -178,37 +169,7 @@ export const ACTION_REGISTRY: Partial<Record<string, DriverAction[]>> = {
     },
   ],
 
-  // ── Source-maps project pick + outro ───────────────────────────────────
-  [SourceMapsScreenId.Detect]: [
-    {
-      id: 'pick_source_maps_project',
-      description:
-        'Commit the project to wire source-map upload for, as the detect ' +
-        "screen's picker would. The candidate list lives in the screen's " +
-        'agentic report, so the caller supplies the pick.',
-      params: {
-        variant: 'skill variant (e.g. "node", "nextjs")',
-        path: 'project path relative to the repo root ("." = root)',
-      },
-      apply: (store, params) => {
-        const variant = requireString(
-          'pick_source_maps_project',
-          params,
-          'variant',
-        );
-        const path = requireString('pick_source_maps_project', params, 'path');
-        store.setFrameworkContext(
-          SOURCE_MAPS_CONTEXT_KEYS.selectedVariant,
-          variant,
-        );
-        store.setFrameworkContext(
-          SOURCE_MAPS_CONTEXT_KEYS.selectedDisplayName,
-          (VARIANT_DISPLAY_NAME as Record<string, string>)[variant] ?? variant,
-        );
-        store.setFrameworkContext(SOURCE_MAPS_CONTEXT_KEYS.selectedPath, path);
-      },
-    },
-  ],
+  // ── Source-maps outro ──────────────────────────────────────────────────
   [SourceMapsScreenId.Outro]: [
     {
       id: 'dismiss_outro',

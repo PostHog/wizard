@@ -200,7 +200,6 @@ export function formatDiscoveryTest(report: DiscoveryTestReport): string {
   const lines = [
     `Project discovery, test mode: ${report.program}`,
     '',
-    `  ${pad('Flag')} wizard-project-discovery = ${report.mode}`,
     `  ${pad('Run directory')} ${report.runDir}`,
     `  ${pad('Workspace root')} ${
       report.rootDir === report.runDir ? '(the run directory)' : report.rootDir
@@ -230,14 +229,8 @@ export function formatDiscoveryTest(report: DiscoveryTestReport): string {
     ...decisionLines(report.decisions),
     '',
     `Project selection for ${report.program}: ${
-      report.mode === 'off'
-        ? `not used while the flag is off; the run works in ${clean(
-            projectSelection.selectedProjectPath,
-          )}`
-        : `${
-            projectSelection.asks ? 'asks after login' : 'asks nothing'
-          }, picks ${clean(projectSelection.selectedProjectPath)}`
-    }`,
+      projectSelection.asks ? 'asks after login' : 'asks nothing'
+    }, picks ${clean(projectSelection.selectedProjectPath)}`,
     ...projectSelection.projects.map((project) => {
       const mark =
         project.path === projectSelection.selectedProjectPath ? '*' : ' ';

@@ -17,33 +17,17 @@ import fs from 'fs';
 import net from 'net';
 import { spawnSync } from 'child_process';
 import { join } from 'path';
-import {
-  ErrorTrackingScreenId,
-  Overlay,
-  ScreenId,
-  SelfDrivingScreenId,
-  SourceMapsScreenId,
-  runTui,
-  type WizardStore,
-} from '@tui';
+import { Overlay, ScreenId, runTui, type WizardStore } from '@tui';
 import {
   apiKeyCredentials,
   buildSession,
-  detectFramework,
-  FRAMEWORK_REGISTRY,
   getProgramConfig,
   Program,
   type ProgramId,
 } from '@programs';
 import type { CredentialsProvider, SessionArgs } from '@programs/types';
-import { ERROR_TRACKING_PROJECT_PATH_KEY } from '@programs/error-tracking';
-import {
-  detectSourceMapsPrerequisites,
-  SOURCE_MAPS_CONTEXT_KEYS,
-} from '@programs/error-tracking-upload-source-maps';
-import { SELF_DRIVING_INTEGRATE_PATH_KEY } from '@programs/self-driving';
 import type { GatewayCredential } from '@shared/api';
-import type { Harness, Integration, Sequence } from '@shared/constants';
+import type { Harness, Sequence } from '@shared/constants';
 import { initLocalDev } from '@shared/local-dev';
 import { initContextMillVersion } from '@shared/context-mill-version';
 import { readCiGatewayCredential } from '@shared/ci-gateway';
@@ -81,83 +65,6 @@ function envFlag(name: string): boolean | undefined {
   const raw = process.env[name];
   if (raw === undefined || raw === '') return undefined;
   return raw === 'true';
-}
-
-/**
- * Pick the project to set PostHog up in, headlessly: the repo root if it's a
- * single app, else the first instrumentable sub-app of a monorepo (under
- * `apps/` or `packages/`). Mirrors what the detect screen's picker commits, so
- * the e2e host can drive a monorepo fixture (e.g. a Turborepo) without
- * keystrokes — the store driver can't actuate the interactive picker.
- */
-async function pickIntegrationTarget(
-  root: string,
-): Promise<{ integration: Integration; path: string } | null> {
-  // A monorepo: integrate a real sub-app, not the workspace root (which tends
-  // to detect as generic node). Scan apps/ then packages/ for the first one
-  // with a framework. Fall back to the root for a single-app fixture.
-  for (const group of ['apps', 'packages']) {
-    let entries: string[];
-    try {
-      entries = fs.readdirSync(join(root, group)).sort();
-    } catch {
-      continue; // group dir absent
-    }
-    for (const name of entries) {
-      const rel = `${group}/${name}`;
-      if (!fs.statSync(join(root, rel)).isDirectory()) continue;
-      const fw = await detectFramework(join(root, rel));
-      if (fw && FRAMEWORK_REGISTRY[fw]) return { integration: fw, path: rel };
-    }
-  }
-  const rootFw = await detectFramework(root);
-  return rootFw && FRAMEWORK_REGISTRY[rootFw]
-    ? { integration: rootFw, path: '.' }
-    : null;
-}
-
-/**
- * The variant to drive when the static prerequisite detector won't name one.
- *
- * `detectSourceMapsPrerequisites` deliberately does not automate native
- * platforms ("the legacy filesystem detector does not automate native
- * platforms" — detect.ts); the real screen resolves those through the agentic
- * picker, which the store driver cannot actuate. So mirror its verdict here,
- * or the run exits at the detect screen and no native fixture is ever
- * e2e-drivable.
- *
- * Two cases: the detector recognised the platform and only refused to automate
- * it (the name is in `detected`), or it returned "unknown" — Go and Rust,
- * which it never classifies — and the identifying manifest names it.
- */
-function nativeVariantFor(root: string, detectError: unknown): string | null {
-  const detected = (detectError as { detected?: string } | undefined)?.detected;
-  if (detected && detected !== 'unknown') return detected;
-
-  const manifests: ReadonlyArray<readonly [string, string]> = [
-    ['go.mod', 'go'],
-    ['Cargo.toml', 'rust'],
-    ['pubspec.yaml', 'flutter'],
-    ['Package.swift', 'ios'],
-    ['settings.gradle.kts', 'android'],
-    ['settings.gradle', 'android'],
-  ];
-  for (const [file, variant] of manifests) {
-    if (fs.existsSync(join(root, file))) return variant;
-  }
-  // CocoaPods-style iOS fixtures carry no Package.swift.
-  try {
-    if (
-      fs
-        .readdirSync(root)
-        .some((f) => f.endsWith('.xcodeproj') || f.endsWith('.xcworkspace'))
-    ) {
-      return 'ios';
-    }
-  } catch {
-    /* unreadable root — the caller reports the original detect error */
-  }
-  return null;
 }
 
 // Run the app's build, returning success — stands in for the human the source-maps skill defers `npm run build` to. Opt in with SOURCE_MAPS_RUN_BUILD=1.
@@ -465,84 +372,25 @@ async function main() {
         const state = driver.readState();
         const before = state.currentScreen;
 
-        // Headless detect: the screen runs a real detector + an interactive
-        // pick the store driver can't actuate. Inject the pick — the repo root
-        // for a single app, or a monorepo's first instrumentable sub-app — so
-        // the composed integrate-run can proceed.
-        if (
-          state.currentScreen === SelfDrivingScreenId.IntegrationDetect &&
-          state.session.integration == null
-        ) {
-          const pick = await pickIntegrationTarget(store.session.installDir);
-          if (pick) {
-            store.setFrameworkContext(
-              SELF_DRIVING_INTEGRATE_PATH_KEY,
-              pick.path,
-            );
-            store.setFrameworkConfig(
-              pick.integration,
-              FRAMEWORK_REGISTRY[pick.integration],
-            );
+        // Headless project pick: the store driver can't actuate the picker, so
+        // take its default, or its first eligible project when the default is
+        // not one, so a monorepo fixture runs without keystrokes.
+        if (state.currentScreen === ScreenId.ProjectPicker) {
+          const picker = store.projectSelection;
+          if (picker && !picker.ranking && !picker.confirmedProjectPath) {
+            const { projects, selectedProjectPath } = picker.selection;
+            const pick =
+              projects.find(
+                (project) =>
+                  project.eligible && project.path === selectedProjectPath,
+              ) ?? projects.find((project) => project.eligible);
+            if (!pick) {
+              mark('project picker offered no eligible project');
+              process.exit(1);
+            }
+            driver.performAction('pick_project', { project: pick.path });
+            continue;
           }
-          continue;
-        }
-
-        // Headless error-tracking detect: the same pick injection as above, into
-        // the error-tracking path key, so the run is scoped to the picked app.
-        if (
-          state.currentScreen === ErrorTrackingScreenId.Detect &&
-          state.session.integration == null
-        ) {
-          const pick = await pickIntegrationTarget(store.session.installDir);
-          if (!pick) {
-            mark('error-tracking detect found no framework to set up');
-            process.exit(1);
-          }
-          store.setFrameworkContext(ERROR_TRACKING_PROJECT_PATH_KEY, pick.path);
-          store.setFrameworkConfig(
-            pick.integration,
-            FRAMEWORK_REGISTRY[pick.integration],
-          );
-          continue;
-        }
-
-        // Headless source-maps detect: the screen's candidate list lives in
-        // its own agentic report (React state), so compute the pick here with
-        // the static prerequisite detector — right for a single-app fixture —
-        // and commit it through the driver the way the picker would.
-        if (
-          state.currentScreen === SourceMapsScreenId.Detect &&
-          store.session.frameworkContext[
-            SOURCE_MAPS_CONTEXT_KEYS.selectedVariant
-          ] == null
-        ) {
-          const ctx: Record<string, unknown> = {};
-          detectSourceMapsPrerequisites(state.session, (k, v) => {
-            ctx[k] = v;
-          });
-          const detected = ctx[SOURCE_MAPS_CONTEXT_KEYS.skillVariant];
-          const variant =
-            typeof detected === 'string'
-              ? detected
-              : nativeVariantFor(
-                  state.session.installDir,
-                  ctx[SOURCE_MAPS_CONTEXT_KEYS.detectError],
-                );
-          if (typeof variant !== 'string') {
-            mark(
-              'source-maps detect found nothing to instrument: ' +
-                JSON.stringify(ctx[SOURCE_MAPS_CONTEXT_KEYS.detectError]),
-            );
-            process.exit(1);
-          }
-          if (typeof detected !== 'string') {
-            mark(`source-maps detect: native fallback picked ${variant}`);
-          }
-          driver.performAction('pick_source_maps_project', {
-            variant,
-            path: '.',
-          });
-          continue;
         }
 
         // Program-specific ask answers take precedence over the generic

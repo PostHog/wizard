@@ -62,9 +62,10 @@ export interface ProgramReadyContext {
 }
 
 /**
- * A run in a program's flow that is not the program's own agent run: a
- * composed sub-run of another program, or the program's run scoped to a
- * picked project. Keyed in `ProgramConfig.runSteps` by the flow step id.
+ * A run in a program's flow that needs more than the program's own agent run:
+ * a composed sub-run of another program, or prep before the run. Keyed in
+ * `ProgramConfig.runSteps` by the flow step id. Every run works in the
+ * project the project selection picked.
  */
 export interface ProgramRunStep {
   /**
@@ -74,16 +75,29 @@ export interface ProgramRunStep {
   runProgramId?: ProgramId;
   /**
    * Prepare the run's own derived session once the host confirms its step, e.g.
-   * gather framework context for the chosen project. Writes don't leak into
+   * gather framework context for the picked project. Writes don't leak into
    * later runs; log lines arrive as the program's progress.
    */
   onRunPrep?: (
     session: ProgramSession,
     log: RunnerContext['log'],
   ) => Promise<void>;
-  /** The directory the run's agent works in. Defaults to `session.installDir`. */
-  targetDir?: (session: ProgramSession) => string;
 }
+
+/** Why a program leaves a project out of its project selection. */
+export type ProjectExclusion = {
+  /** Kebab-case, for events, the run's row and the report: `has-posthog`, `needs-stripe`. */
+  reason: string;
+  /** The words a person reads beside the project. */
+  label: string;
+};
+
+/** An eligible project as a program's default rule sees it. */
+export type ProjectCandidate = {
+  /** The project's path from the workspace root; `.` is that root. */
+  path: string;
+  traits: Traits;
+};
 
 /**
  * Declares a program's place in the wizard CLI surface.
@@ -207,9 +221,23 @@ export interface ProgramConfig {
   decisions?: readonly DecisionQuestionKey[];
   /**
    * The projects this program applies to, as a predicate over one project's
-   * settled traits. A program without one applies to every project.
+   * settled traits. A program with one works in one picked project. A program
+   * without one works in the project the run started in.
    */
   appliesTo?: (traits: Traits) => boolean;
+  /**
+   * Why a project `appliesTo` leaves out is excluded. With no answer the
+   * shared reasons apply: library, tooling, or not set up by this command.
+   */
+  exclusion?: (traits: Traits) => ProjectExclusion | undefined;
+  /**
+   * The project that starts selected, among the eligible ones, when the run
+   * did not start in one of them. With no answer the shared default applies:
+   * the main app a source named, else the only eligible project.
+   */
+  defaultProject?: (
+    eligible: readonly ProjectCandidate[],
+  ) => string | undefined;
   /**
    * The model sources that rank this program's projects, beside static
    * detection: Decisions, agentic detection, both, or neither. Each marks the

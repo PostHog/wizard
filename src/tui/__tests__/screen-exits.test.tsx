@@ -58,22 +58,6 @@ vi.mock(import('@host/wizard-abort'), async (actual) => ({
   ...(await actual()),
   wizardAbort: vi.fn(pending),
 }));
-vi.mock(import('@programs/self-driving'), async (actual) => ({
-  ...(await actual()),
-  detectSelfDrivingIntegrationProjects: vi.fn(pending),
-}));
-vi.mock(import('@programs/error-tracking'), async (actual) => ({
-  ...(await actual()),
-  detectErrorTrackingProjects: vi.fn(pending),
-}));
-vi.mock(
-  import('@programs/error-tracking-upload-source-maps'),
-  async (actual) => ({
-    ...(await actual()),
-    detectSourceMapsProjects: vi.fn(pending),
-  }),
-);
-
 import { WizardStore } from '@tui/store';
 import type { WizardSession } from '@programs/types';
 import { ScreenId, Overlay } from '@tui/router';
@@ -94,9 +78,6 @@ import {
   type WizardReadinessResult,
 } from '@shared/health-checks/readiness';
 import { ServiceHealthStatus } from '@shared/health-checks/types';
-import { detectErrorTrackingProjects } from '@programs/error-tracking';
-import { detectSourceMapsProjects } from '@programs/error-tracking-upload-source-maps';
-import { detectSelfDrivingIntegrationProjects } from '@programs/self-driving';
 import { AiObservabilityScreenId } from '@tui/programs/ai-observability';
 import { AuditScreenId } from '@tui/programs/audit';
 import { ErrorTrackingScreenId } from '@tui/programs/error-tracking';
@@ -160,30 +141,6 @@ const unapprovedUser = {
     is_ai_data_processing_approved: false,
   },
 } as unknown as WizardSession['apiUser'];
-
-const project = (instrumentable: boolean) => ({
-  path: '.',
-  framework: 'Next.js',
-  integration: instrumentable ? Integration.nextjs : null,
-  variant: instrumentable ? 'nextjs' : null,
-  hasPostHog: instrumentable,
-  instrumentable,
-  continuable: false,
-});
-
-/** Detection fails, finds nothing to set up, or finds one project. */
-const detected = (
-  detect: (...args: never[]) => unknown,
-  result: 'fails' | 'nothing' | 'one',
-): void => {
-  const mock = vi.mocked(detect);
-  if (result === 'fails') mock.mockRejectedValue(new Error('scan failed'));
-  else
-    mock.mockResolvedValue({
-      repoType: 'single',
-      projects: [project(result === 'one')],
-    } as never);
-};
 
 /** Move the picker's focus to `label`, then select it. */
 type Key = string | { pick: string };
@@ -386,55 +343,6 @@ const ROWS: Row[] = [
     keys: [{ pick: 'Exit' }],
     code: 1,
   },
-
-  // ── Detection pickers ───────────────────────────────────────────
-  ...(
-    [
-      ['fails', 'Exit', 1],
-      ['nothing', 'Exit', 0],
-      ['one', 'Cancel', 0],
-    ] as const
-  ).flatMap(([result, label, code]) => [
-    {
-      name: `error-tracking detect ${result}: ${label}`,
-      program: Program.ErrorTracking,
-      arrange: (s: WizardStore) => {
-        detected(detectErrorTrackingProjects, result);
-        authed(s);
-      },
-      screen: ErrorTrackingScreenId.Detect,
-      keys: [{ pick: label }],
-      code,
-    },
-    {
-      name: `source-maps detect ${result}: ${label}`,
-      program: Program.ErrorTrackingUploadSourceMaps,
-      arrange: (s: WizardStore) => {
-        detected(detectSourceMapsProjects, result);
-        authed(s);
-      },
-      screen: SourceMapsScreenId.Detect,
-      keys: [{ pick: label }],
-      code,
-    },
-  ]),
-  ...(
-    [
-      ['nothing', 'Exit'],
-      ['one', 'Cancel'],
-    ] as const
-  ).map(([result, label]) => ({
-    name: `self-driving integration detect ${result}: ${label}`,
-    program: Program.SelfDriving,
-    arrange: (s: WizardStore) => {
-      detected(detectSelfDrivingIntegrationProjects, result);
-      s.setIntegrate(true);
-      authed(s);
-    },
-    screen: SelfDrivingScreenId.IntegrationDetect,
-    keys: [{ pick: label }],
-    code: 0,
-  })),
 ];
 
 function makeStore(row: Row): WizardStore {

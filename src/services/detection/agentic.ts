@@ -20,7 +20,7 @@ import type {
   RunConfig,
   RunInput,
 } from '@agent/types';
-import { isAbsolute, resolve, sep } from 'path';
+import { isAbsolute } from 'path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 import { zodToJsonSchema } from 'zod-to-json-schema';
@@ -254,21 +254,13 @@ export function deriveReportJson(text: string): unknown | null {
 
 /**
  * Clamp an agent-reported project path to a safe repo-relative dir. The path
- * is LLM output: absolute paths or `..` segments could steer later phases
- * (e.g. integrate-run's targetDir) outside the repo, so they clamp to '.'.
+ * is LLM output: an absolute path or a `..` segment could name a directory
+ * outside the repo, so both clamp to '.'.
  */
 function coercePath(raw: unknown): string {
   if (typeof raw !== 'string' || raw.length === 0) return '.';
   if (isAbsolute(raw) || raw.split(/[\\/]/).includes('..')) return '.';
   return raw;
-}
-
-/** Resolve an agent-reported path to an absolute dir clamped to the root — the caller-side counterpart of coercePath. */
-export function resolveProjectDir(installDir: string, rel: unknown): string {
-  if (typeof rel !== 'string' || rel === '.') return installDir;
-  const root = resolve(installDir);
-  const dir = resolve(root, rel);
-  return dir === root || dir.startsWith(root + sep) ? dir : root;
 }
 
 /**

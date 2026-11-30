@@ -13,6 +13,7 @@ import { usesLlmSdk } from '../../detection/features';
 import { FRAMEWORK_REGISTRY } from '../../frameworks/registry';
 import { getDetectedWarehouseSources } from '../../warehouse-sources/detect';
 import { detectedProjectOf, getDiscovery } from '../discover';
+import { detectedEmailProviders } from '../email-providers';
 import type { RepoFiles } from '../walk';
 import {
   POSTHOG_SDK,
@@ -194,6 +195,18 @@ export const TRAITS: { readonly [K in TraitName]: TraitDefinition<K> } = {
   installedSdks: {
     detect: (session, projectPath) =>
       nonEmpty(sdksIn(packagesOf(session, projectPath))),
+    fallback: STATIC,
+  },
+  emailProviders: {
+    detect: (session, projectPath) => {
+      const discovery = getDiscovery(session);
+      if (!discovery) return undefined;
+      return nonEmpty(
+        detectedEmailProviders(discovery, projectPath).map(
+          (provider) => provider.kind,
+        ),
+      );
+    },
     fallback: STATIC,
   },
   posthogSdks: {

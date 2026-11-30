@@ -32,7 +32,6 @@ import type {
   DetectedSource,
   SourceDetector,
 } from '../warehouse-sources/types';
-import { loadProjectDiscoveryMode, type ProjectDiscoveryMode } from './flag';
 import { discoverProjects, type DiscoveredProjects } from './projects';
 import {
   catalogScriptHosts,
@@ -59,10 +58,7 @@ export type Discovery = {
   /** The program whose detection ran discovery. */
   program: string;
   discoveredAt: string;
-  /**
-   * The directory discovery walked: the workspace root, or the run directory
-   * with no workspace or the flag off.
-   */
+  /** The directory discovery walked: the workspace root, or the run directory with no workspace. */
   rootDir: string;
   /** The directory the run started in. */
   runDir: string;
@@ -71,8 +67,6 @@ export type Discovery = {
    * narrow `installDir` later, so the report fingerprints this project.
    */
   runProject: string;
-  /** The flag mode discovery ran in. Every later step follows this value and never reads the flag itself. */
-  mode: ProjectDiscoveryMode;
   /** The walk: tree, manifests, lockfiles, `.env` key names. Local only: never reported. */
   files: RepoFiles;
   tools: DiscoveredTools;
@@ -84,6 +78,8 @@ export type Discovery = {
    * project still knows it.
    */
   detected: Record<string, DetectedProject>;
+  /** False when framework detection did not reach every project: more than its cap, or past its budget. */
+  detectComplete: boolean;
 };
 
 /** Static detection in one project, kept apart from the session, which holds the run project's only. */
@@ -196,17 +192,17 @@ async function detectWithin(
   await Promise.all(Array.from({ length: DETECT_CONCURRENCY }, worker));
 }
 
-/** Static detection in every project but the run project: its framework, and the sources among its tools. */
+/** Static detection in every project but the run project: its framework, and the sources among its tools. `complete` is false when a project was not reached. */
 async function detectProjects(
   rootDir: string,
   runProject: string,
   projects: readonly Project[],
   match: ToolMatch,
-): Promise<Record<string, DetectedProject>> {
+): Promise<{ detected: Record<string, DetectedProject>; complete: boolean }> {
   const detected: Record<string, DetectedProject> = {};
-  const others = projects
-    .filter((project) => project.path !== runProject)
-    .slice(0, MAX_DETECTED_PROJECTS);
+  const candidates = projects.filter((project) => project.path !== runProject);
+  const others = candidates.slice(0, MAX_DETECTED_PROJECTS);
+  const reached = new Set<string>();
   const frameworks = detectWithin(
     others.map((project) => project.path),
     Date.now() + DETECT_BUDGET_MS,
@@ -214,6 +210,7 @@ async function detectProjects(
       detected[projectPath] = await detectFrameworkIn(
         path.resolve(rootDir, projectPath),
       );
+      reached.add(projectPath);
     },
   ).catch((error) => {
     logToFile(`[discovery] framework detection failed: ${String(error)}`);
@@ -223,6 +220,10 @@ async function detectProjects(
     frameworks,
     new Promise((resolve) => setTimeout(resolve, DETECT_BUDGET_MS).unref()),
   ]);
+  // Read before the tools add entries: a project with tools was not thereby detected.
+  const complete =
+    candidates.length === others.length &&
+    others.every((project) => reached.has(project.path));
   for (const [projectPath, tools] of toolsByProject(
     match.tools.tools,
     others,
@@ -234,7 +235,8 @@ async function detectProjects(
       warehouseSources: sources.map((source) => source.kind),
     };
   }
-  return detected;
+  // A snapshot: detection past its budget writes to a copy nobody reads.
+  return { detected: { ...detected }, complete };
 }
 
 /** `read()`, or `fallback()` when it throws, so discovery stays best-effort. */
@@ -268,29 +270,9 @@ export async function runDiscovery(
   ctx: DiscoveryContext,
 ): Promise<void> {
   if (getDiscovery(ctx.session)) return;
-  // Started first, so the download overlaps the flag read and the walk.
+  // Started first, so the download overlaps the walk.
   const catalog = loadCatalog(ctx.session);
-  const mode = await loadProjectDiscoveryMode();
-  await discover(config, ctx, ctx.session.installDir, mode, catalog);
-}
-
-/**
- * Discover again when login changed the flag's answer. The first discovery
- * runs before login, where a flag rolled out to people or organizations still
- * answers `off`. Call it once, right after login.
- */
-export async function rediscoverAfterLogin(
-  config: Pick<ProgramConfig, 'id'>,
-  ctx: DiscoveryContext,
-  /** The mode of a flag snapshot the caller gave the run. Without one the flag is read. */
-  known?: ProjectDiscoveryMode,
-): Promise<void> {
-  const discovery = getDiscovery(ctx.session);
-  if (!discovery) return;
-  const mode = known ?? (await loadProjectDiscoveryMode());
-  if (mode === discovery.mode) return;
-  const catalog = loadCatalog(ctx.session);
-  await discover(config, ctx, discovery.runDir, mode, catalog);
+  await discover(config, ctx, ctx.session.installDir, catalog);
 }
 
 /** The catalog download. Never rejects: no catalog is an empty one. */
@@ -306,15 +288,15 @@ async function discover(
   config: Pick<ProgramConfig, 'id'>,
   ctx: DiscoveryContext,
   runDir: string,
-  mode: ProjectDiscoveryMode,
   catalog: Promise<readonly SourceDetector[]>,
 ): Promise<void> {
-  // The walk up to the workspace root stays off with the flag.
+  // A workspace root that cannot be read leaves the run directory as the root.
   const atRunDir = () => ({ rootDir: runDir, runProject: '.' });
-  const { rootDir, runProject } =
-    mode === 'off'
-      ? atRunDir()
-      : guarded('findWorkspaceRoot', () => findWorkspaceRoot(runDir), atRunDir);
+  const { rootDir, runProject } = guarded(
+    'findWorkspaceRoot',
+    () => findWorkspaceRoot(runDir),
+    atRunDir,
+  );
   const walk = guarded(
     'walkRepo',
     () => walkRepoFiles(rootDir, { runProject }),
@@ -328,27 +310,30 @@ async function discover(
   ctx.setProjects(projects.projects, runProject);
 
   const match = await matchTools(catalog, walk);
+  const detection = await detectProjects(
+    rootDir,
+    runProject,
+    projects.projects,
+    match,
+  );
   ctx.setFrameworkContext(DISCOVERY_KEY, {
     program: config.id,
     discoveredAt: new Date().toISOString(),
     rootDir,
     runDir,
     runProject,
-    mode,
     files: walk.files,
     tools: match.tools,
     projects,
-    // A snapshot: detection past its budget writes to a copy nobody reads.
-    detected: {
-      ...(await detectProjects(rootDir, runProject, projects.projects, match)),
-    },
+    detected: detection.detected,
+    detectComplete: detection.complete,
   } satisfies Discovery);
 
   logToFile(
-    `[discovery] mode=${mode} walked ${walk.files.files.length} file(s) in ${walk.durationMs}ms` +
+    `[discovery] walked ${walk.files.files.length} file(s) in ${walk.durationMs}ms` +
       ` complete=${String(walk.files.complete)} truncated=${String(
         walk.files.truncated,
-      )}` +
+      )} detected=${String(detection.complete)}` +
       ` repoType=${projects.repoType} tool=${
         projects.workspaceTool ?? 'none'
       }` +
@@ -390,28 +375,6 @@ export function projectPathOf(
   const relative = path.relative(realDir(rootDir), realDir(dir));
   if (relative.startsWith('..') || path.isAbsolute(relative)) return undefined;
   return relative === '' ? '.' : relative.split(path.sep).join('/');
-}
-
-/**
- * A caller's `--project`, which is a path from the workspace root, as the
- * session names that project. Discovery roots at the run directory while its
- * flag is off, so there the path is taken from the workspace root above it.
- */
-export function projectFromWorkspaceRoot(
-  session: Pick<ProgramSession, 'frameworkContext'>,
-  project: string,
-): string {
-  const discovery = getDiscovery(session);
-  if (!discovery || discovery.mode !== 'off') return project;
-  const workspaceRoot = guarded(
-    'findWorkspaceRoot',
-    () => findWorkspaceRoot(discovery.runDir).rootDir,
-    () => discovery.rootDir,
-  );
-  // A project outside the run directory keeps its name, which no project matches.
-  return (
-    projectPathOf(session, path.resolve(workspaceRoot, project)) ?? project
-  );
 }
 
 /** frameworkContext key of a step scoped to another folder: the project its copied detection fields still describe. */

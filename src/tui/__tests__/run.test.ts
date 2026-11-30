@@ -1,11 +1,5 @@
 import { vi, it, expect, afterEach } from 'vitest';
-import {
-  getDiscovery,
-  pickLeavesRunProject,
-  ProgramAbort,
-  RunOutcome,
-  runProgram,
-} from '@programs';
+import { ProgramAbort, RunOutcome, runProgram } from '@programs';
 import type { TuiLaunch } from '@tui/launch';
 import { runTui } from '@tui/run';
 import { runTuiTool } from '@tui/run-tool';
@@ -29,8 +23,6 @@ vi.mock(import('@programs'), async (original) => {
   const real = await original();
   return {
     ...real,
-    getDiscovery: vi.fn(real.getDiscovery),
-    pickLeavesRunProject: vi.fn(real.pickLeavesRunProject),
     runProgram: vi.fn(),
     TaskStreamPush: class {
       attach = vi.fn();
@@ -444,25 +436,6 @@ it("hands the intro's switch to a tool over to its screens, with no program run"
   expect(streamShutdown).not.toHaveBeenCalled();
   expect(unmount).toHaveBeenCalledOnce();
   expect(analytics.flush).toHaveBeenCalled();
-});
-
-it('hands the run the discovery mode the intro showed, only when the pick leaves the launch project', async () => {
-  vi.mocked(runProgram).mockReturnValue(new Promise(() => undefined));
-  const modeGiven = async (leaves: boolean) => {
-    vi.mocked(runProgram).mockClear();
-    mountedStore();
-    vi.mocked(pickLeavesRunProject).mockReturnValueOnce(leaves);
-    vi.mocked(getDiscovery).mockReturnValueOnce({
-      mode: 'one-project',
-    } as never);
-    void runTui(posthogIntegration, launch('/tmp/discovery-mode-test'));
-    await vi.waitFor(() => expect(runProgram).toHaveBeenCalled());
-    return vi.mocked(runProgram).mock.calls[0][1].discoveryMode;
-  };
-
-  expect(await modeGiven(true)).toBe('one-project');
-  // Otherwise login may still turn discovery on for the person.
-  expect(await modeGiven(false)).toBeUndefined();
 });
 
 it('logs in with launch.credentials, not OAuth, for the run', async () => {

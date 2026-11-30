@@ -725,13 +725,13 @@ describe('ranking projects as a trait source', () => {
   it('ranks the whole workspace when the run started in one member of it', async () => {
     const root = monorepo();
     const { session, sink, claims } = ranking(path.join(root, 'apps/web'), {
-      // What discovery leaves with the flag on: the walk of the workspace root.
+      // What discovery leaves: the walk of the workspace root.
       discovery: {
         rootDir: root,
         files: walkRepo(root),
-        mode: 'one-project',
         runProject: 'apps/web',
         detected: {},
+        tools: { tools: [], complete: true },
         projects: { workspaces: [] },
       },
     });

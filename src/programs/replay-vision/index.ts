@@ -17,6 +17,7 @@ import { REPLAY_VISION_SCOPE_ADDITIONS } from './scopes.js';
 import {
   platformGatedCiPreRun,
   platformGatedOnReady,
+  platformGatedSelection,
   type PlatformGate,
 } from '../shared/platform-gated-detection';
 
@@ -135,6 +136,8 @@ const base = createSkillProgram({
  *   shared platform-gated detection, which support uses too.
  */
 export const config: ProgramConfig = {
+  // An app on a platform session replay records.
+  ...platformGatedSelection(REPLAY_VISION_GATE),
   rankWith: ['agentic', 'decisions'],
   decisions: ['framework', 'web_frontend', 'primary_user_flow'],
   ...base,

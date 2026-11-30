@@ -11,10 +11,6 @@ import { ErrorCodes } from '@shared/errors';
 import { OutroKind } from '@shared/outro';
 import { Integration } from '@shared/constants';
 
-vi.mock('@services/detection/project-scope', () => ({
-  scopeInstallDirToProject: vi.fn().mockResolvedValue(undefined),
-}));
-
 vi.mock('@utils/analytics', () => ({
   analytics: {
     getAllFlagsForWizard: vi.fn().mockResolvedValue({}),

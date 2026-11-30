@@ -20,12 +20,7 @@ import { detectFramework } from '@services/detection';
 import { judgeMissingIntegration } from './decisions';
 import { gatherFrameworkContext } from '@services/detection';
 import { noteDetectedFramework } from '@services/detection';
-import { scopeInstallDirToProject } from '@services/detection';
-import {
-  getProject,
-  picksProject,
-  sdkFeatureGaps,
-} from '@services/project-discovery';
+import { getProject, sdkFeatureGaps } from '@services/project-discovery';
 import { sdkUpgradeNextSteps } from '../shared/sdk-upgrade-steps';
 import type {
   CiRunnerContext,
@@ -34,6 +29,12 @@ import type {
 } from '@programs/program-contract';
 import { FRAMEWORK_REGISTRY } from '@services/frameworks';
 import { abortNoFrameworkDetected } from '../shared/abort-no-framework';
+import {
+  frameworkExclusion,
+  HAS_POSTHOG,
+  hasPostHog,
+  isFrameworkApp,
+} from '../shared/project-exclusions';
 import {
   GPT5_6_SOL_MODEL,
   Harness,
@@ -313,10 +314,9 @@ export {
 
 export const config: ProgramConfig = {
   // An app with a supported framework that PostHog is not in yet.
-  appliesTo: (traits) =>
-    traits.projectRole === 'app' &&
-    traits.framework !== undefined &&
-    traits.posthogInstalled !== 'yes',
+  appliesTo: (traits) => isFrameworkApp(traits) && !hasPostHog(traits),
+  exclusion: (traits) =>
+    hasPostHog(traits) ? HAS_POSTHOG : frameworkExclusion(traits),
   rankWith: ['agentic', 'decisions'],
   description: 'Set up PostHog SDK integration',
   id: 'posthog-integration',
@@ -378,12 +378,6 @@ export const config: ProgramConfig = {
     session: ProgramSession,
     runner: CiRunnerContext,
   ): Promise<void> => {
-    // With project discovery on, this program's plan picks the project.
-    await scopeInstallDirToProject(
-      session,
-      runner,
-      picksProject(session, config),
-    );
     // The scan reads source files, so it runs beside framework detection.
     const mcpServer = detectMcpServer(
       {

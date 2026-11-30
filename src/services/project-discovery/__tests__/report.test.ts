@@ -104,11 +104,11 @@ describe('reportDiscovery', () => {
       rootDir: tmpDir,
       runDir: tmpDir,
       runProject: '.',
-      mode: 'off',
       files: walkRepo(tmpDir),
       tools: { tools: [], complete: false, failed: true },
       projects: discoverProjects(walkRepo(tmpDir)),
       detected: {},
+      detectComplete: true,
     } satisfies Discovery);
     store.setCredentials(CREDENTIALS);
 

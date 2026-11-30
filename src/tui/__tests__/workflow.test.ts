@@ -3,7 +3,6 @@ import type { ApiUser } from '@shared/api';
 import { HostResolution } from '@shared/host-resolution';
 import { WizardReadiness } from '@shared/health-checks/readiness';
 import { RunOutcome } from '@programs';
-import { SOURCE_MAPS_CONTEXT_KEYS } from '@programs/error-tracking-upload-source-maps';
 import { WizardStore } from '../store';
 import type { ProjectSelection } from '@programs/types';
 import { pickerOptions } from '../screens/ProjectPickerScreen';
@@ -43,9 +42,18 @@ const settles = async (work: Promise<unknown>): Promise<boolean> => {
 };
 
 describe('tuiWorkflow', () => {
-  it('holds the source-maps run until the project picker after login settles', async () => {
+  it('holds the source-maps run until the shared project picker settles', async () => {
     const store = new WizardStore('error-tracking-upload-source-maps');
     loggedIn(store);
+    store.showProjectPicker(
+      {
+        repoType: 'monorepo',
+        projects: [],
+        selectedProjectPath: '.',
+        isDiscoveryComplete: true,
+      },
+      false,
+    );
     const run = tuiWorkflow(
       store,
       'error-tracking-upload-source-maps',
@@ -58,10 +66,7 @@ describe('tuiWorkflow', () => {
       { signal: new AbortController().signal },
     );
     expect(await settles(run)).toBe(false);
-    store.setFrameworkContext(
-      SOURCE_MAPS_CONTEXT_KEYS.selectedVariant,
-      'nextjs',
-    );
+    store.confirmProjectPick('apps/web');
     await expect(run).resolves.toBe(true);
   });
 

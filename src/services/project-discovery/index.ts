@@ -7,19 +7,12 @@ export {
   getDiscovery,
   getRepoFiles,
   getTools,
-  projectFromWorkspaceRoot,
   projectPathOf,
-  rediscoverAfterLogin,
   runDiscovery,
   toolsByProject,
   type DetectedProject,
   type Discovery,
 } from './discover';
-export {
-  loadProjectDiscoveryMode,
-  projectDiscoveryMode,
-  type ProjectDiscoveryMode,
-} from './flag';
 export {
   buildProjectSelection,
   pickLeavesRunProject,

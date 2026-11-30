@@ -23,6 +23,8 @@ export type {
   ProgramId,
   ProgramReadyContext,
   ProgramRunStep,
+  ProjectCandidate,
+  ProjectExclusion,
   RankSource,
   SdkFeature,
 } from './program-step';

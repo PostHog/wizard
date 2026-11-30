@@ -6,6 +6,7 @@ import type {
   ProgramConfig,
   ProgramSession,
   Project,
+  ProjectExclusion,
   Traits,
 } from '@programs/program-contract';
 import { FRAMEWORK_REGISTRY } from '../frameworks/registry';
@@ -15,14 +16,19 @@ import { getModelRepoTypes, type ModelSource } from './traits/adapter';
 import { isLanguageFallback } from './traits/registry';
 import { getProjects, getTraitClaims } from './traits/store';
 
-/** Why a project is listed but not eligible. */
-export type ProjectExclusionReason =
-  | 'has-posthog'
-  | 'unsupported-framework'
-  | 'library'
-  | 'tooling'
-  | 'workspace-root'
-  | 'not-applicable';
+/** Why a project is listed but not eligible, in kebab-case: a shared reason, or one the program supplies. */
+export type ProjectExclusionReason = string;
+
+/** The reasons every program shares, for a project its own `exclusion` says nothing about. */
+const SHARED_EXCLUSIONS = {
+  library: { reason: 'library', label: 'library' },
+  tooling: { reason: 'tooling', label: 'tooling' },
+  workspaceRoot: { reason: 'workspace-root', label: 'workspace root' },
+  notApplicable: {
+    reason: 'not-applicable',
+    label: 'not set up by this command',
+  },
+} as const satisfies Record<string, ProjectExclusion>;
 
 /** One project in the project selection. */
 export type ProjectOption = {
@@ -35,6 +41,8 @@ export type ProjectOption = {
   eligible: boolean;
   /** Why it is not eligible. */
   exclusionReason?: ProjectExclusionReason;
+  /** That reason in words, for the row a person reads. */
+  exclusionLabel?: string;
   /** A source picked it as the repo's main app. */
   isMainApp: boolean;
 };
@@ -51,18 +59,23 @@ export type ProjectSelection = {
   isMonorepoByModel?: true;
 };
 
-type Applies = Pick<ProgramConfig, 'appliesTo'>;
+/** What a program says about its projects: which it applies to, why not the others, and which starts selected. */
+type Rules = Pick<ProgramConfig, 'appliesTo' | 'exclusion' | 'defaultProject'>;
 
-function exclusionReasonFor(
+/** Why the program leaves a project out: its own reason first, then the shared ones. */
+function exclusionFor(
+  config: Rules,
   traits: Traits,
   projectPath: string,
-): ProjectExclusionReason {
-  if (traits.posthogInstalled === 'yes') return 'has-posthog';
-  if (traits.projectRole === 'library') return 'library';
-  if (traits.projectRole === 'tooling') return 'tooling';
-  if (traits.workspaceRoot === projectPath) return 'workspace-root';
-  if (traits.framework === undefined) return 'unsupported-framework';
-  return 'not-applicable';
+): ProjectExclusion {
+  const own = config.exclusion?.(traits);
+  if (own) return own;
+  if (traits.projectRole === 'library') return SHARED_EXCLUSIONS.library;
+  if (traits.projectRole === 'tooling') return SHARED_EXCLUSIONS.tooling;
+  if (traits.workspaceRoot === projectPath) {
+    return SHARED_EXCLUSIONS.workspaceRoot;
+  }
+  return SHARED_EXCLUSIONS.notApplicable;
 }
 
 /** A workspace root with members. */
@@ -80,7 +93,7 @@ function isApp(traits: Traits): boolean {
 
 function toProjectOption(
   session: ProgramSession,
-  config: Applies,
+  config: Rules,
   project: Project,
 ): ProjectOption {
   const { traits } = project;
@@ -88,8 +101,11 @@ function toProjectOption(
   // A workspace root that is no app itself is where the apps live, not one to pick.
   const root = isWorkspaceRoot(session, project) && !isApp(traits);
   const applies = !root && (config.appliesTo?.(traits) ?? true);
-  // The project the run started in is a choice, as today's default, unless it only holds the apps.
+  // The project the run started in is a choice, unless it only holds the apps.
   const eligible = applies || (isRunProject && !root);
+  const exclusion = root
+    ? SHARED_EXCLUSIONS.workspaceRoot
+    : exclusionFor(config, traits, project.path);
   return {
     path: project.path,
     ...(traits.framework && {
@@ -98,35 +114,49 @@ function toProjectOption(
     }),
     eligible,
     ...(!eligible && {
-      exclusionReason: root
-        ? 'workspace-root'
-        : exclusionReasonFor(traits, project.path),
+      exclusionReason: exclusion.reason,
+      exclusionLabel: exclusion.label,
     }),
     isMainApp: traits.mainApp === 'yes',
   };
 }
 
 /**
- * The project that starts selected. A run that started inside a workspace
- * member keeps it. A run at the root takes the main app a source named, and
- * with no workspace marker the run directory is that root. With none named, a
- * root that is an app itself keeps the run, and a workspace root that only
- * holds the apps takes the only eligible app, else stays where it started,
- * though that root is not eligible.
+ * The project that starts selected. A run that started in an eligible project
+ * keeps it, except that a run at the root takes the main app a source named.
+ * A run that started elsewhere, such as a workspace root that only holds the
+ * apps, takes the program's own default, then the main app a source named,
+ * then the only eligible project, and else stays where it started, though
+ * that project is not eligible.
  */
 function defaultPick(
   session: ProgramSession,
+  config: Rules,
   projects: readonly ProjectOption[],
-  atHub: boolean,
+  traitsOf: (projectPath: string) => Traits,
 ): string {
   const { runProject } = session;
-  const apps = projects.filter(
+  const others = projects.filter(
     (project) => project.eligible && project.path !== runProject,
   );
-  const mainApp = apps.find((project) => project.isMainApp);
-  if (!atHub) return runProject === '.' && mainApp ? mainApp.path : runProject;
+  const mainApp = others.find((project) => project.isMainApp);
+  const startsEligible = projects.some(
+    (project) => project.eligible && project.path === runProject,
+  );
+  if (startsEligible) {
+    return runProject === '.' && mainApp ? mainApp.path : runProject;
+  }
+  const own = config.defaultProject?.(
+    others.map((project) => ({
+      path: project.path,
+      traits: traitsOf(project.path),
+    })),
+  );
+  if (own !== undefined && others.some((project) => project.path === own)) {
+    return own;
+  }
   if (mainApp) return mainApp.path;
-  return apps.length === 1 ? apps[0].path : runProject;
+  return others.length === 1 ? others[0].path : runProject;
 }
 
 const MODEL_SOURCES: readonly ModelSource[] = ['agentic', 'decisions'];
@@ -155,7 +185,7 @@ const eligibleCount = (projectSelection: ProjectSelection): number =>
 /** The project selection for one program: every project, the eligible ones, and the one that starts selected. */
 export function buildProjectSelection(
   session: ProgramSession,
-  config: Applies,
+  config: Rules,
   /** A project the caller asked for, such as `--project`. It starts selected. */
   requestedProjectPath?: string,
 ): ProjectSelection {
@@ -164,12 +194,8 @@ export function buildProjectSelection(
   const projects = all.map((project) =>
     toProjectOption(session, config, project),
   );
-  const runProject = all.find((project) => project.path === session.runProject);
-  // The run started at a workspace root that is no app itself.
-  const atHub =
-    runProject !== undefined &&
-    isWorkspaceRoot(session, runProject) &&
-    !isApp(runProject.traits);
+  const traitsOf = (projectPath: string): Traits =>
+    all.find((project) => project.path === projectPath)?.traits ?? {};
   return {
     repoType: discovered?.repoType ?? 'single',
     ...(discovered?.workspaceTool && {
@@ -177,7 +203,7 @@ export function buildProjectSelection(
     }),
     projects,
     selectedProjectPath:
-      requestedProjectPath ?? defaultPick(session, projects, atHub),
+      requestedProjectPath ?? defaultPick(session, config, projects, traitsOf),
     isDiscoveryComplete: discovered?.complete ?? true,
     ...(modelSeesMonorepo(session, projects) && { isMonorepoByModel: true }),
   };
@@ -214,15 +240,11 @@ export function shouldRankProjects(
   );
 }
 
-/** Whether the program works in one picked project: it says which projects it applies to, and discovery ran with the flag on. */
+/** Whether the program works in one picked project: it says which projects it applies to. */
 export function picksProject(
-  session: ProgramSession,
-  config: Applies,
+  config: Pick<ProgramConfig, 'appliesTo'>,
 ): boolean {
-  return (
-    config.appliesTo !== undefined &&
-    (getDiscovery(session)?.mode ?? 'off') !== 'off'
-  );
+  return config.appliesTo !== undefined;
 }
 
 /**
@@ -232,12 +254,12 @@ export function picksProject(
  */
 export function askUserToSelectProject(
   session: ProgramSession,
-  config: Applies,
+  config: Rules,
   projectSelection: ProjectSelection,
   requestedProjectPath?: string,
 ): boolean {
   return (
-    picksProject(session, config) &&
+    picksProject(config) &&
     requestedProjectPath === undefined &&
     !session.ci &&
     hasMultipleEligibleProjects(projectSelection)
@@ -252,10 +274,10 @@ export function askUserToSelectProject(
  */
 export function pickLeavesRunProject(
   session: ProgramSession,
-  config: Applies,
+  config: Rules,
   projectSelection: ProjectSelection = buildProjectSelection(session, config),
 ): boolean {
-  if (!picksProject(session, config)) return false;
+  if (!picksProject(config)) return false;
   const { runProject } = session;
   const staysEligible = projectSelection.projects.some(
     (project) => project.eligible && project.path === runProject,

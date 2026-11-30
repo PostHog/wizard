@@ -342,7 +342,7 @@ export const SOURCE_MAPS_CONTEXT_KEYS = {
   displayName: 'sourceMapsDisplayName',
   packagePaths: 'sourceMapsPackagePaths',
   detectError: 'detectError',
-  // Set by the agentic picker once the user chooses a project to instrument.
+  // Set by the run's prep once it has classified the picked project.
   selectedVariant: 'sourceMapsSelectedVariant',
   selectedDisplayName: 'sourceMapsSelectedDisplayName',
   selectedPath: 'sourceMapsSelectedPath',
@@ -383,7 +383,7 @@ export function detectSourceMapsPrerequisites(
   const variant = selectVariant(signals);
 
   // The legacy filesystem detector does not automate native platforms. The
-  // live source-map picker uses detectSourceMapsProjects instead.
+  // run's prep classifies the picked project with detectSourceMapsProjects instead.
   if (
     variant &&
     ['react-native', 'flutter', 'ios', 'android'].includes(variant)

@@ -15,6 +15,7 @@ import {
 import { AUDIT_SEED_CHECKS, seedAuditLedger } from './seed.js';
 import { config as eventsAudit } from './events/config.js';
 import { AUDIT_SCOPE_ADDITIONS } from './scopes.js';
+import { hasPostHog, NEEDS_POSTHOG } from '../shared/project-exclusions';
 
 const seedBeforeAuditRun = (session: ProgramSession): void => {
   seedAuditLedger(session.installDir);
@@ -76,6 +77,9 @@ const auditRun = async (
 
 const audit: ProgramConfig = {
   ...baseConfig,
+  // A project PostHog is in: the audit reads an existing setup.
+  appliesTo: hasPostHog,
+  exclusion: () => NEEDS_POSTHOG,
   run: auditRun,
   auditLedgerFile: AUDIT_CHECKS_FILE,
   // Ledger tools are opt-in per program; pi matches on the short name.

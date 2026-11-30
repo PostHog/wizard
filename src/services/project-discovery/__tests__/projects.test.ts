@@ -22,13 +22,8 @@ vi.mock(
     ).withFixtureCatalog(await importOriginal()),
 );
 
-import { WIZARD_PROJECT_DISCOVERY_FLAG_KEY } from '@shared/constants';
 import { analytics } from '@utils/analytics';
-import {
-  getDiscovery,
-  rediscoverAfterLogin,
-  runDiscovery,
-} from '@services/project-discovery';
+import { getDiscovery, runDiscovery } from '@services/project-discovery';
 import { workspaceFingerprint } from '@services/project-discovery/fingerprint';
 import { buildDiscoveryReport } from '@services/project-discovery/report';
 import {
@@ -372,24 +367,7 @@ describe('runDiscovery', () => {
     return store.session;
   };
 
-  it('walks from the run directory while the flag is off', async () => {
-    pnpmMonorepo();
-    const runDir = path.join(repo, 'apps/web');
-    const session = await discoverFrom(runDir);
-    expect(getDiscovery(session)).toMatchObject({
-      rootDir: runDir,
-      runDir,
-      runProject: '.',
-      mode: 'off',
-    });
-    expect(session.runProject).toBe('.');
-    expect(paths(session.projects)).toEqual(['.']);
-  });
-
-  it('walks from the workspace root once the flag is on', async () => {
-    vi.mocked(analytics.getAllFlagsForWizard).mockResolvedValue({
-      [WIZARD_PROJECT_DISCOVERY_FLAG_KEY]: 'one-project',
-    });
+  it('walks from the workspace root above the run directory', async () => {
     pnpmMonorepo();
     const runDir = path.join(repo, 'apps/web');
     const session = await discoverFrom(runDir);
@@ -398,7 +376,7 @@ describe('runDiscovery', () => {
       rootDir: repo,
       runDir,
       runProject: 'apps/web',
-      mode: 'one-project',
+      detectComplete: true,
     });
     expect(discovery?.projects.repoType).toBe('monorepo');
     expect(session.runProject).toBe('apps/web');
@@ -423,18 +401,16 @@ describe('runDiscovery', () => {
         }),
     );
     try {
-      vi.mocked(analytics.getAllFlagsForWizard).mockResolvedValue({
-        [WIZARD_PROJECT_DISCOVERY_FLAG_KEY]: 'one-project',
-      });
       pnpmMonorepo();
       for (const app of ['a', 'b', 'c', 'd', 'e', 'f']) {
         write(`apps/${app}/package.json`, pkg());
       }
       const discovering = discoverFrom(path.join(repo, 'apps/web'));
       await vi.advanceTimersByTimeAsync(5_000);
-      await discovering;
+      const session = await discovering;
       // Nine other projects, and only the first four were started.
       expect(pending).toHaveLength(4);
+      expect(getDiscovery(session)?.detectComplete).toBe(false);
       pending.forEach((finish) => finish());
       await vi.advanceTimersByTimeAsync(0);
       expect(detect).toHaveBeenCalledTimes(4);
@@ -444,37 +420,7 @@ describe('runDiscovery', () => {
     }
   });
 
-  it('discovers again when login changes what the flag answers', async () => {
-    pnpmMonorepo();
-    const runDir = path.join(repo, 'apps/web');
-    const store = new SessionStore(buildSession({ installDir: runDir }));
-    const program = { id: 'posthog-integration' };
-    await runDiscovery(program, store.readyContext());
-    expect(getDiscovery(store.session)).toMatchObject({ mode: 'off' });
-
-    // Nothing changed: the first discovery stays.
-    const first = getDiscovery(store.session);
-    await rediscoverAfterLogin(program, store.readyContext());
-    expect(getDiscovery(store.session)).toBe(first);
-
-    vi.mocked(analytics.getAllFlagsForWizard).mockResolvedValue({
-      [WIZARD_PROJECT_DISCOVERY_FLAG_KEY]: 'one-project',
-    });
-    await rediscoverAfterLogin(program, store.readyContext());
-    expect(getDiscovery(store.session)).toMatchObject({
-      mode: 'one-project',
-      rootDir: repo,
-      runDir,
-      runProject: 'apps/web',
-    });
-    expect(store.session.runProject).toBe('apps/web');
-    expect(paths(store.session.projects)).toContain('apps/api');
-  });
-
   it('reports only the tools of the project the run started in', async () => {
-    vi.mocked(analytics.getAllFlagsForWizard).mockResolvedValue({
-      [WIZARD_PROJECT_DISCOVERY_FLAG_KEY]: 'one-project',
-    });
     pnpmMonorepo();
     const reportFrom = async (runDir: string) => {
       const discovery = getDiscovery(await discoverFrom(runDir));

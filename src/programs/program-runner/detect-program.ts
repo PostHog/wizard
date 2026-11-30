@@ -9,7 +9,6 @@ import { ProgramAbort } from '@programs/program-contract';
 import {
   DISCOVERY_KEY,
   getDiscovery,
-  projectFromWorkspaceRoot,
   runDiscovery,
   settleProjects,
   VERSIONED_SDK_SKILLS_ENABLED_KEY,
@@ -79,12 +78,7 @@ export function scopeToProject(store: SessionStore, project: string): void {
 
 /** Scope the store to the project a run works in: the one the caller names by its path from the workspace root, else the one it started in. */
 export function scopeToRunProject(store: SessionStore, project?: string): void {
-  scopeToProject(
-    store,
-    project === undefined
-      ? store.session.runProject
-      : projectFromWorkspaceRoot(store.session, project),
-  );
+  scopeToProject(store, project ?? store.session.runProject);
 }
 
 /**

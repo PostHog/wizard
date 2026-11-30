@@ -14,6 +14,7 @@ import type { ProgramConfig } from '@programs/program-contract';
 import {
   platformGatedCiPreRun,
   platformGatedOnReady,
+  platformGatedSelection,
   type PlatformGate,
 } from '../shared/platform-gated-detection';
 import { SUPPORT_SCOPE_ADDITIONS } from './scopes.js';
@@ -99,6 +100,8 @@ function buildSupportNextSteps(credentials: Credentials): {
  * `widgetEnabled` yet), so the outro links the setting.
  */
 export const config: ProgramConfig = {
+  // An app on a platform the chat widget runs on.
+  ...platformGatedSelection(SUPPORT_GATE),
   rankWith: ['agentic'],
   command: 'support',
   description: 'Set up PostHog Support and its in-app chat widget',

@@ -2,12 +2,12 @@
  * ProjectPickerScreen: after login, lists the repo's projects and lets the person pick
  * the one the run works in. The project that starts selected comes first, so
  * Enter keeps the run's default. A project that is not eligible stays
- * listed, greyed, with its reason.
+ * listed, greyed, with the reason its program gives.
  */
 
 import { Box, Text } from 'ink';
 import { useSyncExternalStore } from 'react';
-import type { ProjectOption, ProjectExclusionReason } from '@programs/types';
+import type { ProjectOption } from '@programs/types';
 import type { WizardStore } from '@tui/store';
 import {
   LoadingBox,
@@ -19,15 +19,6 @@ import { Colors, Icons } from '@tui/styles';
 interface ProjectPickerScreenProps {
   store: WizardStore;
 }
-
-const REASONS: Record<ProjectExclusionReason, string> = {
-  'has-posthog': 'already has PostHog',
-  'unsupported-framework': 'unsupported framework',
-  library: 'library',
-  tooling: 'tooling',
-  'workspace-root': 'workspace root',
-  'not-applicable': 'not set up by this command',
-};
 
 /** The project's path from the repo root, written as a relative path. */
 const where = (project: ProjectOption): string =>
@@ -46,7 +37,7 @@ export function pickerOption(
       : undefined,
     project.frameworkName,
     project.isMainApp ? 'main app' : undefined,
-    project.exclusionReason ? REASONS[project.exclusionReason] : undefined,
+    project.exclusionLabel,
   ].filter((hint): hint is string => hint !== undefined);
   return {
     label: where(project),

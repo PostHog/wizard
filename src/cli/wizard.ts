@@ -54,7 +54,7 @@ export const GLOBAL_OPTIONS = {
       'PostHog project ID to use (optional; when not set, uses default from API key or OAuth)\nenv: POSTHOG_WIZARD_PROJECT_ID',
     type: 'string' as const,
   },
-  // Hidden while `wizard-project-discovery` rolls out.
+  // Hidden: a caller's option, for runs with nobody to ask.
   project: {
     describe:
       'The project a non-interactive run works in, as a path from the workspace root (e.g. apps/web)\nenv: POSTHOG_WIZARD_PROJECT',
