@@ -28,6 +28,9 @@ import {
   MAX_DISCOVERY_BYTES,
   MAX_DISCOVERY_PROJECTS,
   MAX_PROJECT_PATH_LENGTH,
+  MAX_PROJECT_TRAITS,
+  MAX_SOURCE_ANSWERS,
+  MAX_TRAIT_NAME_LENGTH,
   runDiscovery,
   setTrait,
   type ProjectPick,
@@ -183,6 +186,31 @@ describe('buildDiscoveryData', () => {
     const data = buildDiscoveryData(store.session, null);
     expect(data.project_count).toBe(5);
     expect(data.projects.map((project) => project.path)).not.toContain(long);
+  });
+
+  it('caps what one project carries: its traits, their names and the answers a trait has', async () => {
+    const store = await monorepo();
+    const traits = Object.fromEntries(
+      Array.from({ length: 80 }, (_, i) => [`trait${i}`, 'yes']),
+    );
+    store.setProjects([
+      {
+        path: '.',
+        traits: { ...traits, ['n'.repeat(MAX_TRAIT_NAME_LENGTH + 1)]: 'yes' },
+      } as unknown as Project,
+    ]);
+    const [project] = buildDiscoveryData(store.session, null).projects;
+    expect(Object.keys(project.traits).length).toBeLessThanOrEqual(
+      MAX_PROJECT_TRAITS,
+    );
+    expect(
+      Object.keys(project.traits).every(
+        (name) => name.length <= MAX_TRAIT_NAME_LENGTH,
+      ),
+    ).toBe(true);
+    for (const answers of Object.values(project.sources)) {
+      expect(answers.length).toBeLessThanOrEqual(MAX_SOURCE_ANSWERS);
+    }
   });
 
   it('stays under the size limit: the sources go first, then projects from the end', async () => {

@@ -190,15 +190,63 @@ describe('a cloud run asks for its project', () => {
 
   it.each([
     ['an older PostHog that has no such route', { status: 404 }],
+    ['a run that is no longer active', { status: 409 }],
+    ['a token the row refuses', { status: 403 }],
     ['a server error', { status: 500 }],
     ['a request that never arrives', new Error('network down')],
-  ])('takes the default on %s, and never throws', async (_case, reply) => {
-    const asked = setup([reply]);
-    await expect(asked.run()).resolves.toBeNull();
-    expect(asked.onAsked).not.toHaveBeenCalled();
+  ])(
+    'takes the default when the ask fails on %s, and never throws',
+    async (_case, reply) => {
+      const { run, requests, onAsked } = setup([reply]);
+      await expect(run()).resolves.toBeNull();
+      expect(onAsked).not.toHaveBeenCalled();
+      // A failed ask is not retried and nothing is polled.
+      expect(requests()).toHaveLength(1);
+    },
+  );
 
-    const polled = setup([pending, reply]);
-    await expect(polled.run()).resolves.toBeNull();
+  it.each([
+    ['the rate limit it shares with the app', { status: 429 }],
+    ['a server error', { status: 503 }],
+    ['a request that never arrives', new Error('network down')],
+  ])(
+    'keeps polling through %s, and takes the answer that follows',
+    async (_case, reply) => {
+      const { run, requests } = setup([
+        pending,
+        reply,
+        reply,
+        {
+          status: 200,
+          body: { status: 'answered', selected_project: 'apps/api' },
+        },
+      ]);
+      await expect(run()).resolves.toBe('apps/api');
+      expect(requests().map((request) => request.method)).toEqual([
+        'PUT',
+        'GET',
+        'GET',
+        'GET',
+      ]);
+    },
+  );
+
+  it('takes the default only at its own wait when every poll fails', async () => {
+    const replies: Reply[] = [
+      pending,
+      ...Array.from({ length: 10 }, () => ({ status: 429 })),
+    ];
+    const { run, requests } = setup(replies, 9);
+    await expect(run()).resolves.toBeNull();
+    // Polled at 3, 6 and 9 seconds, where the wait ends.
+    expect(requests()).toHaveLength(4);
+  });
+
+  it('asks nothing with a personal API key, which the run row refuses', async () => {
+    const { run, requests, session } = setup([pending]);
+    if (session.credentials) session.credentials.accessToken = 'phx_personal';
+    await expect(run()).resolves.toBeNull();
+    expect(requests()).toEqual([]);
   });
 
   it('takes the default for an answer that is not an eligible project', async () => {

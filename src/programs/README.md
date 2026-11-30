@@ -201,9 +201,11 @@ A cloud run asks in PostHog. A headless run with a run row
 asks through `options.askProject`, the hook the headless host passes to
 `runProgram`. The host puts the question on the run's row
 (`PUT wizard/runs/{run_id}/project_selection/`), polls it every 3 seconds, and
-takes the project the app answers with. An expired question, the run's own
-wait, or any failed request leaves the run on its default. The wait is 300
-seconds, set by `POSTHOG_WIZARD_PROJECT_PICK_TIMEOUT_SECONDS`.
+takes the project the app answers with. A refused ask, an expired question or
+the run's own wait leaves the run on its default; a poll that fails is tried
+again until that wait ends. The row takes only the wizard's OAuth access token
+(`pha_...`) of the run's creator, so a run on a personal API key asks nothing.
+The wait is 300 seconds, set by `POSTHOG_WIZARD_PROJECT_PICK_TIMEOUT_SECONDS`.
 
 The project the run started in can be one the program cannot run in, such as a
 workspace root with no framework of its own. While the selection offers another

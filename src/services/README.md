@@ -198,7 +198,8 @@ started in.
 - [`discovery-data.ts`](project-discovery/discovery-data.ts) builds the
   discovery data: the repo type, each project with its settled traits and what
   each source said, and the selection with the pick. It caps what it sends at
-  25 projects, 25 options, 512 characters a path and 64 KB in all. The task
+  25 projects, 25 options, 512 characters a path, 64 traits a project, 64
+  characters a trait name, 8 answers a trait and 64 KB in all. The task
   stream posts it with the report and puts it on the run's row
   (`PUT wizard/runs/{run_id}/discovery/`).
   [`tags.ts`](project-discovery/tags.ts) holds the analytics tags under the same

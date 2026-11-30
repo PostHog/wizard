@@ -1,7 +1,8 @@
 /**
  * A cloud run asks PostHog which project to work in. The run's row holds the
  * question; the app answers it. The ask never fails a run: an answer names
- * the project, and anything else leaves the run on its default.
+ * the project, and a refused ask, an expired question or the run's own wait
+ * leaves the run on its default.
  */
 import { validate as isUUID } from 'uuid';
 import { currentCredentials } from '@shared/oauth-session';
@@ -69,8 +70,10 @@ function readState(body: unknown): { status: string; selected: string | null } {
 /**
  * The host's answer to a project selection, from the run's row: ask, then
  * poll until the app answers. Resolves with an eligible project the app
- * picked. Resolves null on an expired question, the run's own timeout, a
- * cancel, or any failed request, as an older PostHog answers.
+ * picked. Resolves null on a refused ask, as an older PostHog or a finished
+ * run answers, on an expired question, on the run's own timeout and on a
+ * cancel. A poll that fails is tried again until that timeout: polling shares
+ * a rate limit with the app, so one refusal says nothing about the answer.
  */
 export function createProjectSelectionAsk(
   options: ProjectSelectionAskOptions,
@@ -86,6 +89,8 @@ export function createProjectSelectionAsk(
   return async ({ programId, projectSelection }, { signal }) => {
     const creds = options.getSession().credentials;
     if (!creds || !isUUID(options.runId)) return null;
+    // The run's row takes only the wizard's OAuth access token, never a personal API key.
+    if (!creds.accessToken.startsWith('pha_')) return null;
     const url = `${creds.host.appHost.replace(/\/$/, '')}/api/projects/${
       creds.projectId
     }/wizard/runs/${options.runId}/project_selection/`;
@@ -154,7 +159,12 @@ export function createProjectSelectionAsk(
         if (state.status !== 'pending' || now() >= deadline) return null;
         await sleep(POLL_MS, signal);
         if (signal.aborted) return null;
-        state = readState(await request('GET'));
+        try {
+          state = readState(await request('GET'));
+        } catch (error) {
+          // A rate limit or a dropped request: the question is still open, so the next poll asks again.
+          logToFile(`[project-selection] poll failed: ${String(error)}`);
+        }
       }
     } catch (error) {
       logToFile(`[project-selection] ask failed: ${String(error)}`);
