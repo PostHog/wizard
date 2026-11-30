@@ -1,4 +1,5 @@
 import * as fs from 'node:fs';
+import { analytics } from '@utils/analytics';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { Integration } from '@shared/constants';
@@ -346,6 +347,26 @@ describe('runProgramDecisions', () => {
     expect(getDecisions(sess)?.answers.uses_x).toBeDefined();
     expect(actionableAnswer(sess, 'uses_x')).toBeUndefined();
   });
+
+  it.each(['compare', 'traits'] as const)(
+    'reports the run\u2019s real use of the answers, %s, on the event',
+    async (use) => {
+      const capture = vi
+        .spyOn(analytics, 'wizardCapture')
+        .mockImplementation(() => undefined);
+      try {
+        const sess = session({ frameworkContext: { decisionsUse: use } });
+        await runDecisionSpecs(specs, ctx(sess, fakeGateway()));
+        const completed = capture.mock.calls.filter(
+          ([event]) => event === 'decisions detection completed',
+        );
+        expect(completed).toHaveLength(1);
+        expect(completed[0][1]).toMatchObject({ mode: use });
+      } finally {
+        capture.mockRestore();
+      }
+    },
+  );
 
   it('asks nothing and stores nothing while the flag leaves Decisions off', async () => {
     const fetchImpl = fakeGateway();

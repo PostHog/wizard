@@ -257,8 +257,8 @@ pnpm try --test-discovery --test-discovery-out scratch/discovery.txt --test-disc
 
 The report holds:
 
-- the `wizard-project-discovery` value the run read, the run directory, the
-  workspace root, the run project, `repoType` and the workspace tool
+- the run directory, the workspace root, the run project, `repoType` and the
+  workspace tool
 - what the program's detection read in the run project, and the run project's
   match keys
 - every project with its traits in three columns: the trait, the value a run
@@ -267,31 +267,24 @@ The report holds:
 - the catalog tools found in each project
 - the project selection the program would open after login: the eligible projects, an exclusion
   reason for each of the others, the one that starts selected, and whether the run would
-  ask. A program that picks no project, a CI run and a run with the flag off all
-  ask nothing and work in the run project
+  ask. A program that picks no project and a CI run ask nothing
 
 The text report replaces control characters in names from the repo with `?`.
 The JSON report escapes them.
 
 Its `Sources` line says which sources ran. Without a gateway token that is
 static detection only, since Decisions and agentic detection answer after
-login. To see discovery with the flag on, set the flag for this run:
-
-```bash
-WIZARD_CI_FLAG_OVERRIDES='{"wizard-project-discovery":"one-project"}' \
-  pnpm try --test-discovery --install-dir=/absolute/path/to/app
-```
+login.
 
 With a pre-issued gateway token, test mode also asks Decisions. It asks through
 the gateway with that token, still logs in to nothing, and prints each answer.
-Turn `wizard-decisions-detection` on for the run. At `traits`, with project
-discovery on, an answer that is a trait shows `decisions` and its probability
-in the Source column. The call sends the Decisions input to the gateway: a
+Turn `wizard-decisions-detection` on for the run. At `traits`, an answer that
+is a trait shows `decisions` and its probability in the Source column. The call sends the Decisions input to the gateway: a
 summary of the repo with secret lines removed.
 
 ```bash
 WIZARD_CI_GATEWAY_TOKEN_FILE="$HOME/.config/posthog/wizard-gateway-token" \
-WIZARD_CI_FLAG_OVERRIDES='{"wizard-project-discovery":"one-project","wizard-decisions-detection":"traits"}' \
+WIZARD_CI_FLAG_OVERRIDES='{"wizard-decisions-detection":"traits"}' \
   pnpm try --test-discovery --install-dir=/absolute/path/to/app
 ```
 

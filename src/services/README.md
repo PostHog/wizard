@@ -85,8 +85,7 @@ and only as far as its flag allows.
 - **Questions.** A program lists its questions in `ProgramConfig.decisions`.
   `runDecisionsSource` asks them once per run and keeps the result in the
   session.
-- **Traits.** With the flag at `traits` and `wizard-project-discovery` on, the
-  run waits for the answers and writes them as traits of source `decisions`:
+- **Traits.** With the flag at `traits`, the run waits for the answers and writes them as traits of source `decisions`:
   `calls_llm_api` as `callsLlmApi`, `web_frontend` as `webFrontend` and
   `is_mcp_server` as `mcpServers`, each with its probability as confidence. A
   predicate reads as `yes` at 0.6 or above and as `no` at 0.1 or below; between
@@ -121,15 +120,16 @@ there.
 | `rootDir`      | The directory discovery walked: the workspace root, or the run directory                     |
 | `runDir`       | The directory the run started in                                                             |
 | `runProject`   | The project the run started in, as a path from `rootDir`                                     |
-| `mode`         | The `wizard-project-discovery` flag mode discovery ran in                                    |
 | `discoveredAt` | When it ran                                                                                  |
 | `files`        | The walk (`RepoFiles`): file tree, manifests, lockfiles, workspace markers, `.env` key names |
 | `tools`        | The tool match (`DiscoveredTools`): catalog tools, whether the walk was complete, `failed`   |
 | `projects`     | The project list (`DiscoveredProjects`): `repoType`, `workspaceTool`, workspaces, projects   |
+| `detected`     | What static detection read in each project but the run project                               |
+| `detectComplete` | Whether framework detection reached every project, within its cap and its time budget      |
 
-Discovery first runs before login, where the flag answers for an anonymous user.
-`rediscoverAfterLogin` runs it once more, right after login, when the flag then
-gives another mode. `Discovery.mode` is the mode every later step follows.
+Discovery always walks up to the workspace root, so `rootDir` is that root and
+the run project is the run directory's path from it. With no workspace, the run
+directory is the root.
 
 It also writes `session.projects` and `session.runProject` through the store's
 `setProjects` and `setRunProject`. A project's path is relative to `rootDir`, so
@@ -191,27 +191,24 @@ started in.
   model source's main app.
 - [`report.ts`](project-discovery/report.ts) is the one place discovery leaves
   the machine, as a `DiscoveryReport`. It carries the tools found at or below
-  the run project, under the fingerprint of the folder the run started in. It
-  needs discovery consent (`maySendDiscovery`) and telemetry.
+  the run project, each with the project it sits in, under the fingerprint of
+  the folder the run started in. The runner hands it off once the project is
+  picked, so it also carries the discovery data. It needs discovery consent
+  (`maySendDiscovery`) and telemetry.
+- [`discovery-data.ts`](project-discovery/discovery-data.ts) builds the
+  discovery data: the repo type, each project with its settled traits and what
+  each source said, and the selection with the pick. It caps what it sends at
+  25 projects, 25 options, 512 characters a path and 64 KB in all. The task
+  stream posts it with the report and puts it on the run's row
+  (`PUT wizard/runs/{run_id}/discovery/`).
   [`tags.ts`](project-discovery/tags.ts) holds the analytics tags under the same
   consent.
 - [`fingerprint.ts`](project-discovery/fingerprint.ts) hashes the workspace for
   the report, from `runDir`.
 
-[`flag.ts`](project-discovery/flag.ts) reads the `wizard-project-discovery`
-flag:
-
-| Value         | What runs                                                                                                       |
-| ------------- | --------------------------------------------------------------------------------------------------------------- |
-| `off`         | Discovery walks from the run directory, so `rootDir` is the run directory and the run project is `.`            |
-| `one-project` | The walk up to the workspace root, and the project selection: a program with `appliesTo` works in one picked project per run |
-| `run-lists`   | Everything in `one-project`                                                                                     |
-
-Any other value, or a failed flag read, is `off`.
-
-PostHog reads the report's wire names, so they keep theirs: the `wizard/scans`
-endpoint, its `scanned_at`, `workspace_fingerprint`, `complete` and `tools`
-fields, and the `scan_consent` analytics property. Security scanning is a
+PostHog reads the report's wire names, so they keep theirs: its `scanned_at`, `workspace_fingerprint`, `complete` and `tools`
+fields, and the `scan_consent` analytics property. The report posts to
+`wizard/discovery`, and to `wizard/scans` on a PostHog that has no such route. Security scanning is a
 separate concern and keeps "scan" throughout.
 
 ### Project traits

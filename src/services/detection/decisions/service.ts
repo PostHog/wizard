@@ -126,7 +126,8 @@ export async function runDecisionSpecs(
   ctx: RunDecisionsContext,
 ): Promise<DecisionsResult | null> {
   // The flag leaves Decisions off: nothing is asked and nothing is stored.
-  if (getDecisionsUse(ctx.session) === 'off') return null;
+  const use = getDecisionsUse(ctx.session);
+  if (use === 'off') return null;
   const mode = decisionsMode();
   const sharing = maySendDiscovery(ctx.session);
   const specs = questions.filter((spec) => sharing || !spec.shared);
@@ -163,7 +164,8 @@ export async function runDecisionSpecs(
     ? compareFramework(ctx.session, result.answers)
     : {};
   logToFile(
-    `[decisions] mode=${mode} answered=${Object.keys(result.answers).length}/${
+    // The run's real use of the answers: `compare` or `traits`.
+    `[decisions] mode=${use} answered=${Object.keys(result.answers).length}/${
       specs.length
     } ms=${result.durationMs} tokens=${result.inputTokens} redacted=${
       result.redactedLines
@@ -174,7 +176,7 @@ export async function runDecisionSpecs(
   );
   if (sharing) {
     analytics.wizardCapture('decisions detection completed', {
-      mode,
+      mode: use,
       model: result.model,
       duration_ms: result.durationMs,
       input_tokens: result.inputTokens,

@@ -1,54 +1,43 @@
-# Agentic monorepo detection (headless)
+# Agentic monorepo detection
 
 ## Why it exists
 
-Headless and CI basic-integration runs detect the framework at the repo root and
-install there. In a monorepo the root usually isn't an app, so we'd instrument
-the wrong project or nothing at all. This finds the actual app and installs into
-it.
+Static detection reads manifests. In a monorepo it can tell which projects are
+apps, but not which one is the main app, and it can miss an app whose framework
+it does not recognize. Agentic detection ranks the projects so a run with
+nobody to ask still works in the right one.
 
 ## What it does
 
-- Before the integration runs, an agent scans the repo and returns a report:
-  every project with its path, detected framework, whether it maps to a
-  supported target, whether it already has PostHog, and exactly one flagged
-  `recommended` (the main user-facing app — frontend or mobile over servers,
-  libs, tooling).
-- We take the recommended supported project, else the first supported
-  PostHog-free one, and re-point the install dir there.
-- On a single-repo project it recommends `.`, so nothing moves.
+- An agent scans the repo and returns a report: every project with its path,
+  its framework, whether that maps to a supported target, whether it already
+  has PostHog, and exactly one flagged `recommended` (the main user-facing app:
+  frontend or mobile over servers, libraries and tooling).
+- The report is written as traits of source `agentic`, through the detection
+  report adapter. The recommended project gets `mainApp: yes`.
+- The project selection reads those traits: the main app starts selected, and
+  the shared picker marks it.
 - The scan gets two attempts, 60s then 90s
   (`AGENTIC_DETECTION_FIRST_ATTEMPT_TIMEOUT_MS`,
-  `AGENTIC_DETECTION_RETRY_TIMEOUT_MS`). If both error or time out, or it finds
-  nothing, `session.installDir` is left untouched and the run falls back to the
-  old root detection, exactly like flag-off.
+  `AGENTIC_DETECTION_RETRY_TIMEOUT_MS`). If both error or time out, the
+  selection opens on static detection alone.
 
-## What flag gates it
+## When it runs
 
-- `wizard-basic-integration-agentic-detection`, default off.
-- On, the scan runs; off (or a failed flag fetch), it's skipped and you're back
-  on root detection.
-- Read once at the start of each run.
-- Locally: set
-  `WIZARD_CI_FLAG_OVERRIDES='{"wizard-basic-integration-agentic-detection":"true"}'`
-  on a dev/`--ci` run.
+- For a program whose `rankWith` names `agentic`, once per run.
+- In the TUI, when the project picker opens: the picker shows "Finding the main
+  app..." while it waits.
+- In a headless or `--ci` run, where there is a choice to make. A `--ci` run
+  also ranks when several projects are eligible and no model source has ranked
+  them. The run then takes the main app the ranking names.
+- Never when the caller names the project with `--project`.
 
-## What it affects
+## Where it lives
 
-- Only non-interactive basic-integration runs — headless and `--ci`. Interactive
-  runs have their own detect step and never enter it.
-- Phase: `scopeInstallDirToProject` in `src/services/detection/project-scope.ts`,
-  called from the top of `ciPreRun` in
-  `src/programs/posthog-integration/index.ts`.
-- Detector: `detectProjectsWithAgent` in `src/services/detection/agentic.ts`;
-  self-driving uses the same detector with its own chooser.
-- Each run fires one `wizard: agentic detection` event tagged with the outcome
-  (`flag-off | error | timeout | no-project | recommended | first-instrumentable`).
-
-## What's next
-
-- The same report is meant to feed an interactive basic-integration picker
-  later, with `recommended` pre-selected as the default.
-- Fuller monorepo support: suggesting and implementing a sane number of defaults
-  across the projects it finds.
-- Rolling this out is just moving the flag off 0%.
+- Detector: `detectProjectsWithAgent` in `src/services/detection/agentic.ts`.
+- Integration targets: `detectIntegrationProjects` in
+  `src/services/detection/project-scope.ts`.
+- Caller: `pickProject` in `src/programs/program-runner/run-program.ts`.
+- Decisions judges the same repo beside the scan. The comparison is logged as
+  `[decisions] projects ... mode=<compare|traits>` and sent as
+  `decisions project detection compared`.

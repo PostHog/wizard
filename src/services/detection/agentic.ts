@@ -44,7 +44,7 @@ import {
   detectProjectsWithDecisions,
   type JudgedProjects,
 } from './decisions/projects';
-import { decisionsMode } from './decisions/service';
+import { decisionsMode, getDecisionsUse } from './decisions/service';
 
 /** A category the agent classifies each project into (id the agent returns). */
 export type DetectTarget = { id: string; name: string };
@@ -401,7 +401,16 @@ export async function detectProjectsWithAgent(
 
   const report = await scanProjectsWithAgent(session, options, flags);
   void judging.then((judged) => {
-    if (judged) logProjectComparison(session, options, report, judged, mode);
+    // Reported as the run's real use of the answers: `compare` or `traits`.
+    if (judged) {
+      logProjectComparison(
+        session,
+        options,
+        report,
+        judged,
+        getDecisionsUse(session),
+      );
+    }
   });
   return report;
 }
