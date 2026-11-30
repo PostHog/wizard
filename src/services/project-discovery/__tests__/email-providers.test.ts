@@ -71,10 +71,10 @@ describe('detected email providers reach PostHog', () => {
   it('sends the providers a logged-in run found, once, on an event and not on the person', async () => {
     const store = await scannedProject({ resend: '^4.0.0', stripe: '^14.0.0' });
 
-    reportDiscovery(store);
+    reportDiscovery(store, null);
     logIn(store, { distinct_id: 'user-1' } as ApiUser);
-    reportDiscovery(store);
-    reportDiscovery(store);
+    reportDiscovery(store, null);
+    reportDiscovery(store, null);
 
     const events = await providerEvents();
     expect(events).toHaveLength(1);
@@ -89,7 +89,7 @@ describe('detected email providers reach PostHog', () => {
     const store = await scannedProject({ stripe: '^14.0.0' });
     logIn(store, { distinct_id: 'user-1' } as ApiUser);
 
-    reportDiscovery(store);
+    reportDiscovery(store, null);
 
     expect(await providerEvents()).toEqual([]);
   });
@@ -98,7 +98,7 @@ describe('detected email providers reach PostHog', () => {
     const store = await scannedProject({ resend: '^4.0.0' });
     logIn(store);
 
-    reportDiscovery(store);
+    reportDiscovery(store, null);
 
     expect(await providerEvents()).toEqual([]);
   });
@@ -108,7 +108,7 @@ describe('detected email providers reach PostHog', () => {
     store.declineSharing();
     logIn(store, { distinct_id: 'user-1' } as ApiUser);
 
-    reportDiscovery(store);
+    reportDiscovery(store, null);
 
     expect(await providerEvents()).toEqual([]);
   });

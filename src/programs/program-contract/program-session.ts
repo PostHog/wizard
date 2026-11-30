@@ -121,5 +121,51 @@ export type DiscoveryReport = {
   tools: {
     kind: string;
     signals: { source: string; name: string; file: string | null }[];
+    /** The project the tool sits in, as a path from the workspace root. */
+    project?: string;
   }[];
+  /** The repo's projects and the pick, built once the project is picked. */
+  discovery?: DiscoveryData;
+};
+
+/** One project of the discovery data: its settled traits, what each source said, and where they disagree. */
+export type DiscoveryProjectData = {
+  /** From the workspace root; `.` is that root. */
+  path: string;
+  traits: Record<string, unknown>;
+  sources: Record<
+    string,
+    { source: string; value: unknown; confidence?: number }[]
+  >;
+  unsettled: string[];
+};
+
+/** One project of a selection, as PostHog reads it. */
+export type ProjectOptionData = {
+  path: string;
+  framework: string | null;
+  framework_name: string | null;
+  eligible: boolean;
+  /** Kebab-case; null when eligible. */
+  exclusion_reason: string | null;
+  is_main_app: boolean;
+};
+
+/** What discovery found and what was picked: the body of the run row's discovery and a part of the report. */
+export type DiscoveryData = {
+  repo_type: 'monorepo' | 'single';
+  workspace_tool: string | null;
+  /** The walk hit no cap and framework detection reached every project. */
+  complete: boolean;
+  /** The true total, which may exceed `projects.length`. */
+  project_count: number;
+  projects: DiscoveryProjectData[];
+  /** Null for a program that picks no project. */
+  selection: {
+    program_id: string;
+    projects: ProjectOptionData[];
+    default_project: string;
+    selected_project: string;
+    picked_by: 'person' | 'caller' | 'default' | 'app';
+  } | null;
 };

@@ -55,6 +55,8 @@ import {
   settleProjects,
   toMatchKeys,
   toTraitKeys,
+  type PickedBy,
+  type ProjectPick,
   type ProjectSelection,
   VERSIONED_SDK_SKILLS_ENABLED_KEY,
   whyNothingToSetUp,
@@ -535,6 +537,8 @@ async function invokeProgram(
       }
     }
 
+    /** The pick the run made, for a program that picks its project. */
+    let projectPick: ProjectPick | null = null;
     // One project per run: the host picks among the projects the program is offered.
     if (picksProject(config)) {
       const ciRunner = {
@@ -555,9 +559,14 @@ async function invokeProgram(
         );
         if (pick === null) return abort('Project selection cancelled.');
         // Every source has answered: no project is eligible, or the pick is one the program cannot run in.
-        const nothing = nothingToWorkIn(pick.projectSelection, pick.project);
-        if (nothing) return nothing;
-        const target = pick.project;
+        const nothing = nothingToWorkIn(pick.projectSelection, pick.selected);
+        if (nothing) {
+          // No project was picked, so the report goes out without a selection.
+          reportDiscovery(store, null);
+          return nothing;
+        }
+        projectPick = pick;
+        const target = pick.selected;
         // A pick elsewhere moves the run.
         if (target !== store.session.runProject) {
           // The settings were checked for the directory the run started in.
@@ -583,6 +592,9 @@ async function invokeProgram(
         throw error;
       }
     }
+
+    // The project is settled and its detection has run: the report and the run's row take the discovery data.
+    reportDiscovery(store, projectPick);
 
     // The run stayed in the project it started in, so what stopped it there stands.
     if (stopped) return stopped();
@@ -829,7 +841,7 @@ async function pickProject(
     emit: (event: AgentProgress) => void;
     signal: AbortSignal;
   },
-): Promise<{ project: string; projectSelection: ProjectSelection } | null> {
+): Promise<ProjectPick | null> {
   const { requestedProjectPath, workflow, emit, signal } = context;
   const buildSelection = (): ProjectSelection =>
     buildProjectSelection(store.session, config, requestedProjectPath);
@@ -864,7 +876,7 @@ async function pickProject(
 
   let projectSelection = buildSelection();
   let picked = projectSelection.selectedProjectPath;
-  let pickedBy: 'person' | 'caller' | 'default' =
+  let pickedBy: PickedBy =
     requestedProjectPath === undefined ? 'default' : 'caller';
   const asks =
     workflow !== undefined &&
@@ -910,7 +922,12 @@ async function pickProject(
     config.id,
     pickedBy,
   );
-  return { project: picked, projectSelection };
+  return {
+    programId: config.id,
+    projectSelection,
+    selected: picked,
+    pickedBy,
+  };
 }
 
 /** The program's own run, and before it every composed sub-run a host workflow can confirm. */

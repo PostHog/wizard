@@ -427,6 +427,8 @@ export class TaskStreamPush {
     const report = this.store.session.discoveryReport;
     if (!report) return;
     const payload = { ...report, session_id: this.sessionId };
+    // The run's row takes the same data, once it is open.
+    if (report.discovery) this.runSync?.shareDiscovery(report.discovery);
     this.scanInFlight = Promise.all(
       this.destinations.map((d) =>
         // eslint-disable-next-line @typescript-eslint/no-empty-function

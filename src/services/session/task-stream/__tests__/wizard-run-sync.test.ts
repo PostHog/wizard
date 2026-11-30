@@ -592,3 +592,63 @@ it('opens no row for a nothing-to-set-up ending when the run reports elsewhere, 
   await closing;
   expect(cloud.fetchImpl).not.toHaveBeenCalled();
 });
+
+const DISCOVERY = {
+  repo_type: 'monorepo' as const,
+  workspace_tool: 'pnpm',
+  complete: true,
+  project_count: 1,
+  projects: [{ path: 'apps/web', traits: {}, sources: {}, unsettled: [] }],
+  selection: null,
+};
+
+it('puts the discovery data on the row once it is open, whichever came first, and sends it once', async () => {
+  const before = setup();
+  // The pick settles before the agent run opens the row.
+  before.sync.shareDiscovery(DISCOVERY);
+  expect(before.fetchImpl).not.toHaveBeenCalled();
+  before.sync.capture([task()]);
+  before.sync.shareDiscovery({ ...DISCOVERY, project_count: 2 });
+  await vi.runAllTimersAsync();
+  const sent = before
+    .writes()
+    .filter((write) => String(write.url).endsWith('/discovery/'));
+  expect(sent).toEqual([
+    {
+      url: `https://eu.posthog.com/api/projects/42/wizard/runs/${ID}/discovery/`,
+      method: 'PUT',
+      body: DISCOVERY,
+    },
+  ]);
+
+  const after = setup('cloud');
+  after.sync.capture([task()]);
+  after.sync.shareDiscovery(DISCOVERY);
+  await vi.runAllTimersAsync();
+  expect(after.writes().map((write) => write.method)).toEqual(['PUT', 'PUT']);
+  expect(after.writes()[1].url).toBe(
+    `https://eu.posthog.com/api/projects/42/wizard/runs/${ID}/discovery/`,
+  );
+});
+
+it('keeps sending tasks when the discovery data is refused, as an older PostHog refuses it', async () => {
+  const { sync, fetchImpl, writes } = setup('cloud');
+  fetchImpl.mockImplementation((url) =>
+    Promise.resolve(
+      new Response(null, {
+        status: String(url).endsWith('/discovery/') ? 404 : 204,
+      }),
+    ),
+  );
+  sync.shareDiscovery(DISCOVERY);
+  sync.capture([task()]);
+  await vi.runAllTimersAsync();
+  sync.capture([task(TaskStatus.Completed)]);
+  await vi.runAllTimersAsync();
+
+  expect(
+    writes()
+      .filter((write) => String(write.url).endsWith('/tasks/'))
+      .map((write) => write.body.tasks[0].status),
+  ).toEqual(['created', 'completed']);
+});

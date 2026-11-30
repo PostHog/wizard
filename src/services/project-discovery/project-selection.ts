@@ -11,6 +11,7 @@ import type {
 } from '@programs/program-contract';
 import { FRAMEWORK_REGISTRY } from '../frameworks/registry';
 import { getDiscovery } from './discover';
+import type { PickedBy } from './discovery-data';
 import { maySendDiscovery } from './tags';
 import { getModelRepoTypes, type ModelSource } from './traits/adapter';
 import { isLanguageFallback } from './traits/registry';
@@ -409,8 +410,8 @@ export function reportProjectsSelected(
   projectSelection: ProjectSelection,
   picked: string,
   programId: string,
-  /** Who picked: the person on the project picker, a caller's `--project`, or nobody. */
-  pickedBy: 'person' | 'caller' | 'default',
+  /** Who picked: the person on the project picker, a caller's `--project`, the app a cloud run asked, or nobody. */
+  pickedBy: PickedBy,
 ): void {
   if (!maySendDiscovery(session)) return;
   const mainApp =

@@ -12,7 +12,13 @@ export {
   type NothingToSetUpHelp,
 } from './program-abort';
 export type { ProgramRun } from './program-run';
-export type { ProgramSession, DiscoveryReport } from './program-session';
+export type {
+  DiscoveryData,
+  DiscoveryProjectData,
+  DiscoveryReport,
+  ProgramSession,
+  ProjectOptionData,
+} from './program-session';
 export type {
   Project,
   Trait,

@@ -13,6 +13,7 @@ import {
 } from '@shared/oauth-session';
 import { logToFile } from '@utils/debug';
 import { parseRetryAfter } from './destinations/posthog';
+import type { DiscoveryData } from '@programs/program-contract';
 
 /** How a run ended. `nothing_to_set_up` is a completed run whose row says why it did no work. */
 export type TaskStreamOutcome =
@@ -113,6 +114,8 @@ export class WizardRunSync {
   };
   private queue: Promise<void> = Promise.resolve();
   private lastBody?: string;
+  /** The discovery data to put on the row, until it is sent. */
+  private discovery?: string;
   private stopped = false;
   private tasksDisabled = false;
   private authDisabled = false;
@@ -162,6 +165,27 @@ export class WizardRunSync {
     }
   }
 
+  /** Put the run's discovery data on its row: now when the row is open, else when it opens. Sent once; a failed send is dropped. */
+  shareDiscovery(data: DiscoveryData): void {
+    if (this.stopped || this.discovery !== undefined) return;
+    this.discovery = JSON.stringify(data);
+    if (this.context) this.sendDiscovery();
+  }
+
+  private sendDiscovery(): void {
+    const body = this.discovery;
+    if (body === undefined) return;
+    this.queue = this.queue.then(async () => {
+      if (this.tasksAbort.signal.aborted || !this.context?.id) return;
+      await this.request(
+        'PUT',
+        `${this.context.id}/discovery/`,
+        body,
+        this.tasksAbort.signal,
+      );
+    });
+  }
+
   /** End the run's row. `openRow` lets a run that ended before any agent started create its row first. */
   shutdown(
     outcome: TaskStreamOutcome,
@@ -190,6 +214,8 @@ export class WizardRunSync {
       id: this.options.assignedId,
     };
     this.queue = this.initialize(session);
+    // What the pick settled before the row opened goes out with it.
+    this.sendDiscovery();
     return true;
   }
 

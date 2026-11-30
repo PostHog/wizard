@@ -38,6 +38,14 @@ export {
   type EmailProviderKind,
 } from './email-providers';
 export { reportDiscovery } from './report';
+export {
+  buildDiscoveryData,
+  MAX_DISCOVERY_BYTES,
+  MAX_DISCOVERY_PROJECTS,
+  MAX_PROJECT_PATH_LENGTH,
+  type PickedBy,
+  type ProjectPick,
+} from './discovery-data';
 export { DISCOVERY_TAGS_KEY, maySendDiscovery, tagDiscovery } from './tags';
 export type { DetectedTool, DiscoveredTools } from './tools';
 export { applyDetectionReport, joinProjectPath } from './traits/adapter';

@@ -1718,6 +1718,44 @@ describe('runProgram', () => {
       expect(agentInput().installDir).toBe(repo);
     });
 
+    it('builds the discovery report once the project is picked, with the pick in it', async () => {
+      // A CI session starts with sharing granted.
+      const s = new SessionStore(buildSession({ installDir: repo, ci: true }));
+      const seen: (string | undefined)[] = [];
+      vi.mocked(runAgent).mockImplementationOnce(() => {
+        // By the time an agent runs, the report holds the project it runs in.
+        seen.push(
+          s.session.discoveryReport?.discovery?.selection?.selected_project,
+        );
+        return Promise.resolve({ outcome: RunOutcome.Success, snapshot });
+      });
+
+      await runProgram(
+        'metrics',
+        input({ store: s, config: everyProject, project: 'apps/api' }),
+        { credentials: login() },
+      );
+
+      expect(seen).toEqual(['apps/api']);
+      expect(s.session.discoveryReport?.discovery).toMatchObject({
+        repo_type: 'monorepo',
+        project_count: 3,
+        selection: {
+          program_id: 'metrics',
+          selected_project: 'apps/api',
+          picked_by: 'caller',
+        },
+      });
+    });
+
+    it('reports no selection for a program that picks no project', async () => {
+      const s = new SessionStore(buildSession({ installDir: repo, ci: true }));
+      await runProgram('metrics', input({ store: s }), {
+        credentials: login(),
+      });
+      expect(s.session.discoveryReport?.discovery?.selection).toBeNull();
+    });
+
     describe('nothing to set up', () => {
       const captured = () =>
         vi
