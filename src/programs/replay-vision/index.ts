@@ -8,11 +8,12 @@ import {
 } from '@shared/constants';
 import { FRAMEWORK_REGISTRY } from '@services/frameworks';
 import { createSkillProgram } from '../shared/skill-program';
-import type { ProgramConfig } from '@programs/program-contract';
+import type {
+  NothingToSetUpHelp,
+  ProgramConfig,
+} from '@programs/program-contract';
 import type { Credentials } from '@shared/api';
 import { analytics } from '@utils/analytics';
-import { ProgramAbort } from '@programs/program-contract';
-import { ErrorCodes } from '@shared/errors';
 import { REPLAY_VISION_SCOPE_ADDITIONS } from './scopes.js';
 import {
   platformGatedCiPreRun,
@@ -23,27 +24,21 @@ import {
 
 const REPLAY_VISION_REPORT_FILE = 'posthog-replay-vision-report.md';
 
-function abortUnsupportedPlatform(integration: Integration): never {
+/** What a person reads on a platform session replay does not record. */
+function unsupportedPlatformHelp(integration: Integration): NothingToSetUpHelp {
   const name = FRAMEWORK_REGISTRY[integration]?.metadata.name ?? integration;
-  // This is a clean, intentional exit, not a crash. Count it with a normal
-  // event keyed on the platform so aborts roll up into one series.
-  analytics.wizardCapture('replay-vision unsupported platform', {
-    integration,
-  });
-  throw new ProgramAbort({
-    code: ErrorCodes.DetectUnsupportedPlatform,
-    message:
-      `Session replay isn't available for ${name} projects, and Replay ` +
-      'vision needs session recordings to watch — so there is nothing to ' +
-      'set up here.\n\n' +
-      'If this repo also contains a web or mobile app, run the command from ' +
-      'that project directory instead. See what replay supports at:\n' +
-      '  https://posthog.com/docs/session-replay',
-  });
+  return {
+    message: `Nothing to set up: session replay isn't available for ${name} projects, and Replay vision needs session recordings to watch`,
+    instruction:
+      'If this repo also contains a web or mobile app, run the command from that project directory instead.',
+    docsLabel: 'See what replay supports:',
+    docsUrl: 'https://posthog.com/docs/session-replay',
+  };
 }
 
 const NO_FRAMEWORK_GUIDANCE = {
-  message: 'Could not find a Replay Vision compatible framework',
+  message:
+    'Nothing to set up: could not find a Replay Vision compatible framework',
   docsLabel: 'Supported replay platforms:',
   docsUrl: 'https://posthog.com/docs/session-replay',
 };
@@ -66,7 +61,12 @@ export const REPLAY_VISION_ABORT_CASES: AbortCase[] = [
 
 const REPLAY_VISION_GATE: PlatformGate = {
   supported: REPLAY_VISION_SUPPORTED,
-  abortUnsupported: abortUnsupportedPlatform,
+  unsupported: unsupportedPlatformHelp,
+  // A clean, intentional exit: one event keyed on the platform, so the stops roll up into one series.
+  onUnsupported: (integration) =>
+    analytics.wizardCapture('replay-vision unsupported platform', {
+      integration,
+    }),
   noFramework: NO_FRAMEWORK_GUIDANCE,
 };
 

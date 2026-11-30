@@ -31,6 +31,7 @@ import {
   pickLeavesRunProject,
   hasMultipleEligibleProjects,
   shouldRankProjects,
+  whyNothingToSetUp,
   reportProjectsDiscovered,
   reportProjectsSelected,
   runDiscovery,
@@ -455,5 +456,106 @@ describe('project selection events', () => {
         sources_matching_pick: [],
       }),
     );
+  });
+});
+
+describe('why a run has nothing to set up', () => {
+  /** A program that needs a framework: a project without one is left out for a blocking reason. */
+  const NEEDS_FRAMEWORK: Pick<ProgramConfig, 'appliesTo' | 'exclusion'> = {
+    ...PROGRAM,
+    exclusion: (traits) =>
+      traits.posthogInstalled === 'yes'
+        ? { reason: 'has-posthog', label: 'already has PostHog' }
+        : traits.framework === undefined && traits.projectRole === undefined
+        ? {
+            reason: 'unsupported-framework',
+            label: 'unsupported framework',
+            blocking: true,
+          }
+        : undefined,
+  };
+
+  it('says nothing while a project is eligible and the pick is one of them', async () => {
+    const { session } = await discovered();
+    const selection = buildProjectSelection(session, NEEDS_FRAMEWORK);
+    expect(whyNothingToSetUp(session, NEEDS_FRAMEWORK, selection)).toBeNull();
+    expect(
+      whyNothingToSetUp(session, NEEDS_FRAMEWORK, selection, 'apps/web'),
+    ).toBeNull();
+  });
+
+  it('gives the reason the apps share when no project is eligible, ahead of the libraries beside them', async () => {
+    const { session } = await discovered();
+    // No app is left to set up: each one has PostHog.
+    const rules: Pick<ProgramConfig, 'appliesTo' | 'exclusion'> = {
+      appliesTo: () => false,
+      exclusion: (traits) =>
+        traits.framework !== undefined
+          ? { reason: 'has-posthog', label: 'already has PostHog' }
+          : undefined,
+    };
+    const selection = buildProjectSelection(session, rules);
+    expect(selection.projects.every((project) => !project.eligible)).toBe(true);
+    expect(whyNothingToSetUp(session, rules, selection)?.reason).toBe(
+      'has-posthog',
+    );
+  });
+
+  it('falls back to the shared reason when only packages were found', async () => {
+    const { session } = await discovered();
+    const rules = { appliesTo: () => false };
+    const selection = buildProjectSelection(session, rules);
+    const why = whyNothingToSetUp(session, rules, selection);
+    expect(['library', 'not-applicable']).toContain(why?.reason);
+  });
+
+  it('says a repo with no manifest has no projects', async () => {
+    write('README.md', '# nothing here');
+    const store = new SessionStore(buildSession({ installDir: repo }));
+    await runDiscovery({ id: 'posthog-integration' }, store.readyContext());
+    const selection = buildProjectSelection(store.session, NEEDS_FRAMEWORK);
+    expect(selection.projects.every((project) => !project.eligible)).toBe(true);
+    expect(
+      whyNothingToSetUp(store.session, NEEDS_FRAMEWORK, selection)?.reason,
+    ).toBe('no-projects');
+  });
+
+  it('leaves the project a run started in out for a blocking reason, and keeps it for any other', async () => {
+    write('package.json', pkg());
+    const store = new SessionStore(buildSession({ installDir: repo }));
+    await runDiscovery({ id: 'posthog-integration' }, store.readyContext());
+    // No framework: a program that needs one cannot run here.
+    const blocked = buildProjectSelection(store.session, NEEDS_FRAMEWORK);
+    expect(row(blocked, '.')).toMatchObject({
+      eligible: false,
+      exclusionReason: 'unsupported-framework',
+    });
+    expect(
+      whyNothingToSetUp(store.session, NEEDS_FRAMEWORK, blocked)?.reason,
+    ).toBe('unsupported-framework');
+    // A reason that does not block leaves the choice with the person who ran it there.
+    const soft = buildProjectSelection(store.session, PROGRAM);
+    expect(row(soft, '.')?.eligible).toBe(true);
+    expect(whyNothingToSetUp(store.session, PROGRAM, soft)).toBeNull();
+  });
+
+  it('stops on a pick the program cannot run in, though another project is eligible', async () => {
+    const { session } = await discovered('packages/ui');
+    const rules: Pick<ProgramConfig, 'appliesTo' | 'exclusion'> = {
+      ...PROGRAM,
+      exclusion: (traits) =>
+        traits.framework === undefined
+          ? {
+              reason: 'unsupported-framework',
+              label: 'unsupported framework',
+              blocking: true,
+            }
+          : undefined,
+    };
+    const selection = buildProjectSelection(session, rules);
+    expect(whyNothingToSetUp(session, rules, selection)).toBeNull();
+    expect(
+      whyNothingToSetUp(session, rules, selection, 'packages/ui')?.reason,
+    ).toBe('unsupported-framework');
   });
 });

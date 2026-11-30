@@ -6,6 +6,7 @@ import type { Integration } from '@shared/constants';
 import type { FrameworkConfig } from './framework-config';
 import type { CiRunnerContext, RunnerContext } from './runner-context';
 import type { Project, Traits } from './project-traits';
+import type { NothingToSetUpHelp } from './program-abort';
 
 /** A question a program may ask the Decisions service; the catalog in `@services/detection/decisions` has exactly these keys. */
 export type DecisionQuestionKey =
@@ -90,6 +91,12 @@ export type ProjectExclusion = {
   reason: string;
   /** The words a person reads beside the project. */
   label: string;
+  /** The program cannot run in such a project, so a run that started in one does not stay there. */
+  blocking?: boolean;
+  /** The framework that was found, for a platform the program does not support. */
+  detected?: string;
+  /** What a person reads when this is why the run found nothing to set up. */
+  help?: NothingToSetUpHelp;
 };
 
 /** An eligible project as a program's default rule sees it. */

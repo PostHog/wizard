@@ -5,12 +5,13 @@ import {
   Integration,
   Sequence,
 } from '@shared/constants';
-import { ErrorCodes } from '@shared/errors';
 import type { Credentials } from '@shared/api';
 import { analytics } from '@utils/analytics';
 import { FRAMEWORK_REGISTRY } from '@services/frameworks';
-import { ProgramAbort } from '@programs/program-contract';
-import type { ProgramConfig } from '@programs/program-contract';
+import type {
+  NothingToSetUpHelp,
+  ProgramConfig,
+} from '@programs/program-contract';
 import {
   platformGatedCiPreRun,
   platformGatedOnReady,
@@ -46,26 +47,28 @@ export const SUPPORT_SUPPORTED: ReadonlySet<Integration> = new Set([
   Integration.rails,
 ]);
 
-function abortUnsupportedPlatform(integration: Integration): never {
+/** What a person reads on a platform the chat widget does not run on. */
+function unsupportedPlatformHelp(integration: Integration): NothingToSetUpHelp {
   const name = FRAMEWORK_REGISTRY[integration]?.metadata.name ?? integration;
-  // A clean, intentional exit: one event keyed on the platform.
-  analytics.wizardCapture('support unsupported platform', { integration });
-  throw new ProgramAbort({
-    code: ErrorCodes.DetectUnsupportedPlatform,
-    message:
-      `The Support widget runs in the browser, so the wizard cannot add it ` +
-      `to ${name} projects.\n\n` +
-      'If this repo also contains a web app, run the command from that ' +
-      'project directory instead. Email, Slack and the other Support ' +
-      `channels need no code:\n  ${SUPPORT_DOCS_URL}`,
-  });
+  return {
+    message: `Nothing to set up: the Support widget runs in the browser, so the wizard cannot add it to ${name} projects`,
+    instruction:
+      'If this repo also contains a web app, run the command from that project directory instead.',
+    body: 'Email, Slack and the other Support channels need no code.',
+    docsLabel: 'Set up Support manually:',
+    docsUrl: SUPPORT_DOCS_URL,
+  };
 }
 
 const SUPPORT_GATE: PlatformGate = {
   supported: SUPPORT_SUPPORTED,
-  abortUnsupported: abortUnsupportedPlatform,
+  unsupported: unsupportedPlatformHelp,
+  // A clean, intentional exit: one event keyed on the platform.
+  onUnsupported: (integration) =>
+    analytics.wizardCapture('support unsupported platform', { integration }),
   noFramework: {
-    message: 'Could not find a web app to add the Support widget to',
+    message:
+      'Nothing to set up: could not find a web app to add the Support widget to',
     docsLabel: 'Set up Support manually:',
     docsUrl: SUPPORT_DOCS_URL,
   },

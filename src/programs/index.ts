@@ -13,7 +13,8 @@ export {
 } from '@services/project-discovery';
 /** How a run ended; `ProgramRunOutcome.outcome` holds one. */
 export { RunOutcome } from '@shared/run-state';
-export { ProgramAbort } from '@programs/program-contract';
+export { nothingToSetUp, ProgramAbort } from '@programs/program-contract';
+export { noFrameworkOutro } from './shared/abort-no-framework';
 export { buildSession } from '@services/session';
 export { SessionStore, applyAgentProgress } from '@services/session';
 export { storeInteraction } from '@services/session';

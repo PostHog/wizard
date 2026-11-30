@@ -5,7 +5,7 @@ import { ErrorCodes } from '@shared/errors';
 import { WizardError } from '@shared/errors/wizard-error';
 import fs from 'fs';
 import path from 'path';
-import { ProgramAbort } from '@programs/program-contract';
+import { nothingToSetUp, ProgramAbort } from '@programs/program-contract';
 import {
   DISCOVERY_KEY,
   getDiscovery,
@@ -14,7 +14,7 @@ import {
   VERSIONED_SDK_SKILLS_ENABLED_KEY,
 } from '@services/project-discovery';
 import { DECISIONS_USE_KEY } from '@services/detection/decisions';
-import { detectErrorCode } from './detect-map';
+import { detectErrorCode, detectReason } from './detect-map';
 import type { ProgramConfig } from '@programs/program-contract';
 import type { CiRunnerContext } from '@programs/program-contract';
 import type { WizardSession } from '@services/session';
@@ -123,7 +123,7 @@ export async function detectProgram(
   store.setDetectionComplete();
 }
 
-/** What detection found that stops the run: an unsupported version or an unmet prerequisite. */
+/** What detection found that stops the run: an unsupported version, or an unmet prerequisite. A prerequisite the project lacks is nothing to set up, with its reason. */
 export function detectionFailure(
   config: ProgramConfig,
   session: WizardSession,
@@ -147,10 +147,29 @@ export function detectionFailure(
     | { kind: string; [key: string]: unknown }
     | undefined;
   if (!detectError) return null;
-  const code = detectErrorCode(detectError.kind);
   const docsUrl =
     (typeof config.run === 'object' ? config.run.docsUrl : undefined) ??
     POSTHOG_DOCS_URL;
+  const missing = detectReason(detectError.kind);
+  if (missing) {
+    const stop = nothingToSetUp({
+      ...missing,
+      ...(typeof detectError.detected === 'string' && {
+        detected: detectError.detected,
+      }),
+      help: {
+        message: `Nothing to set up: ${missing.label}`,
+        docsUrl,
+      },
+    });
+    return {
+      code: stop.code,
+      message: stop.message,
+      detail: stop.detail,
+      outroData: stop.outroData,
+    };
+  }
+  const code = detectErrorCode(detectError.kind);
   return {
     code,
     message: `Prerequisites not met: ${detectError.kind}\n\nSee ${docsUrl}`,

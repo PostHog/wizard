@@ -53,7 +53,7 @@ export type ProjectSelection = {
   projects: ProjectOption[];
   /** The project that starts selected: the run's default when nobody selects another. */
   selectedProjectPath: string;
-  /** False when the walk hit a cap, so some projects may be missing. */
+  /** False when the walk hit a cap or framework detection did not reach every project, so some may be missing. */
   isDiscoveryComplete: boolean;
   /** A model source sees several apps: it called the repo a monorepo, or named a main app other than the run project. */
   isMonorepoByModel?: true;
@@ -101,11 +101,12 @@ function toProjectOption(
   // A workspace root that is no app itself is where the apps live, not one to pick.
   const root = isWorkspaceRoot(session, project) && !isApp(traits);
   const applies = !root && (config.appliesTo?.(traits) ?? true);
-  // The project the run started in is a choice, unless it only holds the apps.
-  const eligible = applies || (isRunProject && !root);
-  const exclusion = root
+  const exclusion: ProjectExclusion = root
     ? SHARED_EXCLUSIONS.workspaceRoot
     : exclusionFor(config, traits, project.path);
+  // The project the run started in is a choice, unless it only holds the apps or the program cannot run in it.
+  const eligible =
+    applies || (isRunProject && !root && exclusion.blocking !== true);
   return {
     path: project.path,
     ...(traits.framework && {
@@ -189,7 +190,8 @@ export function buildProjectSelection(
   /** A project the caller asked for, such as `--project`. It starts selected. */
   requestedProjectPath?: string,
 ): ProjectSelection {
-  const discovered = getDiscovery(session)?.projects;
+  const discovery = getDiscovery(session);
+  const discovered = discovery?.projects;
   const all = getProjects(session);
   const projects = all.map((project) =>
     toProjectOption(session, config, project),
@@ -204,7 +206,8 @@ export function buildProjectSelection(
     projects,
     selectedProjectPath:
       requestedProjectPath ?? defaultPick(session, config, projects, traitsOf),
-    isDiscoveryComplete: discovered?.complete ?? true,
+    isDiscoveryComplete:
+      (discovered?.complete ?? true) && (discovery?.detectComplete ?? true),
     ...(modelSeesMonorepo(session, projects) && { isMonorepoByModel: true }),
   };
 }
@@ -238,6 +241,67 @@ export function shouldRankProjects(
   return (
     session.ci && eligibleCount(projectSelection) > 1 && !modelRanked(session)
   );
+}
+
+/** The reasons that describe a package, not an app: they explain an empty selection only when no app has a reason of its own. */
+const STRUCTURAL_REASONS: ReadonlySet<string> = new Set(
+  Object.values(SHARED_EXCLUSIONS).map((exclusion) => exclusion.reason),
+);
+
+/**
+ * Why the run has no project to work in, or null when it has one. A selection
+ * with no eligible project gives the reason most of its apps share, or
+ * `no-projects` for a repo with no manifest. With `picked`, a pick that is
+ * itself left out for a blocking reason gives that one.
+ */
+export function whyNothingToSetUp(
+  session: ProgramSession,
+  config: Rules,
+  projectSelection: ProjectSelection,
+  picked?: string,
+): ProjectExclusion | null {
+  const all = getProjects(session);
+  const exclusionOf = (projectPath: string): ProjectExclusion => {
+    const project = all.find((found) => found.path === projectPath);
+    return project &&
+      isWorkspaceRoot(session, project) &&
+      !isApp(project.traits)
+      ? SHARED_EXCLUSIONS.workspaceRoot
+      : exclusionFor(config, project?.traits ?? {}, projectPath);
+  };
+  const excluded = projectSelection.projects.filter(
+    (project) => !project.eligible,
+  );
+  if (excluded.length < projectSelection.projects.length) {
+    // Something is eligible: only a pick the program cannot run in stops the run.
+    const own = excluded.find((project) => project.path === picked);
+    const exclusion = own ? exclusionOf(own.path) : undefined;
+    return exclusion?.blocking ? exclusion : null;
+  }
+  const files = getDiscovery(session)?.files;
+  if (files && files.manifests.length === 0) {
+    return { reason: 'no-projects', label: 'this repo has no app' };
+  }
+  const exclusions = excluded.map((project) => exclusionOf(project.path));
+  const ofApps = exclusions.filter(
+    (exclusion) => !STRUCTURAL_REASONS.has(exclusion.reason),
+  );
+  const counted = ofApps.length > 0 ? ofApps : exclusions;
+  const counts = new Map<string, number>();
+  for (const { reason } of counted) {
+    counts.set(reason, (counts.get(reason) ?? 0) + 1);
+  }
+  // The most common reason; the first project's on a tie.
+  let common: ProjectExclusion | null = null;
+  for (const exclusion of counted) {
+    if (
+      !common ||
+      (counts.get(exclusion.reason) ?? 0) > (counts.get(common.reason) ?? 0)
+    ) {
+      common = exclusion;
+    }
+  }
+  return common;
 }
 
 /** Whether the program works in one picked project: it says which projects it applies to. */

@@ -94,8 +94,10 @@ describe('error-tracking ciPreRun', () => {
     const stopped = errorTracking.ciPreRun?.(session, testCiRunnerContext());
 
     await expect(stopped).rejects.toBeInstanceOf(ProgramAbort);
+    // Nothing to set up, not a failure: the reason says why.
     await expect(stopped).rejects.toMatchObject({
-      code: ErrorCodes.DetectNoFramework,
+      code: ErrorCodes.DetectNothingToSetUp,
+      detail: { reason: 'unsupported-framework' },
     });
     expect(session.integration).toBeUndefined();
     expect(session.frameworkConfig).toBeUndefined();
@@ -113,7 +115,8 @@ describe('error-tracking ciPreRun', () => {
 
     await expect(stopped).rejects.toBeInstanceOf(ProgramAbort);
     await expect(stopped).rejects.toMatchObject({
-      code: ErrorCodes.DetectUnsupportedPlatform,
+      code: ErrorCodes.DetectNothingToSetUp,
+      detail: { reason: 'unsupported-platform', detected: Integration.kmp },
     });
     expect(session.integration).toBeUndefined();
   });

@@ -4,6 +4,7 @@ import {
   createWizardRunSync,
 } from '../wizard-run-sync';
 import { RunPhase } from '@shared/run-state';
+import { OutroKind } from '@shared/outro';
 import { buildSession } from '../../wizard-session';
 import { HostResolution } from '@shared/host-resolution';
 import { TaskStatus } from '@shared/task-status';
@@ -546,4 +547,48 @@ it('sends the first WizardSession snapshot as Create after flags load', async ()
   store.syncTodos([{ id: 'one', content: 'Inspect', status: 'completed' }]);
   await stream.shutdown(2000, 'completed');
   expect(legacy.send.mock.calls[0][0]).toBe('CREATE');
+});
+
+it('ends a local run that found nothing to set up as completed, with the outcome and its reason', async () => {
+  const { sync, session, writes } = setup();
+  // The run never reached an agent, so nothing opened its row.
+  session.runPhase = RunPhase.Error;
+  session.outroData = {
+    kind: OutroKind.NothingToSetUp,
+    message: 'Nothing to set up: PostHog is already installed',
+    errorDetail: { reason: 'has-posthog' },
+  };
+
+  const closing = sync.shutdown('nothing_to_set_up', 2000, true);
+  await vi.runAllTimersAsync();
+  await closing;
+
+  expect(writes().map((write) => write.method)).toEqual(['POST', 'PATCH']);
+  expect(writes()[1]).toMatchObject({
+    url: `https://eu.posthog.com/api/projects/42/wizard/runs/${ID}/`,
+    body: {
+      status: 'completed',
+      outcome: 'nothing_to_set_up',
+      outcome_reason: 'has-posthog',
+    },
+  });
+});
+
+it('opens no row for a nothing-to-set-up ending when the run reports elsewhere, has no login, or is a cloud run', async () => {
+  const elsewhere = setup();
+  elsewhere.session.runPhase = RunPhase.Error;
+  await elsewhere.sync.shutdown('nothing_to_set_up', 2000);
+  expect(elsewhere.fetchImpl).not.toHaveBeenCalled();
+
+  const loggedOut = setup();
+  loggedOut.session.credentials = null;
+  await loggedOut.sync.shutdown('nothing_to_set_up', 2000, true);
+  expect(loggedOut.fetchImpl).not.toHaveBeenCalled();
+
+  // The worker finishes a cloud run from the error line, so the wizard sends no update.
+  const cloud = setup('cloud');
+  const closing = cloud.sync.shutdown('nothing_to_set_up', 2000, true);
+  await vi.runAllTimersAsync();
+  await closing;
+  expect(cloud.fetchImpl).not.toHaveBeenCalled();
 });

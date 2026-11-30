@@ -151,7 +151,12 @@ export async function runTui(
       activeTui.unmount();
       const report = async (): Promise<void> => {
         try {
-          await analytics.shutdown(code === 0 ? 'cancelled' : 'error');
+          // A screen that left with nothing to set up reports that ending, not a cancel.
+          const nothing =
+            store.session.outroData?.kind === OutroKind.NothingToSetUp;
+          await analytics.shutdown(
+            nothing ? 'nothing_to_set_up' : code === 0 ? 'cancelled' : 'error',
+          );
         } catch {
           logToFile('[run-wizard] exit request shutdown failed');
         }
@@ -181,6 +186,7 @@ export async function runTui(
           code: error.code,
           message: error.message,
           outroData: error.outroData,
+          detail: error.detail,
         });
       }
       await store.getGate('intro');

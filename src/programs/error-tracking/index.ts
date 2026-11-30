@@ -19,12 +19,13 @@ import type {
 } from '@programs/program-contract';
 import { preinstallPostHogCliOnce } from '../shared/posthog-cli-preinstall';
 import { analytics } from '@utils/analytics';
-import { ProgramAbort } from '@programs/program-contract';
-import { ErrorCodes } from '@shared/errors';
 import { abortNoFrameworkDetected } from '../shared/abort-no-framework';
 import {
+  abortExcluded,
   frameworkExclusion,
   isFrameworkApp,
+  unsupportedPlatformExclusion,
+  type FrameworkHelp,
 } from '../shared/project-exclusions';
 import { sdkUpgradeNextSteps } from '../shared/sdk-upgrade-steps';
 import { sdkFeatureGaps } from '@services/project-discovery';
@@ -49,18 +50,23 @@ export const SYMBOL_UPLOAD_CLI_FRAMEWORKS: ReadonlySet<Integration> = new Set([
   Integration.rust,
 ]);
 
+/** What a person reads about a framework the flow has no skill variant for. */
+const ERROR_TRACKING_HELP: FrameworkHelp = {
+  unsupported: (integration) => ({
+    message: `Nothing to set up: the wizard cannot set up error tracking for ${
+      FRAMEWORK_REGISTRY[integration]?.metadata.name ?? integration
+    } projects yet`,
+    docsLabel: 'Set it up manually:',
+    docsUrl: ERROR_TRACKING_DOCS_URL,
+  }),
+};
+
 function abortUnsupportedPlatform(integration: Integration): never {
-  const name = FRAMEWORK_REGISTRY[integration]?.metadata.name ?? integration;
   // A clean exit, not a crash: an event, never an `error` for captureException.
   analytics.wizardCapture('error tracking unsupported platform', {
     integration,
   });
-  throw new ProgramAbort({
-    code: ErrorCodes.DetectUnsupportedPlatform,
-    message:
-      `The wizard cannot set up error tracking for ${name} projects yet.\n\n` +
-      `Set it up manually:\n  ${ERROR_TRACKING_DOCS_URL}`,
-  });
+  abortExcluded(unsupportedPlatformExclusion(integration, ERROR_TRACKING_HELP));
 }
 
 /**
@@ -169,7 +175,8 @@ export const config: ProgramConfig = {
   appliesTo: (traits) =>
     isFrameworkApp(traits) &&
     !ERROR_TRACKING_UNSUPPORTED.has(traits.framework as Integration),
-  exclusion: (traits) => frameworkExclusion(traits, ERROR_TRACKING_UNSUPPORTED),
+  exclusion: (traits) =>
+    frameworkExclusion(traits, ERROR_TRACKING_UNSUPPORTED, ERROR_TRACKING_HELP),
   rankWith: ['agentic', 'decisions'],
   decisions: ['web_frontend', 'server_runtime'],
   // Orchestrator on pi, like metrics. The binding routes only; every stage's

@@ -62,7 +62,7 @@ describe.each([
     program: posthogIntegration,
     integration: Integration.javascriptNode,
     dependencies: {},
-    message: 'Could not detect a framework',
+    message: 'no supported framework was found',
   },
 ])(
   '$name framework detection',
@@ -84,10 +84,11 @@ describe.each([
 
       await expect(stopped).rejects.toBeInstanceOf(ProgramAbort);
       await expect(stopped).rejects.toMatchObject({
-        code: ErrorCodes.DetectNoFramework,
+        code: ErrorCodes.DetectNothingToSetUp,
+        detail: { reason: 'unsupported-framework' },
         message: expect.stringContaining(message),
         outroData: expect.objectContaining({
-          kind: OutroKind.Error,
+          kind: OutroKind.NothingToSetUp,
           instruction: expect.stringContaining('an app root directory'),
         }),
       });
@@ -197,7 +198,8 @@ describe('posthog-integration with no detected framework', () => {
 
     await expect(stopped).rejects.toBeInstanceOf(ProgramAbort);
     await expect(stopped).rejects.toMatchObject({
-      code: ErrorCodes.DetectNoFramework,
+      code: ErrorCodes.DetectNothingToSetUp,
+      detail: { reason: 'unsupported-framework' },
     });
   });
 });

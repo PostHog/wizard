@@ -1,8 +1,7 @@
-import { ProgramAbort } from '@programs/program-contract';
+import { nothingToSetUp } from '@programs/program-contract';
 import type { ProgramConfig } from '@programs/program-contract';
 import type { ProgramRun } from '@programs/program-contract';
 import type { ProgramSession } from '@programs/program-contract';
-import { ErrorCodes } from '@shared/errors';
 import { OutroKind } from '@shared/outro';
 import type { RunnerContext } from '@programs/program-contract';
 import {
@@ -18,7 +17,10 @@ import {
 } from './detect.js';
 import { detectSourceMapsProjects } from './detect-agentic.js';
 import { preinstallPostHogCliOnce } from '../shared/posthog-cli-preinstall';
-import { NEEDS_POSTHOG } from '../shared/project-exclusions';
+import {
+  NEEDS_POSTHOG,
+  UNSUPPORTED_PLATFORM,
+} from '../shared/project-exclusions';
 
 const REPORT_FILE = 'posthog-source-maps-report.md';
 const DOCS_URL = 'https://posthog.com/docs/error-tracking/upload-source-maps';
@@ -55,14 +57,21 @@ async function prepSourceMapsRun(
     projects.find((p) => p.instrumentable);
   if (!project?.variant) {
     const blocked = projects.find((p) => p.path === '.') ?? projects[0];
-    throw new ProgramAbort({
-      code:
-        blocked?.variant && !blocked.hasPostHog
-          ? ErrorCodes.DetectNoPosthogSdk
-          : ErrorCodes.DetectUnsupportedPlatform,
-      message:
-        blocked?.reason ??
-        'Could not find a project here to set source-map upload up in.',
+    // The project has a build the upload supports but no PostHog SDK, or no such build at all.
+    const exclusion =
+      blocked?.variant && !blocked.hasPostHog
+        ? NEEDS_POSTHOG
+        : UNSUPPORTED_PLATFORM;
+    throw nothingToSetUp({
+      ...exclusion,
+      help: {
+        message: `Nothing to set up: ${
+          blocked?.reason ??
+          'could not find a project here to set source-map upload up in'
+        }`,
+        docsLabel: 'Upload source maps manually:',
+        docsUrl: DOCS_URL,
+      },
     });
   }
   const context = session.frameworkContext;

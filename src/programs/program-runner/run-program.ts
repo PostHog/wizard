@@ -57,10 +57,11 @@ import {
   toTraitKeys,
   type ProjectSelection,
   VERSIONED_SDK_SKILLS_ENABLED_KEY,
+  whyNothingToSetUp,
 } from '@services/project-discovery';
 import { detectIntegrationProjects } from '@services/detection';
 import { findProgramConfig, getProgramConfig } from './program-registry';
-import { ProgramAbort } from '@programs/program-contract';
+import { nothingToSetUp, ProgramAbort } from '@programs/program-contract';
 import { detectionFailure, detectProgram } from './detect-program';
 import {
   rotateCredentials,
@@ -105,6 +106,11 @@ const MAX_DIAGNOSTICS = 10;
 const COMPARISON_GRACE_MS = 3_000;
 
 type Failure = NonNullable<RunResult['failure']>;
+
+/** What a person reads when no project was found and discovery could not check the whole repo. */
+const INCOMPLETE_MESSAGE =
+  'Could not check the whole repo, and found no project to set up in the part that was checked.\n\n' +
+  "Run the wizard from your app's own directory.";
 
 /** Fields that carry functions, class instances or the caller's store; everything else is data. */
 const KEPT_BY_REFERENCE = [
@@ -174,6 +180,13 @@ async function invokeProgram(
     if (failure && signal.aborted) recordCancel(store, failure);
     else if (failure) recordFailure(store, failure);
     else recordSuccess(store);
+    // Nothing to set up is an ending, not a failure, so it is counted under its own name.
+    if (failure?.code === ErrorCodes.DetectNothingToSetUp && !signal.aborted) {
+      analytics.wizardCapture('nothing to set up', {
+        program_id: programId,
+        ...failure.detail,
+      });
+    }
     // A throwing progress handler is kept as a diagnostic, so log it.
     const diagnostics = progress.diagnostics();
     for (const diagnostic of diagnostics) {
@@ -197,6 +210,70 @@ async function invokeProgram(
   const abort = (message: string) =>
     settle(RunOutcome.Aborted, { code: ErrorCodes.AgentAbort, message });
   const cancelled = () => abort('Run cancelled by the caller.');
+  /** A program's decided stop. Nothing to set up ends the run aborted, with its reason and outro; any other stop ends it as `otherwise`. */
+  const stopOn = (
+    stop: ProgramAbort,
+    otherwise: RunOutcome,
+  ): ProgramRunOutcome =>
+    stop.code === ErrorCodes.DetectNothingToSetUp
+      ? settle(RunOutcome.Aborted, {
+          code: stop.code,
+          message: stop.message,
+          detail: stop.detail,
+          outroData: stop.outroData,
+        })
+      : settle(otherwise, { code: stop.code, message: stop.message });
+  /**
+   * The stop of a run with no project to work in, or null when it has one.
+   * With `picked`, a pick the program cannot run in stops the run too.
+   * Discovery that could not check the whole repo fails the run instead,
+   * since the project to work in may be the part it missed.
+   */
+  const nothingToWorkIn = (
+    projectSelection: ProjectSelection,
+    picked?: string,
+  ): ProgramRunOutcome | null => {
+    const why = whyNothingToSetUp(
+      store.session,
+      config,
+      projectSelection,
+      picked,
+    );
+    if (!why) return null;
+    if (!projectSelection.isDiscoveryComplete) {
+      return fail(INCOMPLETE_MESSAGE, ErrorCodes.DetectIncomplete);
+    }
+    return stopOn(nothingToSetUp(why), RunOutcome.Aborted);
+  };
+  /** The stop of a run that stays where its program stopped it: in a repo with other projects the selection's reason, else the program's own. */
+  const stopWhereDetected = (
+    stop: ProgramAbort,
+    otherwise: RunOutcome,
+  ): ProgramRunOutcome => {
+    if (stop.code === ErrorCodes.DetectNothingToSetUp && picksProject(config)) {
+      const projectSelection = buildProjectSelection(
+        store.session,
+        config,
+        input.project,
+      );
+      if (projectSelection.projects.length > 1) {
+        const nothing = nothingToWorkIn(projectSelection);
+        if (nothing) return nothing;
+      } else if (!projectSelection.isDiscoveryComplete) {
+        return fail(INCOMPLETE_MESSAGE, ErrorCodes.DetectIncomplete);
+      }
+    }
+    return stopOn(stop, otherwise);
+  };
+
+  /** What detection found that stops the run: a missing prerequisite is nothing to set up, anything else a failure. */
+  const settleDetection = (failure: Failure): ProgramRunOutcome =>
+    settle(
+      failure.code === ErrorCodes.DetectNothingToSetUp
+        ? RunOutcome.Aborted
+        : RunOutcome.Failed,
+      failure,
+    );
 
   if (signal.aborted) return cancelled();
   if (!config.run)
@@ -256,11 +333,7 @@ async function invokeProgram(
   } catch (error) {
     // A decided stop ends the run cancelled, as main's wizardAbort({ code, message }) did.
     if (error instanceof ProgramAbort) {
-      const stop = () =>
-        settle(RunOutcome.Aborted, {
-          code: error.code,
-          message: error.message,
-        });
+      const stop = () => stopWhereDetected(error, RunOutcome.Aborted);
       if (!mayMove()) return stop();
       stopped = stop;
     } else if (signal.aborted) return cancelled();
@@ -276,9 +349,20 @@ async function invokeProgram(
   }
   const blocked = stopped ? null : detectionFailure(config, store.session);
   if (blocked) {
-    const stop = () => settle(RunOutcome.Failed, blocked);
+    const stop = () => settleDetection(blocked);
     if (!mayMove()) return stop();
     stopped = stop;
+  }
+  // A program no model source ranks for has its answer before login: no project is eligible.
+  if (
+    !stopped &&
+    picksProject(config) &&
+    !config.rankWith?.includes('decisions')
+  ) {
+    const nothing = nothingToWorkIn(
+      buildProjectSelection(store.session, config, input.project),
+    );
+    if (nothing) return nothing;
   }
   // The run is one (program, project) pair: its skills resolve for its own project.
   const pair = {
@@ -339,7 +423,7 @@ async function invokeProgram(
         run = await resolveRun(config, store, runner);
       } catch (error) {
         if (!(error instanceof ProgramAbort)) throw error;
-        const stop = () => fail(error.message, error.code);
+        const stop = () => stopWhereDetected(error, RunOutcome.Failed);
         if (!mayMove()) return stop();
         stopped = stop;
       }
@@ -461,7 +545,7 @@ async function invokeProgram(
         onProgress: emit,
       } satisfies CiRunnerContext;
       try {
-        const target = await park(
+        const pick = await park(
           pickProject(config, store, {
             requestedProjectPath: input.project,
             workflow: options.workflow,
@@ -469,7 +553,11 @@ async function invokeProgram(
             signal,
           }),
         );
-        if (target === null) return abort('Project selection cancelled.');
+        if (pick === null) return abort('Project selection cancelled.');
+        // Every source has answered: no project is eligible, or the pick is one the program cannot run in.
+        const nothing = nothingToWorkIn(pick.projectSelection, pick.project);
+        if (nothing) return nothing;
+        const target = pick.project;
         // A pick elsewhere moves the run.
         if (target !== store.session.runProject) {
           // The settings were checked for the directory the run started in.
@@ -480,7 +568,7 @@ async function invokeProgram(
           await detectProgram(config, store, ciRunner, target);
           moveLedger(store.session.installDir);
           const unmet = detectionFailure(config, store.session);
-          if (unmet) return settle(RunOutcome.Failed, unmet);
+          if (unmet) return settleDetection(unmet);
           run = await resolveRun(config, store, runner);
           started(run, !reportedStart);
           pair.project.path = target;
@@ -489,8 +577,9 @@ async function invokeProgram(
         }
       } catch (error) {
         if (signal.aborted) return cancelled();
-        if (error instanceof ProgramAbort)
-          return fail(error.message, error.code);
+        if (error instanceof ProgramAbort) {
+          return stopOn(error, RunOutcome.Failed);
+        }
         throw error;
       }
     }
@@ -695,8 +784,9 @@ async function invokeProgram(
         );
       } catch (error) {
         if (signal.aborted) return cancelled();
-        if (error instanceof ProgramAbort)
-          return fail(error.message, error.code);
+        if (error instanceof ProgramAbort) {
+          return stopOn(error, RunOutcome.Failed);
+        }
         throw error;
       }
       if ('programId' in result) return result;
@@ -727,8 +817,8 @@ async function invokeProgram(
 /**
  * The project the run works in. Asks the host when there is a choice, with
  * the program's model sources ranking the projects. A run with no host to ask
- * takes the ranking's pick. Reports the list and the pick. Null when the host
- * declined.
+ * takes the ranking's pick. Reports the list and the pick, and returns the
+ * pick with the selection it was made from. Null when the host declined.
  */
 async function pickProject(
   config: ProgramConfig,
@@ -739,7 +829,7 @@ async function pickProject(
     emit: (event: AgentProgress) => void;
     signal: AbortSignal;
   },
-): Promise<string | null> {
+): Promise<{ project: string; projectSelection: ProjectSelection } | null> {
   const { requestedProjectPath, workflow, emit, signal } = context;
   const buildSelection = (): ProjectSelection =>
     buildProjectSelection(store.session, config, requestedProjectPath);
@@ -820,7 +910,7 @@ async function pickProject(
     config.id,
     pickedBy,
   );
-  return picked;
+  return { project: picked, projectSelection };
 }
 
 /** The program's own run, and before it every composed sub-run a host workflow can confirm. */

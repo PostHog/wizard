@@ -437,7 +437,9 @@ export class Analytics {
     return this.activeFlagPayloads;
   }
 
-  async shutdown(status: 'success' | 'error' | 'cancelled') {
+  async shutdown(
+    status: 'success' | 'error' | 'cancelled' | 'nothing_to_set_up',
+  ) {
     if (Object.keys(this.tags).length === 0) {
       return;
     }

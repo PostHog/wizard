@@ -72,7 +72,8 @@ export class WizardRouter {
     if (
       !runFailed &&
       session.runPhase === RunPhase.Error &&
-      session.outroData?.kind === OutroKind.Error
+      (session.outroData?.kind === OutroKind.Error ||
+        session.outroData?.kind === OutroKind.NothingToSetUp)
     ) {
       return view.outroDismissed ? ScreenId.Exit : ScreenId.Outro;
     }

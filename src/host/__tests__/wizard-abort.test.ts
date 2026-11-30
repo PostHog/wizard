@@ -271,6 +271,35 @@ describe('wizardAbort', () => {
     expect(mockAnalytics.shutdown).toHaveBeenCalledWith('cancelled');
   });
 
+  it('ends a nothing-to-set-up run as its own status: exit 0, no captured error, and the reason on the outro', async () => {
+    const shutdown = vi.fn().mockResolvedValue(undefined);
+    registerShutdown(shutdown);
+
+    const code = await ended({
+      code: ErrorCodes.DetectNothingToSetUp,
+      message: 'Nothing to set up: PostHog is already installed',
+      detail: { reason: 'has-posthog' },
+      // A host passes the status of an aborted run; the code decides.
+      status: 'cancelled',
+    });
+
+    expect(code).toBe(0);
+    expect(shutdown).toHaveBeenCalledWith('nothing_to_set_up');
+    expect(mockAnalytics.shutdown).toHaveBeenCalledWith('nothing_to_set_up');
+    expect(mockAnalytics.captureException).not.toHaveBeenCalled();
+  });
+
+  it('keeps an incomplete discovery a failure', async () => {
+    const code = await ended({
+      code: ErrorCodes.DetectIncomplete,
+      message: 'Could not check the whole repo',
+      status: 'error',
+    });
+    expect(code).toBe(1);
+    expect(mockAnalytics.shutdown).toHaveBeenCalledWith('error');
+    expect(mockAnalytics.captureException).toHaveBeenCalled();
+  });
+
   it('shuts down analytics as "cancelled" when no error is provided', async () => {
     await ended({ message: 'Bad input' });
 

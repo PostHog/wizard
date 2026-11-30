@@ -38,6 +38,40 @@ const DETECT_CODES: Record<DetectErrorKind, ErrorCode> = {
   'missing-posthog': ErrorCodes.DetectNoPosthogSdk,
 };
 
+/** The detect kinds that are a missing prerequisite, not a failure: each ends the run with nothing to set up, for this reason. */
+const DETECT_REASONS: Partial<
+  Record<DetectErrorKind, { reason: string; label: string }>
+> = {
+  'unsupported-platform': {
+    reason: 'unsupported-platform',
+    label: 'not supported on this platform yet',
+  },
+  'no-sdks': {
+    reason: 'no-sdks',
+    label: 'none of the SDKs it needs are installed',
+  },
+  'missing-stripe': { reason: 'needs-stripe', label: 'no Stripe SDK found' },
+  'no-posthog-sdk': {
+    reason: 'needs-posthog',
+    label: 'PostHog is not installed here yet',
+  },
+  'no-posthog': {
+    reason: 'needs-posthog',
+    label: 'PostHog is not installed here yet',
+  },
+  'missing-posthog': {
+    reason: 'needs-posthog',
+    label: 'PostHog is not installed here yet',
+  },
+};
+
+/** The nothing-to-set-up reason of a detect kind, or undefined for a kind that fails the run. */
+export function detectReason(
+  kind: string,
+): { reason: string; label: string } | undefined {
+  return DETECT_REASONS[kind as DetectErrorKind];
+}
+
 /**
  * `kind` arrives as a bare string — `frameworkContext.detectError` is untyped
  * storage — so the lookup can still miss. It falls back to a detect-group code

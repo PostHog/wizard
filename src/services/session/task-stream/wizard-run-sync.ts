@@ -14,7 +14,12 @@ import {
 import { logToFile } from '@utils/debug';
 import { parseRetryAfter } from './destinations/posthog';
 
-export type TaskStreamOutcome = 'completed' | 'failed' | 'cancelled';
+/** How a run ended. `nothing_to_set_up` is a completed run whose row says why it did no work. */
+export type TaskStreamOutcome =
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+  | 'nothing_to_set_up';
 type RunTask = {
   name: string;
   status: 'created' | 'running' | 'completed' | 'failed';
@@ -128,16 +133,8 @@ export class WizardRunSync {
     const session = this.options.getSession();
     if (session.runPhase === RunPhase.Idle) return;
     if (!this.context) {
-      if (session.runPhase !== RunPhase.Running || !session.credentials) return;
-      const { host, projectId } = session.credentials;
-      this.context = {
-        apiHost: host.appHost.replace(/\/$/, ''),
-        projectId,
-        programId: this.options.programId,
-        mode: this.options.mode,
-        id: this.options.assignedId,
-      };
-      this.queue = this.initialize(session);
+      if (session.runPhase !== RunPhase.Running) return;
+      if (!this.open(session)) return;
     }
     try {
       const body = JSON.stringify({ tasks: this.names.snapshot(items) });
@@ -165,11 +162,35 @@ export class WizardRunSync {
     }
   }
 
-  shutdown(outcome: TaskStreamOutcome, timeoutMs: number): Promise<void> {
+  /** End the run's row. `openRow` lets a run that ended before any agent started create its row first. */
+  shutdown(
+    outcome: TaskStreamOutcome,
+    timeoutMs: number,
+    openRow = false,
+  ): Promise<void> {
     if (this.closing) return this.closing;
     this.stopped = true;
+    // A run with nothing to set up never reached an agent run, which is what opens the row.
+    if (openRow && outcome === 'nothing_to_set_up' && !this.context) {
+      this.open(this.options.getSession());
+    }
     this.closing = this.finish(outcome, Math.max(0, timeoutMs));
     return this.closing;
+  }
+
+  /** Bind the row to the login the run holds, and create it for a local run. False with no login. */
+  private open(session: WizardSession): boolean {
+    if (!session.credentials) return false;
+    const { host, projectId } = session.credentials;
+    this.context = {
+      apiHost: host.appHost.replace(/\/$/, ''),
+      projectId,
+      programId: this.options.programId,
+      mode: this.options.mode,
+      id: this.options.assignedId,
+    };
+    this.queue = this.initialize(session);
+    return true;
   }
 
   private async initialize(session: WizardSession): Promise<void> {
@@ -353,13 +374,24 @@ export class WizardRunSync {
       await this.request(
         'PATCH',
         `${this.context.id}/`,
-        JSON.stringify({ status: outcome }),
+        JSON.stringify(this.terminalUpdate(outcome)),
         finalAbort.signal,
       );
     } finally {
       clearTimeout(timer);
       finalAbort.abort();
     }
+  }
+
+  /** The row's last update. Nothing to set up is a completed run with an outcome and the reason the run recorded. */
+  private terminalUpdate(outcome: TaskStreamOutcome): Record<string, string> {
+    if (outcome !== 'nothing_to_set_up') return { status: outcome };
+    const reason = this.options.getSession().outroData?.errorDetail?.reason;
+    return {
+      status: 'completed',
+      outcome: 'nothing_to_set_up',
+      outcome_reason: typeof reason === 'string' ? reason : 'not-applicable',
+    };
   }
 
   private async bounded<T>(

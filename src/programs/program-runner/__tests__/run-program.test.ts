@@ -45,6 +45,7 @@ import type {
   ProgramStep,
 } from '../program-input';
 import type { ProgramSession } from '@programs/program-contract';
+import { nothingToSetUp } from '@programs/program-contract';
 import type { ProgramReadyContext } from '@programs/program-contract';
 import type { ProgramRun } from '@programs/program-contract';
 import type {
@@ -54,6 +55,8 @@ import type {
 import type { WizardSession } from '@services/session';
 import {
   buildProjectSelection,
+  DISCOVERY_KEY,
+  getDiscovery,
   getTraits,
   runDiscovery,
   VERSIONED_SDK_SKILLS_ENABLED_KEY,
@@ -195,7 +198,6 @@ const store = (fields: Partial<WizardSession> = {}) => {
   return s;
 };
 
-/** The metrics program with the test's run definition laid over it. */
 /** A plain program by default: it picks no project, whatever the registered config says. */
 const input = (over: Partial<ProgramInput> = {}): ProgramInput => ({
   store: store(),
@@ -1714,6 +1716,150 @@ describe('runProgram', () => {
       });
 
       expect(agentInput().installDir).toBe(repo);
+    });
+
+    describe('nothing to set up', () => {
+      const captured = () =>
+        vi
+          .mocked(analytics.wizardCapture)
+          .mock.calls.filter(([event]) => event === 'nothing to set up');
+      /** Every app already has what the program sets up. */
+      const allDone = {
+        run,
+        appliesTo: () => false,
+        exclusion: (traits: { posthogInstalled?: string }) =>
+          traits.posthogInstalled === 'yes'
+            ? { reason: 'has-posthog', label: 'already has PostHog' }
+            : { reason: 'needs-stripe', label: 'no Stripe SDK found' },
+      };
+
+      it('ends the run before login when no project is eligible, with the reason the apps share', async () => {
+        const provider = { resolve: vi.fn(login().resolve) };
+        const s = pairStore();
+        const result = await runProgram(
+          'metrics',
+          input({ store: s, config: allDone }),
+          { credentials: provider },
+        );
+
+        // An ending, not a failure: aborted, with the code and the reason.
+        expect(result.outcome).toBe(RunOutcome.Aborted);
+        expect(result.failure).toMatchObject({
+          code: ErrorCodes.DetectNothingToSetUp,
+          detail: { reason: expect.stringMatching(/^[a-z0-9]+(-[a-z0-9]+)*$/) },
+        });
+        expect(s.session.outroData).toMatchObject({
+          kind: OutroKind.NothingToSetUp,
+          errorDetail: result.failure?.detail,
+        });
+        expect(provider.resolve).not.toHaveBeenCalled();
+        expect(runAgent).not.toHaveBeenCalled();
+        expect(captured()).toEqual([
+          [
+            'nothing to set up',
+            { program_id: 'metrics', ...result.failure?.detail },
+          ],
+        ]);
+      });
+
+      it('waits for login and the sources when a model source ranks the projects', async () => {
+        const provider = { resolve: vi.fn(login().resolve) };
+        const result = await runProgram(
+          'metrics',
+          input({
+            store: pairStore(),
+            config: { ...allDone, rankWith: ['decisions' as const] },
+          }),
+          { credentials: provider },
+        );
+
+        expect(provider.resolve).toHaveBeenCalled();
+        expect(result.failure?.code).toBe(ErrorCodes.DetectNothingToSetUp);
+        expect(runAgent).not.toHaveBeenCalled();
+      });
+
+      it('fails as incomplete when discovery could not check the whole repo', async () => {
+        const s = pairStore();
+        await runDiscovery({ id: 'metrics' }, s.readyContext());
+        const discovery = getDiscovery(s.session);
+        if (!discovery) throw new Error('discovery ran');
+        // Framework detection ran out of budget before it reached every project.
+        s.setFrameworkContext(DISCOVERY_KEY, {
+          ...discovery,
+          detectComplete: false,
+        });
+
+        const result = await runProgram(
+          'metrics',
+          input({ store: s, config: allDone }),
+          { credentials: login() },
+        );
+
+        expect(result.outcome).toBe(RunOutcome.Failed);
+        expect(result.failure?.code).toBe(ErrorCodes.DetectIncomplete);
+        expect(captured()).toEqual([]);
+      });
+
+      it("ends the run with the program's own reason when it stops in the one project there is", async () => {
+        fs.rmSync(path.join(repo, 'pnpm-workspace.yaml'));
+        fs.rmSync(path.join(repo, 'apps'), { recursive: true });
+        const result = await runProgram(
+          'metrics',
+          input({
+            store: pairStore(),
+            config: {
+              appliesTo: () => true,
+              run: () =>
+                Promise.reject(
+                  nothingToSetUp({
+                    reason: 'unsupported-platform',
+                    label: 'not supported on this platform yet',
+                    detected: 'kmp',
+                  }),
+                ),
+            },
+          }),
+          { credentials: login() },
+        );
+
+        expect(result.outcome).toBe(RunOutcome.Aborted);
+        expect(result.failure).toMatchObject({
+          code: ErrorCodes.DetectNothingToSetUp,
+          detail: { reason: 'unsupported-platform', detected: 'kmp' },
+        });
+      });
+
+      it.each([
+        ['missing-stripe', 'needs-stripe'],
+        ['no-posthog-sdk', 'needs-posthog'],
+        ['no-sdks', 'no-sdks'],
+        ['unsupported-platform', 'unsupported-platform'],
+      ])(
+        'turns the %s prerequisite into the %s reason, not a failure',
+        async (kind, reason) => {
+          const result = await runProgram(
+            'metrics',
+            input({
+              config: {
+                run,
+                appliesTo: undefined,
+                onReady: (ctx) => {
+                  ctx.setFrameworkContext('detectError', { kind });
+                  return Promise.resolve();
+                },
+              },
+            }),
+            { credentials: login() },
+          );
+
+          expect(result.outcome).toBe(RunOutcome.Aborted);
+          expect(result.failure).toMatchObject({
+            code: ErrorCodes.DetectNothingToSetUp,
+            detail: { reason },
+          });
+          expect(runAgent).not.toHaveBeenCalled();
+        },
+      );
     });
 
     describe('at a workspace root with no framework of its own', () => {

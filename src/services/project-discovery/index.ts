@@ -20,6 +20,7 @@ export {
   askUserToSelectProject,
   hasMultipleEligibleProjects,
   shouldRankProjects,
+  whyNothingToSetUp,
   reportProjectsDiscovered,
   reportProjectsSelected,
   type ProjectSelection,
