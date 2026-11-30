@@ -553,6 +553,7 @@ async function invokeProgram(
           pickProject(config, store, {
             requestedProjectPath: input.project,
             workflow: options.workflow,
+            askProject: options.askProject,
             emit,
             signal,
           }),
@@ -829,7 +830,8 @@ async function invokeProgram(
 /**
  * The project the run works in. Asks the host when there is a choice, with
  * the program's model sources ranking the projects. A run with no host to ask
- * takes the ranking's pick. Reports the list and the pick, and returns the
+ * takes the ranking's pick, unless the host answers through `askProject`.
+ * Reports the list and the pick, and returns the
  * pick with the selection it was made from. Null when the host declined.
  */
 async function pickProject(
@@ -838,11 +840,12 @@ async function pickProject(
   context: {
     requestedProjectPath?: string;
     workflow?: ProgramOptions['workflow'];
+    askProject?: ProgramOptions['askProject'];
     emit: (event: AgentProgress) => void;
     signal: AbortSignal;
   },
 ): Promise<ProjectPick | null> {
-  const { requestedProjectPath, workflow, emit, signal } = context;
+  const { requestedProjectPath, workflow, askProject, emit, signal } = context;
   const buildSelection = (): ProjectSelection =>
     buildProjectSelection(store.session, config, requestedProjectPath);
   // Agentic detection ranks only where there is a choice to make, and only once.
@@ -913,6 +916,35 @@ async function pickProject(
     // A run cancelled during the ranking reports no pick.
     if (signal.aborted) return null;
     picked = projectSelection.selectedProjectPath;
+  }
+  // No screen to ask on: a host that can reach a person elsewhere answers, and anything but an eligible project keeps the default.
+  const eligible = projectSelection.projects.filter(
+    (project) => project.eligible,
+  );
+  if (
+    !asks &&
+    askProject &&
+    requestedProjectPath === undefined &&
+    eligible.length > 1
+  ) {
+    let answer: string | null = null;
+    try {
+      answer = await askProject(
+        { programId: config.id, projectSelection },
+        { signal },
+      );
+    } catch (error) {
+      // Asking never fails a run.
+      logToFile(`[agent-runner] project ask failed: ${String(error)}`);
+    }
+    if (signal.aborted) return null;
+    if (
+      answer !== null &&
+      eligible.some((project) => project.path === answer)
+    ) {
+      picked = answer;
+      pickedBy = 'app';
+    }
   }
   reportProjectsDiscovered(store.session, projectSelection, config.id);
   reportProjectsSelected(

@@ -1756,6 +1756,98 @@ describe('runProgram', () => {
       expect(s.session.discoveryReport?.discovery?.selection).toBeNull();
     });
 
+    describe('a host with no screens answers the project selection', () => {
+      const selected = () =>
+        vi
+          .mocked(analytics.wizardCapture)
+          .mock.calls.filter(([event]) => event === 'projects selected')
+          .map(([, properties]) => properties);
+      const ciStore = () =>
+        new SessionStore(buildSession({ installDir: repo, ci: true }));
+
+      it('works in the project the host answers with, and says the app picked it', async () => {
+        const askProject = vi.fn().mockResolvedValue('apps/api');
+        const s = ciStore();
+
+        const result = await runProgram(
+          'metrics',
+          input({ store: s, config: everyProject }),
+          { credentials: login(), askProject },
+        );
+
+        expect(result.outcome).toBe(RunOutcome.Success);
+        expect(askProject).toHaveBeenCalledOnce();
+        expect(askProject.mock.calls[0][0]).toMatchObject({
+          programId: 'metrics',
+          projectSelection: { repoType: 'monorepo' },
+        });
+        expect(agentInput().installDir).toBe(path.join(repo, 'apps/api'));
+        expect(selected()).toMatchObject([
+          { picked: 'apps/api', picked_by: 'app' },
+        ]);
+        expect(s.session.discoveryReport?.discovery?.selection).toMatchObject({
+          selected_project: 'apps/api',
+          picked_by: 'app',
+        });
+      });
+
+      it.each([
+        ['no answer', () => Promise.resolve(null)],
+        ['a project that is not eligible', () => Promise.resolve('apps/nope')],
+        ['a host that throws', () => Promise.reject(new Error('ask broke'))],
+      ])('keeps the default on %s', async (_case, answer) => {
+        const result = await runProgram(
+          'metrics',
+          input({ store: ciStore(), config: everyProject }),
+          { credentials: login(), askProject: vi.fn(answer) },
+        );
+
+        expect(result.outcome).toBe(RunOutcome.Success);
+        expect(agentInput().installDir).toBe(repo);
+        expect(selected()).toMatchObject([
+          { picked: '.', picked_by: 'default' },
+        ]);
+      });
+
+      it('asks nobody when the caller named the project, when one project is eligible, or when screens ask', async () => {
+        const askProject = vi.fn().mockResolvedValue('apps/api');
+
+        await runProgram(
+          'metrics',
+          input({
+            store: ciStore(),
+            config: everyProject,
+            project: 'apps/web',
+          }),
+          { credentials: login(), askProject },
+        );
+        await runProgram(
+          'metrics',
+          input({
+            store: ciStore(),
+            config: {
+              run,
+              appliesTo: (traits: { posthogInstalled?: string }) =>
+                traits.posthogInstalled === 'yes',
+            },
+          }),
+          { credentials: login(), askProject },
+        );
+        const host = workflow();
+        host.confirmStep.mockImplementation((step: ProgramStep) => {
+          if (step.kind === 'project-selection') step.selectProject('apps/web');
+          return Promise.resolve(true);
+        });
+        await runProgram(
+          'metrics',
+          input({ store: pairStore(), config: everyProject }),
+          { credentials: login(), workflow: host, askProject },
+        );
+
+        expect(askProject).not.toHaveBeenCalled();
+      });
+    });
+
     describe('nothing to set up', () => {
       const captured = () =>
         vi

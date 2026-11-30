@@ -36,6 +36,16 @@ const toOption = (project: ProjectOption): ProjectOptionData => ({
   is_main_app: project.isMainApp,
 });
 
+/** A selection's projects as PostHog reads them, at most {@link MAX_DISCOVERY_PROJECTS}, with `lead` first. */
+export function projectOptionsData(
+  projectSelection: ProjectSelection,
+  lead: string,
+): ProjectOptionData[] {
+  return capped(projectSelection.projects, lead, MAX_DISCOVERY_PROJECTS).map(
+    toOption,
+  );
+}
+
 /** The first `limit` of `items`, with `first` among them: the project a run works in is never the one dropped. */
 function capped<T extends { path: string }>(
   items: readonly T[],
@@ -101,11 +111,7 @@ export function buildDiscoveryData(
     projects,
     selection: pick && {
       program_id: pick.programId,
-      projects: capped(
-        pick.projectSelection.projects,
-        pick.selected,
-        MAX_DISCOVERY_PROJECTS,
-      ).map(toOption),
+      projects: projectOptionsData(pick.projectSelection, pick.selected),
       default_project: pick.projectSelection.selectedProjectPath,
       selected_project: pick.selected,
       picked_by: pick.pickedBy,

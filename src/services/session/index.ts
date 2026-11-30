@@ -18,6 +18,11 @@ export {
   type TaskStreamOutcome,
 } from './task-stream/wizard-run-sync';
 export {
+  createProjectSelectionAsk,
+  DEFAULT_PROJECT_PICK_TIMEOUT_SECONDS,
+  projectPickTimeoutSeconds,
+} from './task-stream/project-selection-ask';
+export {
   buildSession,
   type SessionArgs,
   type WizardSession,

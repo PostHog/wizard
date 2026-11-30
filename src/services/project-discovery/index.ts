@@ -43,6 +43,7 @@ export {
   MAX_DISCOVERY_BYTES,
   MAX_DISCOVERY_PROJECTS,
   MAX_PROJECT_PATH_LENGTH,
+  projectOptionsData,
   type PickedBy,
   type ProjectPick,
 } from './discovery-data';

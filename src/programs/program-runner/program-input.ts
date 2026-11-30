@@ -69,11 +69,22 @@ export interface ProgramWorkflowConnector {
   ): void;
 }
 
+/** A project selection a host with no screens answers for its run. */
+export type ProjectAsk = {
+  programId: ProgramId;
+  projectSelection: ProjectSelection;
+};
+
 export interface ProgramOptions {
   credentials?: CredentialsProvider; // resolves the login when neither input nor the store has one
   interaction?: AgentInteraction; // answers the agent's questions and notices; absent means no asks
   onProgress?: (progress: ProgramProgress) => void; // every event, copied, in order, never awaited
   workflow?: ProgramWorkflowConnector; // the host's steps; absent runs only the program's own run
+  /** A host with no screens answers the project selection: an eligible project's path, or null to take the default. Asked only with no workflow, no project named by the caller and more than one eligible project. */
+  askProject?: (
+    ask: ProjectAsk,
+    context: { signal: AbortSignal },
+  ) => Promise<string | null>;
   featureFlags?: () => Promise<WizardFlagSnapshot>; // loads flags when input has none
   signal?: AbortSignal; // cancels the run
 }
