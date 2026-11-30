@@ -61,6 +61,14 @@ describe('getTraits', () => {
     expect(getTraits(value).callsLlmApi).toBe('yes');
   });
 
+  it('says the run project has a server hook when its scan found one', () => {
+    const value = session();
+    value.discoveredFeatures = [DiscoveredFeature.LLM];
+    expect(getTraits(value).serverHttpHook).toBeUndefined();
+    value.discoveredFeatures = [DiscoveredFeature.HttpLog];
+    expect(getTraits(value).serverHttpHook).toBe('yes');
+  });
+
   it('reads the MCP server candidates and the warehouse sources', () => {
     const value = session();
     value.mcpServerCandidates = ['apps/mcp'];

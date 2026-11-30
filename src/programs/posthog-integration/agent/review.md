@@ -11,7 +11,7 @@ effort_sdk: high
 skills: [posthog-best-practices, integration-build]
 allowedTools: [Read, Edit, Glob, Grep, Bash]
 disallowedTools: [enqueue_task]
-dependsOn: [install, init, identify, mcp-analytics, error-tracking, capture, ai-observability, logs]
+dependsOn: [install, init, identify, mcp-analytics, error-tracking, capture, ai-observability, logs, http-logs]
 ---
 
 ## Goal

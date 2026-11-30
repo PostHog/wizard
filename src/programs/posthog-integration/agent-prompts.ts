@@ -2,6 +2,7 @@ import aiObservability from './agent/ai-observability.md';
 import capture from './agent/capture.md';
 import dashboard from './agent/dashboard.md';
 import errorTracking from './agent/error-tracking.md';
+import httpLogs from './agent/http-logs.md';
 import identify from './agent/identify.md';
 import init from './agent/init.md';
 import install from './agent/install.md';
@@ -21,6 +22,7 @@ export const AGENT_PROMPTS: Readonly<Record<string, string>> = {
   capture,
   'ai-observability': aiObservability,
   logs,
+  'http-logs': httpLogs,
   review,
   dashboard,
   report,
