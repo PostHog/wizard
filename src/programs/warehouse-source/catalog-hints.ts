@@ -31,9 +31,28 @@ type OrmRule = {
   gate?: { ecosystem: string; packages: readonly string[]; marker?: string };
   /** Path patterns, the most useful file first. */
   patterns: readonly RegExp[];
+  /** Keeps only the matched files that this check accepts. */
+  accept?: (file: string, repo: WalkFacts) => boolean;
+};
+
+/** Facts about the whole walk that a rule's check reads. */
+type WalkFacts = {
+  /** The folders that hold a `migrations/` folder, with '' for the root. */
+  migrationParents: ReadonlySet<string>;
 };
 
 const JS_FILE = String.raw`[cm]?[jt]s`;
+
+/** The app folder of a Django models file: `shop` for `shop/models.py` and for `shop/models/order.py`. */
+function djangoAppFolder(file: string): string {
+  const parent = path.posix.dirname(file);
+  const modelsFile = path.posix.basename(parent) === 'models' ? parent : file;
+  const folder = path.posix.dirname(modelsFile);
+  return folder === '.' ? '' : folder;
+}
+
+/** A numbered file, such as `0050_event_partitions.sql`, is one step of a migration history. */
+const MIGRATION_FILE = /^\d+_/;
 const PYTHON_MODELS = [/(^|\/)models\.py$/, /(^|\/)models\/[^/]+\.py$/];
 
 /** A file goes to the first rule that matches it, so Django takes `models.py` before SQLAlchemy. */
@@ -46,6 +65,9 @@ const ORM_RULES: readonly OrmRule[] = [
     orm: 'Django',
     gate: { ecosystem: 'pypi', packages: ['django'], marker: 'manage.py' },
     patterns: PYTHON_MODELS,
+    // Many repos have `models.py` files that hold no ORM models. A Django app keeps its migrations
+    // next to its models, so the `migrations/` folder tells a Django models file from the others.
+    accept: (file, repo) => repo.migrationParents.has(djangoAppFolder(file)),
   },
   {
     orm: 'Rails',
@@ -91,7 +113,14 @@ const ORM_RULES: readonly OrmRule[] = [
       /(^|\/)\.sequelizerc$/,
     ],
   },
-  { orm: 'SQL', patterns: [/\.sql$/i] },
+  {
+    orm: 'SQL',
+    patterns: [/\.sql$/i],
+    // The skill describes the current schema only, and a migration file is history.
+    accept: (file) =>
+      !/(^|\/)migrations\//.test(file) &&
+      !MIGRATION_FILE.test(path.posix.basename(file)),
+  },
 ];
 
 // Test data and copied code describe no table that the app owns.
@@ -125,12 +154,18 @@ export function findCatalogSignals(
   const candidates = repo.files.filter(
     (file) => !SKIPPED_DIR.test(file) && !SKIPPED_FILE.test(file),
   );
+  const facts: WalkFacts = { migrationParents: migrationParents(repo.files) };
   const claimed = new Set<string>();
   const signals: CatalogSignal[] = [];
   for (const rule of ORM_RULES) {
     if (!gateOpen(rule, repo)) continue;
     const matched = rule.patterns.flatMap((pattern) =>
-      candidates.filter((file) => !claimed.has(file) && pattern.test(file)),
+      candidates.filter(
+        (file) =>
+          !claimed.has(file) &&
+          pattern.test(file) &&
+          (rule.accept?.(file, facts) ?? true),
+      ),
     );
     for (const file of [...new Set(matched)].slice(0, MAX_PATHS_PER_ORM)) {
       claimed.add(file);
@@ -138,6 +173,15 @@ export function findCatalogSignals(
     }
   }
   return signals;
+}
+
+function migrationParents(files: readonly string[]): Set<string> {
+  const parents = new Set<string>();
+  for (const file of files) {
+    const match = /^(?:(.*)\/)?migrations\//.exec(file);
+    if (match) parents.add(match[1] ?? '');
+  }
+  return parents;
 }
 
 const GIT_TIMEOUT_MS = 3_000;

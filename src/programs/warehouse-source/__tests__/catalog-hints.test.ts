@@ -70,13 +70,17 @@ describe('findCatalogSignals', () => {
   it.each([
     [
       'Django models, from the package',
-      ['shop/models.py', 'shop/views.py'],
+      ['shop/models.py', 'shop/views.py', 'shop/migrations/0001_initial.py'],
       [manifest('pypi', 'django')],
       signals('Django', 'shop/models.py'),
     ],
     [
       'Django models, from manage.py',
-      ['manage.py', 'billing/models/invoice.py'],
+      [
+        'manage.py',
+        'billing/models/invoice.py',
+        'billing/migrations/0001_initial.py',
+      ],
       [],
       signals('Django', 'billing/models/invoice.py'),
     ],
@@ -122,8 +126,30 @@ describe('findCatalogSignals', () => {
       signals('Sequelize', 'models/user.js', '.sequelizerc'),
     ],
     [
+      'only the Django models files of an app with migrations',
+      [
+        'manage.py',
+        'app/hogql/models.py',
+        'app/analysis/models.py',
+        'app/models/user.py',
+        'app/migrations/0001_initial.py',
+      ],
+      [],
+      signals('Django', 'app/models/user.py'),
+    ],
+    [
       'plain SQL files',
       ['db/views.sql', 'README.md'],
+      [],
+      signals('SQL', 'db/views.sql'),
+    ],
+    [
+      'no migration SQL',
+      [
+        'db/migrations/0002_add_orders.sql',
+        'management/sql/0050_event_partitions.sql',
+        'db/views.sql',
+      ],
       [],
       signals('SQL', 'db/views.sql'),
     ],
