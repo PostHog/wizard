@@ -23,12 +23,14 @@ vi.mock(
 );
 
 import {
+  getDiscovery,
   getTraits,
   runDiscovery,
   sdkFeatureGaps,
   VERSIONED_SDK_SKILLS_ENABLED_KEY,
 } from '@services/project-discovery';
 import { summarizePosthogSdks } from '@services/project-discovery/traits/sdks';
+import { MAX_TREE_FILES } from '@services/project-discovery/walk';
 import { SessionStore } from '@services/session/session-store';
 import { buildSession } from '@services/session/wizard-session';
 
@@ -223,6 +225,32 @@ describe('PostHog SDK versions', () => {
     });
     expect(getTraits(nestedGradleSession).posthogSdks).toEqual([
       'maven:com.posthog:posthog-android@4',
+    ]);
+  });
+
+  it('keeps Gradle boundaries intact when the file tree exceeds MAX_TREE_FILES', async () => {
+    const files: Record<string, string> = {
+      'settings.gradle.kts': 'include(":app")\n',
+      'app/build.gradle.kts':
+        'dependencies { implementation("com.posthog:posthog-android:4.0.0") }\n',
+      'zzz/legacy/settings.gradle.kts': 'include(":app")\n',
+      'zzz/legacy/app/build.gradle.kts':
+        'dependencies { implementation("com.posthog:posthog-android:3.55.2") }\n',
+    };
+    for (let i = 0; i < MAX_TREE_FILES + 50; i += 1) {
+      files[`f-${String(i).padStart(4, '0')}.txt`] = '';
+    }
+    const session = await discovered(files);
+    const discovery = getDiscovery(session);
+    expect(discovery?.files.truncated).toBe(true);
+    expect(discovery?.files.files).not.toContain(
+      'zzz/legacy/settings.gradle.kts',
+    );
+    expect(getTraits(session).posthogSdks).toEqual([
+      'maven:com.posthog:posthog-android@4',
+    ]);
+    expect(getTraits(session, 'zzz/legacy').posthogSdks).toEqual([
+      'maven:com.posthog:posthog-android@3',
     ]);
   });
 
