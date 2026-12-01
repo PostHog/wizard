@@ -11,7 +11,7 @@ import {
 import { buildSelfDrivingPrompt } from './prompt.js';
 import { resolveSelfDrivingStepKey } from './step-keys.js';
 import { prepSelfDrivingIntegration } from './integration-prep.js';
-import { NO_DEFAULT_LIMIT, PRICE_PER_PR_USD, PRICING_LONG } from './pricing.js';
+import { PRICING_LONG, SPEND_CAP } from './pricing.js';
 import { SELF_DRIVING_SCOPE_ADDITIONS } from './scopes.js';
 
 export const SELF_DRIVING_SKILL_ID = 'self-driving-setup';
@@ -73,12 +73,12 @@ const buildRun = (session: ProgramSession): Promise<ProgramRun> =>
           items: [
             'Investigate reports with the agent',
             'Tag teammates to loop them in',
-            `Kick off a PR when you like the proposed fix ($${PRICE_PER_PR_USD} flat)`,
-            'Cap the spend with a monthly PR limit in the sidebar',
+            'Kick off a PR when you like the proposed fix',
+            'Turn on automatic PRs for high-priority reports in your Self-driving settings, under Autonomy',
             'Or work from Slack (tag @PostHog) and MCP',
           ],
         },
-        body: `${PRICING_LONG} ${NO_DEFAULT_LIMIT}`,
+        body: `${PRICING_LONG} ${SPEND_CAP}`,
         reportFile: REPORT_FILE,
       };
     },
@@ -126,4 +126,10 @@ export {
   type SelfDrivingDetectError,
 } from './detect.js';
 
-export { NO_DEFAULT_LIMIT, PRICING_LONG, PRICING_SHORT } from './pricing.js';
+export {
+  PRICING_LONG,
+  PRICING_SHORT,
+  PRICING_SIZE,
+  PRICING_WORK,
+  SPEND_CAP,
+} from './pricing.js';
