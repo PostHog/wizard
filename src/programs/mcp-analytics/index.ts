@@ -35,9 +35,9 @@ export const MCP_ANALYTICS_ABORT_CASES: AbortCase[] = [
       'MCP analytics supports TypeScript/JavaScript (`@posthog/mcp`), Python ' +
       '(`posthog.mcp`, shipped inside the `posthog` package), Go ' +
       '(`posthogmcpsdk`, for servers built on the official go-sdk), Ruby ' +
-      '(`PostHog::MCP`, shipped inside the `posthog-ruby` gem, experimental), ' +
+      '(`PostHog::MCP`, shipped inside the `posthog-ruby` gem), ' +
       'and Rust (`posthog::mcp`, shipped inside the `posthog` crate, ' +
-      'for servers built on rmcp, experimental). ' +
+      'for servers built on rmcp). ' +
       "This project doesn't look like any of them, so there's nothing to " +
       'instrument. ' +
       'See https://posthog.com/docs/mcp-analytics for the supported setups.',
@@ -153,9 +153,7 @@ const skillProgram = createSkillProgram({
     'for Ruby, `posthog` (with `mcp` feature) for Rust), wrap the server ' +
     '(or use the custom-dispatcher client where the skill says so), wire the ' +
     'project API key and host, and verify. ' +
-    'Make only additive changes — do not alter tool behavior. For a Ruby or ' +
-    'Rust server, the report must open by saying that SDK is experimental ' +
-    'and not officially supported. The final report ' +
+    'Make only additive changes — do not alter tool behavior. The final report ' +
     `is written to ./${MCP_ANALYTICS_REPORT_FILE}.`,
   successMessage: 'MCP analytics installed. Send your first tool call next.',
   reportFile: MCP_ANALYTICS_REPORT_FILE,
