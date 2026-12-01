@@ -56,7 +56,7 @@ export type DetectionReport = {
  * keeps the EARLIEST matching target. React Native and Flutter both outrank
  * Android and iOS: their repos carry `android/` and `ios/` folders with real
  * Gradle and Xcode manifests inside them, and must not be misclassified as
- * plain native apps. JS ordering mirrors `pickJsVariant` in detect.ts:
+ * plain native apps. JS ordering:
  * opinionated frameworks → bundlers → bare React → Node → generic web.
  */
 const VARIANT_PRECEDENCE: readonly SkillVariant[] = [

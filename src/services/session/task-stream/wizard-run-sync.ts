@@ -13,9 +13,8 @@ import {
 } from '@shared/oauth-session';
 import { logToFile } from '@utils/debug';
 import { parseRetryAfter } from './destinations/posthog';
-import type { DiscoveryData } from '@programs/program-contract';
 
-/** How a run ended. `nothing_to_set_up` is a completed run whose row says why it did no work. */
+/** How a run ended. `nothing_to_set_up` is a completed run that did no work. */
 export type TaskStreamOutcome =
   | 'completed'
   | 'failed'
@@ -114,8 +113,6 @@ export class WizardRunSync {
   };
   private queue: Promise<void> = Promise.resolve();
   private lastBody?: string;
-  /** The discovery data to put on the row, until it is sent. */
-  private discovery?: string;
   private stopped = false;
   private tasksDisabled = false;
   private authDisabled = false;
@@ -165,39 +162,10 @@ export class WizardRunSync {
     }
   }
 
-  /** Put the run's discovery data on its row: now when the row is open, else when it opens. Sent once; a failed send is dropped. */
-  shareDiscovery(data: DiscoveryData): void {
-    if (this.stopped || this.discovery !== undefined) return;
-    this.discovery = JSON.stringify(data);
-    if (this.context) this.sendDiscovery();
-  }
-
-  private sendDiscovery(): void {
-    const body = this.discovery;
-    if (body === undefined) return;
-    this.queue = this.queue.then(async () => {
-      if (this.tasksAbort.signal.aborted || !this.context?.id) return;
-      await this.request(
-        'PUT',
-        `${this.context.id}/discovery/`,
-        body,
-        this.tasksAbort.signal,
-      );
-    });
-  }
-
-  /** End the run's row. `openRow` lets a run that ended before any agent started create its row first. */
-  shutdown(
-    outcome: TaskStreamOutcome,
-    timeoutMs: number,
-    openRow = false,
-  ): Promise<void> {
+  /** End the run's row. A run that ended before any agent started has no row, and none is created for it. */
+  shutdown(outcome: TaskStreamOutcome, timeoutMs: number): Promise<void> {
     if (this.closing) return this.closing;
     this.stopped = true;
-    // A run with nothing to set up never reached an agent run, which is what opens the row.
-    if (openRow && outcome === 'nothing_to_set_up' && !this.context) {
-      this.open(this.options.getSession());
-    }
     this.closing = this.finish(outcome, Math.max(0, timeoutMs));
     return this.closing;
   }
@@ -214,8 +182,6 @@ export class WizardRunSync {
       id: this.options.assignedId,
     };
     this.queue = this.initialize(session);
-    // What the pick settled before the row opened goes out with it.
-    this.sendDiscovery();
     return true;
   }
 
@@ -409,15 +375,9 @@ export class WizardRunSync {
     }
   }
 
-  /** The row's last update. Nothing to set up is a completed run with an outcome and the reason the run recorded. */
+  /** The row's last update. A run with nothing to set up ended as intended, so its row is completed. */
   private terminalUpdate(outcome: TaskStreamOutcome): Record<string, string> {
-    if (outcome !== 'nothing_to_set_up') return { status: outcome };
-    const reason = this.options.getSession().outroData?.errorDetail?.reason;
-    return {
-      status: 'completed',
-      outcome: 'nothing_to_set_up',
-      outcome_reason: typeof reason === 'string' ? reason : 'not-applicable',
-    };
+    return { status: outcome === 'nothing_to_set_up' ? 'completed' : outcome };
   }
 
   private async bounded<T>(

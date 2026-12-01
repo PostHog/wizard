@@ -80,13 +80,15 @@ export type Discovery = {
   detected: Record<string, DetectedProject>;
   /** False when framework detection did not reach every project: more than its cap, or past its budget. */
   detectComplete: boolean;
+  /** The projects framework detection did not reach. */
+  undetected?: readonly string[];
 };
 
 /** Static detection in one project, kept apart from the session, which holds the run project's only. */
 export type DetectedProject = {
   framework?: Integration;
   frameworkVariant?: string;
-  /** Paths the MCP scan suggests as servers. */
+  /** The MCP server files a scan found in the project, kept once the run moves to another one. */
   mcpServers?: readonly string[];
   /** The kinds of data source whose signals sit in the project. */
   warehouseSources?: readonly string[];
@@ -192,19 +194,24 @@ async function detectWithin(
   await Promise.all(Array.from({ length: DETECT_CONCURRENCY }, worker));
 }
 
-/** Static detection in every project but the run project: its framework, and the sources among its tools. `complete` is false when a project was not reached. */
+/** Static detection in every project: its framework, and beside the run project the sources among its tools. `complete` is false when a project was not reached. */
 async function detectProjects(
   rootDir: string,
   runProject: string,
   projects: readonly Project[],
   match: ToolMatch,
-): Promise<{ detected: Record<string, DetectedProject>; complete: boolean }> {
+): Promise<{
+  detected: Record<string, DetectedProject>;
+  complete: boolean;
+  undetected: string[];
+}> {
   const detected: Record<string, DetectedProject> = {};
   const candidates = projects.filter((project) => project.path !== runProject);
   const others = candidates.slice(0, MAX_DETECTED_PROJECTS);
   const reached = new Set<string>();
+  // The run project goes first: a program that detects no framework still learns whether it started in an app.
   const frameworks = detectWithin(
-    others.map((project) => project.path),
+    [runProject, ...others.map((project) => project.path)],
     Date.now() + DETECT_BUDGET_MS,
     async (projectPath) => {
       detected[projectPath] = await detectFrameworkIn(
@@ -221,9 +228,10 @@ async function detectProjects(
     new Promise((resolve) => setTimeout(resolve, DETECT_BUDGET_MS).unref()),
   ]);
   // Read before the tools add entries: a project with tools was not thereby detected.
-  const complete =
-    candidates.length === others.length &&
-    others.every((project) => reached.has(project.path));
+  const undetected = candidates
+    .filter((project) => !reached.has(project.path))
+    .map((project) => project.path);
+  const complete = undetected.length === 0;
   for (const [projectPath, tools] of toolsByProject(
     match.tools.tools,
     others,
@@ -236,7 +244,7 @@ async function detectProjects(
     };
   }
   // A snapshot: detection past its budget writes to a copy nobody reads.
-  return { detected: { ...detected }, complete };
+  return { detected: { ...detected }, complete, undetected };
 }
 
 /** `read()`, or `fallback()` when it throws, so discovery stays best-effort. */
@@ -327,6 +335,7 @@ async function discover(
     projects,
     detected: detection.detected,
     detectComplete: detection.complete,
+    undetected: detection.undetected,
   } satisfies Discovery);
 
   logToFile(

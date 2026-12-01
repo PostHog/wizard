@@ -279,26 +279,6 @@ it('prints what a CI detection logs', async () => {
   expect(lines).toContain('▲  Scan failed');
 });
 
-it('gives the run a way to ask for its project only when a cloud run has a row to ask on', async () => {
-  const asks = async (over: Partial<HeadlessLaunch>): Promise<boolean> => {
-    vi.mocked(runProgram).mockClear();
-    await runHeadless(program(), launch(over));
-    return vi.mocked(runProgram).mock.calls[0][2]?.askProject !== undefined;
-  };
-  const runId = '019edb1a-cce4-4000-8f6d-682061862da9';
-
-  expect(await asks({ runId })).toBe(true);
-  // No row, a CI run, or telemetry off: the run takes its default.
-  expect(await asks({})).toBe(false);
-  expect(await asks({ mode: 'ci', runId })).toBe(false);
-  expect(
-    await asks({
-      runId,
-      session: { ...launch().session, noTelemetry: true },
-    }),
-  ).toBe(false);
-});
-
 it('ends a run with nothing to set up through the abort path, as an ending and not an error', async () => {
   vi.mocked(runProgram).mockResolvedValue({
     programId: 'metrics',

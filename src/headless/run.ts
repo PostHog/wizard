@@ -7,7 +7,6 @@ import { join } from 'node:path';
 import {
   apiKeyCredentials,
   buildSession,
-  createProjectSelectionAsk,
   createFileDestination,
   createWizardRunSync,
   getAuditChecks,
@@ -63,7 +62,6 @@ export type HeadlessLaunch = {
   taskStreamLog?: string; // --task-stream-log: a path, or '' for the default one
   project?: string; // --project: the project the run works in, as a path from the workspace root
   runId?: string; // the cloud WizardRun this run reports under
-  projectPickTimeoutSeconds?: number; // how long a cloud run waits for its project to be picked in PostHog
   signal: AbortSignal; // the CLI aborts it on SIGINT, SIGTERM or SIGHUP, with the signal name as the reason
 };
 
@@ -195,21 +193,6 @@ async function main(
       });
     }
 
-    // A cloud run has a row a person watches in PostHog, so it asks there which project to work in.
-    const askProject =
-      launch.mode === 'headless' &&
-      launch.runId !== undefined &&
-      !session.noTelemetry
-        ? createProjectSelectionAsk({
-            runId: launch.runId,
-            getSession: () => store.session,
-            timeoutSeconds: launch.projectPickTimeoutSeconds,
-            onAsked: (seconds) =>
-              log.log.info(
-                `Several projects found. Waiting up to ${seconds}s for one to be picked in PostHog...`,
-              ),
-          })
-        : undefined;
     const result = await runProgram(
       config.id,
       { store, config, project: launch.project },
@@ -217,7 +200,6 @@ async function main(
         credentials,
         onProgress: logProgress(log),
         featureFlags: loadWizardFlags,
-        askProject,
         signal: runAbort.signal,
       },
     );

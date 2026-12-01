@@ -28,7 +28,6 @@ const DETECT_CODES: Record<DetectErrorKind, ErrorCode> = {
   'unsupported-platform': ErrorCodes.DetectUnsupportedPlatform,
   'no-project-files': ErrorCodes.DetectNoProjectFiles,
   'no-sources': ErrorCodes.DetectNoSources,
-  'no-package-json': ErrorCodes.DetectNoPackageJson,
   'no-sdks': ErrorCodes.DetectNoSdks,
   'missing-stripe': ErrorCodes.DetectMissingStripe,
   // Three kinds, one failure class: the program needs a PostHog SDK and the

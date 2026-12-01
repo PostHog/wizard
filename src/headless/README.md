@@ -12,13 +12,8 @@ builds. It owns:
   to set up also goes through `wizardAbort`, which ends it with exit code 0 and
   the `nothing_to_set_up` status. Its aborts print their outro and
   machine-readable line through `printAbortOutro` (`@shared/console-log`).
-- **The project ask.** A headless run with a run row (`launch.runId`) and
-  telemetry on passes `runProgram` an `askProject` hook,
-  `createProjectSelectionAsk` from `@programs`. A run with several eligible
-  projects and no `--project` then asks in PostHog which one to work in, and
-  waits `launch.projectPickTimeoutSeconds` (300 by default,
-  `POSTHOG_WIZARD_PROJECT_PICK_TIMEOUT_SECONDS`) for the answer. A `--ci` run
-  and a run with no row get no hook and take the default.
+- **The project.** A headless run asks nobody which project to work in. It takes
+  `launch.project` (`--project`), else the selection's default.
 - **`LoggingUI`**, internal to headless, which prints a run as log lines.
   `logProgress` turns a run's progress into those lines, a debug run's lines
   among them. Its intro, outro and log lines are `consoleLog`'s, the printer

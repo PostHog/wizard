@@ -4,7 +4,6 @@ import {
   createWizardRunSync,
 } from '../wizard-run-sync';
 import { RunPhase } from '@shared/run-state';
-import { OutroKind } from '@shared/outro';
 import { buildSession } from '../../wizard-session';
 import { HostResolution } from '@shared/host-resolution';
 import { TaskStatus } from '@shared/task-status';
@@ -549,106 +548,21 @@ it('sends the first WizardSession snapshot as Create after flags load', async ()
   expect(legacy.send.mock.calls[0][0]).toBe('CREATE');
 });
 
-it('ends a local run that found nothing to set up as completed, with the outcome and its reason', async () => {
-  const { sync, session, writes } = setup();
-  // The run never reached an agent, so nothing opened its row.
-  session.runPhase = RunPhase.Error;
-  session.outroData = {
-    kind: OutroKind.NothingToSetUp,
-    message: 'Nothing to set up: PostHog is already installed',
-    errorDetail: { reason: 'has-posthog' },
-  };
-
-  const closing = sync.shutdown('nothing_to_set_up', 2000, true);
+it('completes the row of a run that found nothing to set up, and opens no row for one that never started an agent', async () => {
+  const open = setup();
+  open.sync.capture([task()]);
+  await vi.runAllTimersAsync();
+  const closing = open.sync.shutdown('nothing_to_set_up', 2000);
   await vi.runAllTimersAsync();
   await closing;
-
-  expect(writes().map((write) => write.method)).toEqual(['POST', 'PATCH']);
-  expect(writes()[1]).toMatchObject({
+  expect(open.writes().at(-1)).toMatchObject({
     url: `https://eu.posthog.com/api/projects/42/wizard/runs/${ID}/`,
-    body: {
-      status: 'completed',
-      outcome: 'nothing_to_set_up',
-      outcome_reason: 'has-posthog',
-    },
+    method: 'PATCH',
+    body: { status: 'completed' },
   });
-});
 
-it('opens no row for a nothing-to-set-up ending when the run reports elsewhere, has no login, or is a cloud run', async () => {
-  const elsewhere = setup();
-  elsewhere.session.runPhase = RunPhase.Error;
-  await elsewhere.sync.shutdown('nothing_to_set_up', 2000);
-  expect(elsewhere.fetchImpl).not.toHaveBeenCalled();
-
-  const loggedOut = setup();
-  loggedOut.session.credentials = null;
-  await loggedOut.sync.shutdown('nothing_to_set_up', 2000, true);
-  expect(loggedOut.fetchImpl).not.toHaveBeenCalled();
-
-  // The worker finishes a cloud run from the error line, so the wizard sends no update.
-  const cloud = setup('cloud');
-  const closing = cloud.sync.shutdown('nothing_to_set_up', 2000, true);
-  await vi.runAllTimersAsync();
-  await closing;
-  expect(cloud.fetchImpl).not.toHaveBeenCalled();
-});
-
-const DISCOVERY = {
-  repo_type: 'monorepo' as const,
-  workspace_tool: 'pnpm',
-  complete: true,
-  project_count: 1,
-  projects: [{ path: 'apps/web', traits: {}, sources: {}, unsettled: [] }],
-  selection: null,
-};
-
-it('puts the discovery data on the row once it is open, whichever came first, and sends it once', async () => {
-  const before = setup();
-  // The pick settles before the agent run opens the row.
-  before.sync.shareDiscovery(DISCOVERY);
-  expect(before.fetchImpl).not.toHaveBeenCalled();
-  before.sync.capture([task()]);
-  before.sync.shareDiscovery({ ...DISCOVERY, project_count: 2 });
-  await vi.runAllTimersAsync();
-  const sent = before
-    .writes()
-    .filter((write) => String(write.url).endsWith('/discovery/'));
-  expect(sent).toEqual([
-    {
-      url: `https://eu.posthog.com/api/projects/42/wizard/runs/${ID}/discovery/`,
-      method: 'PUT',
-      body: DISCOVERY,
-    },
-  ]);
-
-  const after = setup('cloud');
-  after.sync.capture([task()]);
-  after.sync.shareDiscovery(DISCOVERY);
-  await vi.runAllTimersAsync();
-  expect(after.writes().map((write) => write.method)).toEqual(['PUT', 'PUT']);
-  expect(after.writes()[1].url).toBe(
-    `https://eu.posthog.com/api/projects/42/wizard/runs/${ID}/discovery/`,
-  );
-});
-
-it('keeps sending tasks when the discovery data is refused, as an older PostHog refuses it', async () => {
-  const { sync, fetchImpl, writes } = setup('cloud');
-  fetchImpl.mockImplementation((url) =>
-    Promise.resolve(
-      new Response(null, {
-        status: String(url).endsWith('/discovery/') ? 404 : 204,
-      }),
-    ),
-  );
-  sync.shareDiscovery(DISCOVERY);
-  sync.capture([task()]);
-  await vi.runAllTimersAsync();
-  sync.capture([task(TaskStatus.Completed)]);
-  await vi.runAllTimersAsync();
-
-  expect(
-    writes()
-      .filter((write) => String(write.url).endsWith('/tasks/'))
-      .map((write) => write.body.tasks[0].status),
-  ).toEqual(['created', 'completed']);
+  const unopened = setup();
+  unopened.session.runPhase = RunPhase.Error;
+  await unopened.sync.shutdown('nothing_to_set_up', 2000);
+  expect(unopened.fetchImpl).not.toHaveBeenCalled();
 });

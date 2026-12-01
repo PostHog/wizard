@@ -316,7 +316,10 @@ const ROWS: Row[] = [
     name: 'revenue intro: detect error, exit',
     program: Program.RevenueAnalyticsSetup,
     arrange: (s) =>
-      s.setFrameworkContext('detectError', { kind: 'no-package-json' }),
+      s.setFrameworkContext('detectError', {
+        kind: 'no-sdks',
+        scannedCount: 0,
+      }),
     screen: RevenueAnalyticsScreenId.Intro,
     keys: [{ pick: 'Exit' }],
     code: 1,

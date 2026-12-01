@@ -127,9 +127,6 @@ export function runNonInteractive(
       runId:
         (options.runId as string | undefined) ??
         runtimeEnv('POSTHOG_WIZARD_RUN_ID'),
-      projectPickTimeoutSeconds: options.projectPickTimeoutSeconds as
-        | number
-        | undefined,
       signal,
     });
   });

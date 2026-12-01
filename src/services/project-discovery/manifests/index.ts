@@ -29,7 +29,50 @@ export type ManifestParser = {
   /** Package ecosystem: `npm`, `pypi`, `rubygems`, `cargo`, ... */
   ecosystem: string;
   parse: (content: string) => Record<string, string> | null;
+  /** The file's presence marks a project, so the walk never reads it. */
+  presenceOnly?: true;
 };
+
+/** An Nx project file: it marks an app whose dependencies sit in the workspace root's manifest. */
+function parseNxProject(content: string): Record<string, string> | null {
+  try {
+    const project: unknown = JSON.parse(content);
+    const isNx =
+      typeof project === 'object' &&
+      project !== null &&
+      ['targets', 'projectType', 'sourceRoot'].some((key) => key in project);
+    return isNx ? {} : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A Deno config: the `npm:` packages its import map names. A config with comments still marks the project. */
+function parseDenoJson(content: string): Record<string, string> {
+  const packages: Record<string, string> = {};
+  for (const [, name, version] of content.matchAll(
+    /"npm:((?:@[^/"@]+\/)?[^/"@]+)(?:@([^/"]+))?/g,
+  )) {
+    packages[name] = version ?? '';
+  }
+  return packages;
+}
+
+/** A .NET project file: the NuGet packages it references. */
+function parseCsproj(content: string): Record<string, string> {
+  const packages: Record<string, string> = {};
+  for (const [, name, version] of content.matchAll(
+    /<PackageReference\s+Include="([^"]+)"(?:\s+Version="([^"]+)")?/g,
+  )) {
+    packages[name] = version ?? '';
+  }
+  return packages;
+}
+
+const CSPROJ: ManifestParser = { ecosystem: 'nuget', parse: parseCsproj };
+
+/** The ecosystems whose files mark a project and list no dependency, so nothing is known of its framework or SDKs. */
+export const MARKER_ECOSYSTEMS: ReadonlySet<string> = new Set(['nx', 'xcode']);
 
 /** Every manifest the wizard reads, by file name. A map, so a file named `constructor` finds no parser. */
 export const MANIFEST_PARSERS: ReadonlyMap<string, ManifestParser> = new Map<
@@ -55,7 +98,25 @@ export const MANIFEST_PARSERS: ReadonlyMap<string, ManifestParser> = new Map<
   ['pom.xml', { ecosystem: 'maven', parse: parsePomXml }],
   ['pubspec.yaml', { ecosystem: 'pub', parse: parsePubspecYaml }],
   ['Package.swift', { ecosystem: 'swiftpm', parse: parsePackageSwift }],
+  ['project.json', { ecosystem: 'nx', parse: parseNxProject }],
+  ['deno.json', { ecosystem: 'deno', parse: parseDenoJson }],
+  ['deno.jsonc', { ecosystem: 'deno', parse: parseDenoJson }],
+  // An Xcode project is a folder; this file sits in every one.
+  [
+    'project.pbxproj',
+    { ecosystem: 'xcode', parse: () => ({}), presenceOnly: true },
+  ],
 ]);
+
+/** The parser for a file name: a manifest the wizard reads by name, or a `.csproj` under any name. */
+export function manifestParserFor(
+  fileName: string,
+): ManifestParser | undefined {
+  return (
+    MANIFEST_PARSERS.get(fileName) ??
+    (fileName.endsWith('.csproj') ? CSPROJ : undefined)
+  );
+}
 
 export {
   parseCargoToml,

@@ -55,6 +55,12 @@ async function prepSourceMapsRun(
   const project =
     projects.find((p) => p.path === '.' && p.instrumentable) ??
     projects.find((p) => p.instrumentable);
+  // The picked project builds nothing the upload supports, and a folder below it does: say where the run works.
+  if (project?.variant && project.path !== '.') {
+    log.info(
+      `Source maps are set up in ./${project.path}, the build inside the project you picked.`,
+    );
+  }
   if (!project?.variant) {
     const blocked = projects.find((p) => p.path === '.') ?? projects[0];
     // The project has a build the upload supports but no PostHog SDK, or no such build at all.
@@ -190,7 +196,6 @@ export const config: ProgramConfig = {
 };
 
 export {
-  detectSourceMapsPrerequisites,
   SOURCE_MAPS_ABORT_CASES,
   SOURCE_MAPS_CONTEXT_KEYS,
   VARIANT_DISPLAY_NAME,

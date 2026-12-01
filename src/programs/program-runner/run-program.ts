@@ -549,7 +549,6 @@ async function invokeProgram(
           pickProject(config, store, {
             requestedProjectPath: input.project,
             workflow: options.workflow,
-            askProject: options.askProject,
             signal,
           }),
         );
@@ -563,6 +562,15 @@ async function invokeProgram(
         }
         projectPick = pick;
         const target = pick.selected;
+        // Nobody picked and the run leaves where it started: say where it works.
+        if (
+          pick.pickedBy === 'default' &&
+          target !== store.session.runProject
+        ) {
+          runner.log.info(
+            `Working in ./${target}. Pass --project to work in another project.`,
+          );
+        }
         // A pick elsewhere moves the run.
         if (target !== store.session.runProject) {
           // The settings were checked for the directory the run started in.
@@ -824,9 +832,9 @@ async function invokeProgram(
 
 /**
  * The project the run works in. Asks the host when there is a choice. A run
- * with no host to ask takes the selection's default, unless the host answers
- * through `askProject`. Reports the list and the pick, and returns the pick
- * with the selection it was made from. Null when the host declined.
+ * with no host to ask takes the selection's default. Reports the list and the
+ * pick, and returns the pick with the selection it was made from. Null when
+ * the host declined.
  */
 async function pickProject(
   config: ProgramConfig,
@@ -834,11 +842,10 @@ async function pickProject(
   context: {
     requestedProjectPath?: string;
     workflow?: ProgramOptions['workflow'];
-    askProject?: ProgramOptions['askProject'];
     signal: AbortSignal;
   },
 ): Promise<ProjectPick | null> {
-  const { requestedProjectPath, workflow, askProject, signal } = context;
+  const { requestedProjectPath, workflow, signal } = context;
   const projectSelection: ProjectSelection = buildProjectSelection(
     store.session,
     config,
@@ -870,35 +877,6 @@ async function pickProject(
       { signal },
     );
     if (!go) return null;
-  }
-  // No screen to ask on: a host that can reach a person elsewhere answers, and anything but an eligible project keeps the default.
-  const eligible = projectSelection.projects.filter(
-    (project) => project.eligible,
-  );
-  if (
-    !asks &&
-    askProject &&
-    requestedProjectPath === undefined &&
-    eligible.length > 1
-  ) {
-    let answer: string | null = null;
-    try {
-      answer = await askProject(
-        { programId: config.id, projectSelection },
-        { signal },
-      );
-    } catch (error) {
-      // Asking never fails a run.
-      logToFile(`[agent-runner] project ask failed: ${String(error)}`);
-    }
-    if (signal.aborted) return null;
-    if (
-      answer !== null &&
-      eligible.some((project) => project.path === answer)
-    ) {
-      picked = answer;
-      pickedBy = 'app';
-    }
   }
   reportProjectsDiscovered(store.session, projectSelection, config.id);
   reportProjectsSelected(

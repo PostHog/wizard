@@ -20,6 +20,8 @@ export const HAS_POSTHOG: ProjectExclusion = {
 export const NEEDS_POSTHOG: ProjectExclusion = {
   reason: 'needs-posthog',
   label: 'needs PostHog installed first',
+  // The scan reads a project's own manifests, so it misses PostHog in a shared package or a snippet.
+  guess: true,
   help: {
     message: 'Nothing to set up: PostHog is not installed here yet',
     instruction: 'Run `npx @posthog/wizard` first to install PostHog.',

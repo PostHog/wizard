@@ -44,8 +44,7 @@ New codes follow the pattern `PHW_<GROUP>_<NAME>` (see `ERROR_CODE_PATTERN` in
    object of the terminal `RunPhase.Error` push (`TaskStreamError.code`,
    `TaskStreamError.detail`) on the `wizard-session` transport, so the PostHog
    backend receives the code with that snapshot. The `wizard-run` transport
-   sends only the terminal status, with `outcome` and `outcome_reason` for a run
-   that found nothing to set up, and `--ci` runs push nothing.
+   sends only the terminal status, and `--ci` runs push nothing.
 3. **Analytics** — `analytics.captureException` receives `error_code` for every
    aborted run that carries a code and passes an `error` or `status: 'error'`.
 4. **TUI** — `OutroData.errorCode` is available to error screens for display;
@@ -68,12 +67,10 @@ screen, debug log) keep the full detail.
 the repo and found no project its program can work in. It travels the same
 channels as a failure so a host can read it, and each channel marks it apart:
 
-- **stderr**: the `phw-error:` line carries `detail.reason`. A cloud run's
-  worker reads the line, whatever the exit code, and finishes the run as
-  `completed` with that outcome and reason.
+- **stderr**: the `phw-error:` line carries `detail.reason`.
 - **Exit code**: 0.
-- **Run row**: a local run ends `completed` with `outcome: 'nothing_to_set_up'`
-  and `outcome_reason`.
+- **Run row**: a row that is open ends `completed`. A run that started no agent
+  opens no row.
 - **Analytics**: `setup wizard finished` has the status `nothing_to_set_up`, a
   `nothing to set up` event carries the program and the reason, and no exception
   is captured.

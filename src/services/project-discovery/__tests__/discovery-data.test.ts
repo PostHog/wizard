@@ -100,12 +100,12 @@ describe('buildDiscoveryData', () => {
       complete: true,
       project_count: 4,
     });
-    // The project the run works in leads.
+    // The project the run works in leads, then the one still pickable, then the rest in scan order.
     expect(data.projects.map((project) => project.path)).toEqual([
       'apps/web',
+      'packages/ui',
       '.',
       'apps/docs',
-      'packages/ui',
     ]);
     const web = data.projects[0];
     expect(web.traits).toMatchObject({ framework: 'nextjs', mainApp: 'yes' });
@@ -168,7 +168,7 @@ describe('buildDiscoveryData', () => {
 
     const data = buildDiscoveryData(
       store.session,
-      pickOf(store, 'apps/app-39', 'app'),
+      pickOf(store, 'apps/app-39', 'person'),
     );
 
     expect(data.project_count).toBe(41);
@@ -176,7 +176,7 @@ describe('buildDiscoveryData', () => {
     expect(data.selection?.projects).toHaveLength(MAX_DISCOVERY_PROJECTS);
     expect(data.projects[0].path).toBe('apps/app-39');
     expect(data.selection?.projects[0].path).toBe('apps/app-39');
-    expect(data.selection?.picked_by).toBe('app');
+    expect(data.selection?.picked_by).toBe('person');
   });
 
   it('leaves out a project whose path is longer than the server takes', async () => {
@@ -248,5 +248,61 @@ describe('buildDiscoveryData', () => {
       ),
     ).toBe(true);
     expect(data.selection?.selected_project).toBe('apps/app-7');
+  });
+
+  it('stays under the size limit when one project alone passes it', async () => {
+    write('package.json', pkg({ next: '15.0.0' }));
+    const store = new SessionStore(buildSession({ installDir: repo }));
+    await runDiscovery({ id: 'posthog-integration' }, store.readyContext());
+    // 500 long MCP server paths, as one scan can find.
+    const servers = Array.from(
+      { length: 500 },
+      (_, i) => `src/server_${'x'.repeat(185)}_${i}.py`,
+    );
+    setTrait(store.readyContext(), '.', 'mcpServers', servers, 'person');
+
+    const data = buildDiscoveryData(store.session, pickOf(store, '.'));
+
+    expect(Buffer.byteLength(JSON.stringify(data), 'utf8')).toBeLessThanOrEqual(
+      MAX_DISCOVERY_BYTES,
+    );
+    expect(data.projects).toHaveLength(1);
+    // The long list is cut; the project's other traits stay.
+    expect(data.projects[0].traits.mcpServers).toHaveLength(20);
+    expect(data.projects[0].traits.framework).toBe('nextjs');
+  });
+
+  it('keeps the eligible projects under the cap, ahead of the ones the program leaves out', async () => {
+    write('package.json', pkg());
+    write('pnpm-workspace.yaml', 'packages:\n  - apps/*\n');
+    // 28 apps with PostHog, which the program leaves out, sort ahead of the 4 it can run in.
+    for (let i = 0; i < 28; i += 1) {
+      write(
+        `apps/a-${String(i).padStart(2, '0')}/package.json`,
+        pkg({ next: '15.0.0', 'posthog-js': '^1' }),
+      );
+    }
+    for (let i = 0; i < 4; i += 1) {
+      write(`apps/z-${i}/package.json`, pkg({ next: '15.0.0' }));
+    }
+    const store = new SessionStore(buildSession({ installDir: repo }));
+    await runDiscovery({ id: 'posthog-integration' }, store.readyContext());
+
+    const data = buildDiscoveryData(store.session, pickOf(store, 'apps/z-2'));
+
+    const eligible = (data.selection?.projects ?? [])
+      .filter((project) => project.eligible)
+      .map((project) => project.path);
+    expect(eligible.sort()).toEqual([
+      'apps/z-0',
+      'apps/z-1',
+      'apps/z-2',
+      'apps/z-3',
+    ]);
+    expect(data.projects.map((project) => project.path)).toEqual(
+      expect.arrayContaining(['apps/z-0', 'apps/z-1', 'apps/z-3']),
+    );
+    expect(data.project_count).toBe(33);
+    expect(data.projects).toHaveLength(MAX_DISCOVERY_PROJECTS);
   });
 });

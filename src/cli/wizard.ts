@@ -76,13 +76,6 @@ export const GLOBAL_OPTIONS = {
     type: 'string' as const,
     hidden: true,
   },
-  // Declared so the env var is not rejected as an unknown option.
-  'project-pick-timeout-seconds': {
-    describe:
-      'Seconds a cloud run waits for its project to be picked in PostHog\nenv: POSTHOG_WIZARD_PROJECT_PICK_TIMEOUT_SECONDS',
-    type: 'number' as const,
-    hidden: true,
-  },
   'context-mill-version': {
     describe:
       'Fetch skills from this context-mill release (e.g. 1.67.0) instead of the latest\nenv: POSTHOG_WIZARD_CONTEXT_MILL_VERSION',

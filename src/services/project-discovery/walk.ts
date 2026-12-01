@@ -18,7 +18,7 @@ import {
   sanitizeReportedPath,
   toRelativePosixPath,
 } from '@utils/env-scan';
-import { MANIFEST_PARSERS } from './manifests';
+import { MANIFEST_PARSERS, manifestParserFor } from './manifests';
 import {
   WORKSPACE_MARKERS,
   isWorkspaceMember,
@@ -122,10 +122,13 @@ const LOCKFILE_NAMES = new Set([
 const realPath = (rawPath: string): string | null =>
   hasOnlyPromptSafeChars(rawPath) ? rawPath : null;
 
-/** The manifest's directory; a Gradle version catalog sits in `gradle/`, so its project is the parent. */
+/** The manifest's directory; a Gradle version catalog sits in `gradle/` and an Xcode project file in `<name>.xcodeproj/`, so their project is the parent. */
 function manifestDir(manifestPath: string): string {
   const dir = path.posix.dirname(manifestPath);
-  return path.posix.basename(dir) === 'gradle' ? path.posix.dirname(dir) : dir;
+  const holder = path.posix.basename(dir);
+  return holder === 'gradle' || holder.endsWith('.xcodeproj')
+    ? path.posix.dirname(dir)
+    : dir;
 }
 
 /**
@@ -224,7 +227,7 @@ export function walkRepoFiles(
       const isLockfile = LOCKFILE_NAMES.has(name);
       const isEnvFile = isEnvFileName(name);
       const isTemplate = isTemplateFileName(name);
-      const manifest = MANIFEST_PARSERS.get(name);
+      const manifest = manifestParserFor(name);
       const marker = WORKSPACE_MARKERS.get(name);
       if (!isLockfile && !isEnvFile && !isTemplate && !manifest && !marker) {
         return;
@@ -236,6 +239,16 @@ export function walkRepoFiles(
         templates.push({ fullPath, file });
       }
       if (!manifest && !marker) return;
+      if (manifest?.presenceOnly) {
+        repo.manifests.push({
+          path: file,
+          dir: realPath(manifestDir(raw)),
+          ecosystem: manifest.ecosystem,
+          packages: [],
+          versions: {},
+        });
+        return;
+      }
       const content = safeReadFile(fullPath);
       if (content === null) return;
       const read =

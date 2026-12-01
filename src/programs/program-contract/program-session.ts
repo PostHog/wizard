@@ -166,6 +166,6 @@ export type DiscoveryData = {
     projects: ProjectOptionData[];
     default_project: string;
     selected_project: string;
-    picked_by: 'person' | 'caller' | 'default' | 'app';
+    picked_by: 'person' | 'caller' | 'default';
   } | null;
 };

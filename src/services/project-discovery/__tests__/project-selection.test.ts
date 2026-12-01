@@ -26,6 +26,8 @@ import { Integration } from '@shared/constants';
 import { analytics } from '@utils/analytics';
 import type { ProgramConfig } from '@programs/program-contract';
 import {
+  DISCOVERY_KEY,
+  getDiscovery,
   applyDetectionReport,
   buildProjectSelection,
   pickLeavesRunProject,
@@ -132,7 +134,7 @@ describe('buildProjectSelection', () => {
       eligible: false,
       exclusionReason: 'workspace-root',
     });
-    expect(hasMultipleEligibleProjects(projectSelection)).toBe(true);
+    expect(hasMultipleEligibleProjects(session, projectSelection)).toBe(true);
   });
 
   it('asks nothing at a workspace root that holds one app, and takes that app', async () => {
@@ -143,7 +145,9 @@ describe('buildProjectSelection', () => {
     const store = new SessionStore(buildSession({ installDir: repo }));
     await runDiscovery({ id: 'posthog-integration' }, store.readyContext());
     const projectSelection = buildProjectSelection(store.session, PROGRAM);
-    expect(hasMultipleEligibleProjects(projectSelection)).toBe(false);
+    expect(hasMultipleEligibleProjects(store.session, projectSelection)).toBe(
+      false,
+    );
     expect(projectSelection.selectedProjectPath).toBe('apps/web');
   });
 
@@ -157,10 +161,10 @@ describe('buildProjectSelection', () => {
 
   it('takes the main app at a workspace root, once a source names one', async () => {
     const store = await discovered();
-    // No model answered: several apps, so the run stays where it started.
+    // No model answered: the root only holds the apps, so the run takes the first one.
     expect(
       buildProjectSelection(store.session, PROGRAM).selectedProjectPath,
-    ).toBe('.');
+    ).toBe('apps/admin');
 
     setTrait(store.readyContext(), 'apps/web', 'mainApp', 'yes', 'agentic');
     const projectSelection = buildProjectSelection(store.session, PROGRAM);
@@ -185,7 +189,9 @@ describe('buildProjectSelection', () => {
     expect(projectSelection.repoType).toBe('single');
     expect(projectSelection.projects).toHaveLength(2);
     expect(projectSelection.selectedProjectPath).toBe('.');
-    expect(hasMultipleEligibleProjects(projectSelection)).toBe(false);
+    expect(hasMultipleEligibleProjects(store.session, projectSelection)).toBe(
+      false,
+    );
   });
 
   it('keeps a workspace root that is an app itself', async () => {
@@ -212,20 +218,29 @@ describe('buildProjectSelection', () => {
       '.',
     ]);
     expect(projectSelection.selectedProjectPath).toBe('.');
-    expect(hasMultipleEligibleProjects(projectSelection)).toBe(false);
+    expect(hasMultipleEligibleProjects(store.session, projectSelection)).toBe(
+      false,
+    );
   });
 
-  it('offers a choice with no workspace marker, once a model names a main app elsewhere', async () => {
+  it('offers a choice between two apps side by side with no workspace marker, and starts on the main app once a model names one', async () => {
     const store = await unmarked();
     const before = buildProjectSelection(store.session, PROGRAM);
     expect(before.repoType).toBe('single');
-    expect(hasMultipleEligibleProjects(before)).toBe(false);
-    expect(before.selectedProjectPath).toBe('.');
+    expect(hasMultipleEligibleProjects(store.session, before)).toBe(true);
+    // The folder that only holds the two apps is no project to end on.
+    expect(row(before, '.')).toMatchObject({
+      eligible: false,
+      exclusionReason: 'workspace-root',
+    });
+    expect(before.selectedProjectPath).toBe('admin');
 
     setTrait(store.readyContext(), 'web', 'mainApp', 'yes', 'decisions');
     const projectSelection = buildProjectSelection(store.session, PROGRAM);
     expect(projectSelection.repoType).toBe('single');
-    expect(hasMultipleEligibleProjects(projectSelection)).toBe(true);
+    expect(hasMultipleEligibleProjects(store.session, projectSelection)).toBe(
+      true,
+    );
     expect(projectSelection.selectedProjectPath).toBe('web');
   });
 
@@ -237,8 +252,10 @@ describe('buildProjectSelection', () => {
       'agentic',
     );
     const projectSelection = buildProjectSelection(store.session, PROGRAM);
-    expect(hasMultipleEligibleProjects(projectSelection)).toBe(true);
-    expect(projectSelection.selectedProjectPath).toBe('.');
+    expect(hasMultipleEligibleProjects(store.session, projectSelection)).toBe(
+      true,
+    );
+    expect(projectSelection.selectedProjectPath).toBe('admin');
   });
 
   it('asks nothing where a model calls the repo single and names the run project', async () => {
@@ -267,7 +284,9 @@ describe('buildProjectSelection', () => {
     expect(
       projectSelection.projects.filter((project) => project.eligible),
     ).toHaveLength(2);
-    expect(hasMultipleEligibleProjects(projectSelection)).toBe(false);
+    expect(hasMultipleEligibleProjects(store.session, projectSelection)).toBe(
+      false,
+    );
     expect(projectSelection.selectedProjectPath).toBe('.');
   });
 });
@@ -293,16 +312,140 @@ describe('pickLeavesRunProject', () => {
     expect(pickLeavesRunProject(inApp.session, PROGRAM)).toBe(false);
   });
 
-  it('does not hold where nobody is asked and no default leaves the root', async () => {
+  it('holds where nobody is asked, since the default leaves a root that only holds the apps', async () => {
     // CI asks nobody, and no source named a main app among the two.
     const { session } = await discovered('.', { ci: true });
-    expect(pickLeavesRunProject(session, PROGRAM)).toBe(false);
+    expect(pickLeavesRunProject(session, PROGRAM)).toBe(true);
   });
 
   it('does not hold for a program that picks no project', async () => {
     const { session } = await discovered();
     expect(pickLeavesRunProject(session, {})).toBe(false);
   });
+});
+
+describe('a project left out on a guess', () => {
+  /** A program that needs PostHog, as the audit does: its own reason for every project without it. */
+  const NEEDS_POSTHOG: Pick<ProgramConfig, 'appliesTo' | 'exclusion'> = {
+    appliesTo: (traits) => traits.posthogInstalled === 'yes',
+    exclusion: () => ({
+      reason: 'needs-posthog',
+      label: 'needs PostHog installed first',
+      guess: true,
+    }),
+  };
+
+  it('names a library and a tooling package for what they are, and keeps both pickable', async () => {
+    write('packages/eslint-config/package.json', pkg());
+    const { session } = await discovered();
+    const selection = buildProjectSelection(session, NEEDS_POSTHOG);
+    expect(row(selection, 'packages/ui')).toMatchObject({
+      eligible: false,
+      pickable: true,
+      exclusionReason: 'library',
+    });
+    expect(row(selection, 'packages/eslint-config')).toMatchObject({
+      eligible: false,
+      pickable: true,
+      exclusionReason: 'tooling',
+    });
+  });
+
+  it('keeps a project pickable where the scan found no PostHog, and never a root that only holds the apps', async () => {
+    const { session } = await discovered();
+    const selection = buildProjectSelection(session, NEEDS_POSTHOG);
+    expect(row(selection, 'apps/web')).toMatchObject({
+      eligible: false,
+      pickable: true,
+      exclusionReason: 'needs-posthog',
+    });
+    expect(row(selection, '.')).toMatchObject({ eligible: false });
+    expect(row(selection, '.')?.pickable).toBeUndefined();
+  });
+
+  it('ends a run with nobody to ask on the one project the rule accepts, though guessed rows are pickable', async () => {
+    const { session } = await discovered('.', { ci: true });
+    const selection = buildProjectSelection(session, NEEDS_POSTHOG);
+    expect(selection.selectedProjectPath).toBe('apps/docs');
+    expect(hasMultipleEligibleProjects(session, selection)).toBe(false);
+  });
+
+  it('lets a caller name a guessed row when no project is eligible', async () => {
+    const { session } = await discovered('.', { ci: true });
+    const none: Pick<ProgramConfig, 'appliesTo' | 'exclusion'> = {
+      ...NEEDS_POSTHOG,
+      appliesTo: () => false,
+    };
+    const selection = buildProjectSelection(session, none, 'apps/web');
+    expect(whyNothingToSetUp(session, none, selection)?.reason).toBe(
+      'needs-posthog',
+    );
+    expect(whyNothingToSetUp(session, none, selection, 'apps/web')).toBeNull();
+  });
+
+  it('labels a project detection did not reach as not checked yet, and keeps it pickable', async () => {
+    const store = await discovered();
+    const discovery = getDiscovery(store.session);
+    // What a lapsed budget leaves: no detection for the project, and its path among the unreached.
+    const detected = { ...discovery?.detected };
+    delete detected['apps/admin'];
+    store.setFrameworkContext(DISCOVERY_KEY, {
+      ...discovery,
+      detected,
+      detectComplete: false,
+      undetected: ['apps/admin'],
+    });
+    const selection = buildProjectSelection(store.session, PROGRAM);
+    expect(row(selection, 'apps/admin')).toMatchObject({
+      eligible: false,
+      pickable: true,
+      exclusionReason: 'not-checked',
+      exclusionLabel: 'not checked yet',
+    });
+    expect(selection.isDiscoveryComplete).toBe(false);
+  });
+
+  it('lists an Nx app that has only a project file as not checked yet, and keeps it pickable', async () => {
+    write('package.json', pkg({ next: '15.0.0' }));
+    write('apps/web/project.json', JSON.stringify({ targets: {} }));
+    write('apps/admin/project.json', JSON.stringify({ targets: {} }));
+    const store = new SessionStore(buildSession({ installDir: repo }));
+    await runDiscovery({ id: 'posthog-integration' }, store.readyContext());
+    const selection = buildProjectSelection(store.session, PROGRAM);
+    expect(row(selection, 'apps/web')).toMatchObject({
+      eligible: false,
+      pickable: true,
+      exclusionReason: 'not-checked',
+    });
+    expect(row(selection, 'apps/admin')?.pickable).toBe(true);
+  });
+
+  it('starts a picker below the run project the rule rejects, and keeps that project a choice', async () => {
+    // The audit from an app with no PostHog, beside one that has it.
+    const { session } = await discovered('apps/web');
+    const selection = buildProjectSelection(session, NEEDS_POSTHOG);
+    expect(row(selection, 'apps/web')).toMatchObject({
+      eligible: false,
+      pickable: true,
+    });
+    expect(row(selection, 'apps/docs')?.eligible).toBe(true);
+    // With nobody to ask, the run stays where the person started it.
+    expect(selection.selectedProjectPath).toBe('apps/web');
+    expect(hasMultipleEligibleProjects(session, selection)).toBe(true);
+  });
+});
+
+it('asks nothing about one app with a folder of its own below it', async () => {
+  write('package.json', pkg({ next: '15.0.0' }));
+  write('functions/package.json', pkg({ express: '^4' }));
+  const store = new SessionStore(buildSession({ installDir: repo }));
+  await runDiscovery({ id: 'posthog-integration' }, store.readyContext());
+  const selection = buildProjectSelection(store.session, PROGRAM);
+  expect(selection.projects.filter((project) => project.eligible)).toHaveLength(
+    2,
+  );
+  expect(hasMultipleEligibleProjects(store.session, selection)).toBe(false);
+  expect(selection.selectedProjectPath).toBe('.');
 });
 
 describe("a program's own rules", () => {
@@ -324,7 +467,7 @@ describe("a program's own rules", () => {
     // apps/docs has PostHog, so it is not eligible: the shared default stands.
     expect(
       buildProjectSelection(atRoot.session, named).selectedProjectPath,
-    ).toBe('.');
+    ).toBe('apps/admin');
 
     fs.rmSync(repo, { recursive: true, force: true });
     fs.mkdirSync(repo);
@@ -479,7 +622,8 @@ describe('why a run has nothing to set up', () => {
   });
 
   it('leaves the project a run started in out for a blocking reason, and keeps it for any other', async () => {
-    write('package.json', pkg());
+    // A plain PHP project: no framework the wizard knows, and no language fallback.
+    write('composer.json', '{}');
     const store = new SessionStore(buildSession({ installDir: repo }));
     await runDiscovery({ id: 'posthog-integration' }, store.readyContext());
     // No framework: a program that needs one cannot run here.
@@ -493,12 +637,14 @@ describe('why a run has nothing to set up', () => {
     ).toBe('unsupported-framework');
     // A reason that does not block leaves the choice with the person who ran it there.
     const soft = buildProjectSelection(store.session, PROGRAM);
-    expect(row(soft, '.')?.eligible).toBe(true);
+    expect(row(soft, '.')).toMatchObject({ eligible: false, pickable: true });
     expect(whyNothingToSetUp(store.session, PROGRAM, soft)).toBeNull();
   });
 
   it('stops on a pick the program cannot run in, though another project is eligible', async () => {
-    const { session } = await discovered('packages/ui');
+    // A plain PHP project beside the apps: no framework the wizard knows, and no language fallback.
+    write('apps/worker/composer.json', '{}');
+    const { session } = await discovered('apps/worker');
     const rules: Pick<ProgramConfig, 'appliesTo' | 'exclusion'> = {
       ...PROGRAM,
       exclusion: (traits) =>
@@ -513,7 +659,7 @@ describe('why a run has nothing to set up', () => {
     const selection = buildProjectSelection(session, rules);
     expect(whyNothingToSetUp(session, rules, selection)).toBeNull();
     expect(
-      whyNothingToSetUp(session, rules, selection, 'packages/ui')?.reason,
+      whyNothingToSetUp(session, rules, selection, 'apps/worker')?.reason,
     ).toBe('unsupported-framework');
   });
 });

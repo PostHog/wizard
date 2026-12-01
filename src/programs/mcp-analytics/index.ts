@@ -10,6 +10,7 @@ import type {
 import type { Credentials } from '@shared/api';
 import { OutroKind, type OutroData } from '@shared/outro';
 import { relative } from 'path';
+import { detectMcpServer } from '@services/detection';
 import { McpDiscoveryHint } from '@services/mcp-servers';
 import {
   MCP_SCAN_ERROR_KEY,
@@ -246,10 +247,10 @@ export const config: ProgramConfig = {
   // Before setup, suggest server apps so a monorepo root doesn't instrument a shared helper.
   onReady: async (ctx) => {
     try {
-      ctx.setFrameworkContext(
-        MCP_SCAN_KEY,
-        await scanMcpAnalyticsProject(ctx.session.installDir),
-      );
+      const scan = await scanMcpAnalyticsProject(ctx.session.installDir);
+      ctx.setFrameworkContext(MCP_SCAN_KEY, scan);
+      // The rule reads the servers from the same scan, so the picker and the program agree.
+      await detectMcpServer(ctx, ctx.session.installDir, scan.candidates);
     } catch (error) {
       ctx.setFrameworkContext(
         MCP_SCAN_ERROR_KEY,
@@ -259,8 +260,16 @@ export const config: ProgramConfig = {
       );
     }
   },
-  // Headless runs have no screen to offer the scan's suggestions, and the agent searches anyway.
-  ciPreRun: () => Promise.resolve(),
+  // Headless runs have no screen to offer the scan's suggestions, but the rule still reads its servers.
+  ciPreRun: (session) =>
+    detectMcpServer(
+      {
+        setMcpServerCandidates: (candidates) => {
+          session.mcpServerCandidates = candidates;
+        },
+      },
+      session.installDir,
+    ),
   run: (session) =>
     Promise.resolve({
       ...skillRun,

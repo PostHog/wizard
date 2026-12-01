@@ -17,9 +17,11 @@ export const MAX_DISCOVERY_BYTES = 64 * 1024;
 export const MAX_PROJECT_TRAITS = 64;
 export const MAX_TRAIT_NAME_LENGTH = 64;
 export const MAX_SOURCE_ANSWERS = 8;
+/** The entries a list-valued trait keeps when one project alone passes the byte limit. */
+const MAX_TRAIT_LIST_ITEMS = 20;
 
-/** Who picked the project: the person on the picker, a caller's `--project`, the app a cloud run asked, or nobody. */
-export type PickedBy = 'person' | 'caller' | 'default' | 'app';
+/** Who picked the project: the person on the picker, a caller's `--project`, or nobody. */
+export type PickedBy = 'person' | 'caller' | 'default';
 
 /** The pick a run made from its project selection. */
 export type ProjectPick = {
@@ -39,27 +41,47 @@ const toOption = (project: ProjectOption): ProjectOptionData => ({
   is_main_app: project.isMainApp,
 });
 
-/** A selection's projects as PostHog reads them, at most {@link MAX_DISCOVERY_PROJECTS}, with `lead` first. */
+/** A selection's projects as PostHog reads them, at most {@link MAX_DISCOVERY_PROJECTS}: `lead` first, then the eligible ones. */
 export function projectOptionsData(
   projectSelection: ProjectSelection,
   lead: string,
 ): ProjectOptionData[] {
-  return capped(projectSelection.projects, lead, MAX_DISCOVERY_PROJECTS).map(
-    toOption,
-  );
+  return capped(
+    projectSelection.projects,
+    lead,
+    MAX_DISCOVERY_PROJECTS,
+    rankOf(projectSelection),
+  ).map(toOption);
 }
 
-/** The first `limit` of `items`, with `first` among them: the project a run works in is never the one dropped. */
+/** A project's place under the cap: eligible ones first, then the ones still pickable, then the rest. */
+function rankOf(
+  projectSelection: ProjectSelection | undefined,
+): (projectPath: string) => number {
+  const ranks = new Map(
+    (projectSelection?.projects ?? []).map((project) => [
+      project.path,
+      project.eligible ? 0 : project.pickable ? 1 : 2,
+    ]),
+  );
+  return (projectPath) => ranks.get(projectPath) ?? 2;
+}
+
+/** The first `limit` of `items` in `rank` order, with `first` ahead of them: the project a run works in is never the one dropped, and an eligible one goes last. */
 function capped<T extends { path: string }>(
   items: readonly T[],
   first: string | undefined,
   limit: number,
+  rank: (projectPath: string) => number,
 ): T[] {
   const sendable = items.filter(
     (item) => item.path.length <= MAX_PROJECT_PATH_LENGTH,
   );
   const lead = sendable.filter((item) => item.path === first);
-  const rest = sendable.filter((item) => item.path !== first);
+  // A stable sort, so each rank keeps its scan order.
+  const rest = sendable
+    .filter((item) => item.path !== first)
+    .sort((a, b) => rank(a.path) - rank(b.path));
   return [...lead, ...rest].slice(0, limit);
 }
 
@@ -82,7 +104,8 @@ const bytesOf = (data: DiscoveryData): number =>
  * selection with its pick. `pick` is null for a program that picks no project.
  * A project carries at most {@link MAX_PROJECT_TRAITS} traits and
  * {@link MAX_SOURCE_ANSWERS} answers a trait. The whole stays under
- * {@link MAX_DISCOVERY_BYTES}: the sources go first, then projects from the end.
+ * {@link MAX_DISCOVERY_BYTES}: the sources go first, then projects from the
+ * end, then the long lists and at last every trait of the one project left.
  */
 export function buildDiscoveryData(
   session: ProgramSession,
@@ -95,6 +118,7 @@ export function buildDiscoveryData(
     all,
     selected,
     MAX_DISCOVERY_PROJECTS,
+    rankOf(pick?.projectSelection),
   ).map((project) => ({
     path: project.path,
     traits: Object.fromEntries(cappedTraits(Object.entries(project.traits))),
@@ -137,5 +161,16 @@ export function buildDiscoveryData(
   while (bytesOf(data) > MAX_DISCOVERY_BYTES && data.projects.length > 1) {
     data.projects.pop();
   }
+  // One project can pass the limit alone, such as one with hundreds of MCP server files.
+  const [last] = data.projects;
+  if (last && bytesOf(data) > MAX_DISCOVERY_BYTES) {
+    last.traits = Object.fromEntries(
+      Object.entries(last.traits).map(([name, value]) => [
+        name,
+        Array.isArray(value) ? value.slice(0, MAX_TRAIT_LIST_ITEMS) : value,
+      ]),
+    );
+  }
+  if (last && bytesOf(data) > MAX_DISCOVERY_BYTES) last.traits = {};
   return data;
 }

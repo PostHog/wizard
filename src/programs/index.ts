@@ -20,10 +20,6 @@ export { SessionStore, applyAgentProgress } from '@services/session';
 export { storeInteraction } from '@services/session';
 export { createFileDestination } from '@services/session';
 export { createWizardRunSync } from '@services/session';
-export {
-  createProjectSelectionAsk,
-  projectPickTimeoutSeconds,
-} from '@services/session';
 export { PostHogDestination } from '@services/session';
 export { TaskStreamPush } from '@services/session';
 export { logIn } from './program-runner/login';

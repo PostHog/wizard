@@ -199,6 +199,44 @@ describe('discoverProjects', () => {
     expect(parentOf('apps/web', found.projects)?.path).toBe('.');
   });
 
+  it('lists a folder whose only project file names no dependency: Nx, Deno, .NET and Xcode', () => {
+    // An Nx repo keeps every dependency in the root manifest.
+    write('package.json', pkg({ next: '15.0.0' }));
+    write('apps/web/project.json', JSON.stringify({ targets: {} }));
+    write(
+      'apps/admin/project.json',
+      JSON.stringify({ projectType: 'application' }),
+    );
+    // Not Nx: another tool's file of the same name marks nothing.
+    write('tools/legacy/project.json', JSON.stringify({ version: '1.0.0' }));
+    write(
+      'edge/deno.json',
+      JSON.stringify({ imports: { ph: 'npm:posthog-js@^1' } }),
+    );
+    write(
+      'services/billing/Billing.csproj',
+      '<Project><ItemGroup><PackageReference Include="Stripe.net" Version="45.0.0" /></ItemGroup></Project>',
+    );
+    write('ios/App.xcodeproj/project.pbxproj', '// !$*UTF8*$!');
+
+    const walked = walkRepo(repo);
+    expect(paths(discoverProjects(walked).projects)).toEqual([
+      '.',
+      'edge',
+      'ios',
+      'apps/admin',
+      'apps/web',
+      'services/billing',
+    ]);
+    expect(
+      walked.manifests.find((manifest) => manifest.dir === 'edge')?.packages,
+    ).toEqual(['posthog-js']);
+    expect(
+      walked.manifests.find((manifest) => manifest.dir === 'services/billing')
+        ?.packages,
+    ).toEqual(['Stripe.net']);
+  });
+
   it('keeps a JS app beside a Rust and Go workspace that does not name it', () => {
     write('Cargo.toml', '[workspace]\nmembers = ["crates/*"]\n');
     write('crates/core/Cargo.toml', '[package]\nname = "core"\n');

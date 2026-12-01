@@ -1619,13 +1619,13 @@ describe('runProgram', () => {
 
   describe('a (program, project) pair', () => {
     let repo: string;
+    const write = (file: string, content: string, dir = repo) => {
+      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      fs.writeFileSync(path.join(dir, file), content);
+    };
 
     beforeEach(() => {
       repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pair-')));
-      const write = (file: string, content: string) => {
-        fs.mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
-        fs.writeFileSync(path.join(repo, file), content);
-      };
       write('package.json', '{}');
       write('pnpm-workspace.yaml', 'packages:\n  - apps/*\n');
       write(
@@ -1639,6 +1639,120 @@ describe('runProgram', () => {
 
     const pairStore = () =>
       new SessionStore(buildSession({ installDir: repo }));
+
+    describe('the picker and the program agree', () => {
+      it('finds the MCP server of a workspace member from the workspace root', async () => {
+        write(
+          'apps/mcp-server/package.json',
+          JSON.stringify({
+            dependencies: { '@modelcontextprotocol/sdk': '^1' },
+          }),
+        );
+        write(
+          'apps/mcp-server/src/index.ts',
+          "import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';\nnew McpServer({ name: 'demo', version: '1.0.0' });\n",
+        );
+
+        const result = await runProgram(
+          'mcp-analytics',
+          { store: pairStore(), config: {} },
+          { credentials: login(), workflow: workflow() },
+        );
+
+        expect(result.failure).toBeUndefined();
+        expect(agentInput().installDir).toBe(
+          path.join(repo, 'apps/mcp-server'),
+        );
+      });
+
+      /** A host that picks `project` on the project selection, and keeps every step it was asked. */
+      const picking = (project: string) => {
+        const host = workflow();
+        host.confirmStep.mockImplementation((step: ProgramStep) => {
+          host.steps.push(step);
+          if (step.kind === 'project-selection') step.selectProject(project);
+          return Promise.resolve(true);
+        });
+        return host;
+      };
+
+      it('runs revenue analytics in a Django API the picker lists as eligible', async () => {
+        write(
+          'apps/shop/package.json',
+          JSON.stringify({
+            dependencies: { 'posthog-js': '^1', stripe: '^14' },
+          }),
+        );
+        write('apps/billing/manage.py', '');
+        write(
+          'apps/billing/requirements.txt',
+          'django==5.0\nposthog==3.5.0\nstripe==9.0.0\n',
+        );
+
+        const result = await runProgram(
+          'revenue-analytics-setup',
+          { store: pairStore(), config: {} },
+          { credentials: login(), workflow: picking('apps/billing') },
+        );
+
+        expect(result.failure).toBeUndefined();
+        expect(agentInput().installDir).toBe(path.join(repo, 'apps/billing'));
+      });
+
+      it('runs the web analytics doctor in a Nuxt app the picker lists as eligible', async () => {
+        write(
+          'apps/web/package.json',
+          JSON.stringify({ dependencies: { next: '^15', 'posthog-js': '^1' } }),
+        );
+        write(
+          'apps/site/package.json',
+          JSON.stringify({
+            dependencies: { nuxt: '^3', '@posthog/nuxt': '^1' },
+          }),
+        );
+
+        const result = await runProgram(
+          'web-analytics-doctor',
+          { store: pairStore(), config: {} },
+          { credentials: login(), workflow: picking('apps/site') },
+        );
+
+        expect(result.failure).toBeUndefined();
+        expect(agentInput().installDir).toBe(path.join(repo, 'apps/site'));
+      });
+
+      it('runs the audit in a root app that keeps a library in a workspace', async () => {
+        const app = fs.realpathSync(
+          fs.mkdtempSync(path.join(os.tmpdir(), 'app-')),
+        );
+        write(
+          'package.json',
+          JSON.stringify({
+            workspaces: ['packages/*'],
+            dependencies: { next: '^15', react: '^19', 'posthog-js': '^1' },
+          }),
+          app,
+        );
+        write(
+          'packages/ui/package.json',
+          JSON.stringify({ name: '@acme/ui', dependencies: { react: '^19' } }),
+          app,
+        );
+
+        const result = await runProgram(
+          'audit',
+          {
+            store: new SessionStore(buildSession({ installDir: app })),
+            config: {},
+          },
+          { credentials: login(), workflow: workflow() },
+        );
+
+        expect(result.failure).toBeUndefined();
+        expect(agentInput().installDir).toBe(app);
+        fs.rmSync(app, { recursive: true, force: true });
+      });
+    });
 
     it("runs in the pair's project and reads its traits", async () => {
       const s = pairStore();
@@ -1674,7 +1788,7 @@ describe('runProgram', () => {
       const host = workflow();
       host.confirmStep.mockImplementation((step: ProgramStep) => {
         host.steps.push(step);
-        if (step.kind === 'project-selection') step.selectProject('apps/api');
+        if (step.kind === 'project-selection') step.selectProject('apps/web');
         return Promise.resolve(true);
       });
 
@@ -1688,14 +1802,18 @@ describe('runProgram', () => {
       const selectionStep = host.steps.find(
         (step) => step.kind === 'project-selection',
       );
+      // The root only holds the apps, so the selection starts on the first one.
       expect(selectionStep).toMatchObject({
-        projectSelection: { repoType: 'monorepo', selectedProjectPath: '.' },
+        projectSelection: {
+          repoType: 'monorepo',
+          selectedProjectPath: 'apps/api',
+        },
       });
-      expect(agentInput().installDir).toBe(path.join(repo, 'apps/api'));
-      expect(s.session.runProject).toBe('apps/api');
+      expect(agentInput().installDir).toBe(path.join(repo, 'apps/web'));
+      expect(s.session.runProject).toBe('apps/web');
     });
 
-    it('stays in the project the run started in when the person keeps the default', async () => {
+    it('works in the default when the person keeps it', async () => {
       const s = pairStore();
       const host = workflow();
       host.confirmStep.mockImplementation((step: ProgramStep) => {
@@ -1709,7 +1827,7 @@ describe('runProgram', () => {
         workflow: host,
       });
 
-      expect(agentInput().installDir).toBe(repo);
+      expect(agentInput().installDir).toBe(path.join(repo, 'apps/api'));
     });
 
     it('builds the discovery report once the project is picked, with the pick in it', async () => {
@@ -1748,98 +1866,6 @@ describe('runProgram', () => {
         credentials: login(),
       });
       expect(s.session.discoveryReport?.discovery?.selection).toBeNull();
-    });
-
-    describe('a host with no screens answers the project selection', () => {
-      const selected = () =>
-        vi
-          .mocked(analytics.wizardCapture)
-          .mock.calls.filter(([event]) => event === 'projects selected')
-          .map(([, properties]) => properties);
-      const ciStore = () =>
-        new SessionStore(buildSession({ installDir: repo, ci: true }));
-
-      it('works in the project the host answers with, and says the app picked it', async () => {
-        const askProject = vi.fn().mockResolvedValue('apps/api');
-        const s = ciStore();
-
-        const result = await runProgram(
-          'metrics',
-          input({ store: s, config: everyProject }),
-          { credentials: login(), askProject },
-        );
-
-        expect(result.outcome).toBe(RunOutcome.Success);
-        expect(askProject).toHaveBeenCalledOnce();
-        expect(askProject.mock.calls[0][0]).toMatchObject({
-          programId: 'metrics',
-          projectSelection: { repoType: 'monorepo' },
-        });
-        expect(agentInput().installDir).toBe(path.join(repo, 'apps/api'));
-        expect(selected()).toMatchObject([
-          { picked: 'apps/api', picked_by: 'app' },
-        ]);
-        expect(s.session.discoveryReport?.discovery?.selection).toMatchObject({
-          selected_project: 'apps/api',
-          picked_by: 'app',
-        });
-      });
-
-      it.each([
-        ['no answer', () => Promise.resolve(null)],
-        ['a project that is not eligible', () => Promise.resolve('apps/nope')],
-        ['a host that throws', () => Promise.reject(new Error('ask broke'))],
-      ])('keeps the default on %s', async (_case, answer) => {
-        const result = await runProgram(
-          'metrics',
-          input({ store: ciStore(), config: everyProject }),
-          { credentials: login(), askProject: vi.fn(answer) },
-        );
-
-        expect(result.outcome).toBe(RunOutcome.Success);
-        expect(agentInput().installDir).toBe(repo);
-        expect(selected()).toMatchObject([
-          { picked: '.', picked_by: 'default' },
-        ]);
-      });
-
-      it('asks nobody when the caller named the project, when one project is eligible, or when screens ask', async () => {
-        const askProject = vi.fn().mockResolvedValue('apps/api');
-
-        await runProgram(
-          'metrics',
-          input({
-            store: ciStore(),
-            config: everyProject,
-            project: 'apps/web',
-          }),
-          { credentials: login(), askProject },
-        );
-        await runProgram(
-          'metrics',
-          input({
-            store: ciStore(),
-            config: {
-              run,
-              appliesTo: (traits: { posthogInstalled?: string }) =>
-                traits.posthogInstalled === 'yes',
-            },
-          }),
-          { credentials: login(), askProject },
-        );
-        const host = workflow();
-        host.confirmStep.mockImplementation((step: ProgramStep) => {
-          if (step.kind === 'project-selection') step.selectProject('apps/web');
-          return Promise.resolve(true);
-        });
-        await runProgram(
-          'metrics',
-          input({ store: pairStore(), config: everyProject }),
-          { credentials: login(), workflow: host, askProject },
-        );
-
-        expect(askProject).not.toHaveBeenCalled();
-      });
     });
 
     describe('nothing to set up', () => {
@@ -2039,12 +2065,13 @@ describe('runProgram', () => {
         expect(started()).toHaveLength(1);
       });
 
-      it('stops with the root\u2019s own failure when the run stays there', async () => {
+      it('stops with the root\u2019s own failure when the caller keeps the run there', async () => {
         const result = await runProgram(
           'metrics',
           input({
             store: pairStore(),
             config: noFrameworkAtRoot,
+            project: '.',
           }),
           { credentials: login(), workflow: picking(undefined) },
         );
@@ -2089,7 +2116,8 @@ describe('runProgram', () => {
         }),
         { credentials: login() },
       );
-      expect(agentInput().installDir).toBe(repo);
+      // Nobody to ask: the run ends on the first app, not on the root that only holds them.
+      expect(agentInput().installDir).toBe(path.join(repo, 'apps/api'));
 
       const host = workflow();
       await runProgram('metrics', input({ store: pairStore() }), {

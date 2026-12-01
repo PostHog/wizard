@@ -93,6 +93,8 @@ export type ProjectExclusion = {
   label: string;
   /** The program cannot run in such a project, so a run that started in one does not stay there. */
   blocking?: boolean;
+  /** The reason rests on a guess, such as a folder name or a scan that can miss, so the project stays a choice. */
+  guess?: boolean;
   /** The framework that was found, for a platform the program does not support. */
   detected?: string;
   /** What a person reads when this is why the run found nothing to set up. */

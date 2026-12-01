@@ -1,8 +1,9 @@
 /**
  * ProjectPickerScreen: after login, lists the repo's projects and lets the person pick
  * the one the run works in. The project that starts selected comes first, so
- * Enter keeps the run's default. A project that is not eligible stays
- * listed, greyed, with the reason its program gives.
+ * Enter keeps the run's default. A project left out on a guess stays pickable
+ * below the eligible ones, with its reason. Any other project that is not
+ * eligible stays listed, greyed, with the reason its program gives.
  */
 
 import { Box, Text } from 'ink';
@@ -24,7 +25,7 @@ interface ProjectPickerScreenProps {
 const where = (project: ProjectOption): string =>
   project.path === '.' ? './' : `./${project.path}`;
 
-/** One project as a picker row: its path, its framework, and why it is greyed out. */
+/** One project as a picker row: its path, its framework, and why the program leaves it out. */
 export function pickerOption(
   project: ProjectOption,
   selectedProjectPath: string,
@@ -43,20 +44,20 @@ export function pickerOption(
     label: where(project),
     value: project.path,
     hint: hints.join(` ${Icons.bullet} `) || undefined,
-    disabled: !project.eligible,
+    disabled: !project.eligible && !project.pickable,
     icon: project.eligible
       ? { glyph: isSelected ? Icons.diamond : Icons.diamondOpen }
       : undefined,
   };
 }
 
-/** The picker's rows: the selected project first when it is eligible, then the other eligible ones, then the rest. */
+/** The picker's rows: the selected project first when it is eligible, then the other eligible ones, then the ones still pickable, then the rest. */
 export function pickerOptions(
   projects: readonly ProjectOption[],
   selectedProjectPath: string,
 ): PickerOption<string>[] {
   const rank = (project: ProjectOption): number => {
-    if (!project.eligible) return 2;
+    if (!project.eligible) return project.pickable ? 2 : 3;
     return project.path === selectedProjectPath ? 0 : 1;
   };
   return [...projects]
@@ -85,7 +86,9 @@ export const ProjectPickerScreen = ({ store }: ProjectPickerScreenProps) => {
         </Text>
         {!selection.isDiscoveryComplete && (
           <Text dimColor>
-            This repo is large, so some projects may be missing.
+            This repo is large, so some projects were not checked or may be
+            missing. To set up one that is not listed, run the wizard in its
+            folder.
           </Text>
         )}
       </Box>

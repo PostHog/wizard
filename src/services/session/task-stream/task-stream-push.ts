@@ -218,13 +218,7 @@ export class TaskStreamPush {
     outcome: TaskStreamOutcome,
     timeoutMs = DEFAULT_SHUTDOWN_TIMEOUT_MS,
   ): Promise<void> {
-    await this.runSync?.shutdown(outcome, timeoutMs, this.opensRunRow());
-  }
-
-  /** Whether this run reports to a run row, so one that ended before any agent started may still create it. */
-  private opensRunRow(): boolean {
-    this.selectRemoteSync();
-    return this.enabled && this.remoteSync === 'wizard-run';
+    await this.runSync?.shutdown(outcome, timeoutMs);
   }
 
   shutdown(
@@ -235,7 +229,7 @@ export class TaskStreamPush {
       : 'failed',
   ): Promise<void> {
     this.shutdownPromise ??= Promise.all([
-      this.runSync?.shutdown(outcome, timeoutMs, this.opensRunRow()),
+      this.runSync?.shutdown(outcome, timeoutMs),
       this.shutdownLegacy(timeoutMs),
     ]).then(() => undefined);
     return this.shutdownPromise;
@@ -427,8 +421,6 @@ export class TaskStreamPush {
     const report = this.store.session.discoveryReport;
     if (!report) return;
     const payload = { ...report, session_id: this.sessionId };
-    // The run's row takes the same data, once it is open.
-    if (report.discovery) this.runSync?.shareDiscovery(report.discovery);
     this.scanInFlight = Promise.all(
       this.destinations.map((d) =>
         // eslint-disable-next-line @typescript-eslint/no-empty-function

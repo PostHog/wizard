@@ -161,3 +161,31 @@ describe('tuiWorkflow', () => {
     ).toBe('apps/web');
   });
 });
+
+it('lists a project left out on a guess below the eligible ones, still pickable, and locks only the rest', () => {
+  const options = pickerOptions(
+    [
+      {
+        path: 'apps/marketing',
+        eligible: false,
+        pickable: true,
+        exclusionLabel: 'needs PostHog installed first',
+        isMainApp: false,
+      },
+      {
+        path: '.',
+        eligible: false,
+        exclusionLabel: 'workspace root',
+        isMainApp: false,
+      },
+      { path: 'apps/web', eligible: true, isMainApp: false },
+    ],
+    // The run started in a project the rule rejects, so the list starts on one it accepts.
+    'apps/marketing',
+  );
+  expect(options.map((option) => [option.value, option.disabled])).toEqual([
+    ['apps/web', false],
+    ['apps/marketing', false],
+    ['.', true],
+  ]);
+});

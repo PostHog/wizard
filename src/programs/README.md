@@ -149,25 +149,34 @@ composed step runs in the same project, on its own copy of the session.
 
 A program with `appliesTo` picks its project after login. Discovery always walks
 from the workspace root, so the project selection lists every project in the
-repo. `runProgram` builds the selection, and when more than one project is
-eligible in a monorepo it asks the host through the `project-selection` workflow
-step. A repo is a monorepo when static discovery finds a workspace, when a model
-source calls it one, or when a model source names a main app other than the run
-project.
+repo. `runProgram` builds the selection, and when the run can end on more than
+one project in a repo that holds several apps, it asks the host through the
+`project-selection` workflow step. A repo holds several apps when static
+discovery finds a workspace, when a model source calls it a monorepo or names a
+main app other than the run project, or when two of those projects sit side by
+side, neither inside the other. A single app is one project, whatever manifests
+sit below it.
 
 Every program states its rules through the program contract
 ([`program-step.ts`](program-contract/program-step.ts)):
 
-| Hook                       | What it says                                                                                                                                                                                                                              |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `appliesTo(traits)`        | Whether the program applies to a project, from its settled traits. Without it the program picks no project.                                                                                                                               |
-| `exclusion(traits)`        | Why a project is left out: a kebab-case `reason`, the `label` a picker row shows, and `blocking` when the program cannot run there. Without an answer the shared reasons apply: `library`, `tooling`, `workspace-root`, `not-applicable`. |
-| `defaultProject(eligible)` | The project that starts selected when the run did not start in an eligible one. Without it: the main app a source named, else the only eligible project.                                                                                  |
-| `rankWith`                 | The model sources that rank the projects: `decisions`, or none.                                                                                                                                                                           |
+| Hook                       | What it says                                                                                                                                                                                                                                                  |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `appliesTo(traits)`        | Whether the program applies to a project, from its settled traits. Without it the program picks no project.                                                                                                                                                   |
+| `exclusion(traits)`        | Why a project is left out: a kebab-case `reason`, the `label` a picker row shows, `blocking` when the program cannot run there, and `guess` when the reason rests on a guess. Without an answer the shared reasons apply: `workspace-root`, `not-applicable`. |
+| `defaultProject(eligible)` | The project a run ends on when it cannot stay where it started. Without it: the main app a source named, else the first app in the list's order.                                                                                                              |
+| `rankWith`                 | The model sources that rank the projects: `decisions`, or none.                                                                                                                                                                                               |
 
-The project a run started in stays a choice, unless it is a workspace root that
-only holds the apps or its exclusion is `blocking`. Programs share their rules
-in [`shared/project-exclusions.ts`](shared/project-exclusions.ts).
+A project is `eligible` when the program's rule accepts it. A project that is
+not eligible stays `pickable` in two cases: the run started in it, or its reason
+is a `guess`. Neither holds for a folder that only holds the apps, or for a
+`blocking` exclusion. What a project is comes before the program's own reason:
+`tooling` and `library`, which come from a package or folder name, and
+`not-checked` for a project detection did not reach or one that has only a
+project marker such as an Nx `project.json`. All three are guesses, and so is
+`needs-posthog`, because the scan reads a project's own manifests only. Programs
+share their rules in
+[`shared/project-exclusions.ts`](shared/project-exclusions.ts).
 
 | Program                                              | Applies to                                         | Its own reasons                                 |
 | ---------------------------------------------------- | -------------------------------------------------- | ----------------------------------------------- |
@@ -187,26 +196,17 @@ in [`shared/project-exclusions.ts`](shared/project-exclusions.ts).
 
 The TUI shows the shared project picker
 ([`ProjectPickerScreen`](../tui/screens/ProjectPickerScreen.tsx)) after login in
-every flow. The selected project comes first, so Enter keeps the default, and a
-project that is not eligible stays listed with its reason. A `--ci` run asks
+every flow. The eligible projects come first, the selected one ahead of the
+others, so Enter keeps the default. The pickable ones follow with their reason,
+and the rest stay listed, greyed, with theirs. A run with no screens asks
 nobody: it takes `--project <path>`, a path from the workspace root, else the
-default. A program's `rankWith: ['decisions']` has Decisions rank the projects
-after login, so the main app is marked and starts selected. A pick other than
-the run project points the session at it and runs the program's detection again
-there.
-
-A cloud run asks in PostHog. A headless run with a run row
-(`POSTHOG_WIZARD_RUN_ID`), no `--project` and more than one eligible project
-asks through `options.askProject`, the hook the headless host passes to
-`runProgram`. The host puts the question on the run's row
-(`PUT wizard/runs/{run_id}/project_selection/`), polls it every 3 seconds, and
-takes the project the run's creator picks in the app. A refused ask, an expired
-question or the run's own wait leaves the run on its default; a poll that fails
-is tried again until that wait ends, where the run reads the row once more, so
-an answer that the polls missed still counts. PostHog takes one ask a run. The
-row takes only the wizard's OAuth access token (`pha_...`) of the run's creator,
-so a run on a personal API key asks nothing. The wait is 300 seconds, set by
-`POSTHOG_WIZARD_PROJECT_PICK_TIMEOUT_SECONDS`.
+default. That default keeps a run where it started when the project is eligible
+or pickable. A run that started in a folder that only holds the apps ends on a
+project the rule accepts: the program's `defaultProject`, the main app, else the
+first app in the list's order. A program's `rankWith: ['decisions']` has
+Decisions rank the projects after login, so the main app is marked and starts
+selected. A pick other than the run project points the session at it and runs
+the program's detection again there.
 
 The project the run started in can be one the program cannot run in, such as a
 workspace root with no framework of its own. While the selection offers another
@@ -226,10 +226,12 @@ A run that finds no project it can work in ends with
 outcome is `aborted`, the failure's `detail.reason` holds the reason, and its
 outro is of kind `nothing-to-set-up`.
 
-- The runner raises it from the selection when no project is eligible, or when
-  the pick is left out for a `blocking` reason. A program no model source ranks
-  for stops before login; the others stop after the pick. The reason is the one
-  most of the repo's apps share, or `no-projects` for a repo with no manifest.
+- The runner raises it from the selection when the run can end on no project, or
+  when the pick is left out for a `blocking` reason. A pick left out on a guess
+  is the person's or the caller's to make, and the run goes on. A program no
+  model source ranks for stops before login; the others stop after the pick. The
+  reason is the one most of the repo's apps share, or `no-projects` for a repo
+  with no manifest.
 - A program raises it for its own stop by throwing
   `nothingToSetUp({ reason, label, help })` from `@programs/program-contract`.
 - A detect step's `unsupported-platform`, `no-posthog-sdk`, `no-sdks` and
@@ -240,18 +242,19 @@ outro is of kind `nothing-to-set-up`.
 
 Every host reports the ending under its own name: the `nothing_to_set_up` status
 on `setup wizard finished`, a `nothing to set up` event with the reason, and
-exit code 0. A local run's row ends `completed` with
-`outcome: 'nothing_to_set_up'` and `outcome_reason`. A headless run prints the
-`phw-error:` line with `detail.reason`, which a cloud run's worker reads.
+exit code 0. A run row that is open ends `completed`, and a run that started no
+agent opens none. A headless run prints the `phw-error:` line with
+`detail.reason`.
 
 ### Discovery data
 
 Once the project is picked, the runner hands the discovery data to the task
 stream, under discovery consent: the repo type, at most 25 projects with their
 settled traits and what each source said, and the selection with its default,
-the picked project and who picked it. It rides the discovery report
-(`POST wizard/discovery/`) and goes on the run's row
-(`PUT wizard/runs/{run_id}/discovery/`). A failed send never fails a run.
+the picked project and who picked it. Under the cap the picked project goes
+first, then the eligible ones. It rides the discovery report
+(`POST wizard/discovery/`), which is the one place it is sent. A failed send
+never fails a run.
 
 ## Agent prompts
 
