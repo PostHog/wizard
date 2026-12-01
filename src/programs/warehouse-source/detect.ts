@@ -87,7 +87,7 @@ export async function detectWarehousePrerequisites(
     return;
   }
 
-  const catalogHints = await detectCatalogHints(session, setFrameworkContext);
+  const catalogHints = detectCatalogHints(session, setFrameworkContext);
 
   // Tag every subsequent event (agent started/completed, setup wizard
   // finished, …) with what was detected — without this the analytics can't

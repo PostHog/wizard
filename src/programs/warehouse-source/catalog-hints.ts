@@ -1,21 +1,13 @@
-// Catalog hints: the ORM and SQL files and the git commit that the agent cites when it describes the imported tables.
+// Catalog hints: the ORM and SQL files that the agent reads when it describes the imported tables.
 
-import { execFile } from 'node:child_process';
-import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import type { ProgramSession } from '@programs/program-contract';
 import { getRepoFiles, type RepoFiles } from '@services/project-discovery';
-import { findTrustedBinary, trustedCommandEnv } from '@shared/trusted-command';
 
 /** One file that defines tables, with the ORM that reads it (`SQL` for a plain SQL file). */
 export type CatalogSignal = { orm: string; path: string };
 
 export type CatalogHints = {
-  /** The full HEAD SHA of the git repository that holds the project, or null outside one. */
-  commit: string | null;
-  /** The project's folder inside the repository, such as `apps/api/`, or empty at the root or outside a repository. */
-  pathPrefix: string;
   signals: CatalogSignal[];
 };
 
@@ -187,68 +179,12 @@ function migrationParents(files: readonly string[]): Set<string> {
   return parents;
 }
 
-const GIT_TIMEOUT_MS = 3_000;
-const FULL_SHA = /^[0-9a-f]{40}$/;
-
-/** Stops below the home directory, because a `.git` there tracks dotfiles and not the project. */
-function findGitRoot(dir: string): string | null {
-  const home = path.resolve(os.homedir());
-  for (let current = path.resolve(dir); current !== home; ) {
-    if (fs.existsSync(path.join(current, '.git'))) return current;
-    const parent = path.dirname(current);
-    if (parent === current) return null;
-    current = parent;
-  }
-  return null;
-}
-
-/**
- * The project's folder inside its repository, with a trailing slash. Detection lists paths from the
- * project's folder, and PostHog cites paths from the repository root, so the skill adds this prefix.
- */
-export function repoPathPrefix(dir: string): string {
-  const root = findGitRoot(dir);
-  if (!root) return '';
-  const relative = path.relative(root, path.resolve(dir));
-  return relative ? `${relative.split(path.sep).join('/')}/` : '';
-}
-
-/** HEAD's full SHA, or null when there is no repository, commit or git; git runs only in a repository, so it never prompts an install. */
-export function readHeadCommit(dir: string): Promise<string | null> {
-  if (!findGitRoot(dir)) return Promise.resolve(null);
-  const git = findTrustedBinary('git', dir);
-  if (!git) return Promise.resolve(null);
-  return new Promise((resolve) => {
-    try {
-      execFile(
-        git,
-        ['rev-parse', '--verify', '--quiet', 'HEAD'],
-        {
-          cwd: dir,
-          env: trustedCommandEnv(dir),
-          timeout: GIT_TIMEOUT_MS,
-          windowsHide: true,
-        },
-        (error, stdout) => {
-          const sha = error ? '' : String(stdout).trim();
-          // PostHog stores at most 40 characters, so a SHA-256 repository sends no commit.
-          resolve(FULL_SHA.test(sha) ? sha : null);
-        },
-      );
-    } catch {
-      resolve(null);
-    }
-  });
-}
-
 /** Detect the catalog hints in the run's project and keep them for the prompt. */
-export async function detectCatalogHints(
+export function detectCatalogHints(
   session: ProgramSession,
   setFrameworkContext: (key: string, value: unknown) => void,
-): Promise<CatalogHints> {
+): CatalogHints {
   const hints: CatalogHints = {
-    commit: await readHeadCommit(session.installDir),
-    pathPrefix: repoPathPrefix(session.installDir),
     signals: findCatalogSignals(getRepoFiles(session, setFrameworkContext)),
   };
   setFrameworkContext(CATALOG_HINTS_KEY, hints);
@@ -273,8 +209,6 @@ export function catalogHintsSection(hints: CatalogHints | undefined): string {
   }
   return [
     '## Catalog hints',
-    ...(hints.commit ? [`Commit: ${hints.commit}`] : []),
-    ...(hints.pathPrefix ? [`Path prefix: ${hints.pathPrefix}`] : []),
     'ORM and SQL signals:',
     ...signalLines(hints.signals),
   ].join('\n');

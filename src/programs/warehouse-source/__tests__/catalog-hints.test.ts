@@ -1,6 +1,5 @@
-/** The ORM files and commit that `wizard warehouse` gives the skill, so the agent can describe the imported tables. */
+/** The ORM files that `wizard warehouse` gives the skill, so the agent can describe the imported tables. */
 
-import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -31,15 +30,11 @@ import { DETECTED_WAREHOUSE_SOURCES_KEY } from '@services/warehouse-sources';
 import {
   CATALOG_HINTS_KEY,
   findCatalogSignals,
-  readHeadCommit,
-  repoPathPrefix,
   type CatalogHints,
   type CatalogSignal,
 } from '../catalog-hints';
 import { detectWarehousePrerequisites } from '../detect';
 import { config as warehouse } from '../index';
-
-const SHA = '9c4e1f7a2b3d5e6f708192a3b4c5d6e7f8091a2b';
 
 const manifest = (ecosystem: string, ...packages: string[]) => ({
   path: 'manifest',
@@ -60,10 +55,7 @@ async function promptFor(session: WizardSession): Promise<string> {
 }
 
 function tempDir(): string {
-  // The real path, so the repository root git reports matches on macOS too.
-  return fs.realpathSync(
-    fs.mkdtempSync(path.join(os.tmpdir(), 'warehouse-catalog-')),
-  );
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'warehouse-catalog-'));
 }
 
 describe('findCatalogSignals', () => {
@@ -181,63 +173,6 @@ describe('findCatalogSignals', () => {
   });
 });
 
-describe('readHeadCommit', () => {
-  let dir: string;
-  const git = (...args: string[]) =>
-    execFileSync(
-      'git',
-      [
-        '-c',
-        'init.defaultBranch=main',
-        '-c',
-        'commit.gpgsign=false',
-        '-c',
-        'core.hooksPath=/dev/null',
-        ...args,
-      ],
-      { cwd: dir, encoding: 'utf-8' },
-    ).trim();
-
-  beforeEach(() => {
-    dir = tempDir();
-  });
-
-  afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
-
-  it('reads the full SHA of HEAD from a subfolder of the repository', async () => {
-    git('init', '-q');
-    git(
-      '-c',
-      'user.name=Test',
-      '-c',
-      'user.email=test@example.com',
-      'commit',
-      '-q',
-      '--allow-empty',
-      '--no-verify',
-      '-m',
-      'init',
-    );
-    fs.mkdirSync(path.join(dir, 'apps', 'api'), { recursive: true });
-
-    expect(await readHeadCommit(path.join(dir, 'apps', 'api'))).toBe(
-      git('rev-parse', 'HEAD'),
-    );
-    expect(repoPathPrefix(path.join(dir, 'apps', 'api'))).toBe('apps/api/');
-    expect(repoPathPrefix(dir)).toBe('');
-  });
-
-  it('is null before the first commit', async () => {
-    git('init', '-q');
-    expect(await readHeadCommit(dir)).toBeNull();
-  });
-
-  it('is null outside a git repository', async () => {
-    expect(await readHeadCommit(dir)).toBeNull();
-    expect(repoPathPrefix(dir)).toBe('');
-  });
-});
-
 describe('catalog hints prompt section', () => {
   const postgres = {
     kind: 'Postgres',
@@ -248,34 +183,27 @@ describe('catalog hints prompt section', () => {
 
   it.each<[string, CatalogHints, string]>([
     [
-      'lists each ORM once, without its files, under the commit',
+      'lists each ORM once, without its files',
       {
-        commit: SHA,
-        pathPrefix: 'apps/api/',
         signals: [
           ...signals('Django', 'app/models.py', 'shop/models.py'),
           ...signals('Prisma', 'prisma/schema.prisma'),
         ],
       },
-      [
-        '## Catalog hints',
-        `Commit: ${SHA}`,
-        'Path prefix: apps/api/',
-        'ORM and SQL signals:',
-        '- Django',
-        '- Prisma',
-      ].join('\n'),
+      ['## Catalog hints', 'ORM and SQL signals:', '- Django', '- Prisma'].join(
+        '\n',
+      ),
     ],
     [
-      'leaves out the commit outside a git repository',
-      { commit: null, pathPrefix: '', signals: signals('SQL', 'db/views.sql') },
+      'keeps the path of a SQL file',
+      { signals: signals('SQL', 'db/views.sql') },
       ['## Catalog hints', 'ORM and SQL signals:', '- SQL: db/views.sql'].join(
         '\n',
       ),
     ],
     [
       'tells the skill to skip the step when there is no signal',
-      { commit: SHA, pathPrefix: 'apps/api/', signals: [] },
+      { signals: [] },
       [
         '## Catalog hints',
         'No ORM models or SQL files found. Skip the catalog hints step.',
