@@ -178,6 +178,13 @@ mixpanel = "com.mixpanel.android:mixpanel-android:7.5.2"
     });
   });
 
+  it('libs.versions.toml: parses adversarial U+2028 inline-table lines in linear time', () => {
+    const line = `posthog = {${'}#'.repeat(32_000)}\u2028`;
+    const started = Date.now();
+    expect(parseGradleVersionCatalog(line)).toEqual({});
+    expect(Date.now() - started).toBeLessThan(500);
+  });
+
   it('pom.xml: groupId and artifactId per dependency', () => {
     const content = `<project><dependencies>
   <dependency>

@@ -23,6 +23,7 @@ import {
   WORKSPACE_MARKERS,
   isWorkspaceMember,
   mergeMarkers,
+  parseGradleIncludes,
   type MarkerRead,
 } from './markers';
 import {
@@ -57,6 +58,14 @@ export type WorkspaceMarker = MarkerRead & {
 /** A catalog script host with one template that loads from it. A host has one match per template, up to {@link MAX_FILES_PER_ENV_KEY}. */
 export type ScriptHostMatch = { host: string; file: string };
 
+/** A `settings.gradle(.kts)` root and its `include`d subproject paths, recorded without the file-list cap. */
+export type GradleBuild = {
+  /** Real root-relative directory holding `settings.gradle(.kts)`. Null when unsafe, like a manifest's. */
+  dir: string | null;
+  /** Subproject paths relative to `dir`, parsed by {@link parseGradleIncludes}. */
+  members: string[];
+};
+
 export type RepoFiles = {
   /** The directory walked. */
   dir: string;
@@ -68,6 +77,8 @@ export type RepoFiles = {
   /** `.env*` key names with the files that define each, in walk order. Never values. */
   envKeys: Array<{ name: string; files: string[] }>;
   workspaceMarkers: WorkspaceMarker[];
+  /** Every `settings.gradle(.kts)` read, including single-module builds omitted from `workspaceMarkers`. */
+  gradleBuilds?: GradleBuild[];
   /** Empty until {@link readScriptHosts} matches the templates against a catalog. */
   scriptHosts: ScriptHostMatch[];
   /** False when the walk stopped at a cap or skipped a directory it could not read. */
@@ -179,6 +190,7 @@ export function emptyRepoFiles(dir: string): RepoFiles {
     lockfiles: [],
     envKeys: [],
     workspaceMarkers: [],
+    gradleBuilds: [],
     scriptHosts: [],
     complete: true,
     truncated: false,
@@ -245,6 +257,15 @@ export function walkRepoFiles(
           ...read,
           path: file,
           dir: realPath(path.posix.dirname(raw)),
+        });
+      }
+      if (
+        (name === 'settings.gradle' || name === 'settings.gradle.kts') &&
+        content.length <= MAX_MARKER_BYTES
+      ) {
+        (repo.gradleBuilds ??= []).push({
+          dir: realPath(path.posix.dirname(raw)),
+          members: parseGradleIncludes(content),
         });
       }
       if (!manifest) return;

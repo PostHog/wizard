@@ -76,54 +76,63 @@ function manifestsOf(session: ProgramSession, projectPath: string): Manifests {
 const packagesOf = (session: ProgramSession, projectPath: string): string[] =>
   manifestsOf(session, projectPath).flatMap((m) => m.packages);
 
-const GRADLE_SETTINGS_FILE = /(?:^|\/)settings\.gradle(?:\.kts)?$/;
 const GRADLE_BUILD_FILE = /(?:^|\/)build\.gradle(?:\.kts)?$/;
+const GRADLE_CATALOG_FILE = /(?:^|\/)libs\.versions\.toml$/;
+const isGradleManifest = (manifest: Manifests[number]): boolean =>
+  manifest.ecosystem === 'maven' &&
+  (GRADLE_BUILD_FILE.test(manifest.path) ||
+    GRADLE_CATALOG_FILE.test(manifest.path));
+
+const joinSubproject = (root: string, member: string): string =>
+  root === '.' ? member : `${root}/${member}`;
 
 /**
- * Gradle submodule manifests that belong to a Gradle root at `projectPath`
- * (e.g. `app/build.gradle.kts` in Android or `shared/build.gradle.kts` in KMP).
- * Stops at any nested `settings.gradle(.kts)` boundary so separate nested Gradle
- * builds do not leak into the parent.
+ * Companion Gradle manifests for `projectPath`:
+ * - When `projectPath` is a Gradle root (`settings.gradle(.kts)`), includes
+ *   Gradle manifests from its `include`d submodules (excluding `pom.xml`,
+ *   un-included directories, and nested separate Gradle roots).
+ * - When `projectPath` is an `include`d submodule of an enclosing Gradle root
+ *   (e.g. `app/`), includes that root's `libs.versions.toml` catalog.
  */
-function gradleSubmoduleManifests(
+function gradleBuildManifests(
   session: ProgramSession,
   projectPath: string,
-  own: Manifests,
 ): Manifests {
   const files = getDiscovery(session)?.files;
-  if (!files) return [];
+  const gradleBuilds = files?.gradleBuilds;
+  if (!files || !gradleBuilds || gradleBuilds.length === 0) return [];
 
-  const settingsDirs = new Set<string>();
-  for (const file of files.files) {
-    if (GRADLE_SETTINGS_FILE.test(file)) {
-      settingsDirs.add(path.posix.dirname(file));
-    }
+  const settingsDirs = new Set(
+    gradleBuilds.map((b) => b.dir).filter((d): d is string => d !== null),
+  );
+  const rootBuild = gradleBuilds.find((b) => b.dir === projectPath);
+  if (rootBuild) {
+    const memberDirs = new Set(
+      rootBuild.members
+        .map((m) => joinSubproject(projectPath, m))
+        .filter((d) => d !== projectPath && !settingsDirs.has(d)),
+    );
+    if (memberDirs.size === 0) return [];
+    return files.manifests.filter(
+      (m) => isGradleManifest(m) && m.dir !== null && memberDirs.has(m.dir),
+    );
   }
 
-  const isGradleRoot =
-    settingsDirs.has(projectPath) ||
-    own.some((m) => m.ecosystem === 'maven' && GRADLE_BUILD_FILE.test(m.path));
-  if (!isGradleRoot) return [];
-
-  const prefix = projectPath === '.' ? '' : `${projectPath}/`;
-  const hasNestedGradleRoot = (dir: string): boolean => {
-    let cur = dir;
-    while (cur !== projectPath && cur !== '.') {
-      if (settingsDirs.has(cur)) return true;
-      const parent = path.posix.dirname(cur);
-      if (parent === cur) break;
-      cur = parent;
-    }
-    return false;
-  };
-
+  // Submodule scoped run (e.g. `app/`): pull the enclosing Gradle root's version catalog.
+  const parentBuild = gradleBuilds.find((b) => {
+    const dir = b.dir;
+    return (
+      dir !== null &&
+      dir !== projectPath &&
+      b.members.some((m) => joinSubproject(dir, m) === projectPath)
+    );
+  });
+  if (!parentBuild?.dir) return [];
   return files.manifests.filter(
     (m) =>
       m.ecosystem === 'maven' &&
-      m.dir !== null &&
-      m.dir !== projectPath &&
-      (prefix === '' || m.dir.startsWith(prefix)) &&
-      !hasNestedGradleRoot(m.dir),
+      m.dir === parentBuild.dir &&
+      GRADLE_CATALOG_FILE.test(m.path),
   );
 }
 
@@ -136,9 +145,9 @@ export function declaredSdks(
     return [];
   }
   const own = manifestsOf(session, projectPath);
-  const submodules = gradleSubmoduleManifests(session, projectPath, own);
+  const companion = gradleBuildManifests(session, projectPath);
   return posthogSdkVersions(
-    submodules.length > 0 ? [...own, ...submodules] : own,
+    companion.length > 0 ? [...own, ...companion] : own,
   );
 }
 

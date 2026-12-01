@@ -171,6 +171,10 @@ describe('PostHog SDK versions', () => {
     expect(getTraits(catalogSession).posthogSdks).toEqual([
       'maven:com.posthog:posthog-android@3',
     ]);
+    // Submodule-scoped runs (e.g. `app/`) still read the enclosing root's version catalog.
+    expect(getTraits(catalogSession, 'app').posthogSdks).toEqual([
+      'maven:com.posthog:posthog-android@3',
+    ]);
 
     const flagOffAndroid = await discovered(
       {
@@ -212,6 +216,10 @@ describe('PostHog SDK versions', () => {
       'samples/legacy/settings.gradle.kts': 'include(":app")\n',
       'samples/legacy/app/build.gradle.kts':
         'dependencies { implementation("com.posthog:posthog-android:3.55.2") }\n',
+      'examples/old/build.gradle':
+        'dependencies { implementation "com.posthog:posthog-android:2.0.0" }\n',
+      'server/pom.xml':
+        '<project><dependencies><dependency><groupId>com.posthog</groupId><artifactId>posthog-server</artifactId><version>1.0.0</version></dependency></dependencies></project>\n',
     });
     expect(getTraits(nestedGradleSession).posthogSdks).toEqual([
       'maven:com.posthog:posthog-android@4',

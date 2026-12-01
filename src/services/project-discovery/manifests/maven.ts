@@ -46,7 +46,7 @@ export function parseGradleVersionCatalog(
   const coordinates: Record<string, string> = {};
   for (const line of normalized.split('\n')) {
     const inline =
-      /^[ \t]*[A-Za-z0-9_.-]+[ \t]*=[ \t]*\{(.+)\}[ \t]*(?:#.*)?$/.exec(line);
+      /^[ \t]*[A-Za-z0-9_.-]+[ \t]*=[ \t]*\{(.+)\}[ \t]*(?:#.*)?$/s.exec(line);
     if (inline) {
       const attrs = inline[1];
       const mod = /\bmodule[ \t]*=[ \t]*['"]([^'":]+):([^'":]+)['"]/.exec(
