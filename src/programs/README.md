@@ -199,17 +199,18 @@ own manifests only. Programs share their rules in
 
 The TUI shows the shared project picker
 ([`ProjectPickerScreen`](../tui/screens/ProjectPickerScreen.tsx)) after login in
-every flow. The eligible projects come first, the selected one ahead of the
-others, so Enter keeps the default. The pickable ones follow with their reason,
-and the rest stay listed, greyed, with theirs. A run with no screens asks
-nobody: it takes `--project <path>`, a path from the workspace root, else the
-default. That default keeps a run where it started when the project is eligible
-or pickable. A run that started in a folder that only holds the apps ends on a
-project the rule accepts: the program's `defaultProject`, the main app, else the
-first app in the list's order. A program's `rankWith: ['decisions']` has
-Decisions rank the projects after login, so the main app is marked and starts
-selected. A pick other than the run project points the session at it and runs
-the program's detection again there.
+every flow. The folder the run started in is the first row. The eligible
+projects follow, the selected one ahead of the others, and the cursor starts on
+it, so Enter keeps the default. The pickable ones follow with their reason, and
+the rest stay listed, greyed, with theirs. A run with no screens asks nobody: it
+takes `--project <path>`, a path from the workspace root, else the default. That
+default keeps a run where it started when the project is eligible or pickable. A
+run that started in a folder that only holds the apps ends on a project the rule
+accepts: the program's `defaultProject`, the main app, else the first app in the
+list's order. A program's `rankWith: ['decisions']` has Decisions rank the
+projects after login, so the main app is marked and starts selected. A pick
+other than the run project points the session at it and runs the program's
+detection again there.
 
 The project the run started in can be one the program cannot run in, such as a
 workspace root with no framework of its own. While the selection offers another

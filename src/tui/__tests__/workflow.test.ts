@@ -5,7 +5,10 @@ import { WizardReadiness } from '@shared/health-checks/readiness';
 import { RunOutcome } from '@programs';
 import { WizardStore } from '../store';
 import type { ProjectSelection } from '@programs/types';
-import { pickerOptions } from '../screens/ProjectPickerScreen';
+import {
+  pickerInitialValue,
+  pickerOptions,
+} from '../screens/ProjectPickerScreen';
 import { tuiWorkflow } from '../workflow';
 
 const approvedUser = {
@@ -190,39 +193,41 @@ it('lists a project left out on a guess below the eligible ones, still pickable,
   ]);
 });
 
-it('keeps the folder the run started in pickable, below the others, whatever its reason', () => {
-  const options = pickerOptions(
-    [
-      {
-        path: '.',
-        eligible: false,
-        isRunProject: true,
-        exclusionReason: 'workspace-root',
-        exclusionLabel: 'workspace root',
-        isMainApp: false,
-      },
-      {
-        path: 'packages/ui',
-        eligible: false,
-        pickable: true,
-        exclusionLabel: 'library',
-        isMainApp: false,
-      },
-      {
-        path: 'legacy',
-        eligible: false,
-        exclusionLabel: 'unsupported framework',
-        isMainApp: false,
-      },
-      { path: 'apps/web', eligible: true, isMainApp: false },
-    ],
-    'apps/web',
-  );
+it('lists the folder the run started in first and pickable, whatever its reason, and starts the cursor on the default', () => {
+  const projects: ProjectSelection['projects'] = [
+    {
+      path: '.',
+      eligible: false,
+      isRunProject: true,
+      exclusionReason: 'workspace-root',
+      exclusionLabel: 'workspace root',
+      isMainApp: false,
+    },
+    {
+      path: 'packages/ui',
+      eligible: false,
+      pickable: true,
+      exclusionLabel: 'library',
+      isMainApp: false,
+    },
+    {
+      path: 'legacy',
+      eligible: false,
+      exclusionLabel: 'unsupported framework',
+      isMainApp: false,
+    },
+    { path: 'apps/web', eligible: true, isMainApp: false },
+  ];
+  const options = pickerOptions(projects, 'apps/web');
   expect(options.map((option) => [option.value, option.disabled])).toEqual([
+    ['.', false],
     ['apps/web', false],
     ['packages/ui', false],
-    ['.', false],
     ['legacy', true],
   ]);
-  expect(options[2].hint).toContain('where you started');
+  expect(options[0].hint).toContain('where you started');
+  // Enter keeps the default, not the first row.
+  expect(pickerInitialValue(projects, 'apps/web')).toBe('apps/web');
+  // A default the rule rejects gives way to a project it accepts.
+  expect(pickerInitialValue(projects, '.')).toBe('apps/web');
 });

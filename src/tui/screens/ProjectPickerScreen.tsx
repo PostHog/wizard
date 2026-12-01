@@ -1,10 +1,10 @@
 /**
  * ProjectPickerScreen: after login, lists the repo's projects and lets the person pick
- * the one the run works in. The project that starts selected comes first, so
- * Enter keeps the run's default. A project left out on a guess stays pickable
- * below the eligible ones, with its reason, and so does the folder the run
- * started in, whatever its reason. Any other project that is not eligible
- * stays listed, greyed, with the reason its program gives.
+ * the one the run works in. The folder the run started in is always the first
+ * row and always pickable, whatever its reason. The cursor starts on the
+ * run's default, so Enter keeps it. A project left out on a guess stays
+ * pickable below the eligible ones, with its reason. Any other project that
+ * is not eligible stays listed, greyed, with the reason its program gives.
  */
 
 import { Box, Text } from 'ink';
@@ -41,7 +41,7 @@ export function pickerOption(
     project.isMainApp ? 'main app' : undefined,
     project.exclusionLabel,
     // The folder the person ran the wizard in stays theirs to pick.
-    !project.eligible && project.isRunProject ? 'where you started' : undefined,
+    project.isRunProject ? 'where you started' : undefined,
   ].filter((hint): hint is string => hint !== undefined);
   return {
     label: where(project),
@@ -54,21 +54,33 @@ export function pickerOption(
   };
 }
 
-/** The picker's rows: the selected project first when it is eligible, then the other eligible ones, then the ones still pickable, then the folder the run started in, then the rest. */
+/** The picker's rows: the folder the run started in, then the selected project when it is eligible, then the other eligible ones, then the ones still pickable, then the rest. */
 export function pickerOptions(
   projects: readonly ProjectOption[],
   selectedProjectPath: string,
 ): PickerOption<string>[] {
   const rank = (project: ProjectOption): number => {
-    if (!project.eligible) {
-      if (project.pickable) return 2;
-      return project.isRunProject ? 3 : 4;
-    }
+    if (project.isRunProject) return -1;
+    if (!project.eligible) return project.pickable ? 2 : 3;
     return project.path === selectedProjectPath ? 0 : 1;
   };
   return [...projects]
     .sort((a, b) => rank(a) - rank(b))
     .map((project) => pickerOption(project, selectedProjectPath));
+}
+
+/** The row the cursor starts on: the run's default when the rule accepts it, else the first project the rule accepts, else the default. */
+export function pickerInitialValue(
+  projects: readonly ProjectOption[],
+  selectedProjectPath: string,
+): string {
+  const eligible = projects.filter((project) => project.eligible);
+  return (
+    (
+      eligible.find((project) => project.path === selectedProjectPath) ??
+      eligible[0]
+    )?.path ?? selectedProjectPath
+  );
 }
 
 export const ProjectPickerScreen = ({ store }: ProjectPickerScreenProps) => {
@@ -102,6 +114,10 @@ export const ProjectPickerScreen = ({ store }: ProjectPickerScreenProps) => {
       <PickerMenu
         message="Which project should PostHog be set up in?"
         options={pickerOptions(
+          selection.projects,
+          selection.selectedProjectPath,
+        )}
+        initialValue={pickerInitialValue(
           selection.projects,
           selection.selectedProjectPath,
         )}

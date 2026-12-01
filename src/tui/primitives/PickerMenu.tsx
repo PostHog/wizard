@@ -200,6 +200,8 @@ interface PickerMenuProps<T> {
    * finding one option means walking pages. Pass `false` to force it off.
    */
   filterable?: boolean;
+  /** Single-select only: the option the cursor starts on, when it is not the first one. */
+  initialValue?: T;
   onSelect: (value: T | T[]) => void;
 }
 
@@ -215,6 +217,7 @@ export const PickerMenu = <T,>({
   columns = 1,
   optionMarginBottom = 0,
   filterable,
+  initialValue,
   onSelect,
 }: PickerMenuProps<T>) => {
   const canFilter = filterable ?? options.length >= FILTER_MIN_OPTIONS;
@@ -260,7 +263,14 @@ export const PickerMenu = <T,>({
     );
   }
 
-  return <SinglePickerMenu key={key} {...shared} columns={columns} />;
+  return (
+    <SinglePickerMenu
+      key={key}
+      {...shared}
+      columns={columns}
+      initialValue={initialValue}
+    />
+  );
 };
 
 /**
@@ -318,6 +328,7 @@ const SinglePickerMenu = <T,>({
   filter,
   setFilter,
   totalCount,
+  initialValue,
   onSelect,
 }: {
   message?: string;
@@ -329,9 +340,18 @@ const SinglePickerMenu = <T,>({
   filter: string | null;
   setFilter: (query: string) => void;
   totalCount: number;
+  initialValue?: T;
   onSelect: (value: T | T[]) => void;
 }) => {
-  const [focused, setFocused] = useState(() => firstEnabled(options));
+  const [focused, setFocused] = useState(() => {
+    // The cursor starts on the named option when it is listed and enabled.
+    const named = options.findIndex(
+      (option) => option.value === initialValue && !option.disabled,
+    );
+    return initialValue !== undefined && named >= 0
+      ? named
+      : firstEnabled(options);
+  });
   const rows = Math.ceil(options.length / columns);
   // Single-select rows are label-only (no descriptions): one line plus margin.
   const viewport = usePickerViewport(
