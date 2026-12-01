@@ -1665,6 +1665,41 @@ describe('runProgram', () => {
         );
       });
 
+      it('finds an MCP server the scan names by its app folder, not by a file', async () => {
+        // The entry point starts a server another file builds, so the scan suggests the app, not one file.
+        write(
+          'apps/mcp/package.json',
+          JSON.stringify({
+            name: '@acme/mcp',
+            bin: { 'acme-mcp': 'dist/index.js' },
+            dependencies: { '@modelcontextprotocol/server': '^1' },
+          }),
+        );
+        write(
+          'apps/mcp/src/index.ts',
+          "import { serveStdio } from '@modelcontextprotocol/server/stdio';\nimport { createMcpServer } from './shared';\nserveStdio(createMcpServer);\n",
+        );
+        write(
+          'apps/mcp/src/shared.ts',
+          "import { McpServer } from '@modelcontextprotocol/server';\nexport function createMcpServer() {\n  return new McpServer({ name: 'acme', version: '1.0.0' });\n}\n",
+        );
+        const { scanMcpAnalyticsProject } = await import(
+          '../../mcp-analytics/setup'
+        );
+        expect((await scanMcpAnalyticsProject(repo)).candidates).toEqual([
+          'apps/mcp',
+        ]);
+
+        const result = await runProgram(
+          'mcp-analytics',
+          { store: pairStore(), config: {} },
+          { credentials: login(), workflow: workflow() },
+        );
+
+        expect(result.failure).toBeUndefined();
+        expect(agentInput().installDir).toBe(path.join(repo, 'apps/mcp'));
+      });
+
       /** A host that picks `project` on the project selection, and keeps every step it was asked. */
       const picking = (project: string) => {
         const host = workflow();

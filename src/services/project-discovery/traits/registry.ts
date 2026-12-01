@@ -119,7 +119,7 @@ const MCP_SERVERS = new WeakMap<
   { installDir: string; projects: unknown; byProject: Map<string, string[]> }
 >();
 
-/** The MCP server files of the run's scan by project: each file goes to the deepest project that holds it. */
+/** The MCP servers of the run's scan by project: each one, a file or an app's folder, goes to the deepest project that holds it. */
 export function scannedMcpServers(
   session: ProgramSession,
 ): ReadonlyMap<string, readonly string[]> {
@@ -146,8 +146,11 @@ export function scannedMcpServers(
         .join('/');
       let owner: string | undefined;
       for (const project of projects) {
+        // The scan names a server by its file or by its app's folder, which can be the project itself.
         const holds =
-          project.path === '.' || file.startsWith(`${project.path}/`);
+          project.path === '.' ||
+          file === project.path ||
+          file.startsWith(`${project.path}/`);
         if (holds && (!owner || project.path.length > owner.length)) {
           owner = project.path;
         }
@@ -156,7 +159,9 @@ export function scannedMcpServers(
       const home =
         owner !== undefined && !file.startsWith('..') ? owner : scanned;
       const fromHome =
-        home === owner && home !== '.' ? file.slice(home.length + 1) : file;
+        home !== owner || home === '.'
+          ? file
+          : file.slice(home.length + 1) || '.';
       byProject.set(home, [...(byProject.get(home) ?? []), fromHome]);
     }
     kept = { installDir: session.installDir, projects, byProject };
