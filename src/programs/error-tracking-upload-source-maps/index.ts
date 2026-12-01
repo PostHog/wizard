@@ -89,7 +89,7 @@ export const config: ProgramConfig = {
     traits.projectRole === 'app' && traits.posthogInstalled === 'no'
       ? NEEDS_POSTHOG
       : undefined,
-  rankWith: ['agentic', 'decisions'],
+  rankWith: ['decisions'],
   decisions: ['ships_minified_js', 'build_tool', 'deploy_platform'],
   command: 'upload-source-maps',
   description: 'Upload source maps to PostHog Error Tracking',

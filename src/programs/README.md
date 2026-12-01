@@ -163,7 +163,7 @@ Every program states its rules through the program contract
 | `appliesTo(traits)`        | Whether the program applies to a project, from its settled traits. Without it the program picks no project.                                                                                                                               |
 | `exclusion(traits)`        | Why a project is left out: a kebab-case `reason`, the `label` a picker row shows, and `blocking` when the program cannot run there. Without an answer the shared reasons apply: `library`, `tooling`, `workspace-root`, `not-applicable`. |
 | `defaultProject(eligible)` | The project that starts selected when the run did not start in an eligible one. Without it: the main app a source named, else the only eligible project.                                                                                  |
-| `rankWith`                 | The model sources that rank the projects: `agentic`, `decisions`, both or neither.                                                                                                                                                        |
+| `rankWith`                 | The model sources that rank the projects: `decisions`, or none.                                                                                                                                                                           |
 
 The project a run started in stays a choice, unless it is a workspace root that
 only holds the apps or its exclusion is `blocking`. Programs share their rules
@@ -190,11 +190,10 @@ The TUI shows the shared project picker
 every flow. The selected project comes first, so Enter keeps the default, and a
 project that is not eligible stays listed with its reason. A `--ci` run asks
 nobody: it takes `--project <path>`, a path from the workspace root, else the
-ranking's pick, else the default. A program's `rankWith: ['agentic']` runs
-agentic detection where there is a choice to make, so the main app is marked. A
-CI run also runs it where several projects are eligible and no model source has
-ranked them. A pick other than the run project points the session at it and runs
-the program's detection again there.
+default. A program's `rankWith: ['decisions']` has Decisions rank the projects
+after login, so the main app is marked and starts selected. A pick other than
+the run project points the session at it and runs the program's detection again
+there.
 
 A cloud run asks in PostHog. A headless run with a run row
 (`POSTHOG_WIZARD_RUN_ID`), no `--project` and more than one eligible project

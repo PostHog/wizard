@@ -40,14 +40,11 @@ import { logToFile } from '@utils/debug';
 import { removeAuditLedger, startAuditLedgerWatcher } from '@programs/audit';
 import { FRAMEWORK_REGISTRY } from '@services/frameworks';
 import {
-  applyDetectionReport,
   buildProjectSelection,
-  getProjects,
   getTraits,
   maySendDiscovery,
   picksProject,
   askUserToSelectProject,
-  shouldRankProjects,
   reportDiscovery,
   reportProjectsDiscovered,
   reportProjectsSelected,
@@ -61,7 +58,6 @@ import {
   VERSIONED_SDK_SKILLS_ENABLED_KEY,
   whyNothingToSetUp,
 } from '@services/project-discovery';
-import { detectIntegrationProjects } from '@services/detection';
 import { findProgramConfig, getProgramConfig } from './program-registry';
 import { nothingToSetUp, ProgramAbort } from '@programs/program-contract';
 import { detectionFailure, detectProgram } from './detect-program';
@@ -554,7 +550,6 @@ async function invokeProgram(
             requestedProjectPath: input.project,
             workflow: options.workflow,
             askProject: options.askProject,
-            emit,
             signal,
           }),
         );
@@ -828,11 +823,10 @@ async function invokeProgram(
 }
 
 /**
- * The project the run works in. Asks the host when there is a choice, with
- * the program's model sources ranking the projects. A run with no host to ask
- * takes the ranking's pick, unless the host answers through `askProject`.
- * Reports the list and the pick, and returns the
- * pick with the selection it was made from. Null when the host declined.
+ * The project the run works in. Asks the host when there is a choice. A run
+ * with no host to ask takes the selection's default, unless the host answers
+ * through `askProject`. Reports the list and the pick, and returns the pick
+ * with the selection it was made from. Null when the host declined.
  */
 async function pickProject(
   config: ProgramConfig,
@@ -841,43 +835,15 @@ async function pickProject(
     requestedProjectPath?: string;
     workflow?: ProgramOptions['workflow'];
     askProject?: ProgramOptions['askProject'];
-    emit: (event: AgentProgress) => void;
     signal: AbortSignal;
   },
 ): Promise<ProjectPick | null> {
-  const { requestedProjectPath, workflow, askProject, emit, signal } = context;
-  const buildSelection = (): ProjectSelection =>
-    buildProjectSelection(store.session, config, requestedProjectPath);
-  // Agentic detection ranks only where there is a choice to make, and only once.
-  const ranked = getProjects(store.session).some((project) =>
-    Object.values(project.claims ?? {}).some((claims) =>
-      claims.some((claim) => claim.source === 'agentic'),
-    ),
+  const { requestedProjectPath, workflow, askProject, signal } = context;
+  const projectSelection: ProjectSelection = buildProjectSelection(
+    store.session,
+    config,
+    requestedProjectPath,
   );
-  const rankProjects =
-    config.rankWith?.includes('agentic') && !ranked
-      ? async (): Promise<ProjectSelection> => {
-          try {
-            const report = await detectIntegrationProjects(store.session, {
-              programId: config.id,
-              recommend: true,
-              onEvent: (line) => logToFile('[agentic detect]', line),
-              onProgress: emit,
-            });
-            // A reply that lands after a cancel is dropped, so the session stays as the run left it.
-            if (signal.aborted) return buildSelection();
-            applyDetectionReport(store.readyContext(), report, 'agentic');
-          } catch (error) {
-            // No answer: the selection opens on static detection alone.
-            logToFile(
-              `[agent-runner] project ranking failed: ${String(error)}`,
-            );
-          }
-          return buildSelection();
-        }
-      : undefined;
-
-  let projectSelection = buildSelection();
   let picked = projectSelection.selectedProjectPath;
   let pickedBy: PickedBy =
     requestedProjectPath === undefined ? 'default' : 'caller';
@@ -896,7 +862,6 @@ async function pickProject(
         programId: config.id,
         installDir: store.session.installDir,
         projectSelection,
-        rankProjects,
         selectProject: (projectPath) => {
           picked = projectPath;
           pickedBy = 'person';
@@ -905,17 +870,6 @@ async function pickProject(
       { signal },
     );
     if (!go) return null;
-    projectSelection = buildSelection();
-  } else if (
-    requestedProjectPath === undefined &&
-    rankProjects &&
-    shouldRankProjects(store.session, projectSelection)
-  ) {
-    // Nobody to ask: the ranking picks, as a person reading it would.
-    projectSelection = await rankProjects();
-    // A run cancelled during the ranking reports no pick.
-    if (signal.aborted) return null;
-    picked = projectSelection.selectedProjectPath;
   }
   // No screen to ask on: a host that can reach a person elsewhere answers, and anything but an eligible project keeps the default.
   const eligible = projectSelection.projects.filter(

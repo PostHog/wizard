@@ -59,7 +59,7 @@ export const config: ProgramConfig = {
     !FEATURE_FLAGS_UNSUPPORTED.has(traits.framework as Integration),
   exclusion: (traits) =>
     frameworkExclusion(traits, FEATURE_FLAGS_UNSUPPORTED, FEATURE_FLAGS_HELP),
-  rankWith: ['agentic'],
+  rankWith: ['decisions'],
   command: 'feature-flags',
   description: 'Set up example PostHog feature flags',
   id: 'feature-flags',

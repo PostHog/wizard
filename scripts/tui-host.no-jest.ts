@@ -377,7 +377,7 @@ async function main() {
         // not one, so a monorepo fixture runs without keystrokes.
         if (state.currentScreen === ScreenId.ProjectPicker) {
           const picker = store.projectSelection;
-          if (picker && !picker.ranking && !picker.confirmedProjectPath) {
+          if (picker && !picker.confirmedProjectPath) {
             const { projects, selectedProjectPath } = picker.selection;
             const pick =
               projects.find(

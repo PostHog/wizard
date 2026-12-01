@@ -17,7 +17,7 @@ import type {
 import { getRepoFiles } from '../../project-discovery/discover';
 import { POSTHOG_SDK, sdksIn } from '../../project-discovery/traits/sdks';
 import { manifestDirs, type RepoFiles } from '../../project-discovery/walk';
-import { askDecisions } from './ask';
+import { askDecisions, DECISIONS_MAX_QUESTIONS_PER_CALL } from './ask';
 import {
   NOT_A_TARGET,
   QUESTIONS,
@@ -30,8 +30,8 @@ import { renderDecisionState } from './input';
 import { decisionsTransport } from './service';
 import type { DecisionQuestionSpec, DecisionsTransport } from './types';
 
-/** Folders classified in one call; the gateway takes 32 questions and two are fixed. */
-const MAX_CANDIDATES = 12;
+/** Folders classified in one call: what the gateway takes, less the two fixed questions. */
+export const MAX_CANDIDATES = DECISIONS_MAX_QUESTIONS_PER_CALL - 2;
 /** A target or main-app answer below this probability isn't acted on. */
 export const PROJECT_CONFIDENCE = 0.6;
 
@@ -49,6 +49,8 @@ export type JudgeProjectsOptions = {
   programId: string;
   purpose?: string;
   recommend?: boolean;
+  /** Folders judged before the others, so the cap leaves out packages, not apps. */
+  first?: readonly string[];
   fetchImpl?: typeof fetch;
   /** Where a failed call's reason goes. Defaults to the log file. */
   onError?: (message: string) => void;
@@ -83,6 +85,7 @@ export function detectProjectsWithDecisions(
     options.targets.map((target) => target.id),
     options.purpose ?? null,
     options.recommend ?? false,
+    options.first ?? [],
   ]);
   const known = JUDGED.get(scan) ?? new Map();
   JUDGED.set(scan, known);
@@ -122,11 +125,15 @@ export async function judgeProjects(
 
   // A folder's path goes into its question and into the main-app choices, which
   // the summary's secret filter never reads. A flagged path is left out.
+  const dirs = manifestDirs(scan);
+  const first = new Set(options.first ?? []);
+  const ordered = [
+    ...dirs.filter((dir) => first.has(dir)),
+    ...dirs.filter((dir) => !first.has(dir)),
+  ];
   let candidates: string[];
   try {
-    candidates = await withoutFlaggedPaths(
-      manifestDirs(scan).slice(0, MAX_CANDIDATES),
-    );
+    candidates = await withoutFlaggedPaths(ordered.slice(0, MAX_CANDIDATES));
   } catch (error) {
     (options.onError ?? logToFile)(
       `[decisions] secret scanner unavailable, nothing sent: ${String(error)}`,

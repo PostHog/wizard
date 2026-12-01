@@ -317,7 +317,7 @@ export const config: ProgramConfig = {
   appliesTo: (traits) => isFrameworkApp(traits) && !hasPostHog(traits),
   exclusion: (traits) =>
     hasPostHog(traits) ? HAS_POSTHOG : frameworkExclusion(traits),
-  rankWith: ['agentic', 'decisions'],
+  rankWith: ['decisions'],
   description: 'Set up PostHog SDK integration',
   id: 'posthog-integration',
   // Orchestrator on pi. Each stage's model and effort come from the flow's frontmatter; a composed sub-run is linear on this model.

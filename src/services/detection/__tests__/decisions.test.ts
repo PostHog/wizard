@@ -599,6 +599,47 @@ describe('judgeProjects', () => {
   });
 });
 
+describe('the folders a project judgment asks about', () => {
+  // More folders than one call takes, with the app sorting after every package.
+  const files: Record<string, string> = {
+    'services/web/package.json': JSON.stringify({
+      dependencies: { next: '15' },
+    }),
+  };
+  for (let i = 0; i < 35; i++) {
+    const name = `packages/p${String(i).padStart(2, '0')}/package.json`;
+    files[name] = JSON.stringify({ dependencies: {} });
+  }
+  const asked = async (first?: string[]): Promise<GatewayBody> => {
+    const fetchImpl = fakeGateway();
+    await judgeProjects(walkRepo(project(files)), GATEWAY, {
+      targets: [{ id: 'nextjs', name: 'Next.js' }],
+      recommend: true,
+      first,
+      fetchImpl,
+    });
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    return JSON.parse(
+      String((fetchImpl.mock.calls[0][1] as Parameters<typeof fetch>[1])?.body),
+    ) as GatewayBody;
+  };
+
+  it('fills one call, and takes the folders named first before the cap', async () => {
+    const body = await asked(['services/web']);
+    expect(Object.keys(body.questions)).toHaveLength(32);
+    expect(Object.keys(body.questions.primary_app.criteria ?? {})[0]).toBe(
+      'services/web',
+    );
+  });
+
+  it('leaves out a late folder nobody named first', async () => {
+    const body = await asked();
+    expect(
+      Object.keys(body.questions.primary_app.criteria ?? {}),
+    ).not.toContain('services/web');
+  });
+});
+
 describe('the folder paths a project judgment sends', () => {
   afterEach(() => {
     vi.mocked(redactSecretLines).mockImplementation((text: string) =>

@@ -569,7 +569,7 @@ const FIXTURES: Record<string, Fixture> = {
     program: Program.PostHogIntegration,
     arrange: (s) => {
       authed(s);
-      s.showProjectPicker(PLAN_OFFER, false);
+      s.showProjectPicker(PLAN_OFFER);
     },
   },
   [ScreenId.Run]: {

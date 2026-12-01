@@ -455,20 +455,10 @@ export class WizardStore implements TuiView {
     return this.$tui.get().projectSelection;
   }
 
-  /** Open the project picker on the projects the run offers. `ranking` while a model source still answers. */
-  showProjectPicker(selection: ProjectSelection, ranking: boolean): void {
+  /** Open the project picker on the projects the run offers. */
+  showProjectPicker(selection: ProjectSelection): void {
     this._write({
-      projectSelection: { selection, ranking, confirmedProjectPath: null },
-    });
-  }
-
-  /** The model sources answered: the project picker takes their selection. */
-  setProjectsRanked(selection: ProjectSelection): void {
-    // A pick made while the sources still answered stands.
-    const confirmedProjectPath =
-      this.projectSelection?.confirmedProjectPath ?? null;
-    this._write({
-      projectSelection: { selection, ranking: false, confirmedProjectPath },
+      projectSelection: { selection, confirmedProjectPath: null },
     });
   }
 

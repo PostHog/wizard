@@ -155,7 +155,7 @@ export interface ProgramCliSurface {
 }
 
 /** A model source that ranks a program's projects. */
-export type RankSource = 'decisions' | 'agentic';
+export type RankSource = 'decisions';
 
 /** A program's `id`. */
 export type ProgramId = string;
@@ -247,9 +247,8 @@ export interface ProgramConfig {
   ) => string | undefined;
   /**
    * The model sources that rank this program's projects, beside static
-   * detection: Decisions, agentic detection, both, or neither. Each marks the
-   * main app and names apps static detection missed. Decisions also answers
-   * the program's `decisions` questions.
+   * detection: Decisions, or none. Decisions marks the main app, names apps
+   * static detection missed and answers the program's `decisions` questions.
    */
   rankWith?: readonly RankSource[];
   /** Runs in the flow other than the program's own agent run, keyed by flow step id. */

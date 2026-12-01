@@ -5,7 +5,9 @@ import {
   applyDetectionReport,
   type ReportSink,
 } from '../../project-discovery/traits/adapter';
+import { isLanguageFallback } from '../../project-discovery/traits/registry';
 import {
+  getProjects,
   setTraits,
   type TraitWrite,
 } from '../../project-discovery/traits/store';
@@ -71,12 +73,23 @@ export async function rankProjectsWithDecisions(
   fetchImpl?: typeof fetch,
 ): Promise<void> {
   const workspace = getDiscovery(sink.session)?.files;
+  // Static detection's apps are judged first; their paths match only the workspace walk's.
+  const apps = workspace
+    ? getProjects(sink.session)
+        .filter(
+          ({ traits }) =>
+            traits.framework !== undefined &&
+            !isLanguageFallback(traits.framework),
+        )
+        .map((project) => project.path)
+    : undefined;
   const judged = await detectProjectsWithDecisions(
     sink.session,
     {
       ...INTEGRATION_SCAN,
       programId,
       recommend: true,
+      first: apps,
       fetchImpl,
     },
     workspace,

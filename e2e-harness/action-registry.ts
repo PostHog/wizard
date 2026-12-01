@@ -198,10 +198,8 @@ export const ACTION_REGISTRY: Partial<Record<string, DriverAction[]>> = {
       apply: (store, params) => {
         const project = requireString('pick_project', params, 'project');
         const picker = store.projectSelection;
-        if (!picker || picker.ranking) {
-          throw new Error(
-            'pick_project: the project picker is still ranking projects',
-          );
+        if (!picker) {
+          throw new Error('pick_project: the project picker is not open');
         }
         if (
           !picker.selection.projects.some(

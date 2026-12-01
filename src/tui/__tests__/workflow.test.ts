@@ -45,15 +45,12 @@ describe('tuiWorkflow', () => {
   it('holds the source-maps run until the shared project picker settles', async () => {
     const store = new WizardStore('error-tracking-upload-source-maps');
     loggedIn(store);
-    store.showProjectPicker(
-      {
-        repoType: 'monorepo',
-        projects: [],
-        selectedProjectPath: '.',
-        isDiscoveryComplete: true,
-      },
-      false,
-    );
+    store.showProjectPicker({
+      repoType: 'monorepo',
+      projects: [],
+      selectedProjectPath: '.',
+      isDiscoveryComplete: true,
+    });
     const run = tuiWorkflow(
       store,
       'error-tracking-upload-source-maps',
@@ -131,10 +128,6 @@ describe('tuiWorkflow', () => {
         { path: 'apps/api', eligible: true, isMainApp: false },
       ],
     };
-    const ranked: ProjectSelection = {
-      ...projectSelection,
-      selectedProjectPath: 'apps/api',
-    };
     const selectProject = vi.fn();
     const signal = new AbortController().signal;
     const host = tuiWorkflow(store, 'posthog-integration');
@@ -145,16 +138,14 @@ describe('tuiWorkflow', () => {
         programId: 'posthog-integration',
         installDir: '/repo',
         projectSelection,
-        rankProjects: () => Promise.resolve(ranked),
         selectProject,
       },
       { signal },
     );
     expect(await settles(step)).toBe(false);
-    // The model sources answered: the screen shows their selection.
+    // The list shows at once, on the selection the run built.
     expect(store.projectSelection).toEqual({
-      selection: ranked,
-      ranking: false,
+      selection: projectSelection,
       confirmedProjectPath: null,
     });
     expect(store.currentScreen).toBe('project-picker');
@@ -163,7 +154,10 @@ describe('tuiWorkflow', () => {
     expect(await step).toBe(true);
     expect(selectProject).toHaveBeenCalledWith('apps/api');
     expect(
-      pickerOptions(ranked.projects, ranked.selectedProjectPath)[0].value,
-    ).toBe('apps/api');
+      pickerOptions(
+        projectSelection.projects,
+        projectSelection.selectedProjectPath,
+      )[0].value,
+    ).toBe('apps/web');
   });
 });

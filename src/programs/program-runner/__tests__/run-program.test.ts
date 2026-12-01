@@ -54,15 +54,14 @@ import type {
 } from '@programs/program-contract';
 import type { WizardSession } from '@services/session';
 import {
-  buildProjectSelection,
   DISCOVERY_KEY,
   getDiscovery,
   getTraits,
   runDiscovery,
+  setTrait,
   VERSIONED_SDK_SKILLS_ENABLED_KEY,
 } from '@services/project-discovery';
 import { scopeToProject } from '../detect-program';
-import { detectIntegrationProjects } from '@services/detection';
 import { AUDIT_CHECKS_KEY } from '@programs/audit';
 import { FRAMEWORK_REGISTRY } from '@services/frameworks';
 import { detectErrorCode } from '../detect-map';
@@ -105,11 +104,6 @@ vi.mock('@utils/debug');
 vi.mock('@services/detection/decisions', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@services/detection/decisions')>()),
   runDecisionsSource: vi.fn(() => Promise.resolve(null)),
-}));
-// The project selection's agentic ranking is one model call; everything else in detection runs real.
-vi.mock(import('@services/detection'), async (importOriginal) => ({
-  ...(await importOriginal()),
-  detectIntegrationProjects: vi.fn(),
 }));
 // Every run discovers, and discovery downloads the tool catalog.
 vi.mock(
@@ -2061,29 +2055,13 @@ describe('runProgram', () => {
       });
     });
 
-    it('ranks the projects with agentic detection when the project picker asks, and starts on its main app', async () => {
-      vi.mocked(detectIntegrationProjects).mockResolvedValue({
-        repoType: 'monorepo',
-        projects: [
-          {
-            path: 'apps/api',
-            framework: 'Express',
-            targetId: 'javascript_node',
-            hasPostHog: false,
-            recommended: true,
-          },
-        ],
-      });
-      const host = workflow();
-      host.confirmStep.mockImplementation(async (step: ProgramStep) => {
-        if (step.kind !== 'project-selection') return true;
-        // What the project picker does: rank once it opens, then confirm the project that starts picked.
-        const ranked = await step.rankProjects?.();
-        step.selectProject(
-          ranked?.selectedProjectPath ??
-            step.projectSelection.selectedProjectPath,
-        );
-        return true;
+    it('takes the main app Decisions named when there is nobody to ask', async () => {
+      vi.mocked(runDecisionsSource).mockImplementationOnce((_keys, ctx) => {
+        // What the Decisions ranking writes: the main app, as a trait.
+        if (ctx.sink) {
+          setTrait(ctx.sink, 'apps/api', 'mainApp', 'yes', 'decisions', 0.9);
+        }
+        return Promise.resolve(null);
       });
       const s = pairStore();
 
@@ -2091,119 +2069,15 @@ describe('runProgram', () => {
         'metrics',
         input({
           store: s,
-          config: { ...everyProject, rankWith: ['agentic'] },
-        }),
-        { credentials: login(), workflow: host },
-      );
-
-      expect(result.outcome).toBe(RunOutcome.Success);
-      expect(detectIntegrationProjects).toHaveBeenCalledTimes(1);
-      expect(s.session.runProject).toBe('apps/api');
-      expect(agentInput().installDir).toBe(path.join(repo, 'apps/api'));
-    });
-
-    it("takes the ranking's pick when there is nobody to ask", async () => {
-      vi.mocked(detectIntegrationProjects).mockResolvedValue({
-        repoType: 'monorepo',
-        projects: [
-          {
-            path: 'apps/api',
-            framework: 'Express',
-            targetId: 'javascript_node',
-            hasPostHog: false,
-            recommended: true,
-          },
-        ],
-      });
-      const s = pairStore();
-
-      const result = await runProgram(
-        'metrics',
-        input({
-          store: s,
-          config: { ...everyProject, rankWith: ['agentic'] },
+          config: { ...everyProject, rankWith: ['decisions'] },
+          wizardFlags: { 'wizard-decisions-detection': 'traits' },
         }),
         { credentials: login() },
       );
 
       expect(result.outcome).toBe(RunOutcome.Success);
-      expect(detectIntegrationProjects).toHaveBeenCalledTimes(1);
-      expect(agentInput().installDir).toBe(path.join(repo, 'apps/api'));
-    });
-
-    it('ranks a CI run with several projects and no workspace marker, and takes the main app', async () => {
-      fs.rmSync(path.join(repo, 'pnpm-workspace.yaml'));
-      vi.mocked(detectIntegrationProjects).mockResolvedValue({
-        repoType: 'single',
-        projects: [
-          {
-            path: 'apps/api',
-            framework: 'Express',
-            targetId: 'javascript_node',
-            hasPostHog: false,
-            recommended: true,
-          },
-        ],
-      });
-      const s = new SessionStore(buildSession({ installDir: repo, ci: true }));
-
-      const result = await runProgram(
-        'metrics',
-        input({
-          store: s,
-          config: { ...everyProject, rankWith: ['agentic'] },
-        }),
-        { credentials: login() },
-      );
-
-      expect(result.outcome).toBe(RunOutcome.Success);
-      expect(detectIntegrationProjects).toHaveBeenCalledTimes(1);
       expect(s.session.runProject).toBe('apps/api');
       expect(agentInput().installDir).toBe(path.join(repo, 'apps/api'));
-    });
-
-    it('drops a ranking reply that lands after the run was cancelled', async () => {
-      fs.rmSync(path.join(repo, 'pnpm-workspace.yaml'));
-      const controller = new AbortController();
-      type Report = Awaited<ReturnType<typeof detectIntegrationProjects>>;
-      let reply: (report: Report) => void = () => undefined;
-      vi.mocked(detectIntegrationProjects).mockImplementation(
-        () =>
-          new Promise<Report>((resolve) => {
-            reply = resolve;
-            controller.abort();
-          }),
-      );
-      const s = new SessionStore(buildSession({ installDir: repo, ci: true }));
-      const config = { ...everyProject, rankWith: ['agentic' as const] };
-
-      const result = await runProgram('metrics', input({ store: s, config }), {
-        credentials: login(),
-        signal: controller.signal,
-      });
-      vi.mocked(analytics.wizardCapture).mockClear();
-      reply({
-        repoType: 'single',
-        projects: [
-          {
-            path: 'apps/api',
-            framework: 'Express',
-            targetId: 'javascript_node',
-            hasPostHog: false,
-            recommended: true,
-          },
-        ],
-      });
-      await new Promise((resolve) => setImmediate(resolve));
-
-      expect(result.outcome).toBe(RunOutcome.Aborted);
-      expect(buildProjectSelection(s.session, config).selectedProjectPath).toBe(
-        '.',
-      );
-      expect(analytics.wizardCapture).not.toHaveBeenCalledWith(
-        'projects selected',
-        expect.anything(),
-      );
     });
 
     it('asks nobody without a host, and never for a program that picks no project', async () => {

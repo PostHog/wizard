@@ -105,7 +105,7 @@ function buildSupportNextSteps(credentials: Credentials): {
 export const config: ProgramConfig = {
   // An app on a platform the chat widget runs on.
   ...platformGatedSelection(SUPPORT_GATE),
-  rankWith: ['agentic'],
+  rankWith: ['decisions'],
   command: 'support',
   description: 'Set up PostHog Support and its in-app chat widget',
   id: 'support',

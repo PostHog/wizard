@@ -177,7 +177,7 @@ export const config: ProgramConfig = {
     !ERROR_TRACKING_UNSUPPORTED.has(traits.framework as Integration),
   exclusion: (traits) =>
     frameworkExclusion(traits, ERROR_TRACKING_UNSUPPORTED, ERROR_TRACKING_HELP),
-  rankWith: ['agentic', 'decisions'],
+  rankWith: ['decisions'],
   decisions: ['web_frontend', 'server_runtime'],
   // Orchestrator on pi, like metrics. The binding routes only; every stage's
   // model and effort are pinned context-mill side in the flow's frontmatter

@@ -37,13 +37,12 @@ export type ProgramStep =
       installDir: string;
       readiness: WizardReadinessResult;
     }
-  // Several projects are eligible: `selectProject` names the one the run works in. `rankProjects`, when set, waits for the model sources and returns the selection with their answers.
+  // Several projects are eligible: `selectProject` names the one the run works in.
   | {
       kind: 'project-selection';
       programId: ProgramId;
       installDir: string;
       projectSelection: ProjectSelection;
-      rankProjects?: () => Promise<ProjectSelection>;
       selectProject: (projectPath: string) => void;
     }
   // A Claude settings file redirects the agent and can't be neutralized; `fix` backs it up and removes it.

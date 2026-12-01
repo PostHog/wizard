@@ -22,4 +22,3 @@ export {
   findPackageJsons,
   type PackageMatch,
 } from './package-scanning';
-export { detectIntegrationProjects } from './project-scope';

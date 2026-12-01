@@ -176,11 +176,6 @@ function modelSeesMonorepo(
   );
 }
 
-/** Whether a model source has ranked this repo's projects: a ranking records what it called the repo, a program's own answers do not. */
-function modelRanked(session: ProgramSession): boolean {
-  return Object.keys(getModelRepoTypes(session)).length > 0;
-}
-
 const eligibleCount = (projectSelection: ProjectSelection): number =>
   projectSelection.projects.filter((project) => project.eligible).length;
 
@@ -226,21 +221,6 @@ export function hasMultipleEligibleProjects(
     (projectSelection.repoType === 'monorepo' ||
       projectSelection.isMonorepoByModel === true) &&
     eligibleCount(projectSelection) > 1
-  );
-}
-
-/**
- * Whether a run that asks nobody ranks its projects first. It does where there
- * is a choice. A CI run also does where several projects are eligible and no
- * model source has ranked them, since only a ranking can name a main app there.
- */
-export function shouldRankProjects(
-  session: ProgramSession,
-  projectSelection: ProjectSelection,
-): boolean {
-  if (hasMultipleEligibleProjects(projectSelection)) return true;
-  return (
-    session.ci && eligibleCount(projectSelection) > 1 && !modelRanked(session)
   );
 }
 
@@ -355,7 +335,7 @@ export function pickLeavesRunProject(
 }
 
 /** The event carries at most this many projects; `project_count` is the true total. */
-const MAX_PROJECTS_CAPTURED = 25;
+const MAX_PROJECTS_CAPTURED = 30;
 
 /** The project each model source picked as the main app, for the sources that answered. */
 function sourcePicks(session: ProgramSession): Record<string, string | null> {

@@ -72,7 +72,7 @@ export const ProjectPickerScreen = ({ store }: ProjectPickerScreenProps) => {
 
   const picker = store.projectSelection;
   if (!picker) return <LoadingBox message="Looking for your projects..." />;
-  const { selection, ranking } = picker;
+  const { selection } = picker;
 
   return (
     <Box flexDirection="column">
@@ -90,21 +90,17 @@ export const ProjectPickerScreen = ({ store }: ProjectPickerScreenProps) => {
         )}
       </Box>
 
-      {ranking ? (
-        <LoadingBox message="Finding the main app..." />
-      ) : (
-        <PickerMenu
-          message="Which project should PostHog be set up in?"
-          options={pickerOptions(
-            selection.projects,
-            selection.selectedProjectPath,
-          )}
-          onSelect={(value) => {
-            const projectPath = Array.isArray(value) ? value[0] : value;
-            store.confirmProjectPick(projectPath);
-          }}
-        />
-      )}
+      <PickerMenu
+        message="Which project should PostHog be set up in?"
+        options={pickerOptions(
+          selection.projects,
+          selection.selectedProjectPath,
+        )}
+        onSelect={(value) => {
+          const projectPath = Array.isArray(value) ? value[0] : value;
+          store.confirmProjectPick(projectPath);
+        }}
+      />
     </Box>
   );
 };

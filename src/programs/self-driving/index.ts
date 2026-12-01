@@ -87,7 +87,7 @@ const buildRun = (session: ProgramSession): Promise<ProgramRun> =>
 export const config: ProgramConfig = {
   // Any app: the project selection picks the one self-driving and its integration work in.
   appliesTo: (traits) => traits.projectRole === 'app',
-  rankWith: ['agentic', 'decisions'],
+  rankWith: ['decisions'],
   decisions: ['primary_user_flow', 'user_login'],
   ...createSkillProgram({
     skillId: SELF_DRIVING_SKILL_ID,

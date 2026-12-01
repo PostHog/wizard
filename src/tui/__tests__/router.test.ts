@@ -365,7 +365,6 @@ describe('WizardRouter', () => {
           selectedProjectPath: '.',
           isDiscoveryComplete: true,
         },
-        ranking: false,
         confirmedProjectPath: null,
       };
       expect(router.resolve(view)).toBe(ScreenId.ProjectPicker);

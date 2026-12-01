@@ -138,7 +138,7 @@ const base = createSkillProgram({
 export const config: ProgramConfig = {
   // An app on a platform session replay records.
   ...platformGatedSelection(REPLAY_VISION_GATE),
-  rankWith: ['agentic', 'decisions'],
+  rankWith: ['decisions'],
   decisions: ['framework', 'web_frontend', 'primary_user_flow'],
   ...base,
   // Orchestrator on pi; the flow's `model_pi`/`effort_pi` pin each stage, this model is the fallback.

@@ -93,7 +93,6 @@ describe('programSequence', () => {
           selectedProjectPath: '.',
           isDiscoveryComplete: true,
         },
-        ranking: false,
         confirmedProjectPath: null,
       };
       expect(entry.show?.(view)).toBe(true);

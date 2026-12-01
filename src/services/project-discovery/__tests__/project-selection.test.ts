@@ -30,7 +30,6 @@ import {
   buildProjectSelection,
   pickLeavesRunProject,
   hasMultipleEligibleProjects,
-  shouldRankProjects,
   whyNothingToSetUp,
   reportProjectsDiscovered,
   reportProjectsSelected,
@@ -270,47 +269,6 @@ describe('buildProjectSelection', () => {
     ).toHaveLength(2);
     expect(hasMultipleEligibleProjects(projectSelection)).toBe(false);
     expect(projectSelection.selectedProjectPath).toBe('.');
-  });
-});
-
-describe('shouldRankProjects', () => {
-  it('ranks a CI run with several projects and no workspace marker, until a model answers', async () => {
-    const store = await unmarked({ ci: true });
-    const ranks = () =>
-      shouldRankProjects(
-        store.session,
-        buildProjectSelection(store.session, PROGRAM),
-      );
-    expect(ranks()).toBe(true);
-
-    applyDetectionReport(
-      store.readyContext(),
-      { repoType: 'single', projects: [] },
-      'agentic',
-    );
-    expect(ranks()).toBe(false);
-  });
-
-  it("still ranks a CI run when a model answered only the program's questions", async () => {
-    const store = await unmarked({ ci: true });
-    // What Decisions leaves when its program answers land and its ranking fails.
-    setTrait(store.readyContext(), '.', 'callsLlmApi', 'no', 'decisions', 0.9);
-    expect(
-      shouldRankProjects(
-        store.session,
-        buildProjectSelection(store.session, PROGRAM),
-      ),
-    ).toBe(true);
-  });
-
-  it('leaves an interactive run unranked where there is no choice', async () => {
-    const store = await unmarked();
-    expect(
-      shouldRankProjects(
-        store.session,
-        buildProjectSelection(store.session, PROGRAM),
-      ),
-    ).toBe(false);
   });
 });
 

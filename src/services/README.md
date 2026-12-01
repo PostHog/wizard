@@ -94,8 +94,10 @@ and only as far as its flag allows.
   ranked, with `judgeProjects`, and that report written through the detection
   report adapter. The ranking reads the walk of the workspace root, so a run
   that started in one member ranks them all. A project whose target is below 0.6
-  writes nothing, the main-app mark included. A folder whose path the secret
-  filter flags is left out of the questions and of the choices. The same
+  writes nothing, the main-app mark included. One call judges up to 30 folders:
+  the apps static detection found, then the rest by depth and name. A folder
+  whose path the secret filter flags is left out of the questions and of the
+  choices. The same
   question of the same walk is asked once in a run, and the summary is filtered
   once.
 - **Per pair.** The questions are asked of the run project. When the pick moves
@@ -242,7 +244,8 @@ workspaces, and `Discovery.detected`, the framework and warehouse sources
 discovery read in that project's directory.
 
 Four sources say what a trait is: `static` detection, `decisions`, `agentic`
-detection and the `person`. No source outranks another.
+detection and the `person`. No source outranks another. No program writes
+`agentic` traits: the project picker ranks with Decisions.
 
 - **Writing.** Every source but static detection writes through `setTrait` in
   [`traits/store.ts`](project-discovery/traits/store.ts). The session keeps one
@@ -280,7 +283,7 @@ below it; the main run drops the matching task and names the upgrade in its
 outro.
 
 A program's `rankWith` names the model sources that rank its projects beside
-static detection: `decisions`, `agentic`, both or neither.
+static detection: `decisions`, or none.
 
 ## Session store and task streams
 
