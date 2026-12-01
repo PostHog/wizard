@@ -1,7 +1,7 @@
 const MAVEN_COORDINATE =
   /['"]([A-Za-z0-9_.-]+):([A-Za-z0-9_.-]+)(?::([^'"\s]*))?['"]/g;
 const GRADLE_MAP_NOTATION =
-  /group\s*[:=]\s*['"]([^'"]+)['"]\s*,\s*name\s*[:=]\s*['"]([^'"]+)['"]/g;
+  /group\s*[:=]\s*['"]([^'"]+)['"]\s*,\s*name\s*[:=]\s*['"]([^'"]+)['"](?:\s*,\s*version\s*[:=]\s*['"]([^'"]*)['"])?/g;
 
 /** Versions by `group:artifact` coordinate from `build.gradle` or `build.gradle.kts`. */
 export function parseGradleBuild(content: string): Record<string, string> {
@@ -10,27 +10,67 @@ export function parseGradleBuild(content: string): Record<string, string> {
     coordinates[`${m[1]}:${m[2]}`] = m[3] ?? '';
   }
   for (const m of content.matchAll(GRADLE_MAP_NOTATION)) {
-    coordinates[`${m[1]}:${m[2]}`] ??= '';
+    coordinates[`${m[1]}:${m[2]}`] ||= m[3] ?? '';
   }
   return coordinates;
 }
 
-/** Versions by `group:artifact` coordinate from a Gradle version catalog (`libs.versions.toml`); a `version.ref` reads as none. */
+/** Versions by `group:artifact` coordinate from a Gradle version catalog (`libs.versions.toml`), resolving inline `version` and `[versions]` `version.ref`. */
 export function parseGradleVersionCatalog(
   content: string,
 ): Record<string, string> {
+  const normalized = content.replace(/\r/g, '');
+  const versions: Record<string, string> = {};
+  const versionsHeader = /^\[versions\][ \t]*(?:#.*)?$/m.exec(normalized);
+  if (versionsHeader) {
+    const rest = normalized.slice(
+      versionsHeader.index + versionsHeader[0].length,
+    );
+    const next = /^\[/m.exec(rest);
+    const body = next ? rest.slice(0, next.index) : rest;
+    for (const m of body.matchAll(
+      /^[ \t]*([A-Za-z0-9_.-]+)[ \t]*=[ \t]*['"]([^'"]*)['"]/gm,
+    )) {
+      versions[m[1]] = m[2];
+    }
+  }
+
+  const resolveVersion = (attrs: string): string => {
+    const ref = /\bversion\.ref[ \t]*=[ \t]*['"]([^'"]+)['"]/.exec(attrs);
+    if (ref) return versions[ref[1]] ?? '';
+    const direct = /\bversion[ \t]*=[ \t]*['"]([^'"]*)['"]/.exec(attrs);
+    if (direct) return direct[1];
+    return '';
+  };
+
   const coordinates: Record<string, string> = {};
-  for (const m of content.matchAll(/\bmodule\s*=\s*"([^":]+):([^":]+)"/g)) {
-    coordinates[`${m[1]}:${m[2]}`] = '';
-  }
-  for (const m of content.matchAll(GRADLE_MAP_NOTATION)) {
-    coordinates[`${m[1]}:${m[2]}`] = '';
-  }
-  // Plain string form: `sentry = "io.sentry:sentry:7.0.0"`.
-  for (const m of content.matchAll(
-    /^\s*[A-Za-z0-9_.-]+\s*=\s*"([^":\s]+):([^":\s]+):([^"]*)"/gm,
-  )) {
-    coordinates[`${m[1]}:${m[2]}`] = m[3];
+  for (const line of normalized.split('\n')) {
+    const inline =
+      /^[ \t]*[A-Za-z0-9_.-]+[ \t]*=[ \t]*\{(.+)\}[ \t]*(?:#.*)?$/.exec(line);
+    if (inline) {
+      const attrs = inline[1];
+      const mod = /\bmodule[ \t]*=[ \t]*['"]([^'":]+):([^'":]+)['"]/.exec(
+        attrs,
+      );
+      if (mod) {
+        coordinates[`${mod[1]}:${mod[2]}`] = resolveVersion(attrs);
+        continue;
+      }
+      const grp = /\bgroup[ \t]*[:=][ \t]*['"]([^'"]+)['"]/.exec(attrs);
+      const name = /\bname[ \t]*[:=][ \t]*['"]([^'"]+)['"]/.exec(attrs);
+      if (grp && name) {
+        coordinates[`${grp[1]}:${name[1]}`] = resolveVersion(attrs);
+      }
+      continue;
+    }
+    // Plain string form: `sentry = "io.sentry:sentry:7.0.0"`.
+    const plain =
+      /^[ \t]*[A-Za-z0-9_.-]+[ \t]*=[ \t]*['"]([^'":\s]+):([^'":\s]+):([^'"]*)['"]/.exec(
+        line,
+      );
+    if (plain) {
+      coordinates[`${plain[1]}:${plain[2]}`] = plain[3];
+    }
   }
   return coordinates;
 }

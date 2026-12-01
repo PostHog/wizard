@@ -76,14 +76,70 @@ function manifestsOf(session: ProgramSession, projectPath: string): Manifests {
 const packagesOf = (session: ProgramSession, projectPath: string): string[] =>
   manifestsOf(session, projectPath).flatMap((m) => m.packages);
 
+const GRADLE_SETTINGS_FILE = /(?:^|\/)settings\.gradle(?:\.kts)?$/;
+const GRADLE_BUILD_FILE = /(?:^|\/)build\.gradle(?:\.kts)?$/;
+
+/**
+ * Gradle submodule manifests that belong to a Gradle root at `projectPath`
+ * (e.g. `app/build.gradle.kts` in Android or `shared/build.gradle.kts` in KMP).
+ * Stops at any nested `settings.gradle(.kts)` boundary so separate nested Gradle
+ * builds do not leak into the parent.
+ */
+function gradleSubmoduleManifests(
+  session: ProgramSession,
+  projectPath: string,
+  own: Manifests,
+): Manifests {
+  const files = getDiscovery(session)?.files;
+  if (!files) return [];
+
+  const settingsDirs = new Set<string>();
+  for (const file of files.files) {
+    if (GRADLE_SETTINGS_FILE.test(file)) {
+      settingsDirs.add(path.posix.dirname(file));
+    }
+  }
+
+  const isGradleRoot =
+    settingsDirs.has(projectPath) ||
+    own.some((m) => m.ecosystem === 'maven' && GRADLE_BUILD_FILE.test(m.path));
+  if (!isGradleRoot) return [];
+
+  const prefix = projectPath === '.' ? '' : `${projectPath}/`;
+  const hasNestedGradleRoot = (dir: string): boolean => {
+    let cur = dir;
+    while (cur !== projectPath && cur !== '.') {
+      if (settingsDirs.has(cur)) return true;
+      const parent = path.posix.dirname(cur);
+      if (parent === cur) break;
+      cur = parent;
+    }
+    return false;
+  };
+
+  return files.manifests.filter(
+    (m) =>
+      m.ecosystem === 'maven' &&
+      m.dir !== null &&
+      m.dir !== projectPath &&
+      (prefix === '' || m.dir.startsWith(prefix)) &&
+      !hasNestedGradleRoot(m.dir),
+  );
+}
+
 /** The PostHog SDKs one project declares, while versioned SDK skills are on. */
 export function declaredSdks(
   session: ProgramSession,
   projectPath: string = session.runProject,
 ): DeclaredSdk[] {
-  return session.frameworkContext[VERSIONED_SDK_SKILLS_ENABLED_KEY] === true
-    ? posthogSdkVersions(manifestsOf(session, projectPath))
-    : [];
+  if (session.frameworkContext[VERSIONED_SDK_SKILLS_ENABLED_KEY] !== true) {
+    return [];
+  }
+  const own = manifestsOf(session, projectPath);
+  const submodules = gradleSubmoduleManifests(session, projectPath, own);
+  return posthogSdkVersions(
+    submodules.length > 0 ? [...own, ...submodules] : own,
+  );
 }
 
 function frameworkOf(session: ProgramSession, projectPath: string) {
@@ -198,12 +254,14 @@ export const TRAITS: { readonly [K in TraitName]: TraitDefinition<K> } = {
   },
   posthogSdks: {
     detect: (session, projectPath) =>
-      nonEmpty(
-        declaredSdks(session, projectPath).map(
-          ({ ecosystem, name, version }) =>
-            `${ecosystem}:${name.toLowerCase()}@${version.split('.')[0]}`,
+      nonEmpty([
+        ...new Set(
+          declaredSdks(session, projectPath).map(
+            ({ ecosystem, name, version }) =>
+              `${ecosystem}:${name.toLowerCase()}@${version.split('.')[0]}`,
+          ),
         ),
-      ),
+      ]),
     fallback: STATIC,
     matchKey: true,
   },
