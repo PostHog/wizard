@@ -29,6 +29,8 @@ export interface ProgramInput {
 export type DiscoveryOutcome = {
   /** The selection the run would pick from, or null for a program that picks no project. */
   projectSelection: ProjectSelection | null;
+  /** The model source that ranked the projects, or null when none did: the program has no ranking, its flag is off, or the run stopped first. */
+  rankedBy: 'decisions' | null;
   /** Why the run would find nothing to set up with nobody to pick, or null when it has a project. */
   nothingToSetUp: { reason: string; message: string } | null;
 };

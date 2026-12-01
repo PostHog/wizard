@@ -1894,6 +1894,45 @@ describe('runProgram', () => {
         expect(s.session.runProject).toBe('.');
       });
 
+      it('says Decisions ranked the projects, and fails when it could not', async () => {
+        const ranked = { ...everyProject, rankWith: ['decisions' as const] };
+        const flags = { 'wizard-decisions-detection': 'traits' };
+        vi.mocked(runDecisionsSource).mockImplementationOnce((_keys, ctx) => {
+          if (ctx.sink) {
+            setTrait(ctx.sink, 'apps/web', 'mainApp', 'yes', 'decisions', 0.9);
+          }
+          ctx.onRanked?.(true);
+          return Promise.resolve(null);
+        });
+
+        const answered = await discovered({
+          config: ranked,
+          wizardFlags: flags,
+          discoveryOnly: true,
+        });
+
+        expect(answered.discovery?.rankedBy).toBe('decisions');
+        expect(answered.discovery?.projectSelection?.selectedProjectPath).toBe(
+          'apps/web',
+        );
+
+        // No gateway token, or the call failed: a selection built without the ranking would pass for the real one.
+        vi.mocked(runDecisionsSource).mockImplementationOnce((_keys, ctx) => {
+          ctx.onRanked?.(false);
+          return Promise.resolve(null);
+        });
+
+        const refused = await discovered({
+          config: ranked,
+          wizardFlags: flags,
+          discoveryOnly: true,
+        });
+
+        expect(refused.outcome).toBe(RunOutcome.Failed);
+        expect(refused.failure?.code).toBe(ErrorCodes.DetectIncomplete);
+        expect(refused.discovery).toBeUndefined();
+      });
+
       it('has no selection for a program that picks no project', async () => {
         const result = await discovered({
           config: { run, appliesTo: undefined },
@@ -1903,6 +1942,7 @@ describe('runProgram', () => {
         expect(result.outcome).toBe(RunOutcome.Success);
         expect(result.discovery).toEqual({
           projectSelection: null,
+          rankedBy: null,
           nothingToSetUp: null,
         });
       });

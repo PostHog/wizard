@@ -202,6 +202,8 @@ async function invokeProgram(
             projectSelection: picksProject(config)
               ? buildProjectSelection(store.session, config, input.project)
               : null,
+            // The run stopped before any model source was asked.
+            rankedBy: null,
             nothingToSetUp: {
               reason:
                 typeof failure.detail?.reason === 'string'
@@ -530,6 +532,8 @@ async function invokeProgram(
     if (versionedSdkSkills) settleProjects(store.readyContext());
     // The answers become traits only when the flag says so.
     const decisionsAsTraits = use === 'traits';
+    /** Whether the Decisions ranking got an answer; undefined until it is asked. */
+    let ranked: boolean | undefined;
     /** One Decisions call about the project the run works in now. */
     const askDecisions = (rankProjects: boolean) =>
       runDecisionsSource(decisionKeys(config, plannedRuns), {
@@ -539,6 +543,9 @@ async function invokeProgram(
         programId,
         ...(decisionsAsTraits && { sink: store.readyContext() }),
         rankProjects,
+        onRanked: (answered) => {
+          ranked = answered;
+        },
       });
     // A comparison waits for the pick, so it describes the project the run works in.
     const compareAfterPick =
@@ -565,6 +572,13 @@ async function invokeProgram(
       const projectSelection = picksProject(config)
         ? buildProjectSelection(store.session, config, input.project)
         : null;
+      // The selection reads the ranking, so one built without it would pass for the real one.
+      if (projectSelection && decisionsAsTraits && ranked !== true) {
+        return fail(
+          'Decisions could not rank the projects of this repo, so the project selection was not built. The log has the cause.',
+          ErrorCodes.DetectIncomplete,
+        );
+      }
       const why =
         projectSelection &&
         whyNothingToSetUp(
@@ -585,6 +599,7 @@ async function invokeProgram(
         diagnostics: progress.diagnostics(),
         discovery: {
           projectSelection,
+          rankedBy: projectSelection && decisionsAsTraits ? 'decisions' : null,
           nothingToSetUp: why && {
             reason: why.reason,
             message: nothingToSetUp(why).message,

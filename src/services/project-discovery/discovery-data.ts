@@ -44,14 +44,17 @@ export const projectOptionData = (
   is_main_app: project.isMainApp,
 });
 
-/** A selection's projects under the cap, at most {@link MAX_DISCOVERY_PROJECTS}: `lead` first, then the eligible ones. */
+/** A selection's projects under the cap, at most {@link MAX_DISCOVERY_PROJECTS}: `lead` first, then the project the run started in, then the eligible ones. */
 export function cappedProjectOptions(
   projectSelection: ProjectSelection,
   lead: string,
 ): ProjectOption[] {
+  const start = projectSelection.projects.find(
+    (project) => project.isRunProject,
+  )?.path;
   return capped(
     projectSelection.projects,
-    lead,
+    [lead, start],
     MAX_DISCOVERY_PROJECTS,
     rankOf(projectSelection),
   );
@@ -78,22 +81,24 @@ function rankOf(
   return (projectPath) => ranks.get(projectPath) ?? 2;
 }
 
-/** The first `limit` of `items` in `rank` order, with `first` ahead of them: the project a run works in is never the one dropped, and an eligible one goes last. */
+/** The first `limit` of `items` in `rank` order, with `leads` ahead of them in their order: the project a run works in and the one it started in are never dropped, and an eligible one goes last. */
 function capped<T extends { path: string }>(
   items: readonly T[],
-  first: string | undefined,
+  leads: readonly (string | undefined)[],
   limit: number,
   rank: (projectPath: string) => number,
 ): T[] {
   const sendable = items.filter(
     (item) => item.path.length <= MAX_PROJECT_PATH_LENGTH,
   );
-  const lead = sendable.filter((item) => item.path === first);
+  const first = [...new Set(leads)].flatMap((lead) =>
+    sendable.filter((item) => item.path === lead),
+  );
   // A stable sort, so each rank keeps its scan order.
   const rest = sendable
-    .filter((item) => item.path !== first)
+    .filter((item) => !first.includes(item))
     .sort((a, b) => rank(a.path) - rank(b.path));
-  return [...lead, ...rest].slice(0, limit);
+  return [...first, ...rest].slice(0, limit);
 }
 
 /** At most {@link MAX_PROJECT_TRAITS} entries, each under a name the server takes. */
@@ -127,7 +132,7 @@ export function buildDiscoveryData(
   const selected = pick?.selected ?? session.runProject;
   const projects: DiscoveryProjectData[] = capped(
     all,
-    selected,
+    [selected],
     MAX_DISCOVERY_PROJECTS,
     rankOf(pick?.projectSelection),
   ).map((project) => ({

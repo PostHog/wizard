@@ -23,6 +23,7 @@ export function buildDiscoveryResult(
     projectSelection: ProjectSelection | null;
     /** A project the caller named, such as `--project`: there is then no choice to make. */
     requestedProjectPath?: string;
+    rankedBy: 'decisions' | null;
     nothingToSetUp:
       | (Pick<ProjectExclusion, 'reason'> & { message: string })
       | null;
@@ -40,6 +41,7 @@ export function buildDiscoveryResult(
       (discovery?.projects.complete ?? true) &&
       (discovery?.detectComplete ?? true),
     project_count: getProjects(session).length,
+    ranked_by: outcome.rankedBy,
     selection: projectSelection && {
       projects: cappedProjectOptions(
         projectSelection,

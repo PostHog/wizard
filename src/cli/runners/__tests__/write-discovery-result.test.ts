@@ -18,6 +18,7 @@ const RESULT: DiscoveryResult = {
   workspace_tool: 'pnpm',
   complete: true,
   project_count: 2,
+  ranked_by: 'decisions',
   selection: {
     projects: [
       {

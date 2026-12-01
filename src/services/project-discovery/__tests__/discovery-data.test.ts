@@ -351,10 +351,12 @@ describe('buildDiscoveryResult', () => {
 
     const result = buildDiscoveryResult(store.session, 'posthog-integration', {
       projectSelection,
+      rankedBy: 'decisions',
       nothingToSetUp: null,
     });
 
     expect(result).toMatchObject({
+      ranked_by: 'decisions',
       program_id: 'posthog-integration',
       run_project: '.',
       repo_type: 'monorepo',
@@ -393,6 +395,7 @@ describe('buildDiscoveryResult', () => {
     const named = buildDiscoveryResult(store.session, 'posthog-integration', {
       projectSelection: buildProjectSelection(store.session, RULES, 'apps/web'),
       requestedProjectPath: 'apps/web',
+      rankedBy: null,
       nothingToSetUp: null,
     });
     expect(named.selection).toMatchObject({
@@ -402,6 +405,7 @@ describe('buildDiscoveryResult', () => {
 
     const none = buildDiscoveryResult(store.session, 'warehouse-source', {
       projectSelection: null,
+      rankedBy: null,
       nothingToSetUp: { reason: 'no-sources', message: 'Nothing to set up' },
     });
     expect(none.selection).toBeNull();
@@ -409,5 +413,32 @@ describe('buildDiscoveryResult', () => {
       reason: 'no-sources',
       message: 'Nothing to set up',
     });
+  });
+
+  it('never drops the folder the run started in, though the cap is full of projects a run can end on', async () => {
+    write('package.json', pkg());
+    write('pnpm-workspace.yaml', 'packages:\n  - apps/*\n');
+    for (let i = 0; i < 30; i += 1) {
+      write(
+        `apps/app-${String(i).padStart(2, '0')}/package.json`,
+        pkg({ next: '15.0.0' }),
+      );
+    }
+    const store = new SessionStore(buildSession({ installDir: repo }));
+    await runDiscovery({ id: 'posthog-integration' }, store.readyContext());
+
+    const result = buildDiscoveryResult(store.session, 'posthog-integration', {
+      projectSelection: buildProjectSelection(store.session, RULES),
+      rankedBy: null,
+      nothingToSetUp: null,
+    });
+
+    expect(result.project_count).toBe(31);
+    expect(result.selection?.projects).toHaveLength(MAX_DISCOVERY_PROJECTS);
+    // The default leads, and the root the run started in follows it.
+    expect(
+      result.selection?.projects.slice(0, 2).map((project) => project.path),
+    ).toEqual(['apps/app-00', '.']);
+    expect(result.selection?.projects[1].is_run_project).toBe(true);
   });
 });

@@ -173,6 +173,8 @@ export type DiscoveryResult = {
   complete: boolean;
   /** The true total, which may exceed `selection.projects.length`. */
   project_count: number;
+  /** The model source that ranked the projects, or null when none did. */
+  ranked_by: 'decisions' | null;
   /** Null for a program that picks no project. */
   selection: {
     projects: DiscoveryResultProject[];

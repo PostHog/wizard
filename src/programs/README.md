@@ -237,10 +237,15 @@ saves it with `--discovery-out <file>`. Its `selection` lists the projects under
 the discovery cap, the default first, each as PostHog reads an option plus
 `pickable`, `exclusion_label` and `is_run_project`. It carries
 `default_project`, the project a run works in when nobody picks, and
-`has_choice`, whether there is a choice to put to a person. `selection` is null
-for a program that picks no project. `nothing_to_set_up` holds the reason and
-message when a run with nobody to pick would find nothing to set up, and the
-command still exits 0. The caller then starts the run with `--project <path>`.
+`has_choice`, whether there is a choice to put to a person. The project the run
+started in is always in the list, right after the default. `selection` is null
+for a program that picks no project. `ranked_by` names the model source that
+ranked the projects, `decisions` or null. When the program ranks with Decisions
+and its flag makes the answers traits, a call that gets no answer fails the
+command with `PHW_DETECT_INCOMPLETE`: a selection built without the ranking
+would pass for the real one. `nothing_to_set_up` holds the reason and message
+when a run with nobody to pick would find nothing to set up, and the command
+still exits 0. The caller then starts the run with `--project <path>`.
 
 ### Nothing to set up
 

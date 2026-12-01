@@ -369,7 +369,11 @@ describe('discovery only', () => {
   it('hands the discovery result to the caller and exits 0, with no agent run and nothing streamed', async () => {
     vi.mocked(runProgram).mockResolvedValue({
       ...settled(RunOutcome.Success),
-      discovery: { projectSelection: null, nothingToSetUp: null },
+      discovery: {
+        projectSelection: null,
+        rankedBy: null,
+        nothingToSetUp: null,
+      },
     });
     const discoveryOnly = vi.fn();
 
@@ -403,6 +407,7 @@ describe('discovery only', () => {
       }),
       discovery: {
         projectSelection: null,
+        rankedBy: null,
         nothingToSetUp: {
           reason: 'has-posthog',
           message: 'Nothing to set up: PostHog is already installed',
