@@ -43,12 +43,15 @@ export function pickerOption(
     // The folder the person ran the wizard in stays theirs to pick.
     project.isRunProject ? 'where you started' : undefined,
   ].filter((hint): hint is string => hint !== undefined);
+  const canPick =
+    project.eligible || project.pickable === true || project.isRunProject;
   return {
     label: where(project),
     value: project.path,
     hint: hints.join(` ${Icons.bullet} `) || undefined,
-    disabled: !project.eligible && !project.pickable && !project.isRunProject,
-    icon: project.eligible
+    disabled: !canPick,
+    // Every row a person can pick carries a diamond: filled for the run's default, open for the rest.
+    icon: canPick
       ? { glyph: isSelected ? Icons.diamond : Icons.diamondOpen }
       : undefined,
   };

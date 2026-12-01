@@ -6,6 +6,7 @@ vi.mock('ink', () => vi.importActual<typeof import('ink')>('ink-actual'));
 
 import type { ProjectSelection } from '@programs/types';
 import { PickerMenu } from '@tui/primitives/index';
+import { Icons } from '@tui/styles';
 import { pickerInitialValue, pickerOptions } from '../ProjectPickerScreen';
 
 const ENTER = '\r';
@@ -40,6 +41,9 @@ it('lists the start folder first, and Enter picks the default below it', async (
     .filter((line) => line.includes('./'));
   expect(rows[0]).toContain('where you started');
   expect(rows[1]).toContain('./apps/web');
+  // Every pickable row carries a diamond: open for the start folder, filled for the default.
+  expect(rows[0]).toContain(Icons.diamondOpen);
+  expect(rows[1]).toContain(Icons.diamond);
 
   screen.stdin.write(ENTER);
   await tick();
