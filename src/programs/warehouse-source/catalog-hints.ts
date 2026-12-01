@@ -25,6 +25,9 @@ export const CATALOG_HINTS_KEY = 'warehouseCatalogHints';
 /** The prompt lists at most this many files per ORM; the agent finds the rest. */
 export const MAX_PATHS_PER_ORM = 3;
 
+/** The PostHog MCP tool that stores catalog hints. */
+export const CATALOG_HINTS_TOOL = 'external-data-sources-catalog-hints-create';
+
 type OrmRule = {
   orm: string;
   /** The rule applies only when a manifest lists one of these packages, or the walk holds the marker file. */
@@ -273,6 +276,15 @@ export function catalogHintsSection(hints: CatalogHints | undefined): string {
     ...(hints.commit ? [`Commit: ${hints.commit}`] : []),
     ...(hints.pathPrefix ? [`Path prefix: ${hints.pathPrefix}`] : []),
     'ORM and SQL signals:',
-    ...hints.signals.map((signal) => `- ${signal.orm}: ${signal.path}`),
+    ...signalLines(hints.signals),
   ].join('\n');
+}
+
+// An ORM line has no paths: agents that saw the few detected model files read only those.
+// A SQL schema file holds the whole schema, so its line keeps the path.
+function signalLines(signals: readonly CatalogSignal[]): string[] {
+  const lines = signals.map((signal) =>
+    signal.orm === 'SQL' ? `- SQL: ${signal.path}` : `- ${signal.orm}`,
+  );
+  return [...new Set(lines)];
 }

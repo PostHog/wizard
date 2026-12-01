@@ -51,3 +51,49 @@ it('returns a refusal from a non-final subagent turn and ends the child', async 
   );
   expect(child.abort).toHaveBeenCalledTimes(1);
 });
+
+it('gives the child the tools its program grants and names them to the parent', async () => {
+  const bash = { name: 'bash' };
+  const grant = {
+    name: 'call_posthog_tool',
+    promptSnippet: 'call_posthog_tool(tool, input)',
+  };
+  const createAgentSession = vi.fn(() =>
+    Promise.resolve({
+      session: {
+        subscribe: () => () => undefined,
+        prompt: () => Promise.resolve(),
+        abort: () => Promise.resolve(),
+      },
+    }),
+  );
+  let systemPrompt = '';
+  const tool = createDispatchAgentTool({
+    bashTool: bash,
+    extraTools: [grant],
+    sdk: {
+      createAgentSession,
+      DefaultResourceLoader: class {
+        constructor(opts: { systemPrompt: string }) {
+          systemPrompt = opts.systemPrompt;
+        }
+        reload = () => Promise.resolve();
+      },
+      SessionManager: { inMemory: () => ({}) },
+    },
+  } as unknown as SubagentContext) as unknown as {
+    description: string;
+    execute(id: string, args: object): Promise<unknown>;
+  };
+
+  await tool.execute('t1', { description: 'd', prompt: 'p' });
+
+  expect(createAgentSession).toHaveBeenCalledWith(
+    expect.objectContaining({
+      tools: expect.arrayContaining(['read', 'call_posthog_tool']),
+      customTools: [bash, grant],
+    }),
+  );
+  expect(tool.description).toContain('call_posthog_tool(tool, input)');
+  expect(systemPrompt).toContain('call_posthog_tool(tool, input)');
+});

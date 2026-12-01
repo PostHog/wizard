@@ -9,7 +9,8 @@
  *    `rm`) — shared state, so the child shares the tool-call cap and latch;
  *  - a read-only built-in toolset (read/grep/find/ls) plus allowlisted bash —
  *    no write/edit tools;
- *  - no custom tools — no .env writes, and crucially no `dispatch_agent`, so a
+ *  - no custom tools but the ones the program grants (`extraTools`, such as
+ *    `call_posthog_tool`) — no .env writes, and crucially no `dispatch_agent`, so a
  *    child cannot recurse (depth is hard-capped at 1).
  */
 
@@ -69,6 +70,8 @@ export interface SubagentContext {
   securityFactory: SubagentSecurityFactory;
   /** The parent's env-scrubbed bash, so a subagent's subprocesses are locked down too. */
   bashTool: ToolDefinition;
+  /** Tools the program grants its subagents, such as `call_posthog_tool`. Never `dispatch_agent`. */
+  extraTools?: readonly ToolDefinition[];
   /** pi SDK entrypoints, already imported by the backend. */
   sdk: {
     createAgentSession: typeof import('@earendil-works/pi-coding-agent')['createAgentSession'];
@@ -77,12 +80,27 @@ export interface SubagentContext {
   };
 }
 
+/** How a granted tool reads in the parent's tool description and the child's prompt. */
+function grantSummary(tools: readonly ToolDefinition[]): string {
+  return tools
+    .map(
+      (tool) => (tool as { promptSnippet?: string }).promptSnippet ?? tool.name,
+    )
+    .join('; ');
+}
+
 export function createDispatchAgentTool(ctx: SubagentContext): ToolDefinition {
+  const grants = grantSummary(ctx.extraTools ?? []);
+  // Without the grant in the description, the parent reads "read-only" and does the granted work itself.
+  const grantNote = grants
+    ? ` The subagent also has these tools, so it can do this work itself: ${grants}.`
+    : '';
   return defineTool({
     name: 'dispatch_agent',
     label: 'Dispatch subagent',
     description:
-      'Delegate a focused, read-only research subtask to a subagent (e.g. "find where events are captured"). The subagent can read/search files and run safe shell, but CANNOT edit files, change .env, or dispatch further subagents. Returns its findings.',
+      'Delegate a focused, read-only research subtask to a subagent (e.g. "find where events are captured"). The subagent can read/search files and run safe shell, but CANNOT edit files, change .env, or dispatch further subagents. Returns its findings.' +
+      grantNote,
     promptSnippet:
       'dispatch_agent(description, prompt) — delegate a read-only research subtask',
     parameters: Type.Object({
@@ -97,7 +115,9 @@ export function createDispatchAgentTool(ctx: SubagentContext): ToolDefinition {
       const loader = new DefaultResourceLoader({
         cwd: ctx.cwd,
         agentDir: ctx.agentDir,
-        systemPrompt: SUBAGENT_SYSTEM_PROMPT,
+        systemPrompt: grants
+          ? `${SUBAGENT_SYSTEM_PROMPT}\nYou can also use: ${grants}.`
+          : SUBAGENT_SYSTEM_PROMPT,
         noExtensions: true,
         noSkills: true,
         noContextFiles: true,
@@ -113,8 +133,13 @@ export function createDispatchAgentTool(ctx: SubagentContext): ToolDefinition {
         cwd: ctx.cwd,
         sessionManager: SessionManager.inMemory(ctx.cwd),
         resourceLoader: loader,
-        tools: SUBAGENT_TOOLS, // read-only built-ins; no write/edit, no dispatch_agent
-        customTools: [ctx.bashTool], // env-scrubbed bash only (still allowlist-fenced)
+        // pi activates only the tools this list names, custom ones included, so a grant needs its name here.
+        tools: [
+          ...SUBAGENT_TOOLS,
+          ...(ctx.extraTools ?? []).map((tool) => tool.name),
+        ],
+        // env-scrubbed bash (still allowlist-fenced) and the program's grants
+        customTools: [ctx.bashTool, ...(ctx.extraTools ?? [])],
       });
 
       let result = '';

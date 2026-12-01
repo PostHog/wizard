@@ -248,12 +248,12 @@ describe('catalog hints prompt section', () => {
 
   it.each<[string, CatalogHints, string]>([
     [
-      'lists the signals under the commit',
+      'lists each ORM once, without its files, under the commit',
       {
         commit: SHA,
         pathPrefix: 'apps/api/',
         signals: [
-          ...signals('Django', 'app/models.py'),
+          ...signals('Django', 'app/models.py', 'shop/models.py'),
           ...signals('Prisma', 'prisma/schema.prisma'),
         ],
       },
@@ -262,8 +262,8 @@ describe('catalog hints prompt section', () => {
         `Commit: ${SHA}`,
         'Path prefix: apps/api/',
         'ORM and SQL signals:',
-        '- Django: app/models.py',
-        '- Prisma: prisma/schema.prisma',
+        '- Django',
+        '- Prisma',
       ].join('\n'),
     ],
     [
@@ -315,7 +315,7 @@ describe('catalog hints prompt section', () => {
       await detectWarehousePrerequisites(session, setFrameworkContext);
 
       expect(await promptFor(session)).toMatch(
-        /\n\n## Catalog hints\nORM and SQL signals:\n- Prisma: prisma\/schema\.prisma$/,
+        /\n\n## Catalog hints\nORM and SQL signals:\n- Prisma$/,
       );
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });

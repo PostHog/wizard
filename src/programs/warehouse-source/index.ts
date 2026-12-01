@@ -11,7 +11,11 @@ import {
   WAREHOUSE_ABORT_CASES,
 } from './detect.js';
 import { getDetectedWarehouseSources } from '@services/warehouse-sources';
-import { catalogHintsSection, getCatalogHints } from './catalog-hints.js';
+import {
+  CATALOG_HINTS_TOOL,
+  catalogHintsSection,
+  getCatalogHints,
+} from './catalog-hints.js';
 
 function buildPrompt(session: ProgramSession): string {
   return [
@@ -69,6 +73,8 @@ export const config: ProgramConfig = {
   healthCheck: false,
   reportFile: 'posthog-warehouse-report.md',
   allowedTools: ['Agent'],
+  // Subagents send the catalog hints of the tables they read. The parent drops most items when it has to copy them.
+  subagentPosthogTools: [CATALOG_HINTS_TOOL],
   run: (session: ProgramSession): Promise<ProgramRun> =>
     Promise.resolve({
       skillId: 'data-warehouse-source-setup',
