@@ -20,19 +20,17 @@ describe('posthog-integration scopes', () => {
   });
 });
 
-/** The MCP server hides the catalog hints tool from a token without `warehouse_table:write`. */
+/** The MCP server hides the catalog hints and join tools from a token without these scopes. */
 describe('warehouse-source scopes', () => {
-  it('can send catalog hints', () => {
-    expect(getOAuthScopesForProgram('warehouse-source')).toContain(
-      'warehouse_table:write',
-    );
-  });
-
-  it('is the only program that asks to write table descriptions', () => {
-    expect(getOAuthScopesForProgram('posthog-integration')).not.toContain(
-      'warehouse_table:write',
-    );
-  });
+  it.each(['warehouse_table:write', 'data_catalog:write'])(
+    'asks for %s',
+    (scope) => {
+      expect(getOAuthScopesForProgram('warehouse-source')).toContain(scope);
+      expect(getOAuthScopesForProgram('posthog-integration')).not.toContain(
+        scope,
+      );
+    },
+  );
 });
 
 /**

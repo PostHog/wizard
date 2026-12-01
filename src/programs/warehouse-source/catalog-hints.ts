@@ -20,6 +20,9 @@ export const MAX_PATHS_PER_ORM = 3;
 /** The PostHog MCP tool that stores catalog hints. */
 export const CATALOG_HINTS_TOOL = 'external-data-sources-catalog-hints-create';
 
+/** The PostHog MCP tool that stores the joins an agent finds in the code. */
+export const JOIN_CANDIDATES_TOOL = 'data-catalog-join-candidates-create';
+
 type OrmRule = {
   orm: string;
   /** The rule applies only when a manifest lists one of these packages, or the walk holds the marker file. */
