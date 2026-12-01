@@ -133,7 +133,7 @@ async function matchTools(
 }
 
 /** Static detection runs in at most this many projects beside the run project. */
-const MAX_DETECTED_PROJECTS = 25;
+const MAX_DETECTED_PROJECTS = 50;
 
 /** Static detection in the other projects gets this long in all; a project it has not reached stays undetected. */
 const DETECT_BUDGET_MS = 5_000;

@@ -390,6 +390,22 @@ describe('runDiscovery', () => {
     expect(discovery?.tools.tools.map((tool) => tool.kind)).toContain('Stripe');
   });
 
+  it('checks every project of a repo with thirty of them beside the run project', async () => {
+    pnpmMonorepo();
+    for (let index = 0; index < 27; index += 1) {
+      write(`packages/lib-${index}/package.json`, pkg());
+    }
+    const session = await discoverFrom(path.join(repo, 'apps/web'));
+    const discovery = getDiscovery(session);
+    // Thirty other projects: the workspace root, two from the fixture and these.
+    expect(
+      discovery?.projects.projects.filter(
+        (project) => project.path !== 'apps/web',
+      ),
+    ).toHaveLength(30);
+    expect(discovery?.detectComplete).toBe(true);
+  });
+
   it('starts no framework detection once its budget has run out', async () => {
     vi.useFakeTimers();
     const framework = await import('@services/detection/framework');
