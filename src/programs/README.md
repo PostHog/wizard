@@ -158,32 +158,32 @@ project.
 Every program states its rules through the program contract
 ([`program-step.ts`](program-contract/program-step.ts)):
 
-| Hook                       | What it says                                                                                                             |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `appliesTo(traits)`        | Whether the program applies to a project, from its settled traits. Without it the program picks no project.              |
+| Hook                       | What it says                                                                                                                                                                                                                              |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `appliesTo(traits)`        | Whether the program applies to a project, from its settled traits. Without it the program picks no project.                                                                                                                               |
 | `exclusion(traits)`        | Why a project is left out: a kebab-case `reason`, the `label` a picker row shows, and `blocking` when the program cannot run there. Without an answer the shared reasons apply: `library`, `tooling`, `workspace-root`, `not-applicable`. |
-| `defaultProject(eligible)` | The project that starts selected when the run did not start in an eligible one. Without it: the main app a source named, else the only eligible project. |
-| `rankWith`                 | The model sources that rank the projects: `agentic`, `decisions`, both or neither.                                       |
+| `defaultProject(eligible)` | The project that starts selected when the run did not start in an eligible one. Without it: the main app a source named, else the only eligible project.                                                                                  |
+| `rankWith`                 | The model sources that rank the projects: `agentic`, `decisions`, both or neither.                                                                                                                                                        |
 
 The project a run started in stays a choice, unless it is a workspace root that
 only holds the apps or its exclusion is `blocking`. Programs share their rules
 in [`shared/project-exclusions.ts`](shared/project-exclusions.ts).
 
-| Program                               | Applies to                                                         | Its own reasons                                  |
-| ------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------ |
-| posthog-integration                   | an app with a supported framework and no PostHog                   | `has-posthog`, `unsupported-framework`           |
-| error-tracking, feature-flags         | an app with a framework the flow has a variant for                 | `unsupported-framework`, `unsupported-platform`  |
-| support, replay-vision                | an app on a platform the product runs on                           | `unsupported-framework`, `unsupported-platform`  |
-| error-tracking-upload-source-maps     | an app that has PostHog or is getting it                           | `needs-posthog`                                  |
-| self-driving, metrics                 | an app                                                             |                                                  |
-| web-analytics-doctor                  | an app with a web frontend and PostHog                             | `no-web-frontend`, `needs-posthog`               |
-| revenue-analytics                     | a project with PostHog and a Stripe SDK                            | `needs-stripe`, `needs-posthog`                  |
-| ai-observability                      | a project that calls an LLM API                                    | `no-llm-calls`                                   |
-| mcp-analytics                         | a project that holds an MCP server                                 | `no-mcp-server`                                  |
-| transactional-email                   | a project with an email provider                                   | `no-email-provider`                              |
-| migration                             | a project with another analytics SDK                               | `no-analytics-sdk`                               |
-| audit family, agent-skill             | a project with PostHog                                             | `needs-posthog`                                  |
-| warehouse-source, warehouse-destination, spend-audit | the whole repo: they pick no project                |                                                  |
+| Program                                              | Applies to                                         | Its own reasons                                 |
+| ---------------------------------------------------- | -------------------------------------------------- | ----------------------------------------------- |
+| posthog-integration                                  | an app with a supported framework and no PostHog   | `has-posthog`, `unsupported-framework`          |
+| error-tracking, feature-flags                        | an app with a framework the flow has a variant for | `unsupported-framework`, `unsupported-platform` |
+| support, replay-vision                               | an app on a platform the product runs on           | `unsupported-framework`, `unsupported-platform` |
+| error-tracking-upload-source-maps                    | an app that has PostHog or is getting it           | `needs-posthog`                                 |
+| self-driving, metrics                                | an app                                             |                                                 |
+| web-analytics-doctor                                 | an app with a web frontend and PostHog             | `no-web-frontend`, `needs-posthog`              |
+| revenue-analytics                                    | a project with PostHog and a Stripe SDK            | `needs-stripe`, `needs-posthog`                 |
+| ai-observability                                     | a project that calls an LLM API                    | `no-llm-calls`                                  |
+| mcp-analytics                                        | a project that holds an MCP server                 | `no-mcp-server`                                 |
+| transactional-email                                  | a project with an email provider                   | `no-email-provider`                             |
+| migration                                            | a project with another analytics SDK               | `no-analytics-sdk`                              |
+| audit family, agent-skill                            | a project with PostHog                             | `needs-posthog`                                 |
+| warehouse-source, warehouse-destination, spend-audit | the whole repo: they pick no project               |                                                 |
 
 The TUI shows the shared project picker
 ([`ProjectPickerScreen`](../tui/screens/ProjectPickerScreen.tsx)) after login in
@@ -193,19 +193,21 @@ nobody: it takes `--project <path>`, a path from the workspace root, else the
 ranking's pick, else the default. A program's `rankWith: ['agentic']` runs
 agentic detection where there is a choice to make, so the main app is marked. A
 CI run also runs it where several projects are eligible and no model source has
-ranked them. A pick other than the run project points the session at it and
-runs the program's detection again there.
+ranked them. A pick other than the run project points the session at it and runs
+the program's detection again there.
 
 A cloud run asks in PostHog. A headless run with a run row
 (`POSTHOG_WIZARD_RUN_ID`), no `--project` and more than one eligible project
 asks through `options.askProject`, the hook the headless host passes to
 `runProgram`. The host puts the question on the run's row
 (`PUT wizard/runs/{run_id}/project_selection/`), polls it every 3 seconds, and
-takes the project the app answers with. A refused ask, an expired question or
-the run's own wait leaves the run on its default; a poll that fails is tried
-again until that wait ends. The row takes only the wizard's OAuth access token
-(`pha_...`) of the run's creator, so a run on a personal API key asks nothing.
-The wait is 300 seconds, set by `POSTHOG_WIZARD_PROJECT_PICK_TIMEOUT_SECONDS`.
+takes the project the run's creator picks in the app. A refused ask, an expired
+question or the run's own wait leaves the run on its default; a poll that fails
+is tried again until that wait ends, where the run reads the row once more, so
+an answer that the polls missed still counts. PostHog takes one ask a run. The
+row takes only the wizard's OAuth access token (`pha_...`) of the run's creator,
+so a run on a personal API key asks nothing. The wait is 300 seconds, set by
+`POSTHOG_WIZARD_PROJECT_PICK_TIMEOUT_SECONDS`.
 
 The project the run started in can be one the program cannot run in, such as a
 workspace root with no framework of its own. While the selection offers another
@@ -213,33 +215,33 @@ project, what stops the run there waits for the pick: a failed detection, an
 unmet prerequisite or a run that does not resolve. A run that moves resolves in
 the picked project. A run that stays ends with the stop it had.
 
-A host that shows the selection can read `pickLeavesRunProject` before login: the
-selection does not offer the project the run started in, and it asks for a pick or
-its default is another project. The TUI's integration and feature flags intros
-then ask for no framework there.
+A host that shows the selection can read `pickLeavesRunProject` before login:
+the selection does not offer the project the run started in, and it asks for a
+pick or its default is another project. The TUI's integration and feature flags
+intros then ask for no framework there.
 
 ### Nothing to set up
 
 A run that finds no project it can work in ends with
-`PHW_DETECT_NOTHING_TO_SET_UP` and a reason. It is an ending, not a failure:
-the outcome is `aborted`, the failure's `detail.reason` holds the reason, and
-its outro is of kind `nothing-to-set-up`.
+`PHW_DETECT_NOTHING_TO_SET_UP` and a reason. It is an ending, not a failure: the
+outcome is `aborted`, the failure's `detail.reason` holds the reason, and its
+outro is of kind `nothing-to-set-up`.
 
 - The runner raises it from the selection when no project is eligible, or when
   the pick is left out for a `blocking` reason. A program no model source ranks
   for stops before login; the others stop after the pick. The reason is the one
   most of the repo's apps share, or `no-projects` for a repo with no manifest.
-- A program raises it for its own stop by throwing `nothingToSetUp({ reason,
-  label, help })` from `@programs/program-contract`.
+- A program raises it for its own stop by throwing
+  `nothingToSetUp({ reason, label, help })` from `@programs/program-contract`.
 - A detect step's `unsupported-platform`, `no-posthog-sdk`, `no-sdks` and
   `missing-stripe` kinds become the reasons `unsupported-platform`,
   `needs-posthog`, `no-sdks` and `needs-stripe`.
-- When no project is found and discovery could not check the whole repo, the
-  run fails with `PHW_DETECT_INCOMPLETE` instead.
+- When no project is found and discovery could not check the whole repo, the run
+  fails with `PHW_DETECT_INCOMPLETE` instead.
 
-Every host reports the ending under its own name: the `nothing_to_set_up`
-status on `setup wizard finished`, a `nothing to set up` event with the reason,
-and exit code 0. A local run's row ends `completed` with
+Every host reports the ending under its own name: the `nothing_to_set_up` status
+on `setup wizard finished`, a `nothing to set up` event with the reason, and
+exit code 0. A local run's row ends `completed` with
 `outcome: 'nothing_to_set_up'` and `outcome_reason`. A headless run prints the
 `phw-error:` line with `detail.reason`, which a cloud run's worker reads.
 

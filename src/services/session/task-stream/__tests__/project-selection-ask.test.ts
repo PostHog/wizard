@@ -238,8 +238,30 @@ describe('a cloud run asks for its project', () => {
     ];
     const { run, requests } = setup(replies, 9);
     await expect(run()).resolves.toBeNull();
-    // Polled at 3, 6 and 9 seconds, where the wait ends.
-    expect(requests()).toHaveLength(4);
+    // Polled at 3, 6 and 9 seconds, then read once more where the wait ends.
+    expect(requests()).toHaveLength(5);
+  });
+
+  it('reads once more where its wait ends, so an answer the failed polls missed still counts', async () => {
+    const { run, requests } = setup(
+      [
+        pending,
+        { status: 429 },
+        { status: 429 },
+        {
+          status: 200,
+          body: { status: 'answered', selected_project: 'apps/api' },
+        },
+      ],
+      6,
+    );
+    await expect(run()).resolves.toBe('apps/api');
+    expect(requests().map((request) => request.method)).toEqual([
+      'PUT',
+      'GET',
+      'GET',
+      'GET',
+    ]);
   });
 
   it('asks nothing with a personal API key, which the run row refuses', async () => {

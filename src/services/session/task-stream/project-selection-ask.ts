@@ -149,18 +149,28 @@ export function createProjectSelectionAsk(
       );
       options.onAsked?.(timeoutSeconds);
       const deadline = now() + timeoutSeconds * 1000;
+      // Only a project the program is offered can be the answer.
+      const answer = (): string | null =>
+        state.status === 'answered' &&
+        state.selected !== null &&
+        eligible.has(state.selected)
+          ? state.selected
+          : null;
+      let readAt = now();
       for (;;) {
-        if (state.status === 'answered') {
-          // Only a project the program is offered can be the answer.
-          return state.selected !== null && eligible.has(state.selected)
-            ? state.selected
-            : null;
+        if (state.status !== 'pending') return answer();
+        if (now() >= deadline) {
+          // PostHog takes an answer until the wait ends, so a read from before then can miss one.
+          if (readAt >= deadline) return null;
+          state = readState(await request('GET'));
+          return answer();
         }
-        if (state.status !== 'pending' || now() >= deadline) return null;
         await sleep(POLL_MS, signal);
         if (signal.aborted) return null;
         try {
+          const sentAt = now();
           state = readState(await request('GET'));
+          readAt = sentAt;
         } catch (error) {
           // A rate limit or a dropped request: the question is still open, so the next poll asks again.
           logToFile(`[project-selection] poll failed: ${String(error)}`);
