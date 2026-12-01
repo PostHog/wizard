@@ -150,6 +150,9 @@ export async function runProgram(
   }
 }
 
+/** The reason of a nothing-to-set-up stop that names none. */
+const SHARED_NOTHING_REASON = 'not-applicable';
+
 async function invokeProgram(
   programId: string,
   callerInput: ProgramInput,
@@ -192,6 +195,22 @@ async function invokeProgram(
         `[agent-runner] progress diagnostic (${diagnostic.eventKind} run=${diagnostic.runId}): ${diagnostic.message}`,
       );
     }
+    // A discovery-only run that stopped with nothing to set up still carries the selection that says why.
+    const stoppedDiscovery =
+      input.discoveryOnly && failure?.code === ErrorCodes.DetectNothingToSetUp
+        ? {
+            projectSelection: picksProject(config)
+              ? buildProjectSelection(store.session, config, input.project)
+              : null,
+            nothingToSetUp: {
+              reason:
+                typeof failure.detail?.reason === 'string'
+                  ? failure.detail.reason
+                  : SHARED_NOTHING_REASON,
+              message: failure.message,
+            },
+          }
+        : undefined;
     return {
       programId,
       outcome,
@@ -199,6 +218,7 @@ async function invokeProgram(
       artifacts,
       diagnostics,
       ...(failure && { failure }),
+      ...(stoppedDiscovery && { discovery: stoppedDiscovery }),
     };
   };
   const fail = (
@@ -354,6 +374,7 @@ async function invokeProgram(
   // A program no model source ranks for has its answer before login: no project is eligible.
   if (
     !stopped &&
+    !input.discoveryOnly &&
     picksProject(config) &&
     !config.rankWith?.includes('decisions')
   ) {
@@ -377,7 +398,8 @@ async function invokeProgram(
 
   // Started before the run resolves: an audit seeds the ledger from inside its recipe.
   const installDir = store.session.installDir;
-  const ledgerFile = config.auditLedgerFile;
+  // A discovery-only run changes no file, and the ledger is one.
+  const ledgerFile = input.discoveryOnly ? undefined : config.auditLedgerFile;
   let ledgerDir = installDir;
   let ledger = ledgerFile
     ? startAuditLedgerWatcher(ledgerDir, ledgerFile, runner)
@@ -416,7 +438,8 @@ async function invokeProgram(
         skill_id: resolved.skillId ?? null,
       });
     };
-    if (!stopped) {
+    // A discovery-only run starts no agent, so it resolves no run.
+    if (!stopped && !input.discoveryOnly) {
       try {
         run = await resolveRun(config, store, runner);
       } catch (error) {
@@ -448,7 +471,10 @@ async function invokeProgram(
     };
     try {
       // A plain run's settings are checked before login. A prepared or composed run checks its own after its prep.
-      if (plannedRuns.some((planned) => !planned.runStep)) {
+      if (
+        !input.discoveryOnly &&
+        plannedRuns.some((planned) => !planned.runStep)
+      ) {
         const settings = await checkSettingsConflicts(programId, installDir, {
           workflow: options.workflow,
           park,
@@ -460,7 +486,8 @@ async function invokeProgram(
         plainSettings = settings;
       }
       credentials = await login();
-      reportDiscovery(store);
+      // The run that follows a discovery-only one sends the report.
+      if (!input.discoveryOnly) reportDiscovery(store);
       if (needsAiApproval(store.session, credentials)) {
         if (!options.workflow) {
           return fail(
@@ -531,6 +558,39 @@ async function invokeProgram(
         // Otherwise the call runs beside the agent run, and its answers reach only the log.
         comparing = asking;
       }
+    }
+
+    // A discovery-only run stops here: every source has answered, and nothing has run or changed.
+    if (input.discoveryOnly) {
+      const projectSelection = picksProject(config)
+        ? buildProjectSelection(store.session, config, input.project)
+        : null;
+      const why =
+        projectSelection &&
+        whyNothingToSetUp(
+          store.session,
+          config,
+          projectSelection,
+          input.project,
+        );
+      // As in a run: a repo discovery could not check in full may hold the project it missed.
+      if (why && !projectSelection.isDiscoveryComplete) {
+        return fail(INCOMPLETE_MESSAGE, ErrorCodes.DetectIncomplete);
+      }
+      return {
+        programId,
+        outcome: RunOutcome.Success,
+        runResults,
+        artifacts,
+        diagnostics: progress.diagnostics(),
+        discovery: {
+          projectSelection,
+          nothingToSetUp: why && {
+            reason: why.reason,
+            message: nothingToSetUp(why).message,
+          },
+        },
+      };
     }
 
     /** The pick the run made, for a program that picks its project. */

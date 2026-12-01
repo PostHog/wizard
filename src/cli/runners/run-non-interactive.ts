@@ -1,6 +1,6 @@
 /** The non-interactive command runner: check the arguments, start the headless host, and exit with its code. */
 import path from 'path';
-import type { ProgramConfig } from '@programs/types';
+import type { DiscoveryResult, ProgramConfig } from '@programs/types';
 import { modeLabel, type NonInteractiveMode } from '@headless';
 import type { Harness, Sequence } from '@shared/constants';
 import { ErrorCodes, emitWizardError, type ErrorCode } from '@shared/errors';
@@ -11,7 +11,11 @@ import { runtimeEnv } from '@env';
 import { configureLogFileFromEnvironment } from '@utils/debug';
 import { consoleLog } from '@shared/console-log';
 import { resolveNoTelemetry } from './resolve-no-telemetry';
-import { runDiscoveryTest, wantsDiscoveryTest } from './run-discovery-test';
+import {
+  runDiscoveryTest,
+  saveDiscoveryReport,
+  wantsDiscoveryTest,
+} from './run-discovery-test';
 import { withSignals } from './signals';
 
 /** The credentials every non-interactive mode accepts, for error messages. */
@@ -81,6 +85,39 @@ function refuse(code: ErrorCode, message: string, shown = message): false {
   process.exit(1);
 }
 
+/** Whether the command line asked for discovery only: the run stops once its project selection is built. */
+export function wantsDiscoveryOnly(options: Record<string, unknown>): boolean {
+  return options.discoveryOnly === true;
+}
+
+/** The line the discovery result is printed on, for a caller that reads the output: `phw-discovery: <one line of JSON>`. */
+export const DISCOVERY_LINE_PREFIX = 'phw-discovery: ';
+
+/**
+ * Hand the discovery result to the caller: saved as JSON to `--discovery-out`, else printed on
+ * one `phw-discovery:` line, apart from the log lines around it. The file is
+ * written as the test discovery report is, through no link below the repo.
+ */
+export function writeDiscoveryResult(
+  result: DiscoveryResult,
+  options: Record<string, unknown>,
+  installDir: string,
+): void {
+  const out = [options.discoveryOut].flat().at(-1);
+  if (typeof out !== 'string' || out === '') {
+    process.stdout.write(`${DISCOVERY_LINE_PREFIX}${JSON.stringify(result)}\n`);
+    return;
+  }
+  const file = path.resolve(out);
+  saveDiscoveryReport(
+    file,
+    `${JSON.stringify(result, null, 2)}\n`,
+    [process.cwd(), installDir],
+    '--discovery-out',
+  );
+  process.stdout.write(`Saved the discovery result to ${file}\n`);
+}
+
 /** Run `config` in the headless host, for CI (`runWizardCI`) and headless (`runWizardHeadless`) runs. */
 export function runNonInteractive(
   config: ProgramConfig,
@@ -127,6 +164,10 @@ export function runNonInteractive(
       runId:
         (options.runId as string | undefined) ??
         runtimeEnv('POSTHOG_WIZARD_RUN_ID'),
+      ...(wantsDiscoveryOnly(options) && {
+        discoveryOnly: (result: DiscoveryResult) =>
+          writeDiscoveryResult(result, options, installDir),
+      }),
       signal,
     });
   });

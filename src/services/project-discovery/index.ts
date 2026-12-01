@@ -37,6 +37,7 @@ export {
   type EmailProviderKind,
 } from './email-providers';
 export { reportDiscovery } from './report';
+export { buildDiscoveryResult } from './discovery-result';
 export {
   buildDiscoveryData,
   MAX_DISCOVERY_BYTES,

@@ -1867,6 +1867,95 @@ describe('runProgram', () => {
       expect(s.session.runProject).toBe('.');
     });
 
+    describe('discovery only', () => {
+      const discovered = (over: Partial<ProgramInput> = {}) =>
+        runProgram(
+          'metrics',
+          input({ store: pairStore(), config: everyProject, ...over }),
+          { credentials: login() },
+        );
+
+      it('stops at the project selection: no agent runs and no report is sent', async () => {
+        const s = new SessionStore(
+          buildSession({ installDir: repo, ci: true }),
+        );
+
+        const result = await discovered({ store: s, discoveryOnly: true });
+
+        expect(result.outcome).toBe(RunOutcome.Success);
+        expect(result.discovery?.nothingToSetUp).toBeNull();
+        expect(result.discovery?.projectSelection).toMatchObject({
+          repoType: 'monorepo',
+          selectedProjectPath: 'apps/api',
+        });
+        expect(runAgent).not.toHaveBeenCalled();
+        // The run that follows sends the report and its events.
+        expect(s.session.discoveryReport).toBeFalsy();
+        expect(s.session.runProject).toBe('.');
+      });
+
+      it('has no selection for a program that picks no project', async () => {
+        const result = await discovered({
+          config: { run, appliesTo: undefined },
+          discoveryOnly: true,
+        });
+
+        expect(result.outcome).toBe(RunOutcome.Success);
+        expect(result.discovery).toEqual({
+          projectSelection: null,
+          nothingToSetUp: null,
+        });
+      });
+
+      it('says why there is nothing to set up, beside the selection that shows it', async () => {
+        const result = await discovered({
+          config: {
+            run,
+            appliesTo: () => false,
+            exclusion: () => ({
+              reason: 'has-posthog',
+              label: 'already has PostHog',
+            }),
+          },
+          discoveryOnly: true,
+        });
+
+        expect(result.outcome).toBe(RunOutcome.Success);
+        expect(result.discovery?.nothingToSetUp?.reason).toBe('has-posthog');
+        expect(result.discovery?.nothingToSetUp?.message).toContain(
+          'Nothing to set up',
+        );
+        expect(
+          result.discovery?.projectSelection?.projects.length,
+        ).toBeGreaterThan(0);
+        expect(runAgent).not.toHaveBeenCalled();
+      });
+
+      it('keeps the selection when the program stops before it with nothing to set up', async () => {
+        // One project with neither SDK: revenue analytics stops in its own detection.
+        const single = fs.realpathSync(
+          fs.mkdtempSync(path.join(os.tmpdir(), 'discovery-only-')),
+        );
+        write('package.json', JSON.stringify({ dependencies: {} }), single);
+
+        const result = await runProgram(
+          'revenue-analytics-setup',
+          {
+            store: new SessionStore(buildSession({ installDir: single })),
+            config: {},
+            discoveryOnly: true,
+          },
+          { credentials: login() },
+        );
+
+        expect(result.failure?.code).toBe(ErrorCodes.DetectNothingToSetUp);
+        expect(result.discovery?.nothingToSetUp?.reason).toBe('no-sdks');
+        expect(result.discovery?.projectSelection?.projects).toHaveLength(1);
+        expect(runAgent).not.toHaveBeenCalled();
+        fs.rmSync(single, { recursive: true, force: true });
+      });
+    });
+
     it('works in the default when the person keeps it', async () => {
       const s = pairStore();
       const host = workflow();

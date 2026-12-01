@@ -223,6 +223,25 @@ the selection does not offer the project the run started in, and it asks for a
 pick or its default is another project. The TUI's integration and feature flags
 intros then ask for no framework there.
 
+### Discovery only
+
+A caller that starts a run for someone else can ask for its discovery first: a
+non-interactive run with `--discovery-only`. It does what a run does up to its
+project selection, with the same login, flags and Decisions call, then stops. No
+agent runs, no file changes, and no report or run state is sent. `runProgram`
+takes `input.discoveryOnly` and returns the selection as `discovery` on its
+outcome.
+
+The host prints the discovery result as one line, `phw-discovery: <JSON>`, or
+saves it with `--discovery-out <file>`. Its `selection` lists the projects under
+the discovery cap, the default first, each as PostHog reads an option plus
+`pickable`, `exclusion_label` and `is_run_project`. It carries
+`default_project`, the project a run works in when nobody picks, and
+`has_choice`, whether there is a choice to put to a person. `selection` is null
+for a program that picks no project. `nothing_to_set_up` holds the reason and
+message when a run with nobody to pick would find nothing to set up, and the
+command still exits 0. The caller then starts the run with `--project <path>`.
+
 ### Nothing to set up
 
 A run that finds no project it can work in ends with

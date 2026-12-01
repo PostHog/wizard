@@ -2,6 +2,7 @@
 export type * from './types';
 export { runProgram, TASK_OUTCOMES_KEY } from './program-runner/run-program';
 export { testDiscovery } from './program-runner/discovery-test';
+export { buildDiscoveryResult } from '@services/project-discovery';
 export { scopeToProject } from './program-runner/detect-program';
 export {
   buildProjectSelection,

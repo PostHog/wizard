@@ -14,6 +14,11 @@ builds. It owns:
   machine-readable line through `printAbortOutro` (`@shared/console-log`).
 - **The project.** A headless run asks nobody which project to work in. It takes
   `launch.project` (`--project`), else the selection's default.
+- **Discovery only.** With `launch.discoveryOnly` (`--discovery-only`) the host
+  calls `runProgram` with `discoveryOnly`, hands the discovery result to
+  `launch.discoveryOnly` and exits 0. It streams nothing and tags its analytics
+  events `discovery_only`. A run that found nothing to set up also exits 0, with
+  the reason in the result; any other stop ends as a run's does.
 - **`LoggingUI`**, internal to headless, which prints a run as log lines.
   `logProgress` turns a run's progress into those lines, a debug run's lines
   among them. Its intro, outro and log lines are `consoleLog`'s, the printer

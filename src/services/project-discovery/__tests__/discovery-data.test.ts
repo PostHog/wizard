@@ -24,6 +24,7 @@ vi.mock(
 
 import {
   buildDiscoveryData,
+  buildDiscoveryResult,
   buildProjectSelection,
   MAX_DISCOVERY_BYTES,
   MAX_DISCOVERY_PROJECTS,
@@ -339,5 +340,74 @@ describe('buildDiscoveryData', () => {
       exclusion_reason: 'has-posthog',
     });
     expect(data.selection?.apps).toHaveLength(MAX_DISCOVERY_PROJECTS);
+  });
+});
+
+describe('buildDiscoveryResult', () => {
+  it('lists the selection with its default first, and says whether there is a choice', async () => {
+    write('apps/admin/package.json', pkg({ vue: '^3.4.0' }));
+    const store = await monorepo();
+    const projectSelection = buildProjectSelection(store.session, RULES);
+
+    const result = buildDiscoveryResult(store.session, 'posthog-integration', {
+      projectSelection,
+      nothingToSetUp: null,
+    });
+
+    expect(result).toMatchObject({
+      program_id: 'posthog-integration',
+      run_project: '.',
+      repo_type: 'monorepo',
+      workspace_tool: 'pnpm',
+      complete: true,
+      project_count: 5,
+      nothing_to_set_up: null,
+    });
+    expect(result.selection?.default_project).toBe('apps/admin');
+    expect(result.selection?.has_choice).toBe(true);
+    expect(result.selection?.projects[0]).toEqual({
+      path: 'apps/admin',
+      framework: 'vue',
+      framework_name: 'Vue',
+      eligible: true,
+      exclusion_reason: null,
+      exclusion_label: null,
+      pickable: false,
+      is_main_app: false,
+      is_run_project: false,
+    });
+    // The folder the run started in only holds the apps: a person can still pick it.
+    expect(
+      result.selection?.projects.find((project) => project.path === '.'),
+    ).toMatchObject({
+      eligible: false,
+      pickable: false,
+      is_run_project: true,
+      exclusion_reason: 'workspace-root',
+      exclusion_label: 'workspace root',
+    });
+  });
+
+  it('has no choice when the caller named the project, and no selection for a program that picks none', async () => {
+    const store = await monorepo();
+    const named = buildDiscoveryResult(store.session, 'posthog-integration', {
+      projectSelection: buildProjectSelection(store.session, RULES, 'apps/web'),
+      requestedProjectPath: 'apps/web',
+      nothingToSetUp: null,
+    });
+    expect(named.selection).toMatchObject({
+      default_project: 'apps/web',
+      has_choice: false,
+    });
+
+    const none = buildDiscoveryResult(store.session, 'warehouse-source', {
+      projectSelection: null,
+      nothingToSetUp: { reason: 'no-sources', message: 'Nothing to set up' },
+    });
+    expect(none.selection).toBeNull();
+    expect(none.nothing_to_set_up).toEqual({
+      reason: 'no-sources',
+      message: 'Nothing to set up',
+    });
   });
 });

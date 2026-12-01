@@ -61,6 +61,19 @@ export const GLOBAL_OPTIONS = {
     type: 'string' as const,
     hidden: true,
   },
+  // Hidden: a caller's mode. The run stops once its project selection is built and prints it.
+  'discovery-only': {
+    describe:
+      'With a non-interactive run: do what the run does up to its project selection, print the selection on a `phw-discovery:` line, and exit. No agent runs and no file changes.\nenv: POSTHOG_WIZARD_DISCOVERY_ONLY',
+    type: 'boolean' as const,
+    hidden: true,
+  },
+  'discovery-out': {
+    describe:
+      'With --discovery-only: save the discovery result as JSON to this file instead of printing it\nenv: POSTHOG_WIZARD_DISCOVERY_OUT',
+    type: 'string' as const,
+    hidden: true,
+  },
   // ── Internal modes ─────────────────────────────────────────────────
   // Hidden from `--help`.
   // NB: the experimental headless flag is deliberately NOT global. Supported

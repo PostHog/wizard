@@ -151,7 +151,41 @@ export type ProjectOptionData = {
   is_main_app: boolean;
 };
 
-/** What discovery found and what was picked: the body of the run row's discovery and a part of the report. PostHog calls a project an app, so the keys say app. */
+/** One project of a discovery result: the option PostHog reads, and whether a person can still pick it. */
+export type DiscoveryResultProject = ProjectOptionData & {
+  /** Not eligible, yet a run can end here: the run started in it, or its reason rests on a guess. */
+  pickable: boolean;
+  /** The words for `exclusion_reason`; null when eligible. */
+  exclusion_label: string | null;
+  /** The run started here. */
+  is_run_project: boolean;
+};
+
+/** What a run knows once its project selection is built, as `--discovery-only` prints it. */
+export type DiscoveryResult = {
+  program_id: string;
+  wizard_version: string;
+  /** The project the run started in, as a path from the workspace root. */
+  run_project: string;
+  repo_type: 'monorepo' | 'single';
+  workspace_tool: string | null;
+  /** The walk hit no cap and framework detection reached every project. */
+  complete: boolean;
+  /** The true total, which may exceed `selection.projects.length`. */
+  project_count: number;
+  /** Null for a program that picks no project. */
+  selection: {
+    projects: DiscoveryResultProject[];
+    /** The project a run works in when nobody picks. */
+    default_project: string;
+    /** Whether there is a choice to put to a person. */
+    has_choice: boolean;
+  } | null;
+  /** Why a run with nobody to pick would find nothing to set up; null when it has a project. */
+  nothing_to_set_up: { reason: string; message: string } | null;
+};
+
+/** What discovery found and what was picked: a part of the discovery report. PostHog calls a project an app, so the keys say app. */
 export type DiscoveryData = {
   repo_type: 'monorepo' | 'single';
   workspace_tool: string | null;

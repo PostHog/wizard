@@ -32,7 +32,10 @@ export type ProjectPick = {
   pickedBy: PickedBy;
 };
 
-const toOption = (project: ProjectOption): ProjectOptionData => ({
+/** One project of a selection, as PostHog reads it. */
+export const projectOptionData = (
+  project: ProjectOption,
+): ProjectOptionData => ({
   path: project.path,
   framework: project.framework ?? null,
   framework_name: project.frameworkName ?? null,
@@ -41,17 +44,25 @@ const toOption = (project: ProjectOption): ProjectOptionData => ({
   is_main_app: project.isMainApp,
 });
 
-/** A selection's projects as PostHog reads them, at most {@link MAX_DISCOVERY_PROJECTS}: `lead` first, then the eligible ones. */
-export function projectOptionsData(
+/** A selection's projects under the cap, at most {@link MAX_DISCOVERY_PROJECTS}: `lead` first, then the eligible ones. */
+export function cappedProjectOptions(
   projectSelection: ProjectSelection,
   lead: string,
-): ProjectOptionData[] {
+): ProjectOption[] {
   return capped(
     projectSelection.projects,
     lead,
     MAX_DISCOVERY_PROJECTS,
     rankOf(projectSelection),
-  ).map(toOption);
+  );
+}
+
+/** A selection's projects as PostHog reads them, under the same cap. */
+export function projectOptionsData(
+  projectSelection: ProjectSelection,
+  lead: string,
+): ProjectOptionData[] {
+  return cappedProjectOptions(projectSelection, lead).map(projectOptionData);
 }
 
 /** A project's place under the cap: the main app first, so a person sees why it is or is not the default, then eligible ones, then the ones still pickable, then the rest. */

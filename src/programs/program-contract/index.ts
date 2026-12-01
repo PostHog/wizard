@@ -16,6 +16,8 @@ export type {
   DiscoveryData,
   DiscoveryProjectData,
   DiscoveryReport,
+  DiscoveryResult,
+  DiscoveryResultProject,
   ProgramSession,
   ProjectOptionData,
 } from './program-session';
