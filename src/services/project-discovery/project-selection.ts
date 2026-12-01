@@ -42,8 +42,10 @@ export type ProjectOption = {
   frameworkName?: string;
   /** Whether the program's rule accepts it. */
   eligible: boolean;
-  /** Not eligible, yet still a choice: the run started in it, or its reason rests on a guess. */
+  /** Not eligible, yet a run can end here: it started in it, or its reason rests on a guess. */
   pickable?: true;
+  /** The run started here, so the person who started it can always pick it. */
+  isRunProject?: true;
   /** Why it is not eligible. */
   exclusionReason?: ProjectExclusionReason;
   /** That reason in words, for the row a person reads. */
@@ -163,6 +165,7 @@ function toProjectOption(
     }),
     eligible,
     ...(pickable && { pickable }),
+    ...(isRunProject && { isRunProject }),
     ...(!eligible && {
       exclusionReason: exclusion.reason,
       exclusionLabel: exclusion.label,
@@ -303,8 +306,9 @@ const STRUCTURAL_REASONS: ReadonlySet<string> = new Set(
  * Why the run has no project to work in, or null when it has one. A selection
  * the run can end on no project of gives the reason most of its apps share,
  * or `no-projects` for a repo with no manifest. With `picked`, a pick that is
- * itself left out for a blocking reason gives that one, and a pick left out
- * on a guess is the person's or the caller's to make.
+ * itself left out for a blocking reason gives that one. A pick left out on a
+ * guess, and a pick of the project the run started in, is the person's or the
+ * caller's to make.
  */
 export function whyNothingToSetUp(
   session: ProgramSession,
@@ -325,7 +329,11 @@ export function whyNothingToSetUp(
     (project) => !project.eligible,
   );
   const own = excluded.find((project) => project.path === picked);
-  if (choices(session, projectSelection).length > 0 || own?.pickable) {
+  if (
+    choices(session, projectSelection).length > 0 ||
+    own?.pickable ||
+    own?.isRunProject
+  ) {
     // The run has a project to end on: only a pick the program cannot run in stops it.
     const exclusion = own ? exclusionOf(own.path) : undefined;
     return exclusion?.blocking ? exclusion : null;

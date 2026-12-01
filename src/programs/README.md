@@ -170,12 +170,15 @@ Every program states its rules through the program contract
 A project is `eligible` when the program's rule accepts it. A project that is
 not eligible stays `pickable` in two cases: the run started in it, or its reason
 is a `guess`. Neither holds for a folder that only holds the apps, or for a
-`blocking` exclusion. What a project is comes before the program's own reason:
-`tooling` and `library`, which come from a package or folder name, and
-`not-checked` for a project detection did not reach or one that has only a
-project marker such as an Nx `project.json`. All three are guesses, and so is
-`needs-posthog`, because the scan reads a project's own manifests only. Programs
-share their rules in
+`blocking` exclusion. The folder the run started in is marked `isRunProject`,
+and a person or a caller can always pick it: the picker keeps its row enabled. A
+run with nobody to ask still ends there only when it is eligible or pickable,
+and a pick the program cannot run in ends with that reason. What a project is
+comes before the program's own reason: `tooling` and `library`, which come from
+a package or folder name, and `not-checked` for a project detection did not
+reach or one that has only a project marker such as an Nx `project.json`. All
+three are guesses, and so is `needs-posthog`, because the scan reads a project's
+own manifests only. Programs share their rules in
 [`shared/project-exclusions.ts`](shared/project-exclusions.ts).
 
 | Program                                              | Applies to                                         | Its own reasons                                 |

@@ -2,8 +2,9 @@
  * ProjectPickerScreen: after login, lists the repo's projects and lets the person pick
  * the one the run works in. The project that starts selected comes first, so
  * Enter keeps the run's default. A project left out on a guess stays pickable
- * below the eligible ones, with its reason. Any other project that is not
- * eligible stays listed, greyed, with the reason its program gives.
+ * below the eligible ones, with its reason, and so does the folder the run
+ * started in, whatever its reason. Any other project that is not eligible
+ * stays listed, greyed, with the reason its program gives.
  */
 
 import { Box, Text } from 'ink';
@@ -39,25 +40,30 @@ export function pickerOption(
     project.frameworkName,
     project.isMainApp ? 'main app' : undefined,
     project.exclusionLabel,
+    // The folder the person ran the wizard in stays theirs to pick.
+    !project.eligible && project.isRunProject ? 'where you started' : undefined,
   ].filter((hint): hint is string => hint !== undefined);
   return {
     label: where(project),
     value: project.path,
     hint: hints.join(` ${Icons.bullet} `) || undefined,
-    disabled: !project.eligible && !project.pickable,
+    disabled: !project.eligible && !project.pickable && !project.isRunProject,
     icon: project.eligible
       ? { glyph: isSelected ? Icons.diamond : Icons.diamondOpen }
       : undefined,
   };
 }
 
-/** The picker's rows: the selected project first when it is eligible, then the other eligible ones, then the ones still pickable, then the rest. */
+/** The picker's rows: the selected project first when it is eligible, then the other eligible ones, then the ones still pickable, then the folder the run started in, then the rest. */
 export function pickerOptions(
   projects: readonly ProjectOption[],
   selectedProjectPath: string,
 ): PickerOption<string>[] {
   const rank = (project: ProjectOption): number => {
-    if (!project.eligible) return project.pickable ? 2 : 3;
+    if (!project.eligible) {
+      if (project.pickable) return 2;
+      return project.isRunProject ? 3 : 4;
+    }
     return project.path === selectedProjectPath ? 0 : 1;
   };
   return [...projects]

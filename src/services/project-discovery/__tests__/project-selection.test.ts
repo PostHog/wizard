@@ -420,6 +420,27 @@ describe('a project left out on a guess', () => {
     expect(row(selection, 'apps/admin')?.pickable).toBe(true);
   });
 
+  it('keeps the folder a run started in for the person to pick, though a run with nobody to ask never ends there', async () => {
+    // A workspace root that only holds the apps.
+    const { session } = await discovered('.', { ci: true });
+    const selection = buildProjectSelection(session, PROGRAM);
+    expect(row(selection, '.')).toMatchObject({
+      eligible: false,
+      isRunProject: true,
+      exclusionReason: 'workspace-root',
+    });
+    expect(row(selection, '.')?.pickable).toBeUndefined();
+    // Nobody to ask: the default is an app, and the root is no reason to ask.
+    expect(selection.selectedProjectPath).toBe('apps/admin');
+    // A person or a caller who picks it gets it.
+    expect(whyNothingToSetUp(session, PROGRAM, selection, '.')).toBeNull();
+    // With no project the rule accepts, a default is still nothing to set up.
+    const none = { ...PROGRAM, appliesTo: () => false };
+    const empty = buildProjectSelection(session, none);
+    expect(whyNothingToSetUp(session, none, empty)).not.toBeNull();
+    expect(whyNothingToSetUp(session, none, empty, '.')).toBeNull();
+  });
+
   it('starts a picker below the run project the rule rejects, and keeps that project a choice', async () => {
     // The audit from an app with no PostHog, beside one that has it.
     const { session } = await discovered('apps/web');

@@ -554,7 +554,11 @@ async function invokeProgram(
         );
         if (pick === null) return abort('Project selection cancelled.');
         // Every source has answered: no project is eligible, or the pick is one the program cannot run in.
-        const nothing = nothingToWorkIn(pick.projectSelection, pick.selected);
+        // A default is no one's choice, so only a person's or a caller's pick is read as one.
+        const nothing = nothingToWorkIn(
+          pick.projectSelection,
+          pick.pickedBy === 'default' ? undefined : pick.selected,
+        );
         if (nothing) {
           // No project was picked, so the report goes out without a selection.
           reportDiscovery(store, null);

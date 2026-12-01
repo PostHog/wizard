@@ -189,3 +189,40 @@ it('lists a project left out on a guess below the eligible ones, still pickable,
     ['.', true],
   ]);
 });
+
+it('keeps the folder the run started in pickable, below the others, whatever its reason', () => {
+  const options = pickerOptions(
+    [
+      {
+        path: '.',
+        eligible: false,
+        isRunProject: true,
+        exclusionReason: 'workspace-root',
+        exclusionLabel: 'workspace root',
+        isMainApp: false,
+      },
+      {
+        path: 'packages/ui',
+        eligible: false,
+        pickable: true,
+        exclusionLabel: 'library',
+        isMainApp: false,
+      },
+      {
+        path: 'legacy',
+        eligible: false,
+        exclusionLabel: 'unsupported framework',
+        isMainApp: false,
+      },
+      { path: 'apps/web', eligible: true, isMainApp: false },
+    ],
+    'apps/web',
+  );
+  expect(options.map((option) => [option.value, option.disabled])).toEqual([
+    ['apps/web', false],
+    ['packages/ui', false],
+    ['.', false],
+    ['legacy', true],
+  ]);
+  expect(options[2].hint).toContain('where you started');
+});

@@ -1848,6 +1848,25 @@ describe('runProgram', () => {
       expect(s.session.runProject).toBe('apps/web');
     });
 
+    it('stays in the folder the run started in when the person picks it, though it only holds the apps', async () => {
+      const s = pairStore();
+      const host = workflow();
+      host.confirmStep.mockImplementation((step: ProgramStep) => {
+        if (step.kind === 'project-selection') step.selectProject('.');
+        return Promise.resolve(true);
+      });
+
+      const result = await runProgram(
+        'metrics',
+        input({ store: s, config: everyProject }),
+        { credentials: login(), workflow: host },
+      );
+
+      expect(result.outcome).toBe(RunOutcome.Success);
+      expect(agentInput().installDir).toBe(repo);
+      expect(s.session.runProject).toBe('.');
+    });
+
     it('works in the default when the person keeps it', async () => {
       const s = pairStore();
       const host = workflow();
