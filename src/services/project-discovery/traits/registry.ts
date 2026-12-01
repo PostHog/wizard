@@ -76,14 +76,79 @@ function manifestsOf(session: ProgramSession, projectPath: string): Manifests {
 const packagesOf = (session: ProgramSession, projectPath: string): string[] =>
   manifestsOf(session, projectPath).flatMap((m) => m.packages);
 
+const GRADLE_BUILD_FILE = /(?:^|\/)build\.gradle(?:\.kts)?$/;
+const GRADLE_CATALOG_FILE = /(?:^|\/)libs\.versions\.toml$/;
+const isGradleManifest = (manifest: Manifests[number]): boolean =>
+  manifest.ecosystem === 'maven' &&
+  (GRADLE_BUILD_FILE.test(manifest.path) ||
+    GRADLE_CATALOG_FILE.test(manifest.path));
+
+const joinSubproject = (root: string, member: string): string =>
+  root === '.' ? member : `${root}/${member}`;
+
+/**
+ * Companion Gradle manifests for `projectPath`:
+ * - When `projectPath` is a Gradle root (`settings.gradle(.kts)`), includes
+ *   Gradle manifests from its `include`d submodules (excluding `pom.xml`,
+ *   un-included directories, and nested separate Gradle roots).
+ * - When `projectPath` is an `include`d submodule of an enclosing Gradle root
+ *   (e.g. `app/`), includes that root's `libs.versions.toml` catalog.
+ */
+function gradleBuildManifests(
+  session: ProgramSession,
+  projectPath: string,
+): Manifests {
+  const files = getDiscovery(session)?.files;
+  const gradleBuilds = files?.gradleBuilds;
+  if (!files || !gradleBuilds || gradleBuilds.length === 0) return [];
+
+  const settingsDirs = new Set(
+    gradleBuilds.map((b) => b.dir).filter((d): d is string => d !== null),
+  );
+  const rootBuild = gradleBuilds.find((b) => b.dir === projectPath);
+  if (rootBuild) {
+    const memberDirs = new Set(
+      rootBuild.members
+        .map((m) => joinSubproject(projectPath, m))
+        .filter((d) => d !== projectPath && !settingsDirs.has(d)),
+    );
+    if (memberDirs.size === 0) return [];
+    return files.manifests.filter(
+      (m) => isGradleManifest(m) && m.dir !== null && memberDirs.has(m.dir),
+    );
+  }
+
+  // Submodule scoped run (e.g. `app/`): pull the enclosing Gradle root's version catalog.
+  const parentBuild = gradleBuilds.find((b) => {
+    const dir = b.dir;
+    return (
+      dir !== null &&
+      dir !== projectPath &&
+      b.members.some((m) => joinSubproject(dir, m) === projectPath)
+    );
+  });
+  if (!parentBuild?.dir) return [];
+  return files.manifests.filter(
+    (m) =>
+      m.ecosystem === 'maven' &&
+      m.dir === parentBuild.dir &&
+      GRADLE_CATALOG_FILE.test(m.path),
+  );
+}
+
 /** The PostHog SDKs one project declares, while versioned SDK skills are on. */
 export function declaredSdks(
   session: ProgramSession,
   projectPath: string = session.runProject,
 ): DeclaredSdk[] {
-  return session.frameworkContext[VERSIONED_SDK_SKILLS_ENABLED_KEY] === true
-    ? posthogSdkVersions(manifestsOf(session, projectPath))
-    : [];
+  if (session.frameworkContext[VERSIONED_SDK_SKILLS_ENABLED_KEY] !== true) {
+    return [];
+  }
+  const own = manifestsOf(session, projectPath);
+  const companion = gradleBuildManifests(session, projectPath);
+  return posthogSdkVersions(
+    companion.length > 0 ? [...own, ...companion] : own,
+  );
 }
 
 function frameworkOf(session: ProgramSession, projectPath: string) {
@@ -198,12 +263,14 @@ export const TRAITS: { readonly [K in TraitName]: TraitDefinition<K> } = {
   },
   posthogSdks: {
     detect: (session, projectPath) =>
-      nonEmpty(
-        declaredSdks(session, projectPath).map(
-          ({ ecosystem, name, version }) =>
-            `${ecosystem}:${name.toLowerCase()}@${version.split('.')[0]}`,
+      nonEmpty([
+        ...new Set(
+          declaredSdks(session, projectPath).map(
+            ({ ecosystem, name, version }) =>
+              `${ecosystem}:${name.toLowerCase()}@${version.split('.')[0]}`,
+          ),
         ),
-      ),
+      ]),
     fallback: STATIC,
     matchKey: true,
   },
