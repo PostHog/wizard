@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.2.0](https://github.com/PostHog/wizard/compare/v3.1.0...v3.2.0) (2026-12-02)
+
+
+### Features
+
+* **pi:** track mid-stream agent stream stalls ([#1618](https://github.com/PostHog/wizard/issues/1618)) ([2c46fda](https://github.com/PostHog/wizard/commit/2c46fda57456eaf2a9a8282eadc73888c8e31b90))
+* **programs:** put every program on the shared project picker ([#1632](https://github.com/PostHog/wizard/issues/1632)) ([685a1c3](https://github.com/PostHog/wizard/commit/685a1c3eeaceeb3d3f11ee1a689471ab6c7930e8))
+
 ## [3.1.0](https://github.com/PostHog/wizard/compare/v3.0.0...v3.1.0) (2026-12-01)
 
 
