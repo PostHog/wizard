@@ -100,6 +100,7 @@ async function executeLinear(
   }
 
   let sdkSkillPaths: string[] = [];
+  let sdkApiNotesPaths: string[] = [];
   const matchKeys =
     !run.readOnly && !run.structured ? boot.matchKeys() : undefined;
   if (matchKeys && hasNonFrameworkMatchKeys(matchKeys)) {
@@ -116,6 +117,7 @@ async function executeLinear(
       });
       if (traitInstall.aborted) return aborted();
       sdkSkillPaths = traitInstall.paths;
+      sdkApiNotesPaths = traitInstall.apiNotesPaths;
     }
   }
 
@@ -160,6 +162,7 @@ async function executeLinear(
     host,
     skillPath,
     sdkSkillPaths,
+    sdkApiNotesPaths,
     facts: config.projectFacts?.() ?? [],
     orgAiDataProcessingApproved:
       input.apiUser?.organization?.is_ai_data_processing_approved ?? null,
