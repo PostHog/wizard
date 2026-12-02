@@ -11,6 +11,7 @@ import {
   createFileDestination,
   createWizardRunSync,
   getAuditChecks,
+  getDiscovery,
   PostHogDestination,
   RunOutcome,
   runProgram,
@@ -64,7 +65,10 @@ export type HeadlessLaunch = {
   taskStreamLog?: string; // --task-stream-log: a path, or '' for the default one
   project?: string; // --project: the project the run works in, as a path from the workspace root
   runId?: string; // the cloud WizardRun this run reports under
-  discoveryOnly?: (result: DiscoveryResult) => void | Promise<void>; // `--discovery-only`: stop once the project selection is built and hand it over; no agent runs, nothing is streamed
+  discoveryOnly?: (
+    result: DiscoveryResult,
+    rootDir: string,
+  ) => void | Promise<void>; // `--discovery-only`: stop once the project selection is built and hand it over with the repo root; no agent runs, nothing is streamed
   signal: AbortSignal; // the CLI aborts it on SIGINT, SIGTERM or SIGHUP, with the signal name as the reason
 };
 
@@ -232,6 +236,7 @@ async function main(
           ...result.discovery,
           requestedProjectPath: launch.project,
         }),
+        getDiscovery(store.session)?.rootDir ?? store.session.installDir,
       );
       try {
         await analytics.shutdown(

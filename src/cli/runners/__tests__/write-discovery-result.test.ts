@@ -62,7 +62,7 @@ it('stops at discovery only with --discovery-only', () => {
 });
 
 it('prints the result on one line a caller can find among the log lines', () => {
-  writeDiscoveryResult(RESULT, {}, dir);
+  writeDiscoveryResult(RESULT, {}, dir, dir);
 
   expect(written).toHaveLength(1);
   expect(written[0].startsWith(DISCOVERY_LINE_PREFIX)).toBe(true);
@@ -75,7 +75,7 @@ it('prints the result on one line a caller can find among the log lines', () => 
 
 it('saves the result to --discovery-out instead, and refuses a link in the repo', () => {
   const file = path.join(dir, 'out', 'discovery.json');
-  writeDiscoveryResult(RESULT, { discoveryOut: file }, dir);
+  writeDiscoveryResult(RESULT, { discoveryOut: file }, dir, dir);
   expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual(RESULT);
   expect(written.join('')).not.toContain(DISCOVERY_LINE_PREFIX);
 
@@ -84,7 +84,29 @@ it('saves the result to --discovery-out instead, and refuses a link in the repo'
   const link = path.join(dir, 'discovery-link.json');
   fs.symlinkSync(target, link);
   expect(() =>
-    writeDiscoveryResult(RESULT, { discoveryOut: link }, dir),
+    writeDiscoveryResult(RESULT, { discoveryOut: link }, dir, dir),
   ).toThrow('--discovery-out');
   expect(fs.readFileSync(target, 'utf8')).toBe('keep');
+});
+
+it('refuses a link under the repo root when the file is outside the install dir and the working directory', () => {
+  const root = path.join(dir, 'checkout');
+  const installDir = path.join(root, 'apps', 'web');
+  fs.mkdirSync(installDir, { recursive: true });
+  const outside = path.join(dir, 'outside');
+  fs.mkdirSync(outside);
+  fs.writeFileSync(path.join(outside, 'result.json'), 'keep');
+  fs.symlinkSync(outside, path.join(root, 'reports'));
+
+  expect(() =>
+    writeDiscoveryResult(
+      RESULT,
+      { discoveryOut: path.join(root, 'reports', 'result.json') },
+      installDir,
+      root,
+    ),
+  ).toThrow('--discovery-out');
+  expect(fs.readFileSync(path.join(outside, 'result.json'), 'utf8')).toBe(
+    'keep',
+  );
 });

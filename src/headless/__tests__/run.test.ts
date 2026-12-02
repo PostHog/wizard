@@ -391,6 +391,8 @@ describe('discovery only', () => {
         selection: null,
         nothing_to_set_up: null,
       }),
+      // The repo root, which the --discovery-out writer checks for links.
+      expect.any(String),
     );
     // The run that follows has the row and the session.
     expect(stream.destinations).toHaveBeenCalledWith([]);

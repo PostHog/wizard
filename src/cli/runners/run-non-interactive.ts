@@ -102,6 +102,8 @@ export function writeDiscoveryResult(
   result: DiscoveryResult,
   options: Record<string, unknown>,
   installDir: string,
+  /** The repo discovery walked, which can hold the file without holding the install dir. */
+  rootDir: string,
 ): void {
   const out = [options.discoveryOut].flat().at(-1);
   if (typeof out !== 'string' || out === '') {
@@ -112,7 +114,7 @@ export function writeDiscoveryResult(
   saveDiscoveryReport(
     file,
     `${JSON.stringify(result, null, 2)}\n`,
-    [process.cwd(), installDir],
+    [process.cwd(), installDir, rootDir],
     '--discovery-out',
   );
   process.stdout.write(`Saved the discovery result to ${file}\n`);
@@ -165,8 +167,8 @@ export function runNonInteractive(
         (options.runId as string | undefined) ??
         runtimeEnv('POSTHOG_WIZARD_RUN_ID'),
       ...(wantsDiscoveryOnly(options) && {
-        discoveryOnly: (result: DiscoveryResult) =>
-          writeDiscoveryResult(result, options, installDir),
+        discoveryOnly: (result: DiscoveryResult, rootDir: string) =>
+          writeDiscoveryResult(result, options, installDir, rootDir),
       }),
       signal,
     });
