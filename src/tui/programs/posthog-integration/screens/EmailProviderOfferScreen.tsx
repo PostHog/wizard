@@ -104,9 +104,9 @@ const OfferFlow = ({
 const QUESTION_READ_GUARD_MS = 1000;
 
 const QUESTION =
-  "PostHog can send this app's transactional emails directly from code, " +
-  'with delivery and engagement events next to your product analytics. ' +
-  'Want to try it?';
+  'Your app sends email. If you send it through PostHog, its deliveries, ' +
+  'opens and clicks show up next to your product analytics, so you can see ' +
+  'what your emails lead to. Want to try it?';
 
 const CHOICES = [
   { label: 'Yes, show me how', value: EmailProviderOfferAnswer.Yes },
