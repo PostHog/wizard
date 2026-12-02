@@ -254,7 +254,7 @@ documents why each scope is needed — if this block drifts, trust the code.
 Some programs request more on top (`oauthScopeAdditions` on the program's
 config); the default integration flow and `wizard warehouse` add
 `external_data_source:read` and `external_data_source:write`, and
-`wizard warehouse` also adds `warehouse_table:write` to send catalog hints.
+`wizard warehouse` also adds `warehouse_table:write` to send table and column descriptions, and `data_catalog:write` to send joins.
 
 The `wizard-run-sync` flag selects remote synchronization: `wizard-session`
 (the default) uses WizardSession; `wizard-run` uses WizardRun. In the latter
