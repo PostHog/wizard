@@ -76,7 +76,14 @@ export const MCP_ANALYTICS_ABORT_CASES: AbortCase[] = [
       'for the supported setups.',
   },
   {
-    match: /^ruby older than 3\.[02]$/i,
+    match: /^ruby older than 3\.0$/i,
+    message: 'Ruby older than 3.0',
+    body:
+      '`PostHog::MCP` needs Ruby 3.0 or later. Upgrade Ruby, then run the ' +
+      'command again.',
+  },
+  {
+    match: /^ruby older than 3\.2$/i,
     message: 'Ruby older than 3.2',
     body:
       '`PostHog::MCP` needs Ruby 3.2 or later. Upgrade Ruby, then run the ' +

@@ -96,6 +96,16 @@ describe('MCP_ANALYTICS_ABORT_CASES', () => {
     }
   });
 
+  it.each([
+    ['ruby older than 3.0', '3.0'],
+    ['ruby older than 3.2', '3.2'],
+  ])('tells the "%s" stop to upgrade to Ruby %s', (reason, version) => {
+    const body = MCP_ANALYTICS_ABORT_CASES.find((c) =>
+      c.match.test(reason),
+    )?.body;
+    expect(body).toContain(`Ruby ${version} or later`);
+  });
+
   it('names posthog::mcp and the posthog crate across Rust abort cases', () => {
     const rmcpCase = MCP_ANALYTICS_ABORT_CASES.find((c) =>
       c.match.test('rmcp older than 3.7'),
