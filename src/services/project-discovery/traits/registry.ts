@@ -13,6 +13,8 @@ import { usesLlmSdk } from '../../detection/features';
 import { FRAMEWORK_REGISTRY } from '../../frameworks/registry';
 import { getDetectedWarehouseSources } from '../../warehouse-sources/detect';
 import { detectedProjectOf, getDiscovery } from '../discover';
+import { detectedEmailProviders } from '../email-providers';
+import { MARKER_ECOSYSTEMS } from '../manifests';
 import type { RepoFiles } from '../walk';
 import {
   POSTHOG_SDK,
@@ -152,10 +154,11 @@ export function declaredSdks(
 }
 
 function frameworkOf(session: ProgramSession, projectPath: string) {
-  if (isRunProject(session, projectPath)) {
-    return session.integration ?? undefined;
-  }
   const detected = getDiscovery(session)?.detected[projectPath];
+  if (isRunProject(session, projectPath)) {
+    // The program's own detection wins; a program that runs none reads the scan's.
+    return session.integration ?? detected?.framework;
+  }
   // A scoped step in a folder discovery detected nothing in keeps what its own prep found.
   if (!detected && projectPath === session.runProject) {
     return session.integration ?? undefined;
@@ -175,12 +178,101 @@ function workspaceOf(session: ProgramSession, projectPath: string) {
     );
 }
 
+/** One scan's MCP server files by project, kept while the scan, its directory and the project list stay the same. */
+const MCP_SERVERS = new WeakMap<
+  readonly string[],
+  { installDir: string; projects: unknown; byProject: Map<string, string[]> }
+>();
+
+/** The MCP servers of the run's scan by project: each one, a file or an app's folder, goes to the deepest project that holds it. */
+export function scannedMcpServers(
+  session: ProgramSession,
+): ReadonlyMap<string, readonly string[]> {
+  const candidates = session.mcpServerCandidates;
+  const discovery = getDiscovery(session);
+  // No discovery: the one project is the one the scan read.
+  if (!discovery) return new Map([[detectedProjectOf(session), candidates]]);
+  const projects = discovery.projects.projects;
+  let kept = MCP_SERVERS.get(candidates);
+  if (
+    !kept ||
+    kept.installDir !== session.installDir ||
+    kept.projects !== projects
+  ) {
+    const byProject = new Map<string, string[]>();
+    const scanned = detectedProjectOf(session);
+    for (const candidate of candidates) {
+      const file = path
+        .relative(
+          discovery.rootDir,
+          path.resolve(session.installDir, candidate),
+        )
+        .split(path.sep)
+        .join('/');
+      let owner: string | undefined;
+      for (const project of projects) {
+        // The scan names a server by its file or by its app's folder, which can be the project itself.
+        const holds =
+          project.path === '.' ||
+          file === project.path ||
+          file.startsWith(`${project.path}/`);
+        if (holds && (!owner || project.path.length > owner.length)) {
+          owner = project.path;
+        }
+      }
+      // A file outside every project stays with the project the scan ran in.
+      const home =
+        owner !== undefined && !file.startsWith('..') ? owner : scanned;
+      const fromHome =
+        home !== owner || home === '.'
+          ? file
+          : file.slice(home.length + 1) || '.';
+      byProject.set(home, [...(byProject.get(home) ?? []), fromHome]);
+    }
+    kept = { installDir: session.installDir, projects, byProject };
+    MCP_SERVERS.set(candidates, kept);
+  }
+  return kept.byProject;
+}
+
+/** One project's MCP server files: the run's scan, else what an earlier scan left in the discovery. */
+function mcpServersOf(
+  session: ProgramSession,
+  projectPath: string,
+): readonly string[] {
+  const scanned = scannedMcpServers(session).get(projectPath);
+  if (scanned || isRunProject(session, projectPath)) return scanned ?? [];
+  return getDiscovery(session)?.detected[projectPath]?.mcpServers ?? [];
+}
+
 /** Config-only packages: lint, format, compiler and test presets. */
 const TOOLING_NAME =
   /(^|[-_])(eslint|prettier|tsconfig|typescript|stylelint|jest|babel)([-_]|$)|(^|[-_])configs?$|^tooling$/;
 
 /** The first path segment of a workspace's library members. */
 const LIBRARY_DIRS = new Set(['packages', 'libs', 'libraries']);
+
+/** Files that make a folder an app a framework runs, not a package that only depends on the framework. */
+const APP_ENTRY_FILE =
+  /^((next|nuxt|astro|svelte|remix|vite|gatsby|react-router|vue|quasar|solid)\.config\.[cm]?[jt]s|angular\.json|app\.json|manage\.py|artisan|config\.ru)$/;
+
+/** Whether the walk saw an app entry file directly in `projectPath`. Unknown counts as yes, so a missing or cut-short walk changes nothing. */
+function hasAppEntryFile(
+  session: ProgramSession,
+  projectPath: string,
+): boolean {
+  const walk = getDiscovery(session)?.files;
+  // A walk cut short may have missed the file.
+  if (!walk || walk.truncated) return true;
+  const files = walk.files;
+  const prefix = projectPath === '.' ? '' : `${projectPath}/`;
+  return files.some(
+    (file) =>
+      file.startsWith(prefix) &&
+      !file.slice(prefix.length).includes('/') &&
+      APP_ENTRY_FILE.test(file.slice(prefix.length)),
+  );
+}
 
 /** The language fallbacks match any manifest of their language, so one alone does not make a package an app. */
 const LANGUAGE_FALLBACKS: ReadonlySet<Integration> = new Set([
@@ -229,11 +321,7 @@ export const TRAITS: { readonly [K in TraitName]: TraitDefinition<K> } = {
   },
   mcpServers: {
     detect: (session, projectPath) =>
-      nonEmpty(
-        isRunProject(session, projectPath)
-          ? session.mcpServerCandidates
-          : getDiscovery(session)?.detected[projectPath]?.mcpServers ?? [],
-      ),
+      nonEmpty(mcpServersOf(session, projectPath)),
     fallback: STATIC,
   },
   warehouseSources: {
@@ -248,7 +336,10 @@ export const TRAITS: { readonly [K in TraitName]: TraitDefinition<K> } = {
   },
   posthogInstalled: {
     detect: (session, projectPath) => {
-      const manifests = manifestsOf(session, projectPath);
+      // A project marker lists no dependency, so it says nothing either way.
+      const manifests = manifestsOf(session, projectPath).filter(
+        (manifest) => !MARKER_ECOSYSTEMS.has(manifest.ecosystem),
+      );
       if (manifests.length === 0) return undefined;
       return sdksIn(manifests.flatMap((m) => m.packages)).includes(POSTHOG_SDK)
         ? 'yes'
@@ -259,6 +350,18 @@ export const TRAITS: { readonly [K in TraitName]: TraitDefinition<K> } = {
   installedSdks: {
     detect: (session, projectPath) =>
       nonEmpty(sdksIn(packagesOf(session, projectPath))),
+    fallback: STATIC,
+  },
+  emailProviders: {
+    detect: (session, projectPath) => {
+      const discovery = getDiscovery(session);
+      if (!discovery) return undefined;
+      return nonEmpty(
+        detectedEmailProviders(discovery, projectPath).map(
+          (provider) => provider.kind,
+        ),
+      );
+    },
     fallback: STATIC,
   },
   posthogSdks: {
@@ -277,14 +380,20 @@ export const TRAITS: { readonly [K in TraitName]: TraitDefinition<K> } = {
   projectRole: {
     detect: (session, projectPath) => {
       const framework = frameworkOf(session, projectPath);
-      if (framework && !LANGUAGE_FALLBACKS.has(framework)) return 'app';
-      if (TOOLING_NAME.test(path.posix.basename(projectPath))) return 'tooling';
       const workspace = workspaceOf(session, projectPath);
       const fromRoot =
         workspace && workspace.root !== projectPath
           ? path.posix.relative(workspace.root, projectPath)
           : '';
-      if (LIBRARY_DIRS.has(fromRoot.split('/')[0])) return 'library';
+      const inLibraryDir = LIBRARY_DIRS.has(fromRoot.split('/')[0]);
+      if (framework && !LANGUAGE_FALLBACKS.has(framework)) {
+        // A shared package that depends on a framework is a library until it holds what runs an app.
+        return inLibraryDir && !hasAppEntryFile(session, projectPath)
+          ? 'library'
+          : 'app';
+      }
+      if (TOOLING_NAME.test(path.posix.basename(projectPath))) return 'tooling';
+      if (inLibraryDir) return 'library';
       return framework ? 'app' : undefined;
     },
     fallback: STATIC,

@@ -123,6 +123,8 @@ const FAILURE_ROUTES: Record<ErrorCode, FailureRoute> = {
   [ErrorCodes.DetectNoSdks]: 'outro',
   [ErrorCodes.DetectMissingStripe]: 'outro',
   [ErrorCodes.DetectUnclassified]: 'outro',
+  [ErrorCodes.DetectNothingToSetUp]: 'outro',
+  [ErrorCodes.DetectIncomplete]: 'outro',
   [ErrorCodes.SkillMenuFetchFailed]: 'run',
   [ErrorCodes.SkillNotFound]: 'outro',
   [ErrorCodes.SkillDownloadFailed]: 'run',

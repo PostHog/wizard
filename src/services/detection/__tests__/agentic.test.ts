@@ -2,7 +2,6 @@ import {
   coerceAgenticReport,
   deriveReportJson,
   manifestGlob,
-  resolveProjectDir,
 } from '@services/detection/agentic';
 
 const TARGETS = ['nextjs', 'node', 'vite'];
@@ -92,8 +91,7 @@ describe('coerceAgenticReport', () => {
   });
 
   it('clamps escaping paths to "." — the path is LLM output', () => {
-    // Absolute or ..-containing paths could steer integrate-run's targetDir
-    // outside the repo (prompt-injection vector), so they must not survive.
+    // An absolute or ..-containing path could steer a run outside the repo, so it must not survive.
     const clamp = (path: string) =>
       coerceAgenticReport({ projects: [{ path }] }, TARGETS).projects[0].path;
     expect(clamp('/etc')).toBe('.');
@@ -206,25 +204,6 @@ describe('coerceAgenticReport matchingTargets', () => {
       project({ matchingTargets: ['vite'], targetId: 'rocket' }).targetId,
     ).toBe('vite');
     expect(project({ matchingTargets: ['rocket'] }).targetId).toBeNull();
-  });
-});
-
-describe('resolveProjectDir', () => {
-  it('scopes to the chosen sub-app inside the repo', () => {
-    expect(resolveProjectDir('/repo', 'apps/web')).toBe('/repo/apps/web');
-    expect(resolveProjectDir('/repo', '.')).toBe('/repo');
-  });
-
-  it('keeps the root for non-string values (session round-trips are unknown)', () => {
-    expect(resolveProjectDir('/repo', undefined)).toBe('/repo');
-    expect(resolveProjectDir('/repo', 42)).toBe('/repo');
-  });
-
-  it('falls back to the repo root when the path escapes it', () => {
-    // Defense-in-depth on top of coercePath: the value is LLM output.
-    expect(resolveProjectDir('/repo', '../../etc')).toBe('/repo');
-    expect(resolveProjectDir('/repo', '/etc')).toBe('/repo');
-    expect(resolveProjectDir('/repo', 'a/../..')).toBe('/repo');
   });
 });
 

@@ -15,14 +15,12 @@ import { HostResolution } from '@shared/host-resolution';
 import { Integration } from '@shared/constants';
 import { WizardReadiness } from '@shared/health-checks/readiness';
 import { buildSession, FRAMEWORK_REGISTRY, Program } from '@programs';
-import { SOURCE_MAPS_CONTEXT_KEYS } from '@programs/error-tracking-upload-source-maps';
 import {
   createTuiStore,
   Overlay,
   PostHogIntegrationScreenId,
   ScreenId,
   SelfDrivingScreenId,
-  SourceMapsScreenId,
   tuiScreenIds,
   type WizardStore,
 } from '@tui';
@@ -234,15 +232,13 @@ describe('WizardCiDriver — self-driving integration check', () => {
   });
 });
 
-describe('WizardCiDriver — source-maps project pick', () => {
-  async function sourceMapsStore(): Promise<WizardStore> {
+describe('WizardCiDriver — source-maps flow', () => {
+  it('goes from login to the run with no picker of its own', async () => {
     const store = await createTuiStore(Program.ErrorTrackingUploadSourceMaps);
     store.session = buildSession({ installDir: '/tmp/ci-driver-sm', ci: true });
-    return store;
-  }
+    const driver = new WizardCiDriver(store);
 
-  function toDetectScreen(store: WizardStore): void {
-    // Intro → auth → detect.
+    // Intro → auth → run: the shared project picker shows only when a run offers several projects.
     store.completeSetup();
     store.setCredentials({
       accessToken: 'phx_x',
@@ -250,38 +246,7 @@ describe('WizardCiDriver — source-maps project pick', () => {
       host: HostResolution.fromApiHost('https://us.posthog.com'),
       projectId: 1,
     });
-  }
-
-  it('commits the pick the way the detect screen would and advances', async () => {
-    const store = await sourceMapsStore();
-    const driver = new WizardCiDriver(store);
-
-    toDetectScreen(store);
-    const state = driver.readState();
-    expect(state.currentScreen).toBe(SourceMapsScreenId.Detect);
-    expect(state.actions.map((a) => a.id)).toContain(
-      'pick_source_maps_project',
-    );
-
-    const next = driver.performAction('pick_source_maps_project', {
-      variant: 'node',
-      path: '.',
-    });
-    const ctx = store.session.frameworkContext;
-    expect(ctx[SOURCE_MAPS_CONTEXT_KEYS.selectedVariant]).toBe('node');
-    expect(ctx[SOURCE_MAPS_CONTEXT_KEYS.selectedDisplayName]).toBe('Node.js');
-    expect(ctx[SOURCE_MAPS_CONTEXT_KEYS.selectedPath]).toBe('.');
-    expect(next.currentScreen).toBe(ScreenId.Run);
-  });
-
-  it('requires the variant and path params', async () => {
-    const store = await sourceMapsStore();
-    const driver = new WizardCiDriver(store);
-
-    toDetectScreen(store);
-    expect(() =>
-      driver.performAction('pick_source_maps_project', { variant: 'node' }),
-    ).toThrow('requires param "path"');
+    expect(driver.readState().currentScreen).toBe(ScreenId.Run);
   });
 });
 

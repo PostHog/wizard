@@ -18,6 +18,8 @@ export type Traits = {
   posthogInstalled?: 'yes' | 'no';
   /** The SDKs the project depends on, by id: `posthog`, `stripe` and other analytics providers. */
   installedSdks?: readonly string[];
+  /** The kinds of email provider among the project's tools, such as `Resend`. */
+  emailProviders?: readonly string[];
   /** What the project is: an app has a framework, a library is a workspace package without one, tooling is config only. */
   projectRole?: 'app' | 'library' | 'tooling';
   /** The path of the workspace root the project belongs to; its own path on a root. Absent outside any workspace. */

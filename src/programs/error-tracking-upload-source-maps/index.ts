@@ -1,3 +1,4 @@
+import { nothingToSetUp } from '@programs/program-contract';
 import type { ProgramConfig } from '@programs/program-contract';
 import type { ProgramRun } from '@programs/program-contract';
 import type { ProgramSession } from '@programs/program-contract';
@@ -11,9 +12,15 @@ import {
   SOURCE_MAPS_ABORT_CASES,
   SOURCE_MAPS_CONTEXT_KEYS,
   VARIANTS_REQUIRING_POSTHOG_CLI,
+  VARIANT_DISPLAY_NAME,
   type SkillVariant,
 } from './detect.js';
+import { detectSourceMapsProjects } from './detect-agentic.js';
 import { preinstallPostHogCliOnce } from '../shared/posthog-cli-preinstall';
+import {
+  NEEDS_POSTHOG,
+  UNSUPPORTED_PLATFORM,
+} from '../shared/project-exclusions';
 
 const REPORT_FILE = 'posthog-source-maps-report.md';
 const DOCS_URL = 'https://posthog.com/docs/error-tracking/upload-source-maps';
@@ -34,8 +41,61 @@ function ensurePostHogCli(
   );
 }
 
+/**
+ * Classify the project the selection picked for source-map upload, and keep
+ * the variant the prompt loads. The scan runs in that project, so its own
+ * entry is the root; a build target nested below it follows.
+ */
+async function prepSourceMapsRun(
+  session: ProgramSession,
+  log: RunnerContext['log'],
+): Promise<void> {
+  log.info('Checking how this project builds...');
+  const { projects } = await detectSourceMapsProjects(session);
+  const project =
+    projects.find((p) => p.path === '.' && p.instrumentable) ??
+    projects.find((p) => p.instrumentable);
+  // The picked project builds nothing the upload supports, and a folder below it does: say where the run works.
+  if (project?.variant && project.path !== '.') {
+    log.info(
+      `Source maps are set up in ./${project.path}, the build inside the project you picked.`,
+    );
+  }
+  if (!project?.variant) {
+    const blocked = projects.find((p) => p.path === '.') ?? projects[0];
+    // The project has a build the upload supports but no PostHog SDK, or no such build at all.
+    const exclusion =
+      blocked?.variant && !blocked.hasPostHog
+        ? NEEDS_POSTHOG
+        : UNSUPPORTED_PLATFORM;
+    throw nothingToSetUp({
+      ...exclusion,
+      help: {
+        message: `Nothing to set up: ${
+          blocked?.reason ??
+          'could not find a project here to set source-map upload up in'
+        }`,
+        docsLabel: 'Upload source maps manually:',
+        docsUrl: DOCS_URL,
+      },
+    });
+  }
+  const context = session.frameworkContext;
+  context[SOURCE_MAPS_CONTEXT_KEYS.selectedVariant] = project.variant;
+  context[SOURCE_MAPS_CONTEXT_KEYS.selectedDisplayName] =
+    VARIANT_DISPLAY_NAME[project.variant];
+  context[SOURCE_MAPS_CONTEXT_KEYS.selectedPath] = project.path;
+}
+
 export const config: ProgramConfig = {
-  rankWith: ['agentic', 'decisions'],
+  // An app that has PostHog, or whose manifests do not say either way.
+  appliesTo: (traits) =>
+    traits.projectRole === 'app' && traits.posthogInstalled !== 'no',
+  exclusion: (traits) =>
+    traits.projectRole === 'app' && traits.posthogInstalled === 'no'
+      ? NEEDS_POSTHOG
+      : undefined,
+  rankWith: ['decisions'],
   decisions: ['ships_minified_js', 'build_tool', 'deploy_platform'],
   command: 'upload-source-maps',
   description: 'Upload source maps to PostHog Error Tracking',
@@ -44,25 +104,25 @@ export const config: ProgramConfig = {
   healthCheck: false,
   reportFile: REPORT_FILE,
   requires: ['posthog-integration'],
+  // After the project selection, the prep classifies the picked project.
+  runSteps: { run: { onRunPrep: prepSourceMapsRun } },
 
   run: (
-    _session: ProgramSession,
+    session: ProgramSession,
     runner: RunnerContext,
   ): Promise<ProgramRun> => {
-    // Read the picked project LIVE at prompt-build time, not here: the picker
-    // screen runs AFTER this run config is resolved (post-auth), and the store
-    // forks the session reference, so the `session` passed in never sees the
-    // choice. The runner reads the live store session.
+    // The runner resolves this run again on the session its prep wrote to, so the variant is read from there.
     const readSelection = () => {
-      const variant = runner.getFrameworkContext(
-        SOURCE_MAPS_CONTEXT_KEYS.selectedVariant,
-      ) as SkillVariant | undefined;
-      const displayName = runner.getFrameworkContext(
-        SOURCE_MAPS_CONTEXT_KEYS.selectedDisplayName,
-      ) as string | undefined;
-      const projectPath = runner.getFrameworkContext(
-        SOURCE_MAPS_CONTEXT_KEYS.selectedPath,
-      ) as string | undefined;
+      const context = session.frameworkContext;
+      const variant = context[SOURCE_MAPS_CONTEXT_KEYS.selectedVariant] as
+        | SkillVariant
+        | undefined;
+      const displayName = context[
+        SOURCE_MAPS_CONTEXT_KEYS.selectedDisplayName
+      ] as string | undefined;
+      const projectPath = context[SOURCE_MAPS_CONTEXT_KEYS.selectedPath] as
+        | string
+        | undefined;
       const skillId = variant
         ? `error-tracking-upload-source-maps-${variant}`
         : undefined;
@@ -136,7 +196,6 @@ export const config: ProgramConfig = {
 };
 
 export {
-  detectSourceMapsPrerequisites,
   SOURCE_MAPS_ABORT_CASES,
   SOURCE_MAPS_CONTEXT_KEYS,
   VARIANT_DISPLAY_NAME,

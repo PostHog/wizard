@@ -7,21 +7,12 @@ import {
   detectSelfDrivingPrerequisites,
   getSelfDrivingDetectedTools,
   SELF_DRIVING_ABORT_CASES,
-  SELF_DRIVING_INTEGRATE_PATH_KEY,
 } from './detect.js';
 import { buildSelfDrivingPrompt } from './prompt.js';
 import { resolveSelfDrivingStepKey } from './step-keys.js';
-import { resolveProjectDir } from '@services/detection';
-import { prepSelfDrivingIntegration } from './detect-agentic.js';
+import { prepSelfDrivingIntegration } from './integration-prep.js';
 import { PRICING_LONG, SPEND_CAP } from './pricing.js';
 import { SELF_DRIVING_SCOPE_ADDITIONS } from './scopes.js';
-
-/** Absolute dir to integrate into: the picked sub-app (LLM output — the shared resolver clamps escapes), else the repo root. */
-const integrationDir = (session: ProgramSession): string =>
-  resolveProjectDir(
-    session.installDir,
-    session.frameworkContext[SELF_DRIVING_INTEGRATE_PATH_KEY],
-  );
 
 export const SELF_DRIVING_SKILL_ID = 'self-driving-setup';
 const REPORT_FILE = 'posthog-self-driving-report.md';
@@ -94,7 +85,9 @@ const buildRun = (session: ProgramSession): Promise<ProgramRun> =>
   });
 
 export const config: ProgramConfig = {
-  rankWith: ['agentic', 'decisions'],
+  // Any app: the project selection picks the one self-driving and its integration work in.
+  appliesTo: (traits) => traits.projectRole === 'app',
+  rankWith: ['decisions'],
   decisions: ['primary_user_flow', 'user_login'],
   ...createSkillProgram({
     skillId: SELF_DRIVING_SKILL_ID,
@@ -114,12 +107,11 @@ export const config: ProgramConfig = {
     detectSelfDrivingPrerequisites(ctx.session, ctx.setFrameworkContext),
   oauthScopeAdditions: SELF_DRIVING_SCOPE_ADDITIONS,
   // Integrate path: posthog-integration's agent runs composed, in the picked
-  // project's dir, with that project's framework context gathered first.
+  // project, with that project's framework context gathered first.
   runSteps: {
     'integrate-run': {
       runProgramId: 'posthog-integration',
       onRunPrep: prepSelfDrivingIntegration,
-      targetDir: integrationDir,
     },
   },
   run: buildRun,
@@ -131,7 +123,6 @@ export {
   GITHUB_REQUIRED_MESSAGE,
   POSTHOG_PRESENT_KEY,
   SELF_DRIVING_ABORT_CASES,
-  SELF_DRIVING_INTEGRATE_PATH_KEY,
   type SelfDrivingDetectError,
 } from './detect.js';
 
@@ -142,8 +133,3 @@ export {
   PRICING_WORK,
   SPEND_CAP,
 } from './pricing.js';
-export {
-  detectSelfDrivingIntegrationProjects,
-  type IntegrationDetectionReport,
-  type IntegrationProject,
-} from './detect-agentic.js';

@@ -23,13 +23,7 @@ export function tuiWorkflow(
           return true;
         case 'project-selection': {
           // The project picker holds here until the person picks a project.
-          store.showProjectPicker(
-            step.projectSelection,
-            step.rankProjects !== undefined,
-          );
-          if (step.rankProjects) {
-            store.setProjectsRanked(await step.rankProjects());
-          }
+          store.showProjectPicker(step.projectSelection);
           await store.waitUntil(
             (view) => view.projectSelection?.confirmedProjectPath != null,
           );

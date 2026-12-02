@@ -3,12 +3,13 @@
  * when the user granted sharing (CI and headless runs grant it) and telemetry
  * is on.
  *
- * Called when consent resolves (the intro's Continue) and again after login,
- * because either can happen first. Each part latches, so a run reports once:
+ * Called when consent resolves (the intro's Continue), after login, and once
+ * the project is picked. Each part latches, so a run reports once:
  *   - the `warehouse sources detected` event, which needs no login
- *   - the report, which needs the login for its fingerprint. This hands it to
- *     the task stream, which attaches it to the run's wizard session, and
- *     sends the email providers it found on one event.
+ *   - the report, which needs the login for its fingerprint and the pick for
+ *     its discovery data. This hands it to the task stream, which posts it and
+ *     puts the discovery data on the run's row, and sends the email providers
+ *     it found on one event.
  */
 
 import path from 'path';
@@ -20,10 +21,16 @@ import type { WizardSession } from '../session/wizard-session';
 import { detectedEmailProviders } from './email-providers';
 import { workspaceFingerprint } from './fingerprint';
 import { getDiscovery, type Discovery } from './discover';
+import {
+  buildDiscoveryData,
+  MAX_PROJECT_PATH_LENGTH,
+  type ProjectPick,
+} from './discovery-data';
 import { applyDiscoveryTags } from './tags';
 import { toolsUnder } from './tools';
 import { summarizePosthogSdks } from './traits/sdks';
 import type { DiscoveryReport } from '../session/task-stream/types';
+import type { DiscoveryData } from '@programs/program-contract';
 
 /** The store surface reporting needs; `SessionStore` provides it. */
 export type DiscoveryReportStore = {
@@ -32,10 +39,35 @@ export type DiscoveryReportStore = {
   shareDiscovery(report: DiscoveryReport): void;
 };
 
+/** The deepest project that holds `file`, as a path from the workspace root. */
+function projectOf(
+  file: string | null,
+  projectPaths: readonly string[],
+): string | undefined {
+  if (file === null) return undefined;
+  let deepest: string | undefined;
+  for (const projectPath of projectPaths) {
+    if (projectPath.length > MAX_PROJECT_PATH_LENGTH) continue;
+    const holds = projectPath === '.' || file.startsWith(`${projectPath}/`);
+    if (
+      holds &&
+      (deepest === undefined || projectPath.length > deepest.length)
+    ) {
+      deepest = projectPath;
+    }
+  }
+  return deepest;
+}
+
 export function buildDiscoveryReport(
   discovery: Discovery,
   projectId: number,
+  /** The repo's projects and the pick. Each tool then names the project it sits in. */
+  data?: DiscoveryData,
 ): DiscoveryReport {
+  const projectPaths = discovery.projects.projects.map(
+    (project) => project.path,
+  );
   return {
     program: discovery.program,
     wizard_version: VERSION,
@@ -48,12 +80,31 @@ export function buildDiscoveryReport(
     complete: discovery.tools.complete,
     // Only the run project's tools: a sibling's never travel under this fingerprint.
     tools: toolsUnder(discovery.tools.tools, discovery.runProject).map(
-      (tool) => ({ kind: tool.kind, signals: tool.signals }),
+      (tool) => {
+        const project = data
+          ? projectOf(tool.signals[0]?.file ?? null, projectPaths)
+          : undefined;
+        return {
+          kind: tool.kind,
+          signals: tool.signals,
+          ...(project !== undefined && { app: project }),
+        };
+      },
     ),
+    ...(data && { discovery: data }),
   };
 }
 
-export function reportDiscovery(store: DiscoveryReportStore): void {
+/**
+ * Report what the run may share. With `pick`, the project is settled: the
+ * report is built with the discovery data and handed to the task stream.
+ * `null` is the pick of a program that picks no project. Without it only the
+ * tags and the events that need no pick go out.
+ */
+export function reportDiscovery(
+  store: DiscoveryReportStore,
+  pick?: ProjectPick | null,
+): void {
   const { session } = store;
   if (session.noTelemetry) return;
   // Synchronous on purpose: callers rely on the event and its tags landing
@@ -76,13 +127,23 @@ export function reportDiscovery(store: DiscoveryReportStore): void {
   const { credentials } = session;
   if (!credentials) return;
 
-  if (session.discoveryReport) return;
+  // The report waits for the pick, so its discovery data names the project the run works in.
+  if (pick === undefined || session.discoveryReport) return;
   // A failed tool match found nothing because it could not look. Posting its
   // empty list would read as "every tool was removed".
   if (!discovery || discovery.tools.failed) return;
   if (session.apiUser) reportEmailProviders(discovery);
   if (sdkSummary) analytics.wizardCapture('posthog sdks detected', sdkSummary);
-  store.shareDiscovery(buildDiscoveryReport(discovery, credentials.projectId));
+  let data: DiscoveryData | undefined;
+  try {
+    data = buildDiscoveryData(session, pick);
+  } catch (error) {
+    // The report still goes out as it did, without the new part.
+    logToFile('[discovery] discovery data failed:', error);
+  }
+  store.shareDiscovery(
+    buildDiscoveryReport(discovery, credentials.projectId, data),
+  );
 }
 
 function summarizeRunSdks(session: WizardSession, discovery: Discovery) {

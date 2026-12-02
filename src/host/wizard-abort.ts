@@ -8,8 +8,7 @@
 import { analytics } from '@utils/analytics';
 import { logToFile } from '@utils/debug';
 import { OutroKind, type OutroData } from '@shared/outro';
-import type { ErrorCode } from '@shared/errors';
-import { WizardError } from '@shared/errors';
+import { ErrorCodes, WizardError, type ErrorCode } from '@shared/errors';
 import { clearCleanups, runCleanups } from '@utils/cleanup';
 
 export interface WizardAbortOptions {
@@ -20,9 +19,12 @@ export interface WizardAbortOptions {
   exitCode?: number;
   code?: ErrorCode;
   detail?: Record<string, unknown>;
-  /** Terminal analytics status. Defaults from whether `error` is set. */
+  /** Terminal analytics status. Defaults from whether `error` is set. A nothing-to-set-up code is always its own status. */
   status?: 'error' | 'cancelled';
 }
+
+/** How an abort ended the run, for the hosts' shutdown hooks. */
+export type AbortOutcome = 'failed' | 'cancelled' | 'nothing_to_set_up';
 
 /**
  * Shows an abort's outro, waits for the user to dismiss it, and emits the
@@ -80,12 +82,10 @@ export function startHostExit(): HostExit {
   return exit;
 }
 
-const shutdownFns = new Set<
-  (outcome: 'failed' | 'cancelled') => Promise<void>
->();
+const shutdownFns = new Set<(outcome: AbortOutcome) => Promise<void>>();
 
 export function registerShutdown(
-  fn: (outcome: 'failed' | 'cancelled') => Promise<void>,
+  fn: (outcome: AbortOutcome) => Promise<void>,
 ): () => void {
   shutdownFns.add(fn);
   return () => {
@@ -115,11 +115,13 @@ export async function wizardAbort(
     message = 'Wizard setup cancelled.',
     outroData,
     error,
-    exitCode = 1,
   } = options ?? {};
 
   const code = resolveErrorCode(options ?? {}, error);
   const detail = options?.detail;
+  // Nothing to set up is an ending, not a failure: its own status, no captured error, exit 0.
+  const nothingToSetUp = code === ErrorCodes.DetectNothingToSetUp;
+  const exitCode = options?.exitCode ?? (nothingToSetUp ? 0 : 1);
 
   logToFile(
     `[wizard-abort] exitCode=${exitCode}, code=${
@@ -132,20 +134,20 @@ export async function wizardAbort(
 
   // 1. Run registered cleanup functions
   runCleanups();
-  const status = options?.status ?? (error ? 'error' : 'cancelled');
-  await Promise.allSettled(
-    [...shutdownFns].map((fn) =>
-      fn(status === 'cancelled' ? 'cancelled' : 'failed'),
-    ),
-  );
+  const status = nothingToSetUp
+    ? 'nothing_to_set_up'
+    : options?.status ?? (error ? 'error' : 'cancelled');
+  const outcome: AbortOutcome = status === 'error' ? 'failed' : status;
+  await Promise.allSettled([...shutdownFns].map((fn) => fn(outcome)));
 
   // 2. Capture error in analytics. An 'error' ending with no Error object
   //    is captured as its code and message.
-  const captured =
-    error ??
-    (status === 'error'
-      ? new WizardError(message, undefined, code)
-      : undefined);
+  const captured = nothingToSetUp
+    ? undefined
+    : error ??
+      (status === 'error'
+        ? new WizardError(message, undefined, code)
+        : undefined);
   if (captured) {
     analytics.captureException(captured, {
       ...((captured instanceof WizardError && captured.context) || {}),
@@ -162,7 +164,11 @@ export async function wizardAbort(
     kind: OutroKind.Error,
     message,
   };
-  if (code && resolvedOutroData.kind === OutroKind.Error) {
+  if (
+    code &&
+    (resolvedOutroData.kind === OutroKind.Error ||
+      resolvedOutroData.kind === OutroKind.NothingToSetUp)
+  ) {
     resolvedOutroData.errorCode ??= code;
     if (detail) resolvedOutroData.errorDetail ??= detail;
   }

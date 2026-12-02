@@ -2,6 +2,7 @@ import { GPT5_6_SOL_MODEL, Harness, Sequence } from '@shared/constants';
 import type { AbortCase } from '@agent/types';
 import { createSkillProgram } from '../shared/skill-program';
 import type { ProgramConfig } from '@programs/program-contract';
+import { firstEligible } from '../shared/project-exclusions';
 
 const SKILL_ID = 'sending-transactional-emails';
 const REPORT_FILE = 'posthog-transactional-email-report.md';
@@ -29,6 +30,13 @@ const TRANSACTIONAL_EMAIL_ABORT_CASES: AbortCase[] = [
 ];
 
 export const config: ProgramConfig = {
+  // A project with an email provider among its tools.
+  appliesTo: (traits) => (traits.emailProviders?.length ?? 0) > 0,
+  exclusion: () => ({
+    reason: 'no-email-provider',
+    label: 'no email provider found',
+  }),
+  defaultProject: firstEligible,
   ...createSkillProgram({
     skillId: SKILL_ID,
     command: 'email',

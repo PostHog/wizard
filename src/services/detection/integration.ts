@@ -271,14 +271,16 @@ async function withoutFlaggedPaths(
   }
 }
 
-/** The servers the mcp-analytics scan suggests in installDir. A failed scan suggests none. */
+/** The servers the mcp-analytics scan suggests in installDir, or `found` when a scan already ran. A failed scan suggests none. */
 export async function detectMcpServer(
   ctx: Pick<ProgramReadyContext, 'setMcpServerCandidates'>,
   installDir: string,
+  found?: readonly string[],
 ): Promise<void> {
   try {
-    const scan = await findMcpServers(installDir);
-    const candidates = await withoutFlaggedPaths(scan.candidates);
+    const candidates = await withoutFlaggedPaths(
+      found ?? (await findMcpServers(installDir)).candidates,
+    );
     logToFile(`[detection] MCP scan: ${candidates.length} candidate(s)`);
     ctx.setMcpServerCandidates(candidates);
   } catch (error) {

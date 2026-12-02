@@ -4,6 +4,7 @@ import type { Harness, Sequence } from '@shared/constants';
 import { resolve } from 'node:path';
 import { runtimeEnv } from '@env';
 import { resolveNoTelemetry } from './resolve-no-telemetry';
+import { ErrorCodes, emitWizardError } from '@shared/errors';
 import { runDiscoveryTest, wantsDiscoveryTest } from './run-discovery-test';
 import { withSignals } from './signals';
 
@@ -38,6 +39,14 @@ export function runWizard(
   options: Record<string, unknown>,
 ): void {
   if (wantsDiscoveryTest(options)) return runDiscoveryTest(config, options);
+  // Discovery only has no screens: it is a non-interactive run that stops at its project selection.
+  if (options.discoveryOnly === true) {
+    const message =
+      '--discovery-only needs a non-interactive run: pass it with --api-key and --install-dir in headless or CI mode.';
+    process.stderr.write(`${message}\n`);
+    emitWizardError({ code: ErrorCodes.CliBadArgs, message });
+    process.exit(1);
+  }
   withSignals(async (signal) => {
     // Loaded here, not at startup: a headless run never loads the TUI.
     const { runTui } = await import('@tui');
