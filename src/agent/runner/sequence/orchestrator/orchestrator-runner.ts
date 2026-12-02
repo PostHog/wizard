@@ -938,6 +938,7 @@ async function executeOrchestrator(
   }
 
   let sdkSkillPaths: string[] = [];
+  let sdkApiNotesPaths: string[] = [];
   if (hasNonFrameworkMatchKeys(matchKeys)) {
     const traitInstall = await installTraitSkills({
       entries: menuSkillEntries,
@@ -949,6 +950,7 @@ async function executeOrchestrator(
     });
     if (traitInstall.aborted) return cancelledRun();
     sdkSkillPaths = traitInstall.paths;
+    sdkApiNotesPaths = traitInstall.apiNotesPaths;
   }
 
   // Preflight every task's mini-skills: a miss would run tasks skill-less, so fail properly instead.
@@ -1020,6 +1022,7 @@ async function executeOrchestrator(
     examplePath,
     commandmentsPath,
     sdkSkillPaths,
+    sdkApiNotesPaths,
     facts: config.projectFacts?.() ?? [],
     accountOwner: config.accountOwnerContext
       ? accountOwnerFromEnv()

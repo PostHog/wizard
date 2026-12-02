@@ -601,6 +601,21 @@ describe('assembleTaskPrompt', () => {
     expect(assembled).toContain('do the task');
   });
 
+  it('names the API notes an installed SDK skill ships, and no notes when it ships none', () => {
+    const skill = '.claude/skills/sdk-posthog-node-v5/SKILL.md';
+    const notes =
+      '.claude/skills/sdk-posthog-node-v5/references/v5/api-notes.md';
+    expect(
+      assembleTaskPrompt(
+        { ...ctx, sdkSkillPaths: [skill], sdkApiNotesPaths: [notes] },
+        'go',
+      ),
+    ).toContain(`Read it and its API notes at \`${notes}\``);
+    const bare = assembleTaskPrompt({ ...ctx, sdkSkillPaths: [skill] }, 'go');
+    expect(bare).toContain(`\`${skill}\`. Read it before you write`);
+    expect(bare).not.toContain('api-notes');
+  });
+
   it('omits the instructions section when no skills are installed', () => {
     expect(assembleTaskPrompt(ctx, 'do the task')).not.toContain(
       'task instructions',

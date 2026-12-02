@@ -47,6 +47,8 @@ export interface OrchestratorPromptContext {
   commandmentsPath?: string;
   /** The SKILL.md of each SDK skill installed for the major the project declares. */
   sdkSkillPaths?: readonly string[];
+  /** The `api-notes.md` each of those SDK skills ships under `references/`. */
+  sdkApiNotesPaths?: readonly string[];
   /** Detected facts about the project, one line each. */
   facts?: readonly string[];
   /** The organization's PostHog account owner, when the host knows one. */
@@ -117,10 +119,17 @@ function commandmentsReference(ctx: OrchestratorPromptContext): string | null {
 /** The SDK skill for the installed major outranks task skills, examples, and framework rules. */
 export function sdkSkillReference(
   paths: readonly string[] | undefined,
+  apiNotesPaths: readonly string[] = [],
 ): string | null {
   if (!paths?.length) return null;
-  const list = paths.map((p) => `\`${p}\``).join(', ');
-  return `This project declared its PostHog SDK before this run started, and the SDK skill for that version is at ${list}. Read it (and its \`api-notes.md\` reference) before you write PostHog SDK code or touch any dependency manifest or lockfile, and follow it over any task skill, example, or framework rule: keep the declared major and keep any exact pin unchanged.`;
+  const quote = (list: readonly string[]) =>
+    list.map((p) => `\`${p}\``).join(', ');
+  const read = apiNotesPaths.length
+    ? `Read it and its API notes at ${quote(apiNotesPaths)}`
+    : 'Read it';
+  return `This project declared its PostHog SDK before this run started, and the SDK skill for that version is at ${quote(
+    paths,
+  )}. ${read} before you write PostHog SDK code or touch any dependency manifest or lockfile, and follow it over any task skill, example, or framework rule: keep the declared major and keep any exact pin unchanged.`;
 }
 
 /**
@@ -199,7 +208,7 @@ export function assembleTaskPrompt(
     projectContext(ctx),
     exampleReference(ctx),
     commandmentsReference(ctx),
-    sdkSkillReference(ctx.sdkSkillPaths),
+    sdkSkillReference(ctx.sdkSkillPaths, ctx.sdkApiNotesPaths),
     skillReference(skillPaths),
     TASK_BASICS,
     body,
