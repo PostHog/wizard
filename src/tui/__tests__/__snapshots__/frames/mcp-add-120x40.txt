@@ -1,0 +1,10 @@
+ PostHog Wizard v0.0.0-test                                                                Feedback: wizard@posthog.com
+
+ Cost (running): $0.00 · no agent turns yet                                                              Ctrl+T to hide
+
+ Adding the PostHog MCP to your coding agents
+
+ Found 2 coding agents. Setting each one up on this computer.
+
+   ⠋ Claude Code   plugin + MCP    Installing…
+   · Cursor        MCP             Waiting

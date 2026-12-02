@@ -1,0 +1,10 @@
+// The programs' shared code. The entry project, tsconfig.json, holds the registry and every
+// program folder, which import this and never the other way.
+{
+  "extends": "../../tsconfig.no-tui.json",
+  "include": ["shared"],
+  "references": [
+    { "path": "../tsconfig.json" }, { "path": "../shared" }, { "path": "../agent" },
+    { "path": "../services" }, { "path": "program-contract" }
+  ]
+}

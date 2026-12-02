@@ -1,0 +1,33 @@
+{
+  "program": "error-tracking-upload-source-maps",
+  "summary": "Upload source maps: intro → auth → the shared project picker where a monorepo has several eligible projects → the run classifies the picked project's upload route, then the run agent gets the upload key via wizard_ask (id \"api-key\"; the driver supplies the raw key and the ask tool vaults it, so the agent only sees a secretRef), wires build config + CI, declines the test offer → outro.",
+  "profile": {
+    "setup": "first",
+    "healthCheck": "dismiss",
+    "mcp": "skip",
+    "slack": "skip",
+    "ask": "first"
+  },
+  "path": [
+    {
+      "screen": "source-maps-intro",
+      "auto": "confirm & continue"
+    },
+    {
+      "screen": "auth",
+      "auto": "(external) — the runner resolves credentials from the phx key"
+    },
+    {
+      "screen": "project-picker",
+      "auto": "(external) — shown only when several projects are eligible; the host takes the default with pick_project"
+    },
+    {
+      "screen": "run",
+      "auto": "(external) — the upload agent; the host answers wizard_ask \"api-key\" with SOURCE_MAPS_CLI_KEY and \"test-affordance\" with \"no\""
+    },
+    {
+      "screen": "source-maps-outro",
+      "auto": "dismiss"
+    }
+  ]
+}

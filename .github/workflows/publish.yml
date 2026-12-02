@@ -14,21 +14,23 @@ jobs:
   check-package-version:
     name: Check package version and detect an update
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     outputs:
       committed-version: ${{ steps.check-package-version.outputs.committed-version }}
       published-version: ${{ steps.check-package-version.outputs.published-version }}
       is-new-version: ${{ steps.check-package-version.outputs.is-new-version }}
     steps:
       - name: Checkout the repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
       - name: Check package version and detect an update
         id: check-package-version
-        uses: PostHog/check-package-version@v2
+        uses: PostHog/check-package-version@97f76f610f6c3d259e2eac4f2783adbb84ac8493 # v2.0.1
 
   release:
     name: Publish release if new version
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     needs: check-package-version
     if: needs.check-package-version.outputs.is-new-version == 'true'
     env:
@@ -36,18 +38,18 @@ jobs:
       PUBLISHED_VERSION: ${{ needs.check-package-version.outputs.published-version }}
     steps:
       - name: Checkout the repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           fetch-depth: 0
 
-      - name: Set up Node 24
-        uses: actions/setup-node@v4
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 24
+          node-version-file: 'package.json'
           registry-url: https://registry.npmjs.org
 
       - name: Install pnpm
-        run: npm install -g pnpm
+        run: npm install -g pnpm@10.34.9
 
       - name: Install package.json dependencies with pnpm
         run: pnpm install --frozen-lockfile
@@ -57,3 +59,13 @@ jobs:
         
       - name: Publish the package in the npm registry
         run: pnpm publish --access public
+
+      - name: Notify Slack of npm publish
+        uses: slackapi/slack-github-action@485a9d42d3a73031f12ec201c457e2162c45d02d # v2.0.0
+        with:
+          webhook: ${{ secrets.SLACK_WEBHOOK_WIZARD_RELEASES }}
+          webhook-type: incoming-webhook
+          payload: |
+            {
+              "text": ":rocket: wizard *<https://github.com/${{ github.repository }}/releases/tag/v${{ env.COMMITTED_VERSION }}|v${{ env.COMMITTED_VERSION }}>* released to *<https://www.npmjs.com/package/@posthog/wizard/v/${{ env.COMMITTED_VERSION }}|npm>*"
+            }

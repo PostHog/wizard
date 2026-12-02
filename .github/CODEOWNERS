@@ -1,1 +1,41 @@
-./src/apple/* @philipphofmann @philprime
+# CODEOWNERS
+# Docs: https://docs.github.com/en/repositories/managing-your-repositories-settings-and-features/customizing-your-repository/about-code-owners
+#
+# The last matching pattern wins per file. `team-wizard-docs` is the default
+# reviewer; team overrides below take precedence for team-owned programs.
+
+# Default owner
+*                                                       @PostHog/team-wizard-docs
+
+# Team-owned programs
+/src/programs/ai-observability/                         @PostHog/team-ai-observability
+/src/programs/audit/                                    @PostHog/team-fde
+/src/programs/error-tracking/                           @PostHog/team-error-tracking
+/src/programs/error-tracking-upload-source-maps/        @PostHog/team-error-tracking
+/src/programs/mcp-analytics/                            @PostHog/mcp-analytics
+/src/programs/metrics/                                  @PostHog/team-apm
+/src/programs/migration/                                @PostHog/team-fde
+/src/programs/posthog-integration/                      @PostHog/team-growth
+/src/programs/replay-vision/                            @PostHog/team-replay
+/src/programs/revenue-analytics/                        @PostHog/team-web-analytics
+/src/programs/self-driving/                             @PostHog/team-self-driving
+/src/programs/warehouse-source/                         @PostHog/team-warehouse-sources
+/src/programs/web-analytics-doctor/                     @PostHog/team-web-analytics
+
+# Team-owned program decks
+/src/tui/programs/ai-observability/                     @PostHog/team-ai-observability
+/src/tui/programs/audit/                                @PostHog/team-fde
+/src/tui/programs/error-tracking/                       @PostHog/team-error-tracking
+/src/tui/programs/error-tracking-upload-source-maps/    @PostHog/team-error-tracking
+/src/tui/programs/metrics/                              @PostHog/team-apm
+/src/tui/programs/migration/                            @PostHog/team-fde
+/src/tui/programs/posthog-integration/                  @PostHog/team-growth
+/src/tui/programs/revenue-analytics/                    @PostHog/team-web-analytics
+/src/tui/programs/self-driving/                         @PostHog/team-self-driving
+/src/tui/programs/warehouse-source/                     @PostHog/team-warehouse-sources
+
+# Agent runner (harness, model, and tools)
+/src/agent/                                             @PostHog/team-wizard-docs
+
+# Headless runner
+/src/headless/                                          @PostHog/team-growth

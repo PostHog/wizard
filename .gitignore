@@ -33,8 +33,12 @@ plugins
 .vscode/launch.json
 .env
 .vercel
+.claude/settings.json
+.claude/settings.local.json
+.claude/worktrees/
 
 e2e-tests/fixtures/.tracking/*
 
 # Generated at build time by scripts/generate-version.js
-src/lib/version.ts
+src/shared/version.ts
+.tsbuild/

@@ -1,0 +1,27 @@
+ PostHog Wizard v0.0.0-test                        Feedback: wizard@posthog.com
+
+ Cost (running): $0.00 · no agent turns yet                      Ctrl+T to hide
+
+
+
+
+
+
+  Step 1 of 2
+
+  ✘ The wizard is busy right now
+  The wizard's AI service is busy, so setup stopped before finishing.
+  We got the error automatically.
+
+  Send your log too?
+  It helps us find the cause. We mask the keys and tokens we recognize.
+
+                           ▸ Send log and continue
+                             Continue without sending
+
+
+
+
+
+
+  ↑↓ navigate  enter select

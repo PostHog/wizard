@@ -1,31 +1,14 @@
+// A solution: `tsc -b` builds every layer project below in dependency order.
+// It extends the base only so `tsx` and `tsdown` find the `paths` aliases.
 {
-  "extends": "./tsconfig.build.json",
-
-  "compilerOptions": {
-    "moduleResolution": "node16",
-    "module": "node16",
-    "types": ["node", "jest"],
-    "typeRoots": ["./node_modules/@types", "./types"],
-    "declaration": true,
-    "resolveJsonModule": true,
-    "outDir": "dist"
-  },
-  "include": [
-    "__tests__",
-    "__mocks__/**/*",
-    "index.ts",
-    "bin.ts",
-    "src/lib/**/*",
-    "spec/**/*",
-    "src/**/*",
-    "test/**/*",
-    "e2e-tests/**/*",
-    "types/**/*"
-  ],
-  "exclude": [
-    "e2e-tests/test-applications/**/*"
-  ],
-  "ts-node": {
-    "files": true
-  }
+  "extends": "./tsconfig.base.json",
+  "files": [],
+  "references": [
+    { "path": "./src" }, { "path": "./src/shared" }, { "path": "./src/host" },
+    { "path": "./src/agent" }, { "path": "./src/tools" }, { "path": "./src/programs/program-contract" },
+    { "path": "./src/services" },
+    { "path": "./src/programs" },
+    { "path": "./src/headless" }, { "path": "./src/tui" }, { "path": "./src/cli" },
+    { "path": "./tsconfig.bin.json" }, { "path": "./e2e-harness" }, { "path": "./__mocks__" }
+  ]
 }

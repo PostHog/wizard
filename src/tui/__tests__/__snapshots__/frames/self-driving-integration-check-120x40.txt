@@ -1,0 +1,39 @@
+ PostHog Wizard v0.0.0-test                                                                Feedback: wizard@posthog.com
+
+ Cost (running): $0.00 · no agent turns yet                                                              Ctrl+T to hide
+
+ No PostHog integration found
+
+ Self-driving reads PostHog data, so the setup agent adds PostHog to your project first. That gives your signal sources
+  something to watch. PostHog opens in your browser next: log in, or create an account if you don't have one.
+
+ ▸ Continue (opens PostHog to log in or sign up)
+
+ [I] Privacy & data
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ↑↓ navigate  enter select
