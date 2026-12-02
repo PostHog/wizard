@@ -44,6 +44,7 @@ import {
 } from '@services/detection/decisions/framework';
 import { QUESTIONS } from '@services/detection/decisions/questions';
 import {
+  describeMainApp,
   compareProjectReports,
   detectProjectsWithDecisions,
   judgeProjects,
@@ -987,5 +988,40 @@ describe('decisionsTransport', () => {
     vi.mocked(gatewayAuth).mockRejectedValue(new Error('mint refused'));
     const session = { ...ON, credentials: login } as unknown as ProgramSession;
     expect(await decisionsTransport(session, 'metrics')).toBeNull();
+  });
+});
+
+describe('describeMainApp', () => {
+  const project = (projectPath: string, recommended = false) => ({
+    path: projectPath,
+    framework: 'Next.js',
+    targetId: 'nextjs',
+    hasPostHog: false,
+    recommended,
+  });
+
+  it('names the main app, then the likeliest others', () => {
+    expect(
+      describeMainApp(
+        {
+          'apps/app': 0.82,
+          'apps/web': 0.1,
+          docs: 0.05,
+          'apps/api': 0.02,
+          a: 0.01,
+          b: 0,
+        },
+        [project('apps/app', true), project('apps/web')],
+      ),
+    ).toBe(
+      'apps/app (0.82) · apps/web 0.10 · docs 0.05 · apps/api 0.02 · a 0.01 · 1 more',
+    );
+  });
+
+  it('says when no project cleared the bar, or when the main app was not asked', () => {
+    expect(describeMainApp({ 'apps/app': 0.4, 'apps/web': 0.35 }, [])).toBe(
+      'none at or above 0.6 · apps/app 0.40 · apps/web 0.35',
+    );
+    expect(describeMainApp({}, [])).toBe('not asked');
   });
 });

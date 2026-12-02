@@ -187,6 +187,28 @@ const TOOLING_NAME =
 /** The first path segment of a workspace's library members. */
 const LIBRARY_DIRS = new Set(['packages', 'libs', 'libraries']);
 
+/** Files that make a folder an app a framework runs, not a package that only depends on the framework. */
+const APP_ENTRY_FILE =
+  /^((next|nuxt|astro|svelte|remix|vite|gatsby|react-router|vue|quasar|solid)\.config\.[cm]?[jt]s|angular\.json|app\.json|manage\.py|artisan|config\.ru)$/;
+
+/** Whether the walk saw an app entry file directly in `projectPath`. Unknown counts as yes, so a missing or cut-short walk changes nothing. */
+function hasAppEntryFile(
+  session: ProgramSession,
+  projectPath: string,
+): boolean {
+  const walk = getDiscovery(session)?.files;
+  // A walk cut short may have missed the file.
+  if (!walk || walk.truncated) return true;
+  const files = walk.files;
+  const prefix = projectPath === '.' ? '' : `${projectPath}/`;
+  return files.some(
+    (file) =>
+      file.startsWith(prefix) &&
+      !file.slice(prefix.length).includes('/') &&
+      APP_ENTRY_FILE.test(file.slice(prefix.length)),
+  );
+}
+
 /** The language fallbacks match any manifest of their language, so one alone does not make a package an app. */
 const LANGUAGE_FALLBACKS: ReadonlySet<Integration> = new Set([
   Integration.python,
@@ -291,14 +313,20 @@ export const TRAITS: { readonly [K in TraitName]: TraitDefinition<K> } = {
   projectRole: {
     detect: (session, projectPath) => {
       const framework = frameworkOf(session, projectPath);
-      if (framework && !LANGUAGE_FALLBACKS.has(framework)) return 'app';
-      if (TOOLING_NAME.test(path.posix.basename(projectPath))) return 'tooling';
       const workspace = workspaceOf(session, projectPath);
       const fromRoot =
         workspace && workspace.root !== projectPath
           ? path.posix.relative(workspace.root, projectPath)
           : '';
-      if (LIBRARY_DIRS.has(fromRoot.split('/')[0])) return 'library';
+      const inLibraryDir = LIBRARY_DIRS.has(fromRoot.split('/')[0]);
+      if (framework && !LANGUAGE_FALLBACKS.has(framework)) {
+        // A shared package that depends on a framework is a library until it holds what runs an app.
+        return inLibraryDir && !hasAppEntryFile(session, projectPath)
+          ? 'library'
+          : 'app';
+      }
+      if (TOOLING_NAME.test(path.posix.basename(projectPath))) return 'tooling';
+      if (inLibraryDir) return 'library';
       return framework ? 'app' : undefined;
     },
     fallback: STATIC,

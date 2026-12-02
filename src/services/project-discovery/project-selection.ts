@@ -14,7 +14,11 @@ import { getDiscovery } from './discover';
 import { MARKER_ECOSYSTEMS } from './manifests';
 import type { PickedBy } from './discovery-data';
 import { maySendDiscovery } from './tags';
-import { getModelRepoTypes, type ModelSource } from './traits/adapter';
+import {
+  getMainAppOdds,
+  getModelRepoTypes,
+  type ModelSource,
+} from './traits/adapter';
 import { isLanguageFallback } from './traits/registry';
 import { getProjects, getTraitClaims } from './traits/store';
 
@@ -210,8 +214,13 @@ function defaultPick(
     return own;
   }
   if (mainApp) return mainApp.path;
-  const app = others.find((project) => isApp(traitsOf(project.path)));
-  return (app ?? others[0])?.path ?? runProject;
+  const apps = others.filter((project) => isApp(traitsOf(project.path)));
+  // Decisions' likeliest main app among the ones the program can run in, when the main app it named is not one of them.
+  const odds = getMainAppOdds(session);
+  const likeliest = [...apps].sort(
+    (a, b) => (odds[b.path] ?? 0) - (odds[a.path] ?? 0),
+  )[0];
+  return (likeliest ?? others[0])?.path ?? runProject;
 }
 
 const MODEL_SOURCES: readonly ModelSource[] = ['agentic', 'decisions'];

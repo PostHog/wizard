@@ -37,6 +37,7 @@ import {
   reportProjectsSelected,
   runDiscovery,
   setTrait,
+  MAIN_APP_ODDS_KEY,
 } from '@services/project-discovery';
 import { SessionStore } from '@services/session/session-store';
 import { buildSession } from '@services/session/wizard-session';
@@ -349,6 +350,36 @@ describe('a project left out on a guess', () => {
       pickable: true,
       exclusionReason: 'tooling',
     });
+  });
+
+  it('names a shared package that depends on a framework a library, unless it holds what runs an app', async () => {
+    write('packages/seo/package.json', pkg({ next: '15.0.0' }));
+    write('packages/site/package.json', pkg({ next: '15.0.0' }));
+    write('packages/site/next.config.ts');
+    const { session } = await discovered();
+    const selection = buildProjectSelection(session, PROGRAM);
+    expect(row(selection, 'packages/seo')).toMatchObject({
+      eligible: false,
+      exclusionReason: 'library',
+    });
+    expect(row(selection, 'packages/site')).toMatchObject({ eligible: true });
+    expect(row(selection, 'apps/web')).toMatchObject({ eligible: true });
+  });
+
+  it('defaults to the app Decisions found likeliest when the main app it named is left out', async () => {
+    const store = await discovered();
+    setTrait(store.readyContext(), 'apps/docs', 'mainApp', 'yes', 'decisions');
+    store.readyContext().setFrameworkContext(MAIN_APP_ODDS_KEY, {
+      'apps/docs': 0.8,
+      'apps/admin': 0.15,
+      'apps/web': 0.05,
+    });
+    const selection = buildProjectSelection(store.session, PROGRAM);
+    expect(row(selection, 'apps/docs')).toMatchObject({
+      eligible: false,
+      isMainApp: true,
+    });
+    expect(selection.selectedProjectPath).toBe('apps/admin');
   });
 
   it('keeps a project pickable where the scan found no PostHog, and never a root that only holds the apps', async () => {

@@ -3,6 +3,7 @@
 import { logToFile } from '@utils/debug';
 import {
   applyDetectionReport,
+  MAIN_APP_ODDS_KEY,
   type ReportSink,
 } from '../../project-discovery/traits/adapter';
 import { isLanguageFallback } from '../../project-discovery/traits/registry';
@@ -106,6 +107,7 @@ export async function rankProjectsWithDecisions(
     // The workspace walk's paths are already from the workspace root.
     workspace ? '.' : undefined,
   );
+  sink.setFrameworkContext?.(MAIN_APP_ODDS_KEY, judged.mainAppOdds);
 }
 
 export type DecisionsSourceContext = RunDecisionsContext & {

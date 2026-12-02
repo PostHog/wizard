@@ -305,4 +305,41 @@ describe('buildDiscoveryData', () => {
     expect(data.project_count).toBe(33);
     expect(data.projects).toHaveLength(MAX_DISCOVERY_PROJECTS);
   });
+
+  it('keeps the main app under the cap when the program leaves it out', async () => {
+    write('package.json', pkg());
+    write('pnpm-workspace.yaml', 'packages:\n  - apps/*\n');
+    // The main app already has PostHog and would sort after the 30 eligible apps.
+    write(
+      'apps/a-main/package.json',
+      pkg({ next: '15.0.0', 'posthog-js': '^1' }),
+    );
+    for (let i = 0; i < 30; i += 1) {
+      write(
+        `apps/z-${String(i).padStart(2, '0')}/package.json`,
+        pkg({ next: '15.0.0' }),
+      );
+    }
+    const store = new SessionStore(buildSession({ installDir: repo }));
+    await runDiscovery({ id: 'posthog-integration' }, store.readyContext());
+    setTrait(
+      store.readyContext(),
+      'apps/a-main',
+      'mainApp',
+      'yes',
+      'decisions',
+    );
+
+    const data = buildDiscoveryData(store.session, pickOf(store, 'apps/z-00'));
+
+    const main = data.selection?.projects.find(
+      (project) => project.path === 'apps/a-main',
+    );
+    expect(main).toMatchObject({
+      eligible: false,
+      is_main_app: true,
+      exclusion_reason: 'has-posthog',
+    });
+    expect(data.selection?.projects).toHaveLength(MAX_DISCOVERY_PROJECTS);
+  });
 });

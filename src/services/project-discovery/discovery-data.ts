@@ -54,14 +54,14 @@ export function projectOptionsData(
   ).map(toOption);
 }
 
-/** A project's place under the cap: eligible ones first, then the ones still pickable, then the rest. */
+/** A project's place under the cap: the main app first, so a person sees why it is or is not the default, then eligible ones, then the ones still pickable, then the rest. */
 function rankOf(
   projectSelection: ProjectSelection | undefined,
 ): (projectPath: string) => number {
   const ranks = new Map(
     (projectSelection?.projects ?? []).map((project) => [
       project.path,
-      project.eligible ? 0 : project.pickable ? 1 : 2,
+      project.isMainApp ? -1 : project.eligible ? 0 : project.pickable ? 1 : 2,
     ]),
   );
   return (projectPath) => ranks.get(projectPath) ?? 2;
