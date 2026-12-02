@@ -22,13 +22,8 @@ vi.mock(
     ).withFixtureCatalog(await importOriginal()),
 );
 
-import { WIZARD_PROJECT_DISCOVERY_FLAG_KEY } from '@shared/constants';
 import { analytics } from '@utils/analytics';
-import {
-  getDiscovery,
-  rediscoverAfterLogin,
-  runDiscovery,
-} from '@services/project-discovery';
+import { getDiscovery, runDiscovery } from '@services/project-discovery';
 import { workspaceFingerprint } from '@services/project-discovery/fingerprint';
 import { buildDiscoveryReport } from '@services/project-discovery/report';
 import {
@@ -204,6 +199,44 @@ describe('discoverProjects', () => {
     expect(parentOf('apps/web', found.projects)?.path).toBe('.');
   });
 
+  it('lists a folder whose only project file names no dependency: Nx, Deno, .NET and Xcode', () => {
+    // An Nx repo keeps every dependency in the root manifest.
+    write('package.json', pkg({ next: '15.0.0' }));
+    write('apps/web/project.json', JSON.stringify({ targets: {} }));
+    write(
+      'apps/admin/project.json',
+      JSON.stringify({ projectType: 'application' }),
+    );
+    // Not Nx: another tool's file of the same name marks nothing.
+    write('tools/legacy/project.json', JSON.stringify({ version: '1.0.0' }));
+    write(
+      'edge/deno.json',
+      JSON.stringify({ imports: { ph: 'npm:posthog-js@^1' } }),
+    );
+    write(
+      'services/billing/Billing.csproj',
+      '<Project><ItemGroup><PackageReference Include="Stripe.net" Version="45.0.0" /></ItemGroup></Project>',
+    );
+    write('ios/App.xcodeproj/project.pbxproj', '// !$*UTF8*$!');
+
+    const walked = walkRepo(repo);
+    expect(paths(discoverProjects(walked).projects)).toEqual([
+      '.',
+      'edge',
+      'ios',
+      'apps/admin',
+      'apps/web',
+      'services/billing',
+    ]);
+    expect(
+      walked.manifests.find((manifest) => manifest.dir === 'edge')?.packages,
+    ).toEqual(['posthog-js']);
+    expect(
+      walked.manifests.find((manifest) => manifest.dir === 'services/billing')
+        ?.packages,
+    ).toEqual(['Stripe.net']);
+  });
+
   it('keeps a JS app beside a Rust and Go workspace that does not name it', () => {
     write('Cargo.toml', '[workspace]\nmembers = ["crates/*"]\n');
     write('crates/core/Cargo.toml', '[package]\nname = "core"\n');
@@ -372,24 +405,7 @@ describe('runDiscovery', () => {
     return store.session;
   };
 
-  it('walks from the run directory while the flag is off', async () => {
-    pnpmMonorepo();
-    const runDir = path.join(repo, 'apps/web');
-    const session = await discoverFrom(runDir);
-    expect(getDiscovery(session)).toMatchObject({
-      rootDir: runDir,
-      runDir,
-      runProject: '.',
-      mode: 'off',
-    });
-    expect(session.runProject).toBe('.');
-    expect(paths(session.projects)).toEqual(['.']);
-  });
-
-  it('walks from the workspace root once the flag is on', async () => {
-    vi.mocked(analytics.getAllFlagsForWizard).mockResolvedValue({
-      [WIZARD_PROJECT_DISCOVERY_FLAG_KEY]: 'one-project',
-    });
+  it('walks from the workspace root above the run directory', async () => {
     pnpmMonorepo();
     const runDir = path.join(repo, 'apps/web');
     const session = await discoverFrom(runDir);
@@ -398,7 +414,7 @@ describe('runDiscovery', () => {
       rootDir: repo,
       runDir,
       runProject: 'apps/web',
-      mode: 'one-project',
+      detectComplete: true,
     });
     expect(discovery?.projects.repoType).toBe('monorepo');
     expect(session.runProject).toBe('apps/web');
@@ -412,6 +428,22 @@ describe('runDiscovery', () => {
     expect(discovery?.tools.tools.map((tool) => tool.kind)).toContain('Stripe');
   });
 
+  it('checks every project of a repo with thirty of them beside the run project', async () => {
+    pnpmMonorepo();
+    for (let index = 0; index < 27; index += 1) {
+      write(`packages/lib-${index}/package.json`, pkg());
+    }
+    const session = await discoverFrom(path.join(repo, 'apps/web'));
+    const discovery = getDiscovery(session);
+    // Thirty other projects: the workspace root, two from the fixture and these.
+    expect(
+      discovery?.projects.projects.filter(
+        (project) => project.path !== 'apps/web',
+      ),
+    ).toHaveLength(30);
+    expect(discovery?.detectComplete).toBe(true);
+  });
+
   it('starts no framework detection once its budget has run out', async () => {
     vi.useFakeTimers();
     const framework = await import('@services/detection/framework');
@@ -423,18 +455,16 @@ describe('runDiscovery', () => {
         }),
     );
     try {
-      vi.mocked(analytics.getAllFlagsForWizard).mockResolvedValue({
-        [WIZARD_PROJECT_DISCOVERY_FLAG_KEY]: 'one-project',
-      });
       pnpmMonorepo();
       for (const app of ['a', 'b', 'c', 'd', 'e', 'f']) {
         write(`apps/${app}/package.json`, pkg());
       }
       const discovering = discoverFrom(path.join(repo, 'apps/web'));
       await vi.advanceTimersByTimeAsync(5_000);
-      await discovering;
+      const session = await discovering;
       // Nine other projects, and only the first four were started.
       expect(pending).toHaveLength(4);
+      expect(getDiscovery(session)?.detectComplete).toBe(false);
       pending.forEach((finish) => finish());
       await vi.advanceTimersByTimeAsync(0);
       expect(detect).toHaveBeenCalledTimes(4);
@@ -444,37 +474,7 @@ describe('runDiscovery', () => {
     }
   });
 
-  it('discovers again when login changes what the flag answers', async () => {
-    pnpmMonorepo();
-    const runDir = path.join(repo, 'apps/web');
-    const store = new SessionStore(buildSession({ installDir: runDir }));
-    const program = { id: 'posthog-integration' };
-    await runDiscovery(program, store.readyContext());
-    expect(getDiscovery(store.session)).toMatchObject({ mode: 'off' });
-
-    // Nothing changed: the first discovery stays.
-    const first = getDiscovery(store.session);
-    await rediscoverAfterLogin(program, store.readyContext());
-    expect(getDiscovery(store.session)).toBe(first);
-
-    vi.mocked(analytics.getAllFlagsForWizard).mockResolvedValue({
-      [WIZARD_PROJECT_DISCOVERY_FLAG_KEY]: 'one-project',
-    });
-    await rediscoverAfterLogin(program, store.readyContext());
-    expect(getDiscovery(store.session)).toMatchObject({
-      mode: 'one-project',
-      rootDir: repo,
-      runDir,
-      runProject: 'apps/web',
-    });
-    expect(store.session.runProject).toBe('apps/web');
-    expect(paths(store.session.projects)).toContain('apps/api');
-  });
-
   it('reports only the tools of the project the run started in', async () => {
-    vi.mocked(analytics.getAllFlagsForWizard).mockResolvedValue({
-      [WIZARD_PROJECT_DISCOVERY_FLAG_KEY]: 'one-project',
-    });
     pnpmMonorepo();
     const reportFrom = async (runDir: string) => {
       const discovery = getDiscovery(await discoverFrom(runDir));

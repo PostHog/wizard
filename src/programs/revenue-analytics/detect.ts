@@ -1,14 +1,17 @@
 /**
  * Revenue analytics prerequisite detection.
  *
- * Scans the project for PostHog + Stripe SDKs and writes results
- * into frameworkContext for the intro screen to render.
+ * Reads the project's PostHog and Stripe SDKs from the facts the project
+ * selection reads, and writes results into frameworkContext for the intro
+ * screen to render.
  */
 
 import { existsSync, statSync } from 'fs';
 import type { ProgramSession } from '@programs/program-contract';
 import type { AbortCase } from '@agent/types';
 import { findPackageJsons } from '@services/detection';
+import { getTraits } from '@services/project-discovery';
+import { hasPostHog } from '../shared/project-exclusions';
 
 export {
   findPackageJsons,
@@ -27,7 +30,6 @@ export type RevenueDetectError =
       path: string;
       reason: 'missing' | 'not-dir' | 'unreadable';
     }
-  | { kind: 'no-package-json' }
   | { kind: 'no-sdks'; scannedCount: number }
   | { kind: 'missing-posthog'; foundStripe: string[] }
   | { kind: 'missing-stripe'; foundPosthog: string[] };
@@ -57,9 +59,10 @@ export const REVENUE_ABORT_CASES: AbortCase[] = [
 ];
 
 /**
- * Scan `session.installDir` for PostHog + Stripe SDKs. Writes detection
- * results into frameworkContext via the callback — either the detected
- * SDK lists (for the intro screen) or a `RevenueDetectError` on failure.
+ * Check `session.installDir` for PostHog + Stripe SDKs, in any language the
+ * project selection reads. Writes detection results into frameworkContext via
+ * the callback — either the detected SDK lists (for the intro screen) or a
+ * `RevenueDetectError` on failure.
  *
  * The skill install happens later in the bootstrap runner, not here.
  */
@@ -87,20 +90,21 @@ export function detectRevenuePrerequisites(
     return;
   }
 
-  // Find all package.json files (root + monorepo subpackages)
+  // The package names the intro screen shows, from every package.json (root + monorepo subpackages).
   const matches = findPackageJsons(installDir);
-
-  if (matches.length === 0) {
-    fail({ kind: 'no-package-json' });
-    return;
-  }
-
-  // Aggregate detected SDKs across all package.json files
   const allPosthogSdks = new Set<string>();
   const allStripeSdks = new Set<string>();
   for (const match of matches) {
     for (const sdk of match.posthogSdks) allPosthogSdks.add(sdk);
     for (const sdk of match.stripeSdks) allStripeSdks.add(sdk);
+  }
+  // The project selection's own facts, so a project it offers is never refused here.
+  const traits = getTraits(session, session.runProject);
+  if (allPosthogSdks.size === 0 && hasPostHog(traits)) {
+    allPosthogSdks.add('posthog');
+  }
+  if (allStripeSdks.size === 0 && traits.installedSdks?.includes('stripe')) {
+    allStripeSdks.add('stripe');
   }
 
   const detectedPosthogSdks = [...allPosthogSdks];

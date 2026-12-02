@@ -6,6 +6,7 @@ import type { Integration } from '@shared/constants';
 import type { FrameworkConfig } from './framework-config';
 import type { CiRunnerContext, RunnerContext } from './runner-context';
 import type { Project, Traits } from './project-traits';
+import type { NothingToSetUpHelp } from './program-abort';
 
 /** A question a program may ask the Decisions service; the catalog in `@services/detection/decisions` has exactly these keys. */
 export type DecisionQuestionKey =
@@ -62,9 +63,10 @@ export interface ProgramReadyContext {
 }
 
 /**
- * A run in a program's flow that is not the program's own agent run: a
- * composed sub-run of another program, or the program's run scoped to a
- * picked project. Keyed in `ProgramConfig.runSteps` by the flow step id.
+ * A run in a program's flow that needs more than the program's own agent run:
+ * a composed sub-run of another program, or prep before the run. Keyed in
+ * `ProgramConfig.runSteps` by the flow step id. Every run works in the
+ * project the project selection picked.
  */
 export interface ProgramRunStep {
   /**
@@ -74,16 +76,37 @@ export interface ProgramRunStep {
   runProgramId?: ProgramId;
   /**
    * Prepare the run's own derived session once the host confirms its step, e.g.
-   * gather framework context for the chosen project. Writes don't leak into
+   * gather framework context for the picked project. Writes don't leak into
    * later runs; log lines arrive as the program's progress.
    */
   onRunPrep?: (
     session: ProgramSession,
     log: RunnerContext['log'],
   ) => Promise<void>;
-  /** The directory the run's agent works in. Defaults to `session.installDir`. */
-  targetDir?: (session: ProgramSession) => string;
 }
+
+/** Why a program leaves a project out of its project selection. */
+export type ProjectExclusion = {
+  /** Kebab-case, for events, the run's row and the report: `has-posthog`, `needs-stripe`. */
+  reason: string;
+  /** The words a person reads beside the project. */
+  label: string;
+  /** The program cannot run in such a project, so a run that started in one does not stay there. */
+  blocking?: boolean;
+  /** The reason rests on a guess, such as a folder name or a scan that can miss, so the project stays a choice. */
+  guess?: boolean;
+  /** The framework that was found, for a platform the program does not support. */
+  detected?: string;
+  /** What a person reads when this is why the run found nothing to set up. */
+  help?: NothingToSetUpHelp;
+};
+
+/** An eligible project as a program's default rule sees it. */
+export type ProjectCandidate = {
+  /** The project's path from the workspace root; `.` is that root. */
+  path: string;
+  traits: Traits;
+};
 
 /**
  * Declares a program's place in the wizard CLI surface.
@@ -134,7 +157,7 @@ export interface ProgramCliSurface {
 }
 
 /** A model source that ranks a program's projects. */
-export type RankSource = 'decisions' | 'agentic';
+export type RankSource = 'decisions';
 
 /** A program's `id`. */
 export type ProgramId = string;
@@ -207,14 +230,27 @@ export interface ProgramConfig {
   decisions?: readonly DecisionQuestionKey[];
   /**
    * The projects this program applies to, as a predicate over one project's
-   * settled traits. A program without one applies to every project.
+   * settled traits. A program with one works in one picked project. A program
+   * without one works in the project the run started in.
    */
   appliesTo?: (traits: Traits) => boolean;
   /**
+   * Why a project `appliesTo` leaves out is excluded. With no answer the
+   * shared reasons apply: library, tooling, or not set up by this command.
+   */
+  exclusion?: (traits: Traits) => ProjectExclusion | undefined;
+  /**
+   * The project that starts selected, among the eligible ones, when the run
+   * did not start in one of them. With no answer the shared default applies:
+   * the main app a source named, else the only eligible project.
+   */
+  defaultProject?: (
+    eligible: readonly ProjectCandidate[],
+  ) => string | undefined;
+  /**
    * The model sources that rank this program's projects, beside static
-   * detection: Decisions, agentic detection, both, or neither. Each marks the
-   * main app and names apps static detection missed. Decisions also answers
-   * the program's `decisions` questions.
+   * detection: Decisions, or none. Decisions marks the main app, names apps
+   * static detection missed and answers the program's `decisions` questions.
    */
   rankWith?: readonly RankSource[];
   /** Runs in the flow other than the program's own agent run, keyed by flow step id. */

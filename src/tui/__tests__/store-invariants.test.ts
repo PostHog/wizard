@@ -223,18 +223,13 @@ const MUTATIONS: MutationCase[] = [
   },
   {
     name: 'showProjectPicker',
-    invoke: (s) => s.showProjectPicker(PLAN_OFFER, true),
-    emits: 1,
-  },
-  {
-    name: 'setProjectsRanked',
-    invoke: (s) => s.setProjectsRanked(PLAN_OFFER),
+    invoke: (s) => s.showProjectPicker(PLAN_OFFER),
     emits: 1,
   },
   {
     name: 'confirmProjectPick',
     invoke: (s) => {
-      s.showProjectPicker(PLAN_OFFER, false);
+      s.showProjectPicker(PLAN_OFFER);
       s.confirmProjectPick('.');
     },
     emits: 2,
@@ -665,19 +660,6 @@ describe('store invariants', () => {
       expect(countEmissions(store, () => store.setHandoffText('handoff'))).toBe(
         0,
       );
-    });
-  });
-
-  describe('the project picker', () => {
-    it('keeps a pick made while the sources still ranked', () => {
-      const s = createStore();
-      s.showProjectPicker(PLAN_OFFER, true);
-      s.confirmProjectPick('.');
-      s.setProjectsRanked(PLAN_OFFER);
-      expect(s.projectSelection).toMatchObject({
-        ranking: false,
-        confirmedProjectPath: '.',
-      });
     });
   });
 

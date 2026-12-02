@@ -186,17 +186,6 @@ const DetectErrorBody = ({ error }: { error: RevenueDetectError }) => {
       );
     }
 
-    case 'no-package-json':
-      return (
-        <>
-          <Text>No package.json found in this directory.</Text>
-          <Text dimColor>
-            Revenue analytics currently supports Node.js / TypeScript projects.
-          </Text>
-          <Text dimColor>Run this command from your project root.</Text>
-        </>
-      );
-
     case 'no-sdks':
       return (
         <>

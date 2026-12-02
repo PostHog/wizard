@@ -16,8 +16,10 @@ import type { WizardStore } from '@tui/store';
 import {
   buildProjectSelection,
   findProgramConfig,
+  noFrameworkOutro,
   pickLeavesRunProject,
 } from '@programs';
+import { leaveWithNothingToSetUp } from '@tui/nothing-to-set-up';
 import { Integration, POSTHOG_INSTALL_DOCS_URL } from '@shared/constants';
 import {
   PickerMenu,
@@ -85,7 +87,8 @@ const FrameworkPicker = ({
       onSelect={(value) => {
         const integration = Array.isArray(value) ? value[0] : value;
         if (integration === 'cancel') {
-          store.requestExit(0);
+          // No framework was found and none was picked: nothing to set up, with the manual setup link.
+          leaveWithNothingToSetUp(store, noFrameworkOutro());
           return;
         }
         void import('@programs').then(({ FRAMEWORK_REGISTRY }) => {

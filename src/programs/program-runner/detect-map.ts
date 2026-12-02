@@ -28,7 +28,6 @@ const DETECT_CODES: Record<DetectErrorKind, ErrorCode> = {
   'unsupported-platform': ErrorCodes.DetectUnsupportedPlatform,
   'no-project-files': ErrorCodes.DetectNoProjectFiles,
   'no-sources': ErrorCodes.DetectNoSources,
-  'no-package-json': ErrorCodes.DetectNoPackageJson,
   'no-sdks': ErrorCodes.DetectNoSdks,
   'missing-stripe': ErrorCodes.DetectMissingStripe,
   // Three kinds, one failure class: the program needs a PostHog SDK and the
@@ -37,6 +36,40 @@ const DETECT_CODES: Record<DetectErrorKind, ErrorCode> = {
   'no-posthog': ErrorCodes.DetectNoPosthogSdk,
   'missing-posthog': ErrorCodes.DetectNoPosthogSdk,
 };
+
+/** The detect kinds that are a missing prerequisite, not a failure: each ends the run with nothing to set up, for this reason. */
+const DETECT_REASONS: Partial<
+  Record<DetectErrorKind, { reason: string; label: string }>
+> = {
+  'unsupported-platform': {
+    reason: 'unsupported-platform',
+    label: 'not supported on this platform yet',
+  },
+  'no-sdks': {
+    reason: 'no-sdks',
+    label: 'none of the SDKs it needs are installed',
+  },
+  'missing-stripe': { reason: 'needs-stripe', label: 'no Stripe SDK found' },
+  'no-posthog-sdk': {
+    reason: 'needs-posthog',
+    label: 'PostHog is not installed here yet',
+  },
+  'no-posthog': {
+    reason: 'needs-posthog',
+    label: 'PostHog is not installed here yet',
+  },
+  'missing-posthog': {
+    reason: 'needs-posthog',
+    label: 'PostHog is not installed here yet',
+  },
+};
+
+/** The nothing-to-set-up reason of a detect kind, or undefined for a kind that fails the run. */
+export function detectReason(
+  kind: string,
+): { reason: string; label: string } | undefined {
+  return DETECT_REASONS[kind as DetectErrorKind];
+}
 
 /**
  * `kind` arrives as a bare string — `frameworkContext.detectError` is untyped

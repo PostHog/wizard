@@ -1,13 +1,15 @@
 /**
  * Generic agent skill step list.
  *
- * Minimal flow: intro → health-check → auth → run → outro.
- * No detection, no setup, no MCP.
+ * Minimal flow: intro → health-check → auth → project-selection → run → outro.
+ * No detection, no setup, no MCP. The project picker shows only when the run
+ * offers several projects.
  */
 
 import type { FlowStep } from '../../flow.js';
 import { RunPhase } from '@shared/run-state';
 import { HEALTH_CHECK_STEP } from './health-check-step.js';
+import { PROJECT_SELECTION_STEP } from './project-selection-step.js';
 import { SkillScreenId } from './screen-ids.js';
 
 export const AGENT_SKILL_STEPS: FlowStep[] = [
@@ -24,6 +26,7 @@ export const AGENT_SKILL_STEPS: FlowStep[] = [
     screenId: 'auth',
     isComplete: ({ session }) => session.credentials !== null,
   },
+  PROJECT_SELECTION_STEP,
   {
     id: 'run',
     label: 'Running',

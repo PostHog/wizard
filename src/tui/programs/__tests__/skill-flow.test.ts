@@ -4,17 +4,20 @@ import { RunPhase } from '@shared/run-state';
 import { HostResolution } from '@shared/host-resolution';
 
 describe('AGENT_SKILL_STEPS', () => {
-  it('is intro → health-check → auth → run → outro, all with screens and working predicates', () => {
+  it('is intro → health-check → auth → project-selection → run → outro, all with screens and working predicates', () => {
     expect(AGENT_SKILL_STEPS.map((s) => s.id)).toEqual([
       'intro',
       'health-check',
       'auth',
+      'project-selection',
       'run',
       'outro',
     ]);
 
     const view = tuiView({});
-    const [intro, , auth, run, outro] = AGENT_SKILL_STEPS;
+    const [intro, , auth, picker, run, outro] = AGENT_SKILL_STEPS;
+    // The picker stays hidden until a run offers several projects.
+    expect(picker.show!(view)).toBe(false);
 
     // Intro gate starts closed
     expect(intro.gate!(view)).toBe(false);

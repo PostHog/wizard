@@ -183,6 +183,18 @@ function exitSummary(store: WizardStore): string {
     return parts.join('\n\n');
   }
 
+  if (outro?.kind === OutroKind.NothingToSetUp) {
+    // The alt-screen outro is wiped on exit, so the reason and the manual setup link are echoed here.
+    return [
+      outro.message ?? 'Nothing to set up.',
+      outro.instruction,
+      outro.docsUrl &&
+        `${DIM}${outro.docsLabel ?? 'Docs:'}${RESET_ATTRS}\n${outro.docsUrl}`,
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+  }
+
   const parts = loginBlock
     ? [loginBlock]
     : [`${DIM}${label} exited.${RESET_ATTRS}`];

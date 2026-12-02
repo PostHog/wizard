@@ -2,7 +2,6 @@ export {
   PROJECT_MANIFESTS,
   coerceAgenticReport,
   detectProjectsWithAgent,
-  resolveProjectDir,
   type AgenticDetectionReport,
   type DetectEvent,
   type DetectProgress,
@@ -23,8 +22,3 @@ export {
   findPackageJsons,
   type PackageMatch,
 } from './package-scanning';
-export {
-  detectIntegrationProjects,
-  scopeInstallDirToProject,
-  toIntegrationCandidates,
-} from './project-scope';

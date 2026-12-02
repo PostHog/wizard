@@ -3,9 +3,12 @@
 import { logToFile } from '@utils/debug';
 import {
   applyDetectionReport,
+  MAIN_APP_ODDS_KEY,
   type ReportSink,
 } from '../../project-discovery/traits/adapter';
+import { isLanguageFallback } from '../../project-discovery/traits/registry';
 import {
+  getProjects,
   setTraits,
   type TraitWrite,
 } from '../../project-discovery/traits/store';
@@ -64,24 +67,36 @@ export function decisionTraitWrites(
  * frameworks, the main app and PostHog's presence. It judges the walk of the
  * workspace root, so a run that started in one member still ranks them all. A
  * project whose target is below {@link PROJECT_CONFIDENCE} writes nothing.
+ * Resolves false when Decisions gave no answer, so nothing was ranked.
  */
 export async function rankProjectsWithDecisions(
   sink: ReportSink,
   programId: string,
   fetchImpl?: typeof fetch,
-): Promise<void> {
+): Promise<boolean> {
   const workspace = getDiscovery(sink.session)?.files;
+  // Static detection's apps are judged first; their paths match only the workspace walk's.
+  const apps = workspace
+    ? getProjects(sink.session)
+        .filter(
+          ({ traits }) =>
+            traits.framework !== undefined &&
+            !isLanguageFallback(traits.framework),
+        )
+        .map((project) => project.path)
+    : undefined;
   const judged = await detectProjectsWithDecisions(
     sink.session,
     {
       ...INTEGRATION_SCAN,
       programId,
       recommend: true,
+      first: apps,
       fetchImpl,
     },
     workspace,
   );
-  if (!judged) return;
+  if (!judged) return false;
   const confident = judged.report.projects.filter(
     (project) => (judged.confidence[project.path] ?? 0) >= PROJECT_CONFIDENCE,
   );
@@ -93,6 +108,8 @@ export async function rankProjectsWithDecisions(
     // The workspace walk's paths are already from the workspace root.
     workspace ? '.' : undefined,
   );
+  sink.setFrameworkContext?.(MAIN_APP_ODDS_KEY, judged.mainAppOdds);
+  return true;
 }
 
 export type DecisionsSourceContext = RunDecisionsContext & {
@@ -100,6 +117,8 @@ export type DecisionsSourceContext = RunDecisionsContext & {
   sink?: ReportSink;
   /** False to ask the program's questions alone, for a project picked after the ranking. */
   rankProjects?: boolean;
+  /** Told whether the ranking got an answer, when it was asked. */
+  onRanked?: (ranked: boolean) => void;
 };
 
 /**
@@ -122,11 +141,14 @@ export async function runDecisionsSource(
       );
     }
     if (ctx.rankProjects !== false) {
-      await rankProjectsWithDecisions(ctx.sink, ctx.programId, ctx.fetchImpl);
+      ctx.onRanked?.(
+        await rankProjectsWithDecisions(ctx.sink, ctx.programId, ctx.fetchImpl),
+      );
     }
     return result;
   } catch (error) {
     logToFile(`[decisions] source failed: ${String(error)}`);
+    if (ctx.sink && ctx.rankProjects !== false) ctx.onRanked?.(false);
     return null;
   }
 }

@@ -23,12 +23,14 @@ vi.mock(
 );
 
 import {
+  getDiscovery,
   getTraits,
   runDiscovery,
   sdkFeatureGaps,
   VERSIONED_SDK_SKILLS_ENABLED_KEY,
 } from '@services/project-discovery';
 import { summarizePosthogSdks } from '@services/project-discovery/traits/sdks';
+import { MAX_TREE_FILES } from '@services/project-discovery/walk';
 import { SessionStore } from '@services/session/session-store';
 import { buildSession } from '@services/session/wizard-session';
 
@@ -47,7 +49,9 @@ async function discovered(files: Record<string, string>, enabled = true) {
   );
   dirs.push(dir);
   for (const [file, content] of Object.entries(files)) {
-    fs.writeFileSync(path.join(dir, file), content);
+    const target = path.join(dir, file);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, content);
   }
   const store = new SessionStore(buildSession({ installDir: dir }));
   store.setFrameworkContext(VERSIONED_SDK_SKILLS_ENABLED_KEY, enabled);
@@ -135,6 +139,119 @@ describe('PostHog SDK versions', () => {
     const session = await nodeProject('^4.3.0', false);
     expect(getTraits(session).posthogSdks).toBeUndefined();
     expect(sdkFeatureGaps(session, ['errorTracking'])).toEqual([]);
+  });
+
+  it('reads PostHog SDK versions from Gradle submodules and version catalogs for Android and KMP', async () => {
+    const androidSession = await discovered({
+      'settings.gradle.kts': 'include(":app", ":core")\n',
+      'build.gradle.kts':
+        'plugins { id("com.android.application") apply false }\n',
+      'app/build.gradle.kts':
+        'dependencies { implementation("com.posthog:posthog-android:3.55.2") }\n',
+      'core/build.gradle.kts':
+        'dependencies { implementation("com.posthog:posthog-android:3.55.2") }\n',
+    });
+    expect(getTraits(androidSession).posthogSdks).toEqual([
+      'maven:com.posthog:posthog-android@3',
+    ]);
+
+    const kmpSession = await discovered({
+      'settings.gradle.kts': 'include(":shared")\n',
+      'shared/build.gradle.kts':
+        'kotlin { sourceSets { commonMain.dependencies { implementation("com.posthog:posthog-kmp:0.1.0") } } }\n',
+    });
+    expect(getTraits(kmpSession).posthogSdks).toEqual([
+      'maven:com.posthog:posthog-kmp@0',
+    ]);
+
+    const catalogSession = await discovered({
+      'settings.gradle.kts': 'include(":app")\n',
+      'gradle/libs.versions.toml':
+        '[versions]\nposthog = "3.55.2"\n[libraries]\nposthog = { module = "com.posthog:posthog-android", version.ref = "posthog" }\n',
+      'app/build.gradle.kts': 'dependencies { implementation(libs.posthog) }\n',
+    });
+    expect(getTraits(catalogSession).posthogSdks).toEqual([
+      'maven:com.posthog:posthog-android@3',
+    ]);
+    // Submodule-scoped runs (e.g. `app/`) still read the enclosing root's version catalog.
+    expect(getTraits(catalogSession, 'app').posthogSdks).toEqual([
+      'maven:com.posthog:posthog-android@3',
+    ]);
+
+    const flagOffAndroid = await discovered(
+      {
+        'settings.gradle.kts': 'include(":app")\n',
+        'app/build.gradle.kts':
+          'dependencies { implementation("com.posthog:posthog-android:3.55.2") }\n',
+      },
+      false,
+    );
+    expect(getTraits(flagOffAndroid).posthogSdks).toBeUndefined();
+  });
+
+  it('does not leak nested Gradle builds into Flutter, JS monorepo roots, or separate Gradle roots', async () => {
+    const flutterSession = await discovered({
+      'pubspec.yaml': 'dependencies:\n  posthog_flutter: ^5.33.0\n',
+      'android/settings.gradle.kts': 'include(":app")\n',
+      'android/app/build.gradle.kts':
+        'dependencies { implementation("com.posthog:posthog-android:3.55.2") }\n',
+    });
+    expect(getTraits(flutterSession).posthogSdks).toEqual([
+      'pub:posthog_flutter@5',
+    ]);
+
+    const monorepoSession = await discovered({
+      'package.json': JSON.stringify({ name: 'root', private: true }),
+      'mobile/settings.gradle.kts': 'include(":app")\n',
+      'mobile/app/build.gradle.kts':
+        'dependencies { implementation("com.posthog:posthog-android:3.55.2") }\n',
+    });
+    expect(getTraits(monorepoSession).posthogSdks).toBeUndefined();
+    expect(getTraits(monorepoSession, 'mobile').posthogSdks).toEqual([
+      'maven:com.posthog:posthog-android@3',
+    ]);
+
+    const nestedGradleSession = await discovered({
+      'settings.gradle.kts': 'include(":app")\n',
+      'app/build.gradle.kts':
+        'dependencies { implementation("com.posthog:posthog-android:4.0.0") }\n',
+      'samples/legacy/settings.gradle.kts': 'include(":app")\n',
+      'samples/legacy/app/build.gradle.kts':
+        'dependencies { implementation("com.posthog:posthog-android:3.55.2") }\n',
+      'examples/old/build.gradle':
+        'dependencies { implementation "com.posthog:posthog-android:2.0.0" }\n',
+      'server/pom.xml':
+        '<project><dependencies><dependency><groupId>com.posthog</groupId><artifactId>posthog-server</artifactId><version>1.0.0</version></dependency></dependencies></project>\n',
+    });
+    expect(getTraits(nestedGradleSession).posthogSdks).toEqual([
+      'maven:com.posthog:posthog-android@4',
+    ]);
+  });
+
+  it('keeps Gradle boundaries intact when the file tree exceeds MAX_TREE_FILES', async () => {
+    const files: Record<string, string> = {
+      'settings.gradle.kts': 'include(":app")\n',
+      'app/build.gradle.kts':
+        'dependencies { implementation("com.posthog:posthog-android:4.0.0") }\n',
+      'zzz/legacy/settings.gradle.kts': 'include(":app")\n',
+      'zzz/legacy/app/build.gradle.kts':
+        'dependencies { implementation("com.posthog:posthog-android:3.55.2") }\n',
+    };
+    for (let i = 0; i < MAX_TREE_FILES + 50; i += 1) {
+      files[`f-${String(i).padStart(4, '0')}.txt`] = '';
+    }
+    const session = await discovered(files);
+    const discovery = getDiscovery(session);
+    expect(discovery?.files.truncated).toBe(true);
+    expect(discovery?.files.files).not.toContain(
+      'zzz/legacy/settings.gradle.kts',
+    );
+    expect(getTraits(session).posthogSdks).toEqual([
+      'maven:com.posthog:posthog-android@4',
+    ]);
+    expect(getTraits(session, 'zzz/legacy').posthogSdks).toEqual([
+      'maven:com.posthog:posthog-android@3',
+    ]);
   });
 
   it('summarizes existing SDK presence, minor versions, and pin styles for telemetry', () => {

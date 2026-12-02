@@ -24,13 +24,11 @@ import {
   getProgramConfig,
   type ProgramId,
 } from '@programs';
-import { SELF_DRIVING_INTEGRATE_PATH_KEY } from '@programs/self-driving';
 import {
   AuditScreenId,
   createTuiStore,
   ScreenId,
   SelfDrivingScreenId,
-  SourceMapsScreenId,
   tuiProgramFlow,
   type FlowStep,
   type WizardStore,
@@ -133,21 +131,6 @@ async function traceFlow(
       // The GitHub gate resolves from a poll against /integrations/, not from a
       // driver action — inject the connected result the poll would land.
       store.setGithubConnected(true);
-    } else if (screen === SelfDrivingScreenId.IntegrationDetect) {
-      // The detect screen self-advances in ci by picking a project; simulate
-      // that pick (framework + path) so the run phase can proceed.
-      store.setFrameworkContext(SELF_DRIVING_INTEGRATE_PATH_KEY, '.');
-      store.setFrameworkConfig(
-        Integration.javascriptNode,
-        FRAMEWORK_REGISTRY[Integration.javascriptNode],
-      );
-    } else if (screen === SourceMapsScreenId.Detect) {
-      // The detect screen runs an agentic scan + an interactive pick; commit
-      // the pick through the driver the way the e2e host injection does.
-      driver.performAction('pick_source_maps_project', {
-        variant: 'node',
-        path: '.',
-      });
     } else if (screen === ScreenId.Run || screen === AuditScreenId.Run) {
       // The run screen is shared by composed run steps (a run step naming
       // another program, e.g. self-driving's integrate-run) and the program's

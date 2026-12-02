@@ -118,7 +118,8 @@ export const ERROR_CATALOG: Record<ErrorCode, ErrorCatalogEntry> = {
   [ErrorCodes.DetectNoFramework]: {
     group: 'detect',
     retry: 'no',
-    description: 'Framework auto-detection found no supported framework.',
+    description:
+      'No longer emitted. Framework auto-detection found no supported framework, before that became a nothing-to-set-up ending.',
   },
   [ErrorCodes.DetectUnsupportedVersion]: {
     group: 'detect',
@@ -175,6 +176,19 @@ export const ERROR_CATALOG: Record<ErrorCode, ErrorCatalogEntry> = {
     // only burn budget — fail closed rather than inheriting `internal`'s 'yes'.
     retry: 'no',
     description: 'A detect step failed with a kind absent from the catalog.',
+  },
+  [ErrorCodes.DetectNothingToSetUp]: {
+    group: 'detect',
+    // Not a failure: a retry on the same repo ends the same way.
+    retry: 'no',
+    description:
+      'The run found no project it can work in. Not a failure; `detail.reason` says why.',
+  },
+  [ErrorCodes.DetectIncomplete]: {
+    group: 'detect',
+    retry: 'no',
+    description:
+      'No project to work in was found, and discovery could not check the whole repo.',
   },
   [ErrorCodes.SkillMenuFetchFailed]: {
     group: 'skill',
