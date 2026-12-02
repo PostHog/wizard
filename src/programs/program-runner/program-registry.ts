@@ -4,7 +4,11 @@
  * "Add a program" in README.md in this folder, then import it here.
  */
 
-import type { ProgramConfig, ProgramId } from '@programs/program-contract';
+import type {
+  ProgramConfig,
+  ProgramId,
+  ProgramSession,
+} from '@programs/program-contract';
 import { WIZARD_OAUTH_SCOPES } from '@shared/constants';
 import { withScopeAdditions } from '@shared/oauth-scopes';
 import { config as posthogIntegration } from '@programs/posthog-integration';
@@ -131,14 +135,17 @@ export function findProgramConfig(
 
 /**
  * The OAuth scopes a program's login asks for: `WIZARD_OAUTH_SCOPES` plus
- * the program's `oauthScopeAdditions`. A missing or unknown id gets the base
- * set unchanged.
+ * the program's `oauthScopeAdditions`, plus the scopes of the optional steps
+ * that the user chose in `session`. A missing or unknown id gets the base set
+ * unchanged.
  */
 export function getOAuthScopesForProgram(
   programId: ProgramId | null | undefined,
+  session?: ProgramSession,
 ): readonly string[] {
-  return withScopeAdditions(
-    WIZARD_OAUTH_SCOPES,
-    findProgramConfig(programId)?.oauthScopeAdditions,
-  );
+  const config = findProgramConfig(programId);
+  return withScopeAdditions(WIZARD_OAUTH_SCOPES, [
+    ...(config?.oauthScopeAdditions ?? []),
+    ...((session && config?.optionalScopeAdditions?.(session)) ?? []),
+  ]);
 }

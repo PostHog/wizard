@@ -5,6 +5,8 @@
  *   - Detection succeeded: lists detected sources (grouped by creation mode),
  *     continue/cancel.
  *   - Detection failed: shows the error via errorView + exit prompt.
+ *   - The run can describe the tables from the code: asks before login, because
+ *     the login asks for the step's two extra permissions only on a yes.
  *
  * Reads `frameworkContext.detectError` and `frameworkContext.detectedWarehouseSources`
  * set by detectWarehousePrerequisites().
@@ -21,8 +23,12 @@ import {
   resolveSharingOnContinue,
   sharingOptions,
 } from '@tui/components/sharing-options';
+import { analytics } from '@utils/analytics';
 import {
+  CATALOG_HINTS_CHOICE_KEY,
+  getCatalogHints,
   getDetectedWarehouseSources,
+  type CatalogHintsChoice,
   type WarehouseDetectError,
 } from '@programs/warehouse-source';
 
@@ -30,19 +36,36 @@ interface WarehouseIntroScreenProps {
   store: WizardStore;
 }
 
+type View = 'main' | 'more-info' | 'describe-tables';
+
+const CHOICES: Record<string, CatalogHintsChoice> = {
+  'describe-yes': 'describe',
+  'describe-no': 'skip',
+};
+
 export const WarehouseIntroScreen = ({ store }: WarehouseIntroScreenProps) => {
   useSyncExternalStore(
     (cb) => store.subscribe(cb),
     () => store.getSnapshot(),
   );
 
-  const [showingMoreInfo, setShowingMoreInfo] = useState(false);
+  const [view, setView] = useState<View>('main');
+  const showingMoreInfo = view === 'more-info';
+  const askingToDescribe = view === 'describe-tables';
 
   const { session } = store;
   const detectError = session.frameworkContext.detectError as
     | WarehouseDetectError
     | undefined;
   const detected = getDetectedWarehouseSources(session);
+  const orms = [
+    ...new Set(getCatalogHints(session)?.signals.map((s) => s.orm)),
+  ].join(', ');
+
+  const start = () => {
+    resolveSharingOnContinue(store);
+    store.completeSetup();
+  };
 
   // ── Body ────────────────────────────────────────────────────────────
 
@@ -60,6 +83,33 @@ export const WarehouseIntroScreen = ({ store }: WarehouseIntroScreenProps) => {
           </Text>{' '}
           program connects your existing data sources to PostHog's data
           warehouse, so you can query them alongside product data.
+        </Text>
+      </Box>
+    </Box>
+  ) : askingToDescribe ? (
+    <Box flexDirection="column" width={64} flexShrink={0}>
+      <Text bold>Describe your tables from your code?</Text>
+      <Box marginTop={1}>
+        <Text>
+          AI reads the table definitions in this project ({orms}) and sends
+          PostHog:
+        </Text>
+      </Box>
+      <Text>{'  • '}short descriptions of your tables and columns</Text>
+      <Text>
+        {'  • '}suggested joins between your tables and your other data
+      </Text>
+      <Box marginTop={1}>
+        <Text>
+          PostHog saves them in your project, where your team and AI features
+          can read them. You can edit the descriptions, and your team reviews
+          each join before it is used.
+        </Text>
+      </Box>
+      <Box marginTop={1}>
+        <Text dimColor>
+          Needs two more permissions: edit warehouse tables, and edit the data
+          catalog.
         </Text>
       </Box>
     </Box>
@@ -108,6 +158,12 @@ export const WarehouseIntroScreen = ({ store }: WarehouseIntroScreenProps) => {
   // ── Menu ───────────────────────────────────────────────────────────
   const menuOptions = showingMoreInfo
     ? [{ label: 'Back', value: 'back' }]
+    : askingToDescribe
+    ? [
+        { label: 'Yes, describe them', value: 'describe-yes' },
+        { label: 'No, skip this', value: 'describe-no' },
+        { label: 'Back', value: 'back' },
+      ]
     : [
         { label: 'Continue', value: 'continue' },
         { label: 'More info', value: 'more-info' },
@@ -119,9 +175,9 @@ export const WarehouseIntroScreen = ({ store }: WarehouseIntroScreenProps) => {
   return (
     <IntroScreenLayout
       installDir={session.installDir}
-      showSubtitle={!showingMoreInfo}
+      showSubtitle={view === 'main'}
       body={body}
-      showDetection={!showingMoreInfo}
+      showDetection={view === 'main'}
       programLabel={store.programLabel}
       skillId={session.skillId}
       menuOptions={menuOptions}
@@ -132,12 +188,18 @@ export const WarehouseIntroScreen = ({ store }: WarehouseIntroScreenProps) => {
         if (value === 'cancel') {
           store.requestExit(0);
         } else if (value === 'more-info') {
-          setShowingMoreInfo(true);
+          setView('more-info');
         } else if (value === 'back') {
-          setShowingMoreInfo(false);
+          setView('main');
+        } else if (value in CHOICES) {
+          const choice = CHOICES[value];
+          store.setFrameworkContext(CATALOG_HINTS_CHOICE_KEY, choice);
+          analytics.wizardCapture('warehouse catalog hints chosen', { choice });
+          start();
+        } else if (getCatalogHints(session)?.offered) {
+          setView('describe-tables');
         } else {
-          resolveSharingOnContinue(store);
-          store.completeSetup();
+          start();
         }
       }}
     />

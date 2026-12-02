@@ -20,7 +20,8 @@ export const WAREHOUSE_SOURCE_SCOPE_ADDITIONS = [
 ] as const;
 
 /**
- * `wizard warehouse` sends catalog hints with
+ * Asked only when the user chose to describe their tables from the code.
+ * `wizard warehouse` then sends catalog hints with
  * `external-data-sources-catalog-hints-create`, which also needs the public
  * `warehouse_table:write`, because PostHog applies the hints as table
  * descriptions. It sends the joins it finds with

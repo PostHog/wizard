@@ -170,7 +170,7 @@ async function askForWizardLogin(options: {
   const requestedScopes = [
     ...(options.scopeAdditions
       ? withScopeAdditions(WIZARD_OAUTH_SCOPES, options.scopeAdditions)
-      : getOAuthScopesForProgram(options.programId)),
+      : getOAuthScopesForProgram(options.programId, store.session)),
   ];
   const tokenResponse = await performOAuthFlow(
     {

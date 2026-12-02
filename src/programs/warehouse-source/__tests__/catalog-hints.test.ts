@@ -10,6 +10,7 @@ vi.mock(import('@utils/analytics'), () => ({
     setTag: vi.fn(),
     capture: vi.fn(),
     captureException: vi.fn(),
+    getAllFlagsForWizard: vi.fn(),
   } as never,
 }));
 
@@ -27,10 +28,13 @@ import { testRunnerContext } from '@programs/shared/__tests__/runner-context.no-
 import { runDiscovery } from '@services/project-discovery';
 import { buildSession, type WizardSession } from '@services/session';
 import { DETECTED_WAREHOUSE_SOURCES_KEY } from '@services/warehouse-sources';
+import { WIZARD_WAREHOUSE_CATALOG_HINTS_FLAG_KEY } from '@shared/constants';
+import { analytics } from '@utils/analytics';
 import {
+  CATALOG_HINTS_CHOICE_KEY,
   CATALOG_HINTS_KEY,
   findCatalogSignals,
-  type CatalogHints,
+  getCatalogHints,
   type CatalogSignal,
 } from '../catalog-hints';
 import { detectWarehousePrerequisites } from '../detect';
@@ -181,53 +185,77 @@ describe('catalog hints prompt section', () => {
     matchedSignal: 'pg in package.json',
   };
 
-  it.each<[string, CatalogHints, string]>([
+  it.each<[string, string | undefined, CatalogSignal[], string]>([
     [
       'lists each ORM once, without its files',
-      {
-        signals: [
-          ...signals('Django', 'app/models.py', 'shop/models.py'),
-          ...signals('Prisma', 'prisma/schema.prisma'),
-        ],
-      },
+      'describe',
+      [
+        ...signals('Django', 'app/models.py', 'shop/models.py'),
+        ...signals('Prisma', 'prisma/schema.prisma'),
+      ],
       ['## Catalog hints', 'ORM and SQL signals:', '- Django', '- Prisma'].join(
         '\n',
       ),
     ],
     [
       'keeps the path of a SQL file',
-      { signals: signals('SQL', 'db/views.sql') },
+      'describe',
+      signals('SQL', 'db/views.sql'),
       ['## Catalog hints', 'ORM and SQL signals:', '- SQL: db/views.sql'].join(
         '\n',
       ),
     ],
     [
       'tells the skill to skip the step when there is no signal',
-      { signals: [] },
+      'describe',
+      [],
       [
         '## Catalog hints',
         'No ORM models or SQL files found. Skip the catalog hints step.',
       ].join('\n'),
     ],
-  ])('%s', async (_name, hints, section) => {
-    const frameworkContext: Record<string, unknown> = {
-      [DETECTED_WAREHOUSE_SOURCES_KEY]: [postgres],
-      [CATALOG_HINTS_KEY]: hints,
-    };
-    const prompt = await promptFor({
+    ...['skip', undefined].map(
+      (choice): [string, string | undefined, CatalogSignal[], string] => [
+        `tells the skill to skip the step when the choice is ${String(choice)}`,
+        choice,
+        signals('Prisma', 'prisma/schema.prisma'),
+        [
+          '## Catalog hints',
+          'The user did not choose this step. Skip the catalog hints step.',
+        ].join('\n'),
+      ],
+    ),
+  ])('%s', async (_name, choice, found, section) => {
+    const session = {
       installDir: '/tmp/app',
-      frameworkContext,
-    } as WizardSession);
+      frameworkContext: {
+        [DETECTED_WAREHOUSE_SOURCES_KEY]: [postgres],
+        [CATALOG_HINTS_KEY]: { signals: found, offered: true },
+        [CATALOG_HINTS_CHOICE_KEY]: choice,
+      },
+    } as unknown as WizardSession;
 
-    expect(prompt.endsWith(`\n\n${section}`)).toBe(true);
+    expect((await promptFor(session)).endsWith(`\n\n${section}`)).toBe(true);
+    // A subagent must not reach PostHog for a step that the user did not choose.
+    expect(warehouse.subagentPosthogTools?.(session)).toHaveLength(
+      choice === 'describe' ? 2 : 0,
+    );
   });
 
-  it('carries what detection found in the project', async () => {
+  it.each<[string, string | undefined, string, boolean]>([
+    ['offers the step for a Postgres app with the flag on', 'true', 'pg', true],
+    ['offers nothing with the flag off', 'false', 'pg', false],
+    ['offers nothing when the flag cannot be read', undefined, 'pg', false],
+    ['offers nothing without an app database', 'true', 'stripe', false],
+  ])('%s', async (_name, flag, dependency, offered) => {
+    vi.mocked(analytics.getAllFlagsForWizard).mockResolvedValue(
+      flag ? { [WIZARD_WAREHOUSE_CATALOG_HINTS_FLAG_KEY]: flag } : {},
+    );
     const dir = tempDir();
     try {
       fs.writeFileSync(
         path.join(dir, 'package.json'),
-        JSON.stringify({ dependencies: { pg: '^8.0.0' } }),
+        JSON.stringify({ dependencies: { [dependency]: '^8.0.0' } }),
       );
       fs.mkdirSync(path.join(dir, 'prisma'));
       fs.writeFileSync(path.join(dir, 'prisma', 'schema.prisma'), '');
@@ -242,9 +270,10 @@ describe('catalog hints prompt section', () => {
       });
       await detectWarehousePrerequisites(session, setFrameworkContext);
 
-      expect(await promptFor(session)).toMatch(
-        /\n\n## Catalog hints\nORM and SQL signals:\n- Prisma$/,
-      );
+      expect(getCatalogHints(session)).toEqual({
+        signals: signals('Prisma', 'prisma/schema.prisma'),
+        offered,
+      });
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

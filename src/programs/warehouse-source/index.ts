@@ -15,14 +15,11 @@ import {
   CATALOG_HINTS_TOOL,
   JOIN_CANDIDATES_TOOL,
   catalogHintsSection,
-  getCatalogHints,
+  wantsCatalogHints,
 } from './catalog-hints.js';
 
 function buildPrompt(session: ProgramSession): string {
-  return [
-    sourcesPrompt(session),
-    catalogHintsSection(getCatalogHints(session)),
-  ].join('\n\n');
+  return [sourcesPrompt(session), catalogHintsSection(session)].join('\n\n');
 }
 
 /**
@@ -66,16 +63,18 @@ export const config: ProgramConfig = {
   skillId: 'data-warehouse-source-setup',
   onReady: (ctx) =>
     detectWarehousePrerequisites(ctx.session, ctx.setFrameworkContext),
-  oauthScopeAdditions: [
-    ...WAREHOUSE_SOURCE_SCOPE_ADDITIONS,
-    ...CATALOG_HINTS_SCOPE_ADDITIONS,
-  ],
+  oauthScopeAdditions: WAREHOUSE_SOURCE_SCOPE_ADDITIONS,
+  optionalScopeAdditions: (session) =>
+    wantsCatalogHints(session) ? CATALOG_HINTS_SCOPE_ADDITIONS : [],
   // No health-check screen in the TUI flow; the run skips the readiness check.
   healthCheck: false,
   reportFile: 'posthog-warehouse-report.md',
   allowedTools: ['Agent'],
   // Subagents send the catalog hints of the tables they read. The parent drops most items when it has to copy them.
-  subagentPosthogTools: [CATALOG_HINTS_TOOL, JOIN_CANDIDATES_TOOL],
+  subagentPosthogTools: (session) =>
+    wantsCatalogHints(session)
+      ? [CATALOG_HINTS_TOOL, JOIN_CANDIDATES_TOOL]
+      : [],
   run: (session: ProgramSession): Promise<ProgramRun> =>
     Promise.resolve({
       skillId: 'data-warehouse-source-setup',
@@ -101,6 +100,13 @@ export {
   WAREHOUSE_ABORT_CASES,
   type WarehouseDetectError,
 } from './detect.js';
+export {
+  CATALOG_HINTS_CHOICE_KEY,
+  CATALOG_HINTS_KEY,
+  getCatalogHints,
+  type CatalogHints,
+  type CatalogHintsChoice,
+} from './catalog-hints.js';
 export {
   getDetectedWarehouseSources,
   DETECTED_WAREHOUSE_SOURCES_KEY,

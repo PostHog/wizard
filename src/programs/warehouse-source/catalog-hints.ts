@@ -3,13 +3,32 @@
 import path from 'node:path';
 import type { ProgramSession } from '@programs/program-contract';
 import { getRepoFiles, type RepoFiles } from '@services/project-discovery';
+import { WIZARD_WAREHOUSE_CATALOG_HINTS_FLAG_KEY } from '@shared/constants';
+import { analytics } from '@utils/analytics';
 
 /** One file that defines tables, with the ORM that reads it (`SQL` for a plain SQL file). */
 export type CatalogSignal = { orm: string; path: string };
 
 export type CatalogHints = {
   signals: CatalogSignal[];
+  /** The intro screen asks whether to run the step. False: the run goes on without it. */
+  offered: boolean;
 };
+
+/** frameworkContext key holding the user's answer. No answer means no. */
+export const CATALOG_HINTS_CHOICE_KEY = 'warehouseCatalogHintsChoice';
+
+export type CatalogHintsChoice = 'describe' | 'skip';
+
+/** The kinds that hold an app's own tables. The models of a project describe no other source. */
+const APP_DATABASE_KINDS: ReadonlySet<string> = new Set([
+  'Postgres',
+  'Supabase',
+  'MySQL',
+  'MSSQL',
+  'CockroachDB',
+  'Oracle',
+]);
 
 /** frameworkContext key holding the catalog hints. */
 export const CATALOG_HINTS_KEY = 'warehouseCatalogHints';
@@ -182,16 +201,29 @@ function migrationParents(files: readonly string[]): Set<string> {
   return parents;
 }
 
-/** Detect the catalog hints in the run's project and keep them for the prompt. */
-export function detectCatalogHints(
+/** Detect the catalog hints in the run's project and keep them for the intro screen and the prompt. */
+export async function detectCatalogHints(
   session: ProgramSession,
+  sourceKinds: readonly string[],
   setFrameworkContext: (key: string, value: unknown) => void,
-): CatalogHints {
+): Promise<CatalogHints> {
+  const signals = findCatalogSignals(
+    getRepoFiles(session, setFrameworkContext),
+  );
+  const applies =
+    signals.length > 0 &&
+    sourceKinds.some((kind) => APP_DATABASE_KINDS.has(kind));
   const hints: CatalogHints = {
-    signals: findCatalogSignals(getRepoFiles(session, setFrameworkContext)),
+    signals,
+    offered: applies && (await catalogHintsFlagOn()),
   };
   setFrameworkContext(CATALOG_HINTS_KEY, hints);
   return hints;
+}
+
+async function catalogHintsFlagOn(): Promise<boolean> {
+  const flags = await analytics.getAllFlagsForWizard();
+  return flags[WIZARD_WAREHOUSE_CATALOG_HINTS_FLAG_KEY] === 'true';
 }
 
 export function getCatalogHints(
@@ -202,8 +234,24 @@ export function getCatalogHints(
     | undefined;
 }
 
+/** Whether the user chose the step. A run that cannot ask, such as `--ci`, never has an answer. */
+export function wantsCatalogHints(
+  session: Pick<ProgramSession, 'frameworkContext'>,
+): boolean {
+  return session.frameworkContext[CATALOG_HINTS_CHOICE_KEY] === 'describe';
+}
+
 /** The `## Catalog hints` prompt section. The data-warehouse-source-setup skill reads this exact shape. */
-export function catalogHintsSection(hints: CatalogHints | undefined): string {
+export function catalogHintsSection(
+  session: Pick<ProgramSession, 'frameworkContext'>,
+): string {
+  if (!wantsCatalogHints(session)) {
+    return [
+      '## Catalog hints',
+      'The user did not choose this step. Skip the catalog hints step.',
+    ].join('\n');
+  }
+  const hints = getCatalogHints(session);
   if (!hints || hints.signals.length === 0) {
     return [
       '## Catalog hints',

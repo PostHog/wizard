@@ -362,7 +362,7 @@ export interface ProgramConfig {
   /** When set, the agent may `call` only these PostHog MCP tools. */
   posthogTools?: readonly string[];
   /** PostHog MCP tools that a pi subagent may call through `call_posthog_tool`. Unset: subagents get no PostHog access. */
-  subagentPosthogTools?: readonly string[];
+  subagentPosthogTools?: (session: ProgramSession) => readonly string[];
   /**
    * Declares this program's place in the wizard CLI surface. See
    * `ProgramCliSurface` for semantics.
@@ -375,6 +375,8 @@ export interface ProgramConfig {
    * (README, "OAuth app scope ceiling").
    */
   oauthScopeAdditions?: readonly string[];
+  /** Scopes that only a step the user chose before login needs. A run without that step never asks for them. */
+  optionalScopeAdditions?: (session: ProgramSession) => readonly string[];
   /**
    * A feature flag that must be `'true'` for the run to start. The runner
    * reads it after login, so it evaluates for the real user. When it is off,

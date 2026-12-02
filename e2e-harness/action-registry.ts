@@ -36,6 +36,10 @@ import {
 import { McpOutcome } from '@shared/run-state';
 import { OutroKind } from '@shared/outro';
 import type { AskAnswers } from '@agent/types';
+import {
+  CATALOG_HINTS_CHOICE_KEY,
+  getCatalogHints,
+} from '@programs/warehouse-source';
 import { CHOSEN_WAREHOUSE_DESTINATION_KEY } from '@programs/warehouse-destination';
 import {
   GITHUB_REQUIRED_BODY,
@@ -126,7 +130,16 @@ export const ACTION_REGISTRY: Partial<Record<string, DriverAction[]>> = {
   [FeatureFlagsScreenId.Intro]: [confirmSetupAction],
   [AuditScreenId.Intro]: [confirmSetupAction],
   [PosthogDoctorScreenId.Intro]: [confirmSetupAction],
-  [WarehouseSourceScreenId.Intro]: [confirmSetupAction],
+  [WarehouseSourceScreenId.Intro]: [
+    {
+      ...confirmSetupAction,
+      apply: (store) => {
+        if (getCatalogHints(store.session)?.offered)
+          store.setFrameworkContext(CATALOG_HINTS_CHOICE_KEY, 'describe');
+        store.completeSetup();
+      },
+    },
+  ],
   [SelfDrivingScreenId.Intro]: [confirmSetupAction],
   [WarehouseDestinationScreenId.Intro]: [
     {
