@@ -106,7 +106,8 @@ const QUESTION_READ_GUARD_MS = 1000;
 const QUESTION =
   "If your app's emails go through PostHog, their deliveries, opens and " +
   'clicks can show up next to your product analytics, so you can see what ' +
-  'your emails lead to. Want to try it?';
+  'your emails lead to. Want to try sending a transactional email through ' +
+  'PostHog?';
 
 const CHOICES = [
   { label: 'Yes, show me how', value: EmailProviderOfferAnswer.Yes },

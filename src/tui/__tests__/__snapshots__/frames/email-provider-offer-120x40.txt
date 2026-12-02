@@ -4,7 +4,7 @@
 
 
  If your app's emails go through PostHog, their deliveries, opens and clicks can show up next to your product
- analytics, so you can see what your emails lead to. Want to try it?
+ analytics, so you can see what your emails lead to. Want to try sending a transactional email through PostHog?
 
  ▸ Yes, show me how
    Not now
