@@ -123,27 +123,36 @@ describe('error-tracking ciPreRun', () => {
 });
 
 describe('error-tracking posthog-cli pre-install', () => {
-  test('headless, pre-installs once ciPreRun detects the framework', async () => {
+  test('headless, ciPreRun detects the framework and installs nothing', async () => {
     vi.mocked(detectFramework).mockResolvedValue(Integration.swift);
-    const runner = {
-      ...testCiRunnerContext(),
-      log: { info: vi.fn(), warn: vi.fn() },
-    };
     const session = {
       installDir: '/tmp/error-tracking-ci',
       frameworkContext: {},
     } as unknown as WizardSession;
 
-    await errorTracking.ciPreRun?.(session, runner);
+    await errorTracking.ciPreRun?.(session, testCiRunnerContext());
+
+    // A `--discovery-only` run stops after ciPreRun, so it must not install a global binary.
+    expect(session.integration).toBe(Integration.swift);
+    expect(preinstallPostHogCliOnce).not.toHaveBeenCalled();
+  });
+
+  test('pre-installs in the run prep, after the pick', async () => {
+    const log = { info: vi.fn(), warn: vi.fn() };
+
+    await errorTracking.runSteps?.run?.onRunPrep?.(
+      {
+        integration: Integration.swift,
+        frameworkContext: {},
+      } as unknown as WizardSession,
+      log,
+    );
 
     expect(preinstallPostHogCliOnce).toHaveBeenCalledWith(
       'error tracking posthog-cli preinstall failed',
       { integration: Integration.swift },
-      runner.log,
+      log,
     );
-    const log = vi.mocked(preinstallPostHogCliOnce).mock.calls[0]?.[2];
-    log?.warn('install warning');
-    expect(runner.log.warn).toHaveBeenCalledWith('install warning');
   });
 
   test('skips the pre-install for platforms without symbol upload', async () => {

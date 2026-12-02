@@ -13,10 +13,7 @@ import {
 } from './framework-context';
 import type { ProgramConfig } from '@programs/program-contract';
 import type { ProgramSession } from '@programs/program-contract';
-import type {
-  CiRunnerContext,
-  RunnerContext,
-} from '@programs/program-contract';
+import type { RunnerContext } from '@programs/program-contract';
 import { preinstallPostHogCliOnce } from '../shared/posthog-cli-preinstall';
 import { analytics } from '@utils/analytics';
 import { abortNoFrameworkDetected } from '../shared/abort-no-framework';
@@ -163,12 +160,13 @@ const ERROR_TRACKING_RUN: ProgramRun = {
  * - `appliesTo` offers the apps on a platform the flow supports, so the
  *   project selection picks the project after login. `onReady` detects the
  *   framework preflight needs in the project the run works in.
- * - The run step's `onRunPrep` runs after the pick (`ciPreRun` headless), so
- *   the posthog-cli pre-install, which the agent cannot do (warlock blocks
- *   \`npm install -g\`), waits for the project.
+ * - The run step's `onRunPrep` runs after the pick in both hosts, so the
+ *   posthog-cli pre-install, which the agent cannot do (warlock blocks
+ *   \`npm install -g\`), waits for the project, and a `--discovery-only` run,
+ *   which stops before it, installs nothing.
  * - `agentFlow` pinned (the id would default to the same value — explicit so
  *   renaming the program can't silently detach the flow).
- * - `ciPreRun` is the headless equivalent of `onReady` and the run prep.
+ * - `ciPreRun` is the headless equivalent of `onReady`: it detects and changes nothing.
  */
 export const config: ProgramConfig = {
   // An app with a framework the flow has a skill variant for.
@@ -220,10 +218,7 @@ export const config: ProgramConfig = {
     return Promise.resolve(ERROR_TRACKING_RUN);
   },
 
-  ciPreRun: async (
-    session: ProgramSession,
-    runner: CiRunnerContext,
-  ): Promise<void> => {
+  ciPreRun: async (session: ProgramSession): Promise<void> => {
     const integration = await detectFramework(session.installDir);
     if (!integration) {
       abortNoFrameworkDetected();
@@ -235,7 +230,5 @@ export const config: ProgramConfig = {
     analytics.setTag('integration', integration);
     session.frameworkConfig = FRAMEWORK_REGISTRY[integration];
     session.skillId = integration;
-
-    await prepareErrorTrackingRun(session, runner.log);
   },
 };
