@@ -73,9 +73,6 @@ function manifestsOf(session: ProgramSession, projectPath: string): Manifests {
   return byDir.get(projectPath) ?? [];
 }
 
-const packagesOf = (session: ProgramSession, projectPath: string): string[] =>
-  manifestsOf(session, projectPath).flatMap((m) => m.packages);
-
 const GRADLE_BUILD_FILE = /(?:^|\/)build\.gradle(?:\.kts)?$/;
 const GRADLE_CATALOG_FILE = /(?:^|\/)libs\.versions\.toml$/;
 const isGradleManifest = (manifest: Manifests[number]): boolean =>
@@ -136,6 +133,19 @@ function gradleBuildManifests(
   );
 }
 
+/** The manifests that declare one project's dependencies: its own, plus its Gradle build's. */
+function dependencyManifests(
+  session: ProgramSession,
+  projectPath: string,
+): Manifests {
+  const own = manifestsOf(session, projectPath);
+  const companion = gradleBuildManifests(session, projectPath);
+  return companion.length > 0 ? [...own, ...companion] : own;
+}
+
+const packagesOf = (session: ProgramSession, projectPath: string): string[] =>
+  dependencyManifests(session, projectPath).flatMap((m) => m.packages);
+
 /** The PostHog SDKs one project declares, while versioned SDK skills are on. */
 export function declaredSdks(
   session: ProgramSession,
@@ -144,11 +154,7 @@ export function declaredSdks(
   if (session.frameworkContext[VERSIONED_SDK_SKILLS_ENABLED_KEY] !== true) {
     return [];
   }
-  const own = manifestsOf(session, projectPath);
-  const companion = gradleBuildManifests(session, projectPath);
-  return posthogSdkVersions(
-    companion.length > 0 ? [...own, ...companion] : own,
-  );
+  return posthogSdkVersions(dependencyManifests(session, projectPath));
 }
 
 function frameworkOf(session: ProgramSession, projectPath: string) {
@@ -248,7 +254,7 @@ export const TRAITS: { readonly [K in TraitName]: TraitDefinition<K> } = {
   },
   posthogInstalled: {
     detect: (session, projectPath) => {
-      const manifests = manifestsOf(session, projectPath);
+      const manifests = dependencyManifests(session, projectPath);
       if (manifests.length === 0) return undefined;
       return sdksIn(manifests.flatMap((m) => m.packages)).includes(POSTHOG_SDK)
         ? 'yes'

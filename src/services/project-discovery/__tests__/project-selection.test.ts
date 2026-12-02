@@ -200,6 +200,32 @@ describe('buildProjectSelection', () => {
     expect(projectSelection.selectedProjectPath).toBe('.');
   });
 
+  it('keeps a Gradle root whose version catalog declares PostHog for its app module', async () => {
+    write('settings.gradle.kts', 'include(":app")\n');
+    write(
+      'build.gradle.kts',
+      'plugins { id("com.android.application") version "9.0.0" apply false }\n',
+    );
+    write(
+      'gradle/libs.versions.toml',
+      '[versions]\nposthog = "3.55.2"\n[libraries]\nposthog-android = { module = "com.posthog:posthog-android", version.ref = "posthog" }\n',
+    );
+    write(
+      'app/build.gradle.kts',
+      'plugins { id("com.android.application") }\ndependencies { implementation(libs.posthog.android) }\n',
+    );
+    write('app/src/main/AndroidManifest.xml', '<manifest />\n');
+    const store = new SessionStore(buildSession({ installDir: repo }));
+    await runDiscovery({ id: 'posthog-integration' }, store.readyContext());
+    setTrait(store.readyContext(), 'app', 'mainApp', 'yes', 'decisions');
+    const projectSelection = buildProjectSelection(store.session, PROGRAM);
+    expect(row(projectSelection, 'app')).toMatchObject({
+      eligible: false,
+      exclusionReason: 'has-posthog',
+    });
+    expect(projectSelection.selectedProjectPath).toBe('.');
+  });
+
   it('has no choice to offer in a single-app repo', async () => {
     write('package.json', pkg({ next: '15.0.0' }));
     const store = new SessionStore(buildSession({ installDir: repo }));
