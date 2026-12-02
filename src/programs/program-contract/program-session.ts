@@ -158,28 +158,28 @@ export type DiscoveryResultProject = ProjectOptionData & {
   /** The words for `exclusion_reason`; null when eligible. */
   exclusion_label: string | null;
   /** The run started here. */
-  is_run_project: boolean;
+  is_run_app: boolean;
 };
 
-/** What a run knows once its project selection is built, as `--discovery-only` prints it. */
+/** What a run knows once its project selection is built, as `--discovery-only` prints it. PostHog calls a project an app, so the keys say app. */
 export type DiscoveryResult = {
   program_id: string;
   wizard_version: string;
   /** The project the run started in, as a path from the workspace root. */
-  run_project: string;
+  run_app: string;
   repo_type: 'monorepo' | 'single';
   workspace_tool: string | null;
   /** The walk hit no cap and framework detection reached every project. */
   complete: boolean;
-  /** The true total, which may exceed `selection.projects.length`. */
-  project_count: number;
+  /** The true total, which may exceed `selection.apps.length`. */
+  app_count: number;
   /** The model source that ranked the projects, or null when none did. */
   ranked_by: 'decisions' | null;
   /** Null for a program that picks no project. */
   selection: {
-    projects: DiscoveryResultProject[];
+    apps: DiscoveryResultProject[];
     /** The project a run works in when nobody picks. */
-    default_project: string;
+    default_app: string;
     /** Whether there is a choice to put to a person. */
     has_choice: boolean;
   } | null;

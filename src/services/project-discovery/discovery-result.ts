@@ -34,16 +34,16 @@ export function buildDiscoveryResult(
   return {
     program_id: programId,
     wizard_version: VERSION,
-    run_project: session.runProject,
+    run_app: session.runProject,
     repo_type: discovery?.projects.repoType ?? 'single',
     workspace_tool: discovery?.projects.workspaceTool ?? null,
     complete:
       (discovery?.projects.complete ?? true) &&
       (discovery?.detectComplete ?? true),
-    project_count: getProjects(session).length,
+    app_count: getProjects(session).length,
     ranked_by: outcome.rankedBy,
     selection: projectSelection && {
-      projects: cappedProjectOptions(
+      apps: cappedProjectOptions(
         projectSelection,
         projectSelection.selectedProjectPath,
       ).map((project) => ({
@@ -52,9 +52,9 @@ export function buildDiscoveryResult(
         exclusion_label: project.eligible
           ? null
           : project.exclusionLabel ?? null,
-        is_run_project: project.isRunProject === true,
+        is_run_app: project.isRunProject === true,
       })),
-      default_project: projectSelection.selectedProjectPath,
+      default_app: projectSelection.selectedProjectPath,
       has_choice:
         outcome.requestedProjectPath === undefined &&
         hasMultipleEligibleProjects(session, projectSelection),

@@ -13,14 +13,14 @@ import {
 const RESULT: DiscoveryResult = {
   program_id: 'posthog-integration',
   wizard_version: '0.0.0-test',
-  run_project: '.',
+  run_app: '.',
   repo_type: 'monorepo',
   workspace_tool: 'pnpm',
   complete: true,
-  project_count: 2,
+  app_count: 2,
   ranked_by: 'decisions',
   selection: {
-    projects: [
+    apps: [
       {
         path: 'apps/web',
         framework: 'nextjs',
@@ -30,10 +30,10 @@ const RESULT: DiscoveryResult = {
         exclusion_label: null,
         pickable: false,
         is_main_app: true,
-        is_run_project: false,
+        is_run_app: false,
       },
     ],
-    default_project: 'apps/web',
+    default_app: 'apps/web',
     has_choice: false,
   },
   nothing_to_set_up: null,

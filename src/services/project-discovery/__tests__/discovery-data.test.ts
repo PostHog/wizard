@@ -358,16 +358,16 @@ describe('buildDiscoveryResult', () => {
     expect(result).toMatchObject({
       ranked_by: 'decisions',
       program_id: 'posthog-integration',
-      run_project: '.',
+      run_app: '.',
       repo_type: 'monorepo',
       workspace_tool: 'pnpm',
       complete: true,
-      project_count: 5,
+      app_count: 5,
       nothing_to_set_up: null,
     });
-    expect(result.selection?.default_project).toBe('apps/admin');
+    expect(result.selection?.default_app).toBe('apps/admin');
     expect(result.selection?.has_choice).toBe(true);
-    expect(result.selection?.projects[0]).toEqual({
+    expect(result.selection?.apps[0]).toEqual({
       path: 'apps/admin',
       framework: 'vue',
       framework_name: 'Vue',
@@ -376,15 +376,15 @@ describe('buildDiscoveryResult', () => {
       exclusion_label: null,
       pickable: false,
       is_main_app: false,
-      is_run_project: false,
+      is_run_app: false,
     });
     // The folder the run started in only holds the apps: a person can still pick it.
     expect(
-      result.selection?.projects.find((project) => project.path === '.'),
+      result.selection?.apps.find((project) => project.path === '.'),
     ).toMatchObject({
       eligible: false,
       pickable: false,
-      is_run_project: true,
+      is_run_app: true,
       exclusion_reason: 'workspace-root',
       exclusion_label: 'workspace root',
     });
@@ -399,7 +399,7 @@ describe('buildDiscoveryResult', () => {
       nothingToSetUp: null,
     });
     expect(named.selection).toMatchObject({
-      default_project: 'apps/web',
+      default_app: 'apps/web',
       has_choice: false,
     });
 
@@ -433,12 +433,12 @@ describe('buildDiscoveryResult', () => {
       nothingToSetUp: null,
     });
 
-    expect(result.project_count).toBe(31);
-    expect(result.selection?.projects).toHaveLength(MAX_DISCOVERY_PROJECTS);
+    expect(result.app_count).toBe(31);
+    expect(result.selection?.apps).toHaveLength(MAX_DISCOVERY_PROJECTS);
     // The default leads, and the root the run started in follows it.
     expect(
-      result.selection?.projects.slice(0, 2).map((project) => project.path),
+      result.selection?.apps.slice(0, 2).map((project) => project.path),
     ).toEqual(['apps/app-00', '.']);
-    expect(result.selection?.projects[1].is_run_project).toBe(true);
+    expect(result.selection?.apps[1].is_run_app).toBe(true);
   });
 });
