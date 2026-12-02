@@ -145,24 +145,24 @@ export function buildDiscoveryData(
     complete:
       (discovery?.projects.complete ?? true) &&
       (discovery?.detectComplete ?? true),
-    project_count: all.length,
-    projects,
+    app_count: all.length,
+    apps: projects,
     selection: pick && {
       program_id: pick.programId,
-      projects: projectOptionsData(pick.projectSelection, pick.selected),
-      default_project: pick.projectSelection.selectedProjectPath,
-      selected_project: pick.selected,
+      apps: projectOptionsData(pick.projectSelection, pick.selected),
+      default_app: pick.projectSelection.selectedProjectPath,
+      selected_app: pick.selected,
       picked_by: pick.pickedBy,
     },
   };
   if (bytesOf(data) <= MAX_DISCOVERY_BYTES) return data;
   // Too large: what each source said goes first, since the settled traits already hold the answer.
-  for (const project of data.projects) project.sources = {};
-  while (bytesOf(data) > MAX_DISCOVERY_BYTES && data.projects.length > 1) {
-    data.projects.pop();
+  for (const project of data.apps) project.sources = {};
+  while (bytesOf(data) > MAX_DISCOVERY_BYTES && data.apps.length > 1) {
+    data.apps.pop();
   }
   // One project can pass the limit alone, such as one with hundreds of MCP server files.
-  const [last] = data.projects;
+  const [last] = data.apps;
   if (last && bytesOf(data) > MAX_DISCOVERY_BYTES) {
     last.traits = Object.fromEntries(
       Object.entries(last.traits).map(([name, value]) => [

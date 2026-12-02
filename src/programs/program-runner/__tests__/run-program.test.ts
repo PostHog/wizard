@@ -1891,7 +1891,7 @@ describe('runProgram', () => {
       vi.mocked(runAgent).mockImplementationOnce(() => {
         // By the time an agent runs, the report holds the project it runs in.
         seen.push(
-          s.session.discoveryReport?.discovery?.selection?.selected_project,
+          s.session.discoveryReport?.discovery?.selection?.selected_app,
         );
         return Promise.resolve({ outcome: RunOutcome.Success, snapshot });
       });
@@ -1905,10 +1905,10 @@ describe('runProgram', () => {
       expect(seen).toEqual(['apps/api']);
       expect(s.session.discoveryReport?.discovery).toMatchObject({
         repo_type: 'monorepo',
-        project_count: 3,
+        app_count: 3,
         selection: {
           program_id: 'metrics',
-          selected_project: 'apps/api',
+          selected_app: 'apps/api',
           picked_by: 'caller',
         },
       });

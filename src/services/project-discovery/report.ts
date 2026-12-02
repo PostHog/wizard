@@ -87,7 +87,7 @@ export function buildDiscoveryReport(
         return {
           kind: tool.kind,
           signals: tool.signals,
-          ...(project !== undefined && { project }),
+          ...(project !== undefined && { app: project }),
         };
       },
     ),

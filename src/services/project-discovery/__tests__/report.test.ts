@@ -95,11 +95,11 @@ describe('reportDiscovery', () => {
     // Built after the pick: the repo's projects travel with it, and each tool names its project.
     expect(first?.discovery).toMatchObject({
       repo_type: 'single',
-      project_count: 1,
-      projects: [{ path: '.' }],
+      app_count: 1,
+      apps: [{ path: '.' }],
       selection: null,
     });
-    expect(first?.tools[0].project).toBe('.');
+    expect(first?.tools[0].app).toBe('.');
     // The stream adds its own session_id, so the scan joins its session.
     expect(first).not.toHaveProperty('session_id');
     expect(first?.workspace_fingerprint).toMatch(/^[0-9a-f]{64}$/);

@@ -98,16 +98,16 @@ describe('buildDiscoveryData', () => {
       repo_type: 'monorepo',
       workspace_tool: 'pnpm',
       complete: true,
-      project_count: 4,
+      app_count: 4,
     });
     // The project the run works in leads, then the one still pickable, then the rest in scan order.
-    expect(data.projects.map((project) => project.path)).toEqual([
+    expect(data.apps.map((project) => project.path)).toEqual([
       'apps/web',
       'packages/ui',
       '.',
       'apps/docs',
     ]);
-    const web = data.projects[0];
+    const web = data.apps[0];
     expect(web.traits).toMatchObject({ framework: 'nextjs', mainApp: 'yes' });
     expect(web.sources.mainApp).toEqual([{ source: 'agentic', value: 'yes' }]);
     expect(web.sources.framework).toEqual([
@@ -116,12 +116,12 @@ describe('buildDiscoveryData', () => {
     expect(web.unsettled).toEqual([]);
     expect(data.selection).toMatchObject({
       program_id: 'posthog-integration',
-      default_project: 'apps/web',
-      selected_project: 'apps/web',
+      default_app: 'apps/web',
+      selected_app: 'apps/web',
       picked_by: 'person',
     });
     expect(
-      data.selection?.projects.find((option) => option.path === 'apps/docs'),
+      data.selection?.apps.find((option) => option.path === 'apps/docs'),
     ).toEqual({
       path: 'apps/docs',
       framework: 'vue',
@@ -131,7 +131,7 @@ describe('buildDiscoveryData', () => {
       is_main_app: false,
     });
     // An eligible project has no reason.
-    expect(data.selection?.projects[0]).toMatchObject({
+    expect(data.selection?.apps[0]).toMatchObject({
       path: 'apps/web',
       eligible: true,
       exclusion_reason: null,
@@ -171,11 +171,11 @@ describe('buildDiscoveryData', () => {
       pickOf(store, 'apps/app-39', 'person'),
     );
 
-    expect(data.project_count).toBe(41);
-    expect(data.projects).toHaveLength(MAX_DISCOVERY_PROJECTS);
-    expect(data.selection?.projects).toHaveLength(MAX_DISCOVERY_PROJECTS);
-    expect(data.projects[0].path).toBe('apps/app-39');
-    expect(data.selection?.projects[0].path).toBe('apps/app-39');
+    expect(data.app_count).toBe(41);
+    expect(data.apps).toHaveLength(MAX_DISCOVERY_PROJECTS);
+    expect(data.selection?.apps).toHaveLength(MAX_DISCOVERY_PROJECTS);
+    expect(data.apps[0].path).toBe('apps/app-39');
+    expect(data.selection?.apps[0].path).toBe('apps/app-39');
     expect(data.selection?.picked_by).toBe('person');
   });
 
@@ -184,8 +184,8 @@ describe('buildDiscoveryData', () => {
     const long = `apps/${'x'.repeat(MAX_PROJECT_PATH_LENGTH)}`;
     store.setProjects([...store.session.projects, { path: long, traits: {} }]);
     const data = buildDiscoveryData(store.session, null);
-    expect(data.project_count).toBe(5);
-    expect(data.projects.map((project) => project.path)).not.toContain(long);
+    expect(data.app_count).toBe(5);
+    expect(data.apps.map((project) => project.path)).not.toContain(long);
   });
 
   it('caps what one project carries: its traits, their names and the answers a trait has', async () => {
@@ -199,7 +199,7 @@ describe('buildDiscoveryData', () => {
         traits: { ...traits, ['n'.repeat(MAX_TRAIT_NAME_LENGTH + 1)]: 'yes' },
       } as unknown as Project,
     ]);
-    const [project] = buildDiscoveryData(store.session, null).projects;
+    const [project] = buildDiscoveryData(store.session, null).apps;
     expect(Object.keys(project.traits).length).toBeLessThanOrEqual(
       MAX_PROJECT_TRAITS,
     );
@@ -238,16 +238,14 @@ describe('buildDiscoveryData', () => {
     expect(Buffer.byteLength(JSON.stringify(data), 'utf8')).toBeLessThanOrEqual(
       MAX_DISCOVERY_BYTES,
     );
-    expect(data.project_count).toBe(21);
-    expect(data.projects.length).toBeLessThan(21);
+    expect(data.app_count).toBe(21);
+    expect(data.apps.length).toBeLessThan(21);
     // The picked project is the last one to go.
-    expect(data.projects[0].path).toBe('apps/app-7');
+    expect(data.apps[0].path).toBe('apps/app-7');
     expect(
-      data.projects.every(
-        (project) => Object.keys(project.sources).length === 0,
-      ),
+      data.apps.every((project) => Object.keys(project.sources).length === 0),
     ).toBe(true);
-    expect(data.selection?.selected_project).toBe('apps/app-7');
+    expect(data.selection?.selected_app).toBe('apps/app-7');
   });
 
   it('stays under the size limit when one project alone passes it', async () => {
@@ -266,10 +264,10 @@ describe('buildDiscoveryData', () => {
     expect(Buffer.byteLength(JSON.stringify(data), 'utf8')).toBeLessThanOrEqual(
       MAX_DISCOVERY_BYTES,
     );
-    expect(data.projects).toHaveLength(1);
+    expect(data.apps).toHaveLength(1);
     // The long list is cut; the project's other traits stay.
-    expect(data.projects[0].traits.mcpServers).toHaveLength(20);
-    expect(data.projects[0].traits.framework).toBe('nextjs');
+    expect(data.apps[0].traits.mcpServers).toHaveLength(20);
+    expect(data.apps[0].traits.framework).toBe('nextjs');
   });
 
   it('keeps the eligible projects under the cap, ahead of the ones the program leaves out', async () => {
@@ -290,7 +288,7 @@ describe('buildDiscoveryData', () => {
 
     const data = buildDiscoveryData(store.session, pickOf(store, 'apps/z-2'));
 
-    const eligible = (data.selection?.projects ?? [])
+    const eligible = (data.selection?.apps ?? [])
       .filter((project) => project.eligible)
       .map((project) => project.path);
     expect(eligible.sort()).toEqual([
@@ -299,11 +297,11 @@ describe('buildDiscoveryData', () => {
       'apps/z-2',
       'apps/z-3',
     ]);
-    expect(data.projects.map((project) => project.path)).toEqual(
+    expect(data.apps.map((project) => project.path)).toEqual(
       expect.arrayContaining(['apps/z-0', 'apps/z-1', 'apps/z-3']),
     );
-    expect(data.project_count).toBe(33);
-    expect(data.projects).toHaveLength(MAX_DISCOVERY_PROJECTS);
+    expect(data.app_count).toBe(33);
+    expect(data.apps).toHaveLength(MAX_DISCOVERY_PROJECTS);
   });
 
   it('keeps the main app under the cap when the program leaves it out', async () => {
@@ -332,7 +330,7 @@ describe('buildDiscoveryData', () => {
 
     const data = buildDiscoveryData(store.session, pickOf(store, 'apps/z-00'));
 
-    const main = data.selection?.projects.find(
+    const main = data.selection?.apps.find(
       (project) => project.path === 'apps/a-main',
     );
     expect(main).toMatchObject({
@@ -340,6 +338,6 @@ describe('buildDiscoveryData', () => {
       is_main_app: true,
       exclusion_reason: 'has-posthog',
     });
-    expect(data.selection?.projects).toHaveLength(MAX_DISCOVERY_PROJECTS);
+    expect(data.selection?.apps).toHaveLength(MAX_DISCOVERY_PROJECTS);
   });
 });
