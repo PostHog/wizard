@@ -3,7 +3,7 @@
  Cost (running): $0.00 · no agent turns yet                                                              Ctrl+T to hide
 
 
- Your app sends email. If you send it through PostHog, its deliveries, opens and clicks show up next to your product
+ If your app's emails go through PostHog, their deliveries, opens and clicks can show up next to your product
  analytics, so you can see what your emails lead to. Want to try it?
 
  ▸ Yes, show me how

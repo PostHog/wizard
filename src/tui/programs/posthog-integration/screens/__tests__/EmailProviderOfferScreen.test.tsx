@@ -213,7 +213,7 @@ describe('the email provider offer after install', () => {
       PostHogIntegrationScreenId.EmailProviderOffer,
     );
     expect(app.lastFrame()?.replace(/\s+/g, ' ')).toContain(
-      'Your app sends email. If you send it through PostHog, its deliveries, opens and clicks show up next to your product analytics, so you can see what your emails lead to. Want to try it?',
+      "If your app's emails go through PostHog, their deliveries, opens and clicks can show up next to your product analytics, so you can see what your emails lead to. Want to try it?",
     );
     expect(app.lastFrame()).toContain('Yes, show me how');
     expect(app.lastFrame()).toContain('Not now');
