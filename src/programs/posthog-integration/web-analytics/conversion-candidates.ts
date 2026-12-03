@@ -120,8 +120,12 @@ type Evidence = {
 /** The URL path a route file serves, or undefined when the file is not under a route root. */
 export function routeForFile(relativePath: string): string | undefined {
   const parts = relativePath.split(path.sep).join('/').split('/');
-  const rootIndex = parts.findIndex((part) => ROUTE_ROOTS.has(part));
+  let rootIndex = parts.findIndex((part) => ROUTE_ROOTS.has(part));
   if (rootIndex === -1) return undefined;
+  // Remix and React Router keep their routes in `app/routes`, one root, not two.
+  if (parts[rootIndex] === 'app' && parts[rootIndex + 1] === 'routes') {
+    rootIndex += 1;
+  }
 
   const segments = parts.slice(rootIndex + 1);
   const last = segments.pop();
