@@ -1,9 +1,11 @@
 import { piBackend } from '..';
 import { runPiTask } from '../task';
+import { getActivePiSessions, STREAM_STALL_EVENT } from '../stream-stall';
 import { AgentSignals, REMARK_INSTRUCTION } from '@agent/signals';
 import { analytics } from '@utils/analytics';
 import { createSecurityExtension } from '../security';
 import { setupPostHogMcp } from '../mcp';
+import { createWizardPiTools } from '../tools';
 import {
   Harness,
   Sequence,
@@ -25,6 +27,8 @@ const state = vi.hoisted(() => ({
   // The reply to the remark ask, when it differs from `text`.
   remark: undefined as string | undefined,
   prompts: [] as string[],
+  // Runs as each prompt arrives, with the prompts sent so far.
+  onPrompt: undefined as ((prompts: string[]) => void) | undefined,
   request: undefined as unknown,
   tools: [] as { name: string }[],
   tasks: new Map<string, { status: string }>(),
@@ -44,6 +48,10 @@ const state = vi.hoisted(() => ({
   toolResult: undefined as string | undefined,
   // A second turn in the same prompt: complete_task runs, then the agent replies.
   report: undefined as { settle: () => void; reply: string } | undefined,
+  // Assistant message_end error string (for stream-stall runner wiring tests).
+  messageError: undefined as string | undefined,
+  // Reject prompt() with a transport error before message_end.
+  promptError: undefined as string | undefined,
 }));
 vi.mock('@utils/analytics', () => ({
   analytics: { wizardCapture: vi.fn(), capture: vi.fn() },
@@ -94,10 +102,10 @@ vi.mock('../mcp', () => ({
   ),
 }));
 vi.mock('../tools', () => ({
-  createWizardPiTools: () => [
+  createWizardPiTools: vi.fn(() => [
     { name: 'set_env_values' },
     { name: 'load_skill_menu' },
-  ],
+  ]),
 }));
 vi.mock('../tasks', () => ({
   createWizardPiTaskTools: () => ({ tools: [], store: state.tasks }),
@@ -160,6 +168,24 @@ vi.mock('@earendil-works/pi-coding-agent', () => ({
         },
         prompt: (prompt: string) => {
           state.prompts.push(prompt);
+          state.onPrompt?.(state.prompts);
+          if (state.promptError) {
+            return Promise.reject(new Error(state.promptError));
+          }
+          if (state.messageError) {
+            state.listener?.({ type: 'turn_start' });
+            state.listener?.({
+              type: 'message_end',
+              message: {
+                role: 'assistant',
+                stopReason: 'error',
+                errorMessage: state.messageError,
+                content: [],
+              },
+            });
+            state.listener?.({ type: 'agent_end', willRetry: false });
+            return Promise.resolve();
+          }
           if (!state.noTools)
             state.listener?.({
               type: 'tool_execution_start',
@@ -281,7 +307,6 @@ function runInputs(
       apiUser: null,
       flags: {
         ci: true,
-        signup: false,
         debug: false,
         captureAio: false,
         benchmark: false,
@@ -295,6 +320,7 @@ function runInputs(
       credentials,
       programId: 'posthog-integration',
       skillsBaseUrl: '',
+      matchKeys: () => ({}),
       wizardFlags: {},
       wizardFlagPayloads: {},
       wizardMetadata: {},
@@ -312,6 +338,7 @@ function runInputs(
 
 beforeEach(() => {
   state.prompts = [];
+  state.onPrompt = undefined;
   state.tasks.clear();
   state.hang = false;
   state.release = undefined;
@@ -324,6 +351,8 @@ beforeEach(() => {
   state.toolResult = undefined;
   state.remark = undefined;
   state.report = undefined;
+  state.messageError = undefined;
+  state.promptError = undefined;
   vi.mocked(analytics.wizardCapture).mockClear();
 });
 
@@ -613,6 +642,108 @@ describe.each(['linear', 'task'] as const)('%s setup signals', (mode) => {
   });
 });
 
+describe("a program's [ABORT] on the linear Pi run", () => {
+  const withAbortCases = () => {
+    const inputs = runInputs(vi.fn(), null);
+    inputs.config.run.abortCases = [
+      {
+        match: /^no server code found$/i,
+        message: 'No server code found',
+        body: 'Run this command again from the project that runs your server.',
+      },
+    ];
+    return inputs;
+  };
+
+  it('ends the run with the reason, with a task still open', async () => {
+    state.hang = true;
+    state.tasks.set('1', { status: 'in_progress' });
+    state.text = 'Checked the project.\n[ABORT] no server code found';
+
+    await expect(piBackend.run(withAbortCases())).resolves.toEqual({
+      kind: 'abort',
+      classification: AgentErrorType.ABORT,
+      message: 'no server code found',
+    });
+  });
+
+  it('reads the reason from its own text block', async () => {
+    state.preamble = ['Checked the project.\n[ABORT] no server code found'];
+    state.text = "I'll stop here.";
+
+    await expect(piBackend.run(withAbortCases())).resolves.toEqual({
+      kind: 'abort',
+      classification: AgentErrorType.ABORT,
+      message: 'no server code found',
+    });
+  });
+
+  it('reads a reason on the line after a bare [ABORT]', async () => {
+    state.text = 'Checked the project.\n[ABORT]\nno server code found';
+
+    await expect(piBackend.run(withAbortCases())).resolves.toEqual({
+      kind: 'abort',
+      classification: AgentErrorType.ABORT,
+      message: 'no server code found',
+    });
+  });
+
+  it('ignores an [ABORT] the reply only mentions mid-line', async () => {
+    state.text =
+      "If there's no server code I'll stop with `[ABORT] no server code found`.\nWrote the first send.";
+
+    await expect(piBackend.run(withAbortCases())).resolves.toEqual({
+      kind: 'success',
+    });
+  });
+
+  it.each([
+    '> [ABORT] no server code found',
+    '```text\n[ABORT] no server code found\n```',
+    '~~~~\n~~~\n[ABORT] no server code found\n~~~~',
+  ])('ignores an [ABORT] example in %j', async (example) => {
+    state.text = `The docs show this example:\n${example}\nI found server code and added the send.`;
+
+    await expect(piBackend.run(withAbortCases())).resolves.toEqual({
+      kind: 'success',
+    });
+  });
+
+  it('reads a real abort after a fenced example', async () => {
+    state.text =
+      '```\n[ABORT] example reason\n```\n[ABORT] no server code found';
+
+    await expect(piBackend.run(withAbortCases())).resolves.toEqual({
+      kind: 'abort',
+      classification: AgentErrorType.ABORT,
+      message: 'no server code found',
+    });
+  });
+
+  it('runs a program without abort cases on to its open tasks', async () => {
+    state.tasks.set('1', { status: 'in_progress' });
+    state.text = 'Checked the project.\n[ABORT] no server code found';
+    // The agent finishes its task once Pi asks it to carry on.
+    state.onPrompt = (prompts) => {
+      if (prompts.length > 1) state.tasks.set('1', { status: 'completed' });
+    };
+
+    await expect(piBackend.run(runInputs(vi.fn(), null))).resolves.toEqual({
+      kind: 'success',
+    });
+    expect(state.prompts.length).toBeGreaterThan(1);
+  });
+
+  it('ignores an [ABORT] line in the remark reply', async () => {
+    state.text = 'Wrote the first send.';
+    state.remark = '[ABORT] no server code found';
+
+    await expect(piBackend.run(withAbortCases())).resolves.toEqual({
+      kind: 'success',
+    });
+  });
+});
+
 describe('a task turn after complete_task', () => {
   const REFUSAL = '[posthog:abort] Request is out of scope';
   const runOrchestrated = (orchestrator: {
@@ -723,4 +854,118 @@ it("installs the program's PostHog tool allowlist in the security gate", async (
   expect(createSecurityExtension).toHaveBeenCalledWith(
     expect.objectContaining({ posthogTools: ['batch-export-get'] }),
   );
+});
+
+it('forwards config.run.detectPackageManager into createWizardPiTools on orchestrated tasks', async () => {
+  const customDetector = vi.fn();
+  const task = { status: 'running' };
+  state.text = 'Installed SDK.';
+  state.report = { settle: () => (task.status = 'done'), reply: 'Done' };
+  const inputs = runInputs(vi.fn(), null);
+  inputs.config.run.detectPackageManager = customDetector;
+  vi.mocked(createWizardPiTools).mockClear();
+
+  await runPiTask({
+    ...inputs,
+    orchestrator: {
+      currentTaskId: 'install',
+      validTypes: ['install'],
+      store: { get: () => task },
+    } as never,
+    spinnerMessage: 'Installing SDK',
+    successMessage: 'Installed SDK',
+    requestRemark: false,
+    allowedTools: ['Read'],
+    analyticsProperties: {},
+  });
+
+  expect(createWizardPiTools).toHaveBeenCalledWith(
+    expect.objectContaining({ detectPackageManager: customDetector }),
+  );
+});
+
+describe('stream stall telemetry wiring', () => {
+  it('captures mid-stream stall events in piBackend.run and cleans up active sessions', async () => {
+    state.messageError = 'request deadline exceeded mid-stream';
+
+    await piBackend.run(runInputs(vi.fn(), null));
+
+    expect(analytics.wizardCapture).toHaveBeenCalledWith(
+      STREAM_STALL_EVENT,
+      expect.objectContaining({
+        stage: 'failed',
+        harness: 'pi',
+        sequence: Sequence.linear,
+        model: GPT5_6_LUNA_MODEL,
+        effort: 'low',
+        api: 'openai-responses',
+        error_kind: 'deadline_exceeded',
+        error_message: 'request deadline exceeded mid-stream',
+      }),
+    );
+    expect(getActivePiSessions()).toBe(0);
+  });
+
+  it('captures mid-stream stall events in runPiTask with task analyticsProperties', async () => {
+    state.messageError = 'upstream closed the stream';
+
+    await runPiTask({
+      ...runInputs(vi.fn(), null),
+      orchestrator: {
+        currentTaskId: 'logs',
+        validTypes: ['logs'],
+        store: { get: () => ({ status: 'running' }) },
+      } as never,
+      spinnerMessage: '',
+      successMessage: '',
+      requestRemark: false,
+      allowedTools: ['Read'],
+      analyticsProperties: { task_type: 'logs', task_id: 'task-7' },
+    });
+
+    expect(analytics.wizardCapture).toHaveBeenCalledWith(
+      STREAM_STALL_EVENT,
+      expect.objectContaining({
+        stage: 'failed',
+        harness: 'pi',
+        sequence: Sequence.orchestrator,
+        model: GPT5_6_LUNA_MODEL,
+        task_type: 'logs',
+        task_id: 'task-7',
+        error_kind: 'upstream_closed',
+      }),
+    );
+    expect(getActivePiSessions()).toBe(0);
+  });
+
+  it('captures thrown transport errors in runPiTask via noteTransportError', async () => {
+    state.promptError = 'read ECONNRESET';
+
+    await runPiTask({
+      ...runInputs(vi.fn(), null),
+      orchestrator: {
+        currentTaskId: 'logs',
+        validTypes: ['logs'],
+        store: { get: () => ({ status: 'running' }) },
+      } as never,
+      spinnerMessage: '',
+      successMessage: '',
+      requestRemark: false,
+      allowedTools: ['Read'],
+      analyticsProperties: { task_type: 'logs', task_id: 'task-8' },
+    });
+
+    expect(analytics.wizardCapture).toHaveBeenCalledWith(
+      STREAM_STALL_EVENT,
+      expect.objectContaining({
+        stage: 'failed',
+        harness: 'pi',
+        sequence: Sequence.orchestrator,
+        task_type: 'logs',
+        task_id: 'task-8',
+        error_kind: 'connection_reset',
+      }),
+    );
+    expect(getActivePiSessions()).toBe(0);
+  });
 });

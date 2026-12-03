@@ -15,10 +15,6 @@ import type { Credentials } from '@shared/api';
 import { Integration } from '@shared/constants';
 import { ErrorCodes } from '@shared/errors';
 
-vi.mock('@services/detection/project-scope', () => ({
-  scopeInstallDirToProject: vi.fn().mockResolvedValue(undefined),
-}));
-
 // The CI pre-run's context scan is not under test here.
 vi.mock(import('@services/detection/context'), async (importOriginal) => ({
   ...(await importOriginal()),
@@ -96,6 +92,7 @@ function readyContext(
     setDetectedFramework: vi.fn(),
     setPosthogSdkDetected: vi.fn(),
     setMcpServerCandidates: vi.fn(),
+    setProjects: vi.fn(),
     setSkillId: vi.fn(),
     setUnsupportedVersion: vi.fn(),
     addDiscoveredFeature: vi.fn(),
@@ -120,18 +117,29 @@ describe('support detection', () => {
     fs.rmSync(installDir, { recursive: true, force: true });
   });
 
-  test('interactive: aborts on a React Native project before detecting', async () => {
+  test('interactive: records a React Native project and detects nothing more, so the selection can leave it out', async () => {
     writePackageJson({ react: '^18.0.0', 'react-native': '^0.76.0' });
     const ctx = readyContext(buildSession({ installDir }));
 
-    const stopped = support.onReady?.(ctx);
+    await support.onReady?.(ctx);
 
-    await expect(stopped).rejects.toBeInstanceOf(ProgramAbort);
-    await expect(stopped).rejects.toMatchObject({
-      code: ErrorCodes.DetectUnsupportedPlatform,
-      message: expect.stringContaining('React Native'),
-    });
+    expect(ctx.setFrameworkConfig).toHaveBeenCalledWith(
+      Integration.reactNative,
+      expect.anything(),
+    );
     expect(ctx.setSkillId).not.toHaveBeenCalled();
+    // The selection names the platform as why the project is left out, in the program's words.
+    expect(
+      support.exclusion?.({
+        projectRole: 'app',
+        framework: Integration.reactNative,
+      }),
+    ).toMatchObject({
+      reason: 'unsupported-platform',
+      blocking: true,
+      detected: Integration.reactNative,
+      help: { message: expect.stringContaining('React Native') },
+    });
   });
 
   test('interactive: completes detection for a Next.js project', async () => {
@@ -162,7 +170,8 @@ describe('support detection', () => {
 
     await expect(stopped).rejects.toBeInstanceOf(ProgramAbort);
     await expect(stopped).rejects.toMatchObject({
-      code: ErrorCodes.DetectUnsupportedPlatform,
+      code: ErrorCodes.DetectNothingToSetUp,
+      detail: { reason: 'unsupported-platform' },
     });
     expect(session.skillId).toBeFalsy();
   });
@@ -173,7 +182,8 @@ describe('support detection', () => {
     const stopped = support.ciPreRun?.(session, testCiRunnerContext());
 
     await expect(stopped).rejects.toMatchObject({
-      code: ErrorCodes.DetectNoFramework,
+      code: ErrorCodes.DetectNothingToSetUp,
+      detail: { reason: 'unsupported-framework' },
       message: expect.stringContaining('Support widget'),
     });
   });

@@ -1,9 +1,8 @@
 /**
- * The `pi` backend — the challenger. Drives pi.dev's coding agent
- * (`@earendil-works/pi-coding-agent`) against the PostHog LLM gateway, behind
- * `wizard-orchestrator`. It owns the agent loop and model transport; prompt
- * assembly, error routing, and the outro stay in `linear.ts`, shared with the
- * `anthropic` control.
+ * The `pi` backend — the harness every program runs on. Drives pi.dev's coding
+ * agent (`@earendil-works/pi-coding-agent`) against the PostHog LLM gateway. It
+ * owns the agent loop and model transport; prompt assembly, error routing, and
+ * the outro stay in `linear.ts`, shared with the deprecated `anthropic` harness.
  *
  * Transport: the gateway is registered as an `anthropic-messages` provider
  * (same protocol the claude-agent-sdk path uses), bearer auth, Bedrock-fallback
@@ -27,6 +26,7 @@ import {
   AgentSignals,
   REMARK_INSTRUCTION,
   policyAbortReason,
+  standaloneAbortReason,
 } from '../../../signals';
 import { AgentOutputSignals } from '../../../output-signals';
 import { assembleCommandments } from '../../switchboard/commandments';
@@ -38,6 +38,7 @@ import {
   withGatewayRemint,
   createGatewayRuntime,
 } from './gateway';
+import { createStreamStallWatcher } from './stream-stall';
 import { createAioCapture } from '../../../aio-capture';
 import type {
   AgentResult,
@@ -357,14 +358,24 @@ export const piBackend: AgentHarness = {
     let mcpCleanup: (() => void) | undefined;
     let aioFailed = true;
     let cancellation: ReturnType<typeof bindPiCancellation> | undefined;
+    let streamStall: ReturnType<typeof createStreamStallWatcher> | undefined;
     let timedOut = false;
     let timeoutAbort: Promise<void> | undefined;
     let abortReason: string | undefined;
+    let policyAborted = false;
     let remarkTurn = false;
     // The gateway's refusal marker ends the run from a work turn, never the remark.
     const policyAbort = (reply: string) => {
-      if (remarkTurn) return;
-      abortReason ??= policyAbortReason(reply);
+      if (remarkTurn || abortReason) return;
+      abortReason = policyAbortReason(reply);
+      policyAborted = abortReason !== undefined;
+      if (abortReason) cancellation?.abort();
+    };
+    // Programs with abort cases can also stop on a standalone [ABORT] line.
+    const abortOnReply = (reply: string) => {
+      policyAbort(reply);
+      if (remarkTurn || abortReason || !config.abortCases?.length) return;
+      abortReason = standaloneAbortReason(reply);
       if (abortReason) cancellation?.abort();
     };
     // Read by the catch path; undefined until setup creates the extension.
@@ -589,6 +600,7 @@ export const piBackend: AgentHarness = {
           workingDirectory: input.installDir,
           skillsBaseUrl: boot.skillsBaseUrl,
           triageProvider: boot.triageProvider,
+          matchKeys: boot.matchKeys,
           emit,
           programId: boot.programId,
           handoffNotebook: boot.handoffNotebook,
@@ -604,6 +616,7 @@ export const piBackend: AgentHarness = {
           // Skip wizard_ask when the program disallows it (bare pi tool names
           // don't match the MCP-prefixed disallow list at the security gate).
           disallowedTools: runConfig.disallowedTools,
+          allowedTools: runConfig.allowedTools,
         }),
         // Task/todo tools (#526): render the todo list live in the TUI, parity
         // with the anthropic path.
@@ -668,6 +681,13 @@ export const piBackend: AgentHarness = {
         },
       });
 
+      streamStall = createStreamStallWatcher({
+        sequence: Sequence.linear,
+        model: modelId,
+        effort: caps.thinkingLevel,
+        api,
+        tag: 'pi',
+      });
       // Map pi events onto the run spinner + the log file, mirroring the
       // anthropic path's log shape (assistant turns + tool I/O) and driving the
       // single run spinner with one stable status at a time (no overlap).
@@ -676,6 +696,7 @@ export const piBackend: AgentHarness = {
         // before the role guard so the module's own filter (assistant-only)
         // stays the single source of truth for what's captured.
         capture.captureFromPiMessageEndEvent(event);
+        streamStall?.onEvent(event);
 
         switch (event.type) {
           case 'message_end': {
@@ -687,7 +708,7 @@ export const piBackend: AgentHarness = {
             turns.noteAssistantTurn(event.message);
             const blocks = textBlocks(event.message);
             const assistant = blocks.join('').trim();
-            policyAbort(assistant);
+            abortOnReply(blocks.join('\n'));
             // A schema-bound answer is the turn's last block, not the joined text.
             lastAssistantText = (blocks.at(-1) ?? '').trim();
             if (structured) {
@@ -859,7 +880,7 @@ export const piBackend: AgentHarness = {
         );
         captureAborted(
           terminal.classification,
-          abortReason ? 'gateway_policy' : undefined,
+          policyAborted ? 'gateway_policy' : undefined,
         );
         if (terminal.status === 401) {
           return {
@@ -984,6 +1005,7 @@ export const piBackend: AgentHarness = {
       if (timedOut && structured) return timedOutResult(structured.timeoutMs);
       const message = err instanceof Error ? err.message : String(err);
       logToFile(`[pi] run error: ${message}`);
+      streamStall?.noteTransportError(message);
       spinner.stop(config.errorMessage ?? `${config.integrationLabel} failed`);
       log.error(`pi backend error: ${message}`);
       const coded = classifyRunFailure(err);
@@ -1005,6 +1027,9 @@ export const piBackend: AgentHarness = {
     } finally {
       await cancellation?.settle();
       await timeoutAbort;
+      streamStall?.dispose({
+        cancelled: Boolean(inputs.signal?.aborted || timedOut),
+      });
       try {
         mcpCleanup?.();
       } catch {

@@ -659,6 +659,10 @@ describe('gatewayAuth', () => {
     // A token is pinned to one program's node at mint, so reusing it across
     // programs would bill the wrong budget.
     expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    // Each program keeps its token, so going back to the first mints nothing.
+    await gatewayAuth(host, 'pha_oauth', 'audit');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('fails the run when the mint returns an unparseable expiry', async () => {
@@ -836,7 +840,7 @@ describe('buildWizardPropertiesBlob', () => {
     const blob = JSON.parse(
       buildWizardPropertiesBlob(
         { run_id: 'r1', 'X-POSTHOG-PROPERTY-integration': 'nextjs' },
-        { 'wizard-orchestrator': 'test', 'unrelated-flag': 'x' },
+        { 'wizard-default-aio-logs': 'test', 'unrelated-flag': 'x' },
         42,
       ),
     );
@@ -845,7 +849,7 @@ describe('buildWizardPropertiesBlob', () => {
       team_id: 42,
       run_id: 'r1',
       integration: 'nextjs',
-      'wizard_flag_wizard-orchestrator': 'test',
+      'wizard_flag_wizard-default-aio-logs': 'test',
     });
   });
 

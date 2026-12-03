@@ -5,15 +5,17 @@ import {
   Integration,
   Sequence,
 } from '@shared/constants';
-import { ErrorCodes } from '@shared/errors';
 import type { Credentials } from '@shared/api';
 import { analytics } from '@utils/analytics';
 import { FRAMEWORK_REGISTRY } from '@services/frameworks';
-import { ProgramAbort } from '@programs/program-contract';
-import type { ProgramConfig } from '@programs/program-contract';
+import type {
+  NothingToSetUpHelp,
+  ProgramConfig,
+} from '@programs/program-contract';
 import {
   platformGatedCiPreRun,
   platformGatedOnReady,
+  platformGatedSelection,
   type PlatformGate,
 } from '../shared/platform-gated-detection';
 import { SUPPORT_SCOPE_ADDITIONS } from './scopes.js';
@@ -45,26 +47,28 @@ export const SUPPORT_SUPPORTED: ReadonlySet<Integration> = new Set([
   Integration.rails,
 ]);
 
-function abortUnsupportedPlatform(integration: Integration): never {
+/** What a person reads on a platform the chat widget does not run on. */
+function unsupportedPlatformHelp(integration: Integration): NothingToSetUpHelp {
   const name = FRAMEWORK_REGISTRY[integration]?.metadata.name ?? integration;
-  // A clean, intentional exit: one event keyed on the platform.
-  analytics.wizardCapture('support unsupported platform', { integration });
-  throw new ProgramAbort({
-    code: ErrorCodes.DetectUnsupportedPlatform,
-    message:
-      `The Support widget runs in the browser, so the wizard cannot add it ` +
-      `to ${name} projects.\n\n` +
-      'If this repo also contains a web app, run the command from that ' +
-      'project directory instead. Email, Slack and the other Support ' +
-      `channels need no code:\n  ${SUPPORT_DOCS_URL}`,
-  });
+  return {
+    message: `Nothing to set up: the Support widget runs in the browser, so the wizard cannot add it to ${name} projects`,
+    instruction:
+      'If this repo also contains a web app, run the command from that project directory instead.',
+    body: 'Email, Slack and the other Support channels need no code.',
+    docsLabel: 'Set up Support manually:',
+    docsUrl: SUPPORT_DOCS_URL,
+  };
 }
 
 const SUPPORT_GATE: PlatformGate = {
   supported: SUPPORT_SUPPORTED,
-  abortUnsupported: abortUnsupportedPlatform,
+  unsupported: unsupportedPlatformHelp,
+  // A clean, intentional exit: one event keyed on the platform.
+  onUnsupported: (integration) =>
+    analytics.wizardCapture('support unsupported platform', { integration }),
   noFramework: {
-    message: 'Could not find a web app to add the Support widget to',
+    message:
+      'Nothing to set up: could not find a web app to add the Support widget to',
     docsLabel: 'Set up Support manually:',
     docsUrl: SUPPORT_DOCS_URL,
   },
@@ -90,7 +94,7 @@ function buildSupportNextSteps(credentials: Credentials): {
 /**
  * `wizard support` — set up PostHog Support (code name: conversations).
  *
- * Runs the `support` orchestrator flow (context-mill `context/agents/support`):
+ * Runs the `support` orchestrator flow (the prompts in this program's `agent/` folder):
  * the seed queues install/init when PostHog is missing, then enables the
  * product server-side, makes sure the posthog-js init doesn't cancel the
  * widget, wires identification, and writes the report.
@@ -99,6 +103,9 @@ function buildSupportNextSteps(credentials: Credentials): {
  * `widgetEnabled` yet), so the outro links the setting.
  */
 export const config: ProgramConfig = {
+  // An app on a platform the chat widget runs on.
+  ...platformGatedSelection(SUPPORT_GATE),
+  rankWith: ['decisions'],
   command: 'support',
   description: 'Set up PostHog Support and its in-app chat widget',
   id: 'support',
@@ -109,6 +116,7 @@ export const config: ProgramConfig = {
   },
   // Explicit so renaming the program can't silently detach the flow.
   agentFlow: 'support',
+  agentPrompts: () => import('./agent-prompts').then((m) => m.AGENT_PROMPTS),
   handoffNotebook: true,
   onReady: platformGatedOnReady(SUPPORT_GATE),
   ciPreRun: platformGatedCiPreRun(SUPPORT_GATE),

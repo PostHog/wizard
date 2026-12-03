@@ -42,12 +42,12 @@ function buildPrompt(session: ProgramSession): string {
 }
 
 export const config: ProgramConfig = {
+  rankWith: ['decisions'],
   decisions: ['owns_database'],
   command: 'warehouse',
   description: 'Detect and connect Data Warehouse sources',
   id: 'warehouse-source',
   skillId: 'data-warehouse-source-setup',
-  scansCodebase: true,
   onReady: (ctx) =>
     detectWarehousePrerequisites(ctx.session, ctx.setFrameworkContext),
   oauthScopeAdditions: WAREHOUSE_SOURCE_SCOPE_ADDITIONS,

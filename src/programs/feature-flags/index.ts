@@ -5,45 +5,61 @@ import {
   Sequence,
   DEFAULT_AGENT_MODEL,
 } from '@shared/constants';
-import { ErrorCodes } from '@shared/errors';
 import { analytics } from '@utils/analytics';
 import { detectPostHogIntegration } from '@services/detection';
 import { detectFramework } from '@services/detection';
 import { gatherFrameworkContext } from '@services/detection';
 import { noteDetectedFramework } from '@services/detection';
-import { scopeInstallDirToProject } from '@services/detection';
 import { FRAMEWORK_REGISTRY } from '@services/frameworks';
-import { ProgramAbort } from '@programs/program-contract';
 import type { ProgramConfig } from '@programs/program-contract';
 import type { ProgramSession } from '@programs/program-contract';
 import type { CiRunnerContext } from '@programs/program-contract';
 import { abortNoFrameworkDetected } from '../shared/abort-no-framework';
+import {
+  abortExcluded,
+  frameworkExclusion,
+  isFrameworkApp,
+  unsupportedPlatformExclusion,
+  type FrameworkHelp,
+} from '../shared/project-exclusions';
 import { FEATURE_FLAGS_SCOPE_ADDITIONS } from './scopes.js';
 
 const FEATURE_FLAGS_REPORT_FILE = 'posthog-feature-flags-report.md';
 const FEATURE_FLAGS_DOCS_URL = 'https://posthog.com/docs/feature-flags';
 
-export const FEATURE_FLAGS_STEP_SKILL_ID = 'integration-v2-feature-flags-step';
+export const FEATURE_FLAGS_STEP_SKILL_ID = 'integration-feature-flags';
 
 /** KMP skill variants carry no `framework` tag, so orchestrator preflight aborts every KMP run. */
 export const FEATURE_FLAGS_UNSUPPORTED: ReadonlySet<Integration> = new Set([
   Integration.kmp,
 ]);
 
+/** What a person reads about a framework the flow has no skill variant for. */
+const FEATURE_FLAGS_HELP: FrameworkHelp = {
+  unsupported: (integration) => ({
+    message: `Nothing to set up: the wizard cannot set up feature flags for ${
+      FRAMEWORK_REGISTRY[integration]?.metadata.name ?? integration
+    } projects yet`,
+    docsLabel: 'Set them up manually:',
+    docsUrl: FEATURE_FLAGS_DOCS_URL,
+  }),
+};
+
 function abortUnsupportedPlatform(integration: Integration): never {
-  const name = FRAMEWORK_REGISTRY[integration]?.metadata.name ?? integration;
   analytics.wizardCapture('feature flags unsupported platform', {
     integration,
   });
-  throw new ProgramAbort({
-    code: ErrorCodes.DetectUnsupportedPlatform,
-    message:
-      `The wizard cannot set up feature flags for ${name} projects yet.\n\n` +
-      `Set them up manually:\n  ${FEATURE_FLAGS_DOCS_URL}`,
-  });
+  abortExcluded(unsupportedPlatformExclusion(integration, FEATURE_FLAGS_HELP));
 }
 
 export const config: ProgramConfig = {
+  // An app with a framework the flow has a skill variant for.
+  appliesTo: (traits) =>
+    isFrameworkApp(traits) &&
+    !FEATURE_FLAGS_UNSUPPORTED.has(traits.framework as Integration),
+  exclusion: (traits) =>
+    frameworkExclusion(traits, FEATURE_FLAGS_UNSUPPORTED, FEATURE_FLAGS_HELP),
+  rankWith: ['decisions'],
   command: 'feature-flags',
   description: 'Set up example PostHog feature flags',
   id: 'feature-flags',
@@ -53,6 +69,7 @@ export const config: ProgramConfig = {
     model: DEFAULT_AGENT_MODEL,
   },
   agentFlow: 'feature-flags',
+  agentPrompts: () => import('./agent-prompts').then((m) => m.AGENT_PROMPTS),
   handoffNotebook: true,
   // The intro blocks Continue until a supported framework is detected.
   onReady: (ctx) => detectPostHogIntegration(ctx),
@@ -80,8 +97,6 @@ export const config: ProgramConfig = {
     session: ProgramSession,
     runner: CiRunnerContext,
   ): Promise<void> => {
-    await scopeInstallDirToProject(session, runner);
-
     const integration = await detectFramework(session.installDir);
     if (!integration) {
       abortNoFrameworkDetected();
@@ -99,7 +114,6 @@ export const config: ProgramConfig = {
     const context = await gatherFrameworkContext(frameworkConfig, {
       installDir: session.installDir,
       debug: session.debug,
-      signup: session.signup,
       ci: true,
       benchmark: session.benchmark,
       yaraReport: session.yaraReport,

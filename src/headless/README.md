@@ -8,9 +8,17 @@ builds. It owns:
   the API key, streams the run's state, and calls `runProgram` with no workflow,
   so a step that needs a decision takes its default. It resolves an exit code
   for the CLI: 0 on success, a failure's through `wizardAbort` with its code in
-  the stream's last push, and 130 or 143 on a signal. Its aborts print their
-  outro and machine-readable line through `printAbortOutro`
-  (`@shared/console-log`).
+  the stream's last push, and 130 or 143 on a signal. A run that found nothing
+  to set up also goes through `wizardAbort`, which ends it with exit code 0 and
+  the `nothing_to_set_up` status. Its aborts print their outro and
+  machine-readable line through `printAbortOutro` (`@shared/console-log`).
+- **The project.** A headless run asks nobody which project to work in. It takes
+  `launch.project` (`--project`), else the selection's default.
+- **Discovery only.** With `launch.discoveryOnly` (`--discovery-only`) the host
+  calls `runProgram` with `discoveryOnly`, hands the discovery result to
+  `launch.discoveryOnly` and exits 0. It streams nothing and tags its analytics
+  events `discovery_only`. A run that found nothing to set up also exits 0, with
+  the reason in the result; any other stop ends as a run's does.
 - **`LoggingUI`**, internal to headless, which prints a run as log lines.
   `logProgress` turns a run's progress into those lines, a debug run's lines
   among them. Its intro, outro and log lines are `consoleLog`'s, the printer

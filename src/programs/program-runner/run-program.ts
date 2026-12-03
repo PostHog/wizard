@@ -9,7 +9,11 @@ import type {
   RunInput,
   RunResult,
 } from '@agent/types';
-import { getSkillsBaseUrl, type Integration } from '@shared/constants';
+import {
+  getSkillsBaseUrl,
+  WIZARD_VERSIONED_SDK_SKILLS_FLAG_KEY,
+  type Integration,
+} from '@shared/constants';
 import { listSkillFolders, removeRunSkills } from '@shared/skill-install';
 import { classifyRunFailure, ErrorCodes, type ErrorCode } from '@shared/errors';
 import {
@@ -22,7 +26,6 @@ import {
   evaluateWizardReadiness,
   getBlockingServiceKeys,
   SERVICE_LABELS,
-  SIGNUP_WIZARD_READINESS_CONFIG,
   WizardReadiness,
 } from '@shared/health-checks/readiness';
 import { OutroKind } from '@shared/outro';
@@ -36,16 +39,39 @@ import { registerCleanup } from '@utils/cleanup';
 import { logToFile } from '@utils/debug';
 import { removeAuditLedger, startAuditLedgerWatcher } from '@programs/audit';
 import { FRAMEWORK_REGISTRY } from '@services/frameworks';
+import {
+  buildProjectSelection,
+  getTraits,
+  maySendDiscovery,
+  picksProject,
+  askUserToSelectProject,
+  reportDiscovery,
+  reportProjectsDiscovered,
+  reportProjectsSelected,
+  sdkFeatureGaps,
+  settleProjects,
+  toMatchKeys,
+  toTraitKeys,
+  type PickedBy,
+  type ProjectPick,
+  type ProjectSelection,
+  VERSIONED_SDK_SKILLS_ENABLED_KEY,
+  whyNothingToSetUp,
+} from '@services/project-discovery';
 import { findProgramConfig, getProgramConfig } from './program-registry';
-import { ProgramAbort } from '@programs/program-contract';
+import { nothingToSetUp, ProgramAbort } from '@programs/program-contract';
 import { detectionFailure, detectProgram } from './detect-program';
 import {
   rotateCredentials,
   type ResolvedProgramCredentials,
 } from './credentials';
-import { reportCodebaseScan } from '@services/codebase-scan';
-import { IS_PRODUCTION_BUILD } from '@env';
-import type { QuestionKey } from '@services/detection/decisions';
+import {
+  DECISIONS_USE_KEY,
+  decisionsUse,
+  questionFacts,
+  runDecisionsSource,
+  type QuestionKey,
+} from '@services/detection/decisions';
 import { logIn } from './login';
 import { applyAgentProgress, type SessionStore } from '@services/session';
 import type { WizardSession } from '@services/session';
@@ -74,7 +100,15 @@ const NEVER_ABORTED = new AbortController().signal;
 
 const MAX_DIAGNOSTICS = 10;
 
+/** How long a run that has ended waits for a Decisions comparison call that is still in flight. */
+const COMPARISON_GRACE_MS = 3_000;
+
 type Failure = NonNullable<RunResult['failure']>;
+
+/** What a person reads when no project was found and discovery could not check the whole repo. */
+const INCOMPLETE_MESSAGE =
+  'Could not check the whole repo, and found no project to set up in the part that was checked.\n\n' +
+  "Run the wizard from your app's own directory.";
 
 /** Fields that carry functions, class instances or the caller's store; everything else is data. */
 const KEPT_BY_REFERENCE = [
@@ -94,7 +128,7 @@ function snapshotProgramInput(input: ProgramInput): ProgramInput {
 type PlannedRun = {
   stepId: string; // the host's step: a `runSteps` key, or `run`
   config: ProgramConfig; // the program whose agent runs
-  runStep?: ProgramRunStep; // the run's directory and prep
+  runStep?: ProgramRunStep; // the run's prep, or the program it composes
   own: boolean; // the program's own run, not a composed one
 };
 
@@ -116,6 +150,9 @@ export async function runProgram(
   }
 }
 
+/** The reason of a nothing-to-set-up stop that names none. */
+const SHARED_NOTHING_REASON = 'not-applicable';
+
 async function invokeProgram(
   programId: string,
   callerInput: ProgramInput,
@@ -123,6 +160,7 @@ async function invokeProgram(
 ): Promise<ProgramRunOutcome> {
   const input = snapshotProgramInput(callerInput);
   const { store } = input;
+  analytics.setProgramTags();
   // An unregistered id runs on input.config alone.
   const config = {
     ...findProgramConfig(programId),
@@ -143,6 +181,13 @@ async function invokeProgram(
     if (failure && signal.aborted) recordCancel(store, failure);
     else if (failure) recordFailure(store, failure);
     else recordSuccess(store);
+    // Nothing to set up is an ending, not a failure, so it is counted under its own name.
+    if (failure?.code === ErrorCodes.DetectNothingToSetUp && !signal.aborted) {
+      analytics.wizardCapture('nothing to set up', {
+        program_id: programId,
+        ...failure.detail,
+      });
+    }
     // A throwing progress handler is kept as a diagnostic, so log it.
     const diagnostics = progress.diagnostics();
     for (const diagnostic of diagnostics) {
@@ -150,6 +195,24 @@ async function invokeProgram(
         `[agent-runner] progress diagnostic (${diagnostic.eventKind} run=${diagnostic.runId}): ${diagnostic.message}`,
       );
     }
+    // A discovery-only run that stopped with nothing to set up still carries the selection that says why.
+    const stoppedDiscovery =
+      input.discoveryOnly && failure?.code === ErrorCodes.DetectNothingToSetUp
+        ? {
+            projectSelection: picksProject(config)
+              ? buildProjectSelection(store.session, config, input.project)
+              : null,
+            // The run stopped before any model source was asked.
+            rankedBy: null,
+            nothingToSetUp: {
+              reason:
+                typeof failure.detail?.reason === 'string'
+                  ? failure.detail.reason
+                  : SHARED_NOTHING_REASON,
+              message: failure.message,
+            },
+          }
+        : undefined;
     return {
       programId,
       outcome,
@@ -157,6 +220,7 @@ async function invokeProgram(
       artifacts,
       diagnostics,
       ...(failure && { failure }),
+      ...(stoppedDiscovery && { discovery: stoppedDiscovery }),
     };
   };
   const fail = (
@@ -166,6 +230,70 @@ async function invokeProgram(
   const abort = (message: string) =>
     settle(RunOutcome.Aborted, { code: ErrorCodes.AgentAbort, message });
   const cancelled = () => abort('Run cancelled by the caller.');
+  /** A program's decided stop. Nothing to set up ends the run aborted, with its reason and outro; any other stop ends it as `otherwise`. */
+  const stopOn = (
+    stop: ProgramAbort,
+    otherwise: RunOutcome,
+  ): ProgramRunOutcome =>
+    stop.code === ErrorCodes.DetectNothingToSetUp
+      ? settle(RunOutcome.Aborted, {
+          code: stop.code,
+          message: stop.message,
+          detail: stop.detail,
+          outroData: stop.outroData,
+        })
+      : settle(otherwise, { code: stop.code, message: stop.message });
+  /**
+   * The stop of a run with no project to work in, or null when it has one.
+   * With `picked`, a pick the program cannot run in stops the run too.
+   * Discovery that could not check the whole repo fails the run instead,
+   * since the project to work in may be the part it missed.
+   */
+  const nothingToWorkIn = (
+    projectSelection: ProjectSelection,
+    picked?: string,
+  ): ProgramRunOutcome | null => {
+    const why = whyNothingToSetUp(
+      store.session,
+      config,
+      projectSelection,
+      picked,
+    );
+    if (!why) return null;
+    if (!projectSelection.isDiscoveryComplete) {
+      return fail(INCOMPLETE_MESSAGE, ErrorCodes.DetectIncomplete);
+    }
+    return stopOn(nothingToSetUp(why), RunOutcome.Aborted);
+  };
+  /** The stop of a run that stays where its program stopped it: in a repo with other projects the selection's reason, else the program's own. */
+  const stopWhereDetected = (
+    stop: ProgramAbort,
+    otherwise: RunOutcome,
+  ): ProgramRunOutcome => {
+    if (stop.code === ErrorCodes.DetectNothingToSetUp && picksProject(config)) {
+      const projectSelection = buildProjectSelection(
+        store.session,
+        config,
+        input.project,
+      );
+      if (projectSelection.projects.length > 1) {
+        const nothing = nothingToWorkIn(projectSelection);
+        if (nothing) return nothing;
+      } else if (!projectSelection.isDiscoveryComplete) {
+        return fail(INCOMPLETE_MESSAGE, ErrorCodes.DetectIncomplete);
+      }
+    }
+    return stopOn(stop, otherwise);
+  };
+
+  /** What detection found that stops the run: a missing prerequisite is nothing to set up, anything else a failure. */
+  const settleDetection = (failure: Failure): ProgramRunOutcome =>
+    settle(
+      failure.code === ErrorCodes.DetectNothingToSetUp
+        ? RunOutcome.Aborted
+        : RunOutcome.Failed,
+      failure,
+    );
 
   if (signal.aborted) return cancelled();
   if (!config.run)
@@ -186,41 +314,97 @@ async function invokeProgram(
       }),
     );
 
+  /**
+   * The picker can still move the run: no caller named a project, and the
+   * selection has an eligible one other than the project the run started in.
+   * What stops the run in that first project then waits for the pick, so a
+   * workspace root with no framework of its own still reaches the picker.
+   */
+  const mayMove = (): boolean =>
+    picksProject(config) &&
+    input.project === undefined &&
+    buildProjectSelection(store.session, config).projects.some(
+      (project) =>
+        project.eligible && project.path !== store.session.runProject,
+    );
+  /** What stopped the run in the project it started in, kept while the picker can move it. */
+  let stopped: (() => ProgramRunOutcome) | null = null;
+
   try {
-    if (!store.session.detectionComplete) {
-      await detectProgram(config, store, {
-        log: runner.log,
-        authenticate: async () => {
-          await login();
-        },
-        onProgress: emit,
-      } satisfies CiRunnerContext);
+    // A pair's project the store is not scoped to yet needs its own detection.
+    if (
+      !store.session.detectionComplete ||
+      (input.project !== undefined &&
+        input.project !== store.session.runProject)
+    ) {
+      await detectProgram(
+        config,
+        store,
+        {
+          log: runner.log,
+          authenticate: async () => {
+            await login();
+          },
+          onProgress: emit,
+        } satisfies CiRunnerContext,
+        input.project,
+      );
     }
   } catch (error) {
     // A decided stop ends the run cancelled, as main's wizardAbort({ code, message }) did.
     if (error instanceof ProgramAbort) {
-      return settle(RunOutcome.Aborted, {
-        code: error.code,
-        message: error.message,
+      const stop = () => stopWhereDetected(error, RunOutcome.Aborted);
+      if (!mayMove()) return stop();
+      stopped = stop;
+    } else if (signal.aborted) return cancelled();
+    else {
+      // A crash keeps its error, so the host reports its stack.
+      const { code, message } = classifyRunFailure(error);
+      return settle(RunOutcome.Crashed, {
+        code,
+        message,
+        error: error instanceof Error ? error : new Error(message),
       });
     }
-    if (signal.aborted) return cancelled();
-    // A crash keeps its error, so the host reports its stack.
-    const { code, message } = classifyRunFailure(error);
-    return settle(RunOutcome.Crashed, {
-      code,
-      message,
-      error: error instanceof Error ? error : new Error(message),
-    });
   }
-  const blocked = detectionFailure(config, store.session);
-  if (blocked) return settle(RunOutcome.Failed, blocked);
+  const blocked = stopped ? null : detectionFailure(config, store.session);
+  if (blocked) {
+    const stop = () => settleDetection(blocked);
+    if (!mayMove()) return stop();
+    stopped = stop;
+  }
+  // A program no model source ranks for has its answer before login: no project is eligible.
+  if (
+    !stopped &&
+    !input.discoveryOnly &&
+    picksProject(config) &&
+    !config.rankWith?.includes('decisions')
+  ) {
+    const nothing = nothingToWorkIn(
+      buildProjectSelection(store.session, config, input.project),
+    );
+    if (nothing) return nothing;
+  }
+  // The run is one (program, project) pair: its skills resolve for its own project.
+  const pair = {
+    program: programId,
+    project: { path: store.session.runProject },
+  };
+  logToFile(
+    `[agent-runner] pair program=${pair.program} project=${
+      pair.project.path
+    } applies=${String(
+      config.appliesTo?.(getTraits(store.session, pair.project.path)) ?? true,
+    )}`,
+  );
 
   // Started before the run resolves: an audit seeds the ledger from inside its recipe.
   const installDir = store.session.installDir;
-  const ledgerFile = config.auditLedgerFile;
-  const ledger = ledgerFile
-    ? startAuditLedgerWatcher(installDir, ledgerFile, runner)
+  // A discovery-only run changes no file, and the ledger is one.
+  const ledgerFile = input.discoveryOnly ? undefined : config.auditLedgerFile;
+  let ledgerDir = installDir;
+  let ledger = ledgerFile
+    ? startAuditLedgerWatcher(ledgerDir, ledgerFile, runner)
     : null;
   let ledgerReleased = false;
   const releaseLedger = () => {
@@ -229,19 +413,44 @@ async function invokeProgram(
     // Read a last write the watch debounce hasn't picked up before stopping.
     ledger?.refresh();
     ledger?.stop();
-    removeAuditLedger(installDir, ledgerFile);
+    removeAuditLedger(ledgerDir, ledgerFile);
+  };
+  /** The ledger follows a run the pick moved: the old directory's is removed and the new one's is watched. */
+  const moveLedger = (dir: string): void => {
+    if (!ledgerFile) return;
+    releaseLedger();
+    ledgerDir = dir;
+    ledger = startAuditLedgerWatcher(ledgerDir, ledgerFile, runner);
+    ledgerReleased = false;
   };
   const unregisterLedger = ledger ? registerCleanup(releaseLedger) : undefined;
   let plainSettings: { backedUp: boolean } | undefined;
+  /** A Decisions call that runs beside the agent run, for comparison only. */
+  let comparing: Promise<unknown> | undefined;
   try {
-    let run: AgentRunDefinition;
-    try {
-      run = await resolveRun(config, store, runner);
-    } catch (error) {
-      if (error instanceof ProgramAbort) return fail(error.message, error.code);
-      throw error;
+    let run: ProgramRun | undefined;
+    /** The run is resolved: tag the analytics, name the skill and report the start, once. */
+    const started = (resolved: ProgramRun, report: boolean): void => {
+      analytics.setProgramTags(resolved.analyticsTags);
+      store.setSkillId(resolved.skillId ?? resolved.integrationLabel);
+      if (!report) return;
+      analytics.wizardCapture('agent started', {
+        integration: resolved.integrationLabel,
+        program_id: programId,
+        skill_id: resolved.skillId ?? null,
+      });
+    };
+    // A discovery-only run starts no agent, so it resolves no run.
+    if (!stopped && !input.discoveryOnly) {
+      try {
+        run = await resolveRun(config, store, runner);
+      } catch (error) {
+        if (!(error instanceof ProgramAbort)) throw error;
+        const stop = () => stopWhereDetected(error, RunOutcome.Failed);
+        if (!mayMove()) return stop();
+        stopped = stop;
+      }
     }
-    store.setSkillId(run.skillId ?? run.integrationLabel);
 
     const plannedRuns = planRuns(config, options);
     const outage = await checkReadiness(programId, config, store, {
@@ -252,11 +461,9 @@ async function invokeProgram(
     });
     if (outage) return settle(RunOutcome.Failed, outage);
 
-    analytics.wizardCapture('agent started', {
-      integration: run.integrationLabel,
-      program_id: programId,
-      skill_id: run.skillId ?? null,
-    });
+    // A run whose start waits for the pick reports it once the pick resolves it.
+    const reportedStart = run !== undefined;
+    if (run) started(run, true);
 
     // Everything before the first agent run: a rejection fails the run, unless the caller aborted.
     let credentials: ResolvedProgramCredentials;
@@ -265,8 +472,11 @@ async function invokeProgram(
       payloads: { ...input.wizardFlagPayloads },
     };
     try {
-      // A plain run's directory is known now, so its settings are checked before login. A scoped or composed run checks its own after its prep.
-      if (plannedRuns.some((planned) => !planned.runStep)) {
+      // A plain run's settings are checked before login. A prepared or composed run checks its own after its prep.
+      if (
+        !input.discoveryOnly &&
+        plannedRuns.some((planned) => !planned.runStep)
+      ) {
         const settings = await checkSettingsConflicts(programId, installDir, {
           workflow: options.workflow,
           park,
@@ -278,7 +488,8 @@ async function invokeProgram(
         plainSettings = settings;
       }
       credentials = await login();
-      reportCodebaseScan(store);
+      // The run that follows a discovery-only one sends the report.
+      if (!input.discoveryOnly) reportDiscovery(store);
       if (needsAiApproval(store.session, credentials)) {
         if (!options.workflow) {
           return fail(
@@ -306,25 +517,174 @@ async function invokeProgram(
       return fail(error instanceof Error ? error.message : String(error));
     }
 
-    // Logged in, AI approved and flags known: the one judgment call, before any agent runs.
-    // Production builds drop this branch, and with it the whole Decisions service.
-    let decisions: typeof import('@services/detection/decisions') | null = null;
-    if (!IS_PRODUCTION_BUILD) {
-      try {
-        decisions = await import('@services/detection/decisions');
-        await park(
-          decisions.runProgramDecisions(decisionKeys(config, plannedRuns), {
-            session: store.session,
-            setFrameworkContext: (key, value) =>
-              store.setFrameworkContext(key, value),
-            flags: flags.flags,
-          }),
-        );
-      } catch (error) {
-        if (signal.aborted) return cancelled();
-        logToFile(`[decisions] skipped: ${String(error)}`);
+    // Logged in, AI approved and flags known: Decisions answers for a program that ranks with it, when its flag allows.
+    const use = config.rankWith?.includes('decisions')
+      ? decisionsUse(flags.flags)
+      : 'off';
+    // Every Decisions request reads this, so `off` stops them all.
+    store.setFrameworkContext(DECISIONS_USE_KEY, use);
+    const versionedSdkSkills =
+      flags.flags[WIZARD_VERSIONED_SDK_SKILLS_FLAG_KEY] === 'true';
+    store.setFrameworkContext(
+      VERSIONED_SDK_SKILLS_ENABLED_KEY,
+      versionedSdkSkills,
+    );
+    if (versionedSdkSkills) settleProjects(store.readyContext());
+    // The answers become traits only when the flag says so.
+    const decisionsAsTraits = use === 'traits';
+    /** Whether the Decisions ranking got an answer; undefined until it is asked. */
+    let ranked: boolean | undefined;
+    /** One Decisions call about the project the run works in now. */
+    const askDecisions = (rankProjects: boolean) =>
+      runDecisionsSource(decisionKeys(config, plannedRuns), {
+        session: store.session,
+        setFrameworkContext: (key, value) =>
+          store.setFrameworkContext(key, value),
+        programId,
+        ...(decisionsAsTraits && { sink: store.readyContext() }),
+        rankProjects,
+        onRanked: (answered) => {
+          ranked = answered;
+        },
+      });
+    // A comparison waits for the pick, so it describes the project the run works in.
+    const compareAfterPick =
+      use !== 'off' && !decisionsAsTraits && picksProject(config);
+    if (use !== 'off' && !compareAfterPick) {
+      // Only a program that picks its project reads a ranking of them.
+      const asking = askDecisions(picksProject(config));
+      if (decisionsAsTraits) {
+        // The run waits for the answers it will read as traits.
+        try {
+          await park(asking);
+        } catch (error) {
+          if (signal.aborted) return cancelled();
+          logToFile(`[decisions] skipped: ${String(error)}`);
+        }
+      } else {
+        // Otherwise the call runs beside the agent run, and its answers reach only the log.
+        comparing = asking;
       }
     }
+
+    // A discovery-only run stops here: every source has answered, and nothing has run or changed.
+    if (input.discoveryOnly) {
+      const projectSelection = picksProject(config)
+        ? buildProjectSelection(store.session, config, input.project)
+        : null;
+      // The selection reads the ranking, so one built without it would pass for the real one.
+      if (projectSelection && decisionsAsTraits && ranked !== true) {
+        return fail(
+          'Decisions could not rank the projects of this repo, so the project selection was not built. The log has the cause.',
+          ErrorCodes.DetectIncomplete,
+        );
+      }
+      const why =
+        projectSelection &&
+        whyNothingToSetUp(
+          store.session,
+          config,
+          projectSelection,
+          input.project,
+        );
+      // As in a run: a repo discovery could not check in full may hold the project it missed.
+      if (why && !projectSelection.isDiscoveryComplete) {
+        return fail(INCOMPLETE_MESSAGE, ErrorCodes.DetectIncomplete);
+      }
+      return {
+        programId,
+        outcome: RunOutcome.Success,
+        runResults,
+        artifacts,
+        diagnostics: progress.diagnostics(),
+        discovery: {
+          projectSelection,
+          rankedBy: projectSelection && decisionsAsTraits ? 'decisions' : null,
+          nothingToSetUp: why && {
+            reason: why.reason,
+            message: nothingToSetUp(why).message,
+          },
+        },
+      };
+    }
+
+    /** The pick the run made, for a program that picks its project. */
+    let projectPick: ProjectPick | null = null;
+    // One project per run: the host picks among the projects the program is offered.
+    if (picksProject(config)) {
+      const ciRunner = {
+        log: runner.log,
+        authenticate: async () => {
+          await login();
+        },
+        onProgress: emit,
+      } satisfies CiRunnerContext;
+      try {
+        const pick = await park(
+          pickProject(config, store, {
+            requestedProjectPath: input.project,
+            workflow: options.workflow,
+            signal,
+          }),
+        );
+        if (pick === null) return abort('Project selection cancelled.');
+        // Every source has answered: no project is eligible, or the pick is one the program cannot run in.
+        // A default is no one's choice, so only a person's or a caller's pick is read as one.
+        const nothing = nothingToWorkIn(
+          pick.projectSelection,
+          pick.pickedBy === 'default' ? undefined : pick.selected,
+        );
+        if (nothing) {
+          // No project was picked, so the report goes out without a selection.
+          reportDiscovery(store, null);
+          return nothing;
+        }
+        projectPick = pick;
+        const target = pick.selected;
+        // Nobody picked and the run leaves where it started: say where it works.
+        if (
+          pick.pickedBy === 'default' &&
+          target !== store.session.runProject
+        ) {
+          runner.log.info(
+            `Working in ./${target}. Pass --project to work in another project.`,
+          );
+        }
+        // A pick elsewhere moves the run.
+        if (target !== store.session.runProject) {
+          // The settings were checked for the directory the run started in.
+          if (plainSettings?.backedUp) restoreClaudeSettings(installDir);
+          plainSettings = undefined;
+          // What stopped the run where it was first detected no longer applies.
+          stopped = null;
+          await detectProgram(config, store, ciRunner, target);
+          moveLedger(store.session.installDir);
+          const unmet = detectionFailure(config, store.session);
+          if (unmet) return settleDetection(unmet);
+          run = await resolveRun(config, store, runner);
+          started(run, !reportedStart);
+          pair.project.path = target;
+          // The questions were asked of the project the run started in; the pair's project gets its own answers.
+          if (decisionsAsTraits) await park(askDecisions(false));
+        }
+      } catch (error) {
+        if (signal.aborted) return cancelled();
+        if (error instanceof ProgramAbort) {
+          return stopOn(error, RunOutcome.Failed);
+        }
+        throw error;
+      }
+    }
+
+    // The project is settled and its detection has run: the report and the run's row take the discovery data.
+    reportDiscovery(store, projectPick);
+
+    // The run stayed in the project it started in, so what stopped it there stands.
+    if (stopped) return stopped();
+    if (!run) return fail(`Program "${programId}" resolved no run.`);
+    const ownRunDefinition = run;
+    // The pick is settled, so the comparison runs beside the agent run for the project it works in.
+    if (compareAfterPick) comparing = askDecisions(false);
 
     // Every rotation of this login, before or during a run, lands in the store.
     configureOAuthSession(credentials.posthog, {
@@ -351,7 +711,7 @@ async function invokeProgram(
       ownRun: AgentRunDefinition | undefined,
       checked: { backedUp: boolean } | undefined,
     ): Promise<RunResult | ProgramRunOutcome> => {
-      // A scoped run works on its own copy of the session; its writes don't leak into later runs.
+      // A prepared run works on its own copy of the session; its writes don't leak into later runs.
       const scoped = planned.runStep
         ? await scopeSession(planned.runStep, store.session, runner)
         : null;
@@ -362,9 +722,23 @@ async function invokeProgram(
         store.setDetectedFramework(scoped.detectedFrameworkLabel);
       }
       const session = (): WizardSession => scoped ?? store.session;
+      const sdkGap = planned.config.sdkFeature
+        ? sdkFeatureGaps(session(), [planned.config.sdkFeature]).find(
+            (gap) => gap.blocking,
+          )
+        : undefined;
+      if (sdkGap) {
+        return settle(RunOutcome.Failed, {
+          code: ErrorCodes.DetectSdkTooOld,
+          message: sdkGap.message,
+        });
+      }
       const runDir = session().installDir;
+      // A run with prep resolves on the session its prep wrote to, so it reads what the prep found.
       const agentRun =
-        ownRun ?? (await resolveRun(planned.config, store, runner, scoped));
+        ownRun && !(scoped && typeof planned.config.run === 'function')
+          ? ownRun
+          : await resolveRun(planned.config, store, runner, scoped);
       if (!ownRun) {
         analytics.wizardCapture('agent started', {
           integration: agentRun.integrationLabel,
@@ -424,6 +798,8 @@ async function invokeProgram(
             handoffNotebook:
               agentRun.handoffNotebook ?? planned.config.handoffNotebook,
             agentFlow: planned.config.agentFlow,
+            accountOwnerContext: planned.config.accountOwnerContext,
+            agentPrompts: planned.config.agentPrompts,
             excludedTaskTypes: planned.config.excludedTaskTypes
               ? (runFlags) =>
                   planned.config.excludedTaskTypes!(runFlags, session())
@@ -431,15 +807,14 @@ async function invokeProgram(
             seedTasks: planned.config.seedTasks
               ? () => planned.config.seedTasks!(session())
               : undefined,
+            matchKeys: () => toMatchKeys(getTraits(session())),
+            traitKeys: () => toTraitKeys(getTraits(session())),
+            reportDiscoveryTelemetry: () => maySendDiscovery(session()),
             projectFacts:
-              (decisions && planned.config.decisions) ||
-              planned.config.detectedFacts
+              planned.config.decisions || planned.config.detectedFacts
                 ? () => [
-                    ...(decisions && planned.config.decisions
-                      ? decisions.questionFacts(
-                          session(),
-                          planned.config.decisions,
-                        )
+                    ...(planned.config.decisions
+                      ? questionFacts(session(), planned.config.decisions)
                       : []),
                     ...(planned.config.detectedFacts?.(
                       flags.flags,
@@ -466,7 +841,6 @@ async function invokeProgram(
               apiKey: current.apiKey,
               baseUrl: current.baseUrl,
               region: current.region,
-              email: current.email,
             },
           },
           {
@@ -500,13 +874,14 @@ async function invokeProgram(
         }
         result = await runOne(
           planned,
-          planned.own ? run : undefined,
+          planned.own ? ownRunDefinition : undefined,
           planned.runStep ? undefined : plainSettings,
         );
       } catch (error) {
         if (signal.aborted) return cancelled();
-        if (error instanceof ProgramAbort)
-          return fail(error.message, error.code);
+        if (error instanceof ProgramAbort) {
+          return stopOn(error, RunOutcome.Failed);
+        }
         throw error;
       }
       if ('programId' in result) return result;
@@ -518,11 +893,84 @@ async function invokeProgram(
     }
     return settle(RunOutcome.Success);
   } finally {
+    // A run that ends before the comparison call does gives it a moment to log.
+    if (comparing) {
+      await Promise.race([
+        comparing,
+        new Promise((resolve) =>
+          setTimeout(resolve, COMPARISON_GRACE_MS).unref(),
+        ),
+      ]);
+    }
     // A plain run's settings were neutralized before login; put them back if the run never started.
     if (plainSettings?.backedUp) restoreClaudeSettings(installDir);
     releaseLedger();
     unregisterLedger?.();
   }
+}
+
+/**
+ * The project the run works in. Asks the host when there is a choice. A run
+ * with no host to ask takes the selection's default. Reports the list and the
+ * pick, and returns the pick with the selection it was made from. Null when
+ * the host declined.
+ */
+async function pickProject(
+  config: ProgramConfig,
+  store: SessionStore,
+  context: {
+    requestedProjectPath?: string;
+    workflow?: ProgramOptions['workflow'];
+    signal: AbortSignal;
+  },
+): Promise<ProjectPick | null> {
+  const { requestedProjectPath, workflow, signal } = context;
+  const projectSelection: ProjectSelection = buildProjectSelection(
+    store.session,
+    config,
+    requestedProjectPath,
+  );
+  let picked = projectSelection.selectedProjectPath;
+  let pickedBy: PickedBy =
+    requestedProjectPath === undefined ? 'default' : 'caller';
+  const asks =
+    workflow !== undefined &&
+    askUserToSelectProject(
+      store.session,
+      config,
+      projectSelection,
+      requestedProjectPath,
+    );
+  if (asks) {
+    const go = await workflow.confirmStep(
+      {
+        kind: 'project-selection',
+        programId: config.id,
+        installDir: store.session.installDir,
+        projectSelection,
+        selectProject: (projectPath) => {
+          picked = projectPath;
+          pickedBy = 'person';
+        },
+      },
+      { signal },
+    );
+    if (!go) return null;
+  }
+  reportProjectsDiscovered(store.session, projectSelection, config.id);
+  reportProjectsSelected(
+    store.session,
+    projectSelection,
+    picked,
+    config.id,
+    pickedBy,
+  );
+  return {
+    programId: config.id,
+    projectSelection,
+    selected: picked,
+    pickedBy,
+  };
 }
 
 /** The program's own run, and before it every composed sub-run a host workflow can confirm. */
@@ -551,7 +999,7 @@ function planRuns(
 }
 
 /** The question keys of the program, the programs it requires, and its composed runs. */
-function decisionKeys(
+export function decisionKeys(
   config: ProgramConfig,
   plannedRuns: readonly PlannedRun[],
 ): QuestionKey[] {
@@ -574,7 +1022,7 @@ async function resolveRun(
   store: SessionStore,
   runner: RunnerContext,
   scoped?: WizardSession | null,
-): Promise<AgentRunDefinition> {
+): Promise<ProgramRun> {
   const run = config.run;
   if (!run) {
     throw new ProgramAbort({
@@ -587,19 +1035,18 @@ async function resolveRun(
   return store.edit((draft) => run(draft, runner));
 }
 
-/** The session a scoped run works on: the step's directory and its own framework context, after any prep. */
+/** The session a prepared run works on: a copy with its own framework context, after the step's prep. */
 async function scopeSession(
   runStep: ProgramRunStep,
   live: WizardSession,
   runner: RunnerContext,
 ): Promise<WizardSession | null> {
-  if (!runStep.targetDir && !runStep.onRunPrep) return null;
+  if (!runStep.onRunPrep) return null;
   const session: WizardSession = {
     ...live,
-    installDir: runStep.targetDir ? runStep.targetDir(live) : live.installDir,
     frameworkContext: { ...live.frameworkContext },
   };
-  if (runStep.onRunPrep) await runStep.onRunPrep(session, runner.log);
+  await runStep.onRunPrep(session, runner.log);
   return session;
 }
 
@@ -609,7 +1056,6 @@ function needsAiApproval(
 ): boolean {
   return (
     !session.ci &&
-    !session.signup &&
     credentials.apiUser?.organization?.is_ai_data_processing_approved !== true
   );
 }
@@ -683,7 +1129,6 @@ function sessionHooks(
 function runFlags(session: WizardSession): RunInput['flags'] {
   return {
     ci: session.ci,
-    signup: session.signup,
     debug: session.debug,
     e2eAsk: session.e2eAsk,
     localMcp: session.localMcp,
@@ -762,19 +1207,15 @@ async function checkReadiness(
   }
   if (config.healthCheck === false) return null;
   logToFile('[agent-runner] evaluating wizard readiness');
-  const readinessConfig = store.session.signup
-    ? SIGNUP_WIZARD_READINESS_CONFIG
-    : undefined;
-  const readiness = await evaluateWizardReadiness(readinessConfig);
+  const readiness = await evaluateWizardReadiness();
   logToFile(`[agent-runner] readiness=${readiness.decision}`);
   store.setReadinessResult(readiness);
   const warn = (message: string) =>
     context.emit({ kind: 'log', level: 'warn', message });
   if (readiness.decision === WizardReadiness.No) {
-    const blockingLabels = getBlockingServiceKeys(
-      readiness.health,
-      readinessConfig,
-    ).map((k) => `${SERVICE_LABELS[k]} (${readiness.health[k].status})`);
+    const blockingLabels = getBlockingServiceKeys(readiness.health).map(
+      (k) => `${SERVICE_LABELS[k]} (${readiness.health[k].status})`,
+    );
     logToFile(`[agent-runner] blocked by: ${blockingLabels.join(', ')}`);
     const go = context.workflow
       ? await context.park(

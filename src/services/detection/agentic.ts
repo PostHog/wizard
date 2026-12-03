@@ -20,13 +20,15 @@ import type {
   RunConfig,
   RunInput,
 } from '@agent/types';
-import { isAbsolute, resolve, sep } from 'path';
+import { isAbsolute } from 'path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 import { zodToJsonSchema } from 'zod-to-json-schema';
 import { ErrorCodes } from '@shared/errors';
 import { detectNodePackageManagers } from './package-manager';
 import {
   AGENTIC_DETECTION_FIRST_ATTEMPT_TIMEOUT_MS,
+  AGENTIC_DETECTION_RETRY_BACKOFF_MS,
   AGENTIC_DETECTION_RETRY_TIMEOUT_MS,
   CallType,
   getSkillsBaseUrl,
@@ -36,11 +38,13 @@ import type { ProgramSession } from '@programs/program-contract';
 import { loadWizardFlags } from '@shared/wizard-flags';
 import { analytics } from '@utils/analytics';
 import { logToFile } from '@utils/debug';
-import { maySendScanResults } from '../codebase-scan/tags';
-import { IS_PRODUCTION_BUILD } from '@env';
-import type { JudgedProjects } from './decisions/projects';
-
-type DecisionsModule = typeof import('./decisions');
+import { maySendDiscovery } from '../project-discovery/tags';
+import {
+  compareProjectReports,
+  detectProjectsWithDecisions,
+  type JudgedProjects,
+} from './decisions/projects';
+import { decisionsMode, getDecisionsUse } from './decisions/service';
 
 /** A category the agent classifies each project into (id the agent returns). */
 export type DetectTarget = { id: string; name: string };
@@ -250,21 +254,13 @@ export function deriveReportJson(text: string): unknown | null {
 
 /**
  * Clamp an agent-reported project path to a safe repo-relative dir. The path
- * is LLM output: absolute paths or `..` segments could steer later phases
- * (e.g. integrate-run's targetDir) outside the repo, so they clamp to '.'.
+ * is LLM output: an absolute path or a `..` segment could name a directory
+ * outside the repo, so both clamp to '.'.
  */
 function coercePath(raw: unknown): string {
   if (typeof raw !== 'string' || raw.length === 0) return '.';
   if (isAbsolute(raw) || raw.split(/[\\/]/).includes('..')) return '.';
   return raw;
-}
-
-/** Resolve an agent-reported path to an absolute dir clamped to the root — the caller-side counterpart of coercePath. */
-export function resolveProjectDir(installDir: string, rel: unknown): string {
-  if (typeof rel !== 'string' || rel === '.') return installDir;
-  const root = resolve(installDir);
-  const dir = resolve(root, rel);
-  return dir === root || dir.startsWith(root + sep) ? dir : root;
 }
 
 /**
@@ -383,22 +379,17 @@ export async function detectProjectsWithAgent(
     throw new Error('Detection requires authenticated credentials.');
   }
   const flags = await loadWizardFlags();
-  // Production builds drop this import, and with it the Decisions service.
-  const decisions: DecisionsModule | null = IS_PRODUCTION_BUILD
-    ? null
-    : await import('./decisions');
-  const mode = decisions?.getDecisionsMode(flags.flags) ?? 'off';
-  const judging: Promise<JudgedProjects | null> | null =
-    !decisions || mode === 'off'
-      ? null
-      : decisions
-          .detectProjectsWithDecisions(session, options)
-          .catch((error: unknown) => {
-            logToFile(`[decisions] project detection threw: ${String(error)}`);
-            return null;
-          });
+  // Decisions judges the same repo beside the agent scan, for comparison.
+  const mode = decisionsMode();
+  const judging: Promise<JudgedProjects | null> = detectProjectsWithDecisions(
+    session,
+    options,
+  ).catch((error: unknown) => {
+    logToFile(`[decisions] project detection threw: ${String(error)}`);
+    return null;
+  });
 
-  if (mode === 'primary' && judging) {
+  if (mode === 'primary') {
     const judged = await judging;
     if (judged?.confident) {
       logToFile(
@@ -409,18 +400,22 @@ export async function detectProjectsWithAgent(
   }
 
   const report = await scanProjectsWithAgent(session, options, flags);
-  if (decisions && judging) {
-    void judging.then((judged) => {
-      if (judged) {
-        logProjectComparison(decisions, session, options, report, judged, mode);
-      }
-    });
-  }
+  void judging.then((judged) => {
+    // Reported as the run's real use of the answers: `compare` or `traits`.
+    if (judged) {
+      logProjectComparison(
+        session,
+        options,
+        report,
+        judged,
+        getDecisionsUse(session),
+      );
+    }
+  });
   return report;
 }
 
 function logProjectComparison(
-  decisions: DecisionsModule,
   session: ProgramSession,
   options: AgenticDetectOptions,
   agent: AgenticDetectionReport,
@@ -428,7 +423,7 @@ function logProjectComparison(
   mode: string,
 ): void {
   const compared = {
-    ...decisions.compareProjectReports(agent, judged.report),
+    ...compareProjectReports(agent, judged.report),
     decisions_confident: judged.confident,
   };
   logToFile(
@@ -436,7 +431,7 @@ function logProjectComparison(
       options.programId
     } mode=${mode} ${JSON.stringify(compared)}`,
   );
-  if (maySendScanResults(session)) {
+  if (maySendDiscovery(session)) {
     analytics.wizardCapture('decisions project detection compared', {
       program_id: options.programId,
       mode,
@@ -477,6 +472,7 @@ async function scanProjectsWithAgent(
       binding: DEFAULT_BINDING,
       overrides: { harness: session.harness },
       record: false,
+      scan: true,
     },
     skillsBaseUrl: getSkillsBaseUrl(),
     wizardFlags: flags.flags,
@@ -493,7 +489,6 @@ async function scanProjectsWithAgent(
     // No benchmark pipeline and no AIO capture: the scan never had either.
     flags: {
       ci: session.ci,
-      signup: session.signup,
       debug: session.debug,
       e2eAsk: false,
       localMcp: session.localMcp,
@@ -516,10 +511,6 @@ async function scanProjectsWithAgent(
     const result = await runAgent(
       {
         ...config,
-        routing: {
-          ...config.routing,
-          scan: attempt === 0 ? 'first' : 'retry',
-        },
         run: { ...config.run, structured: { schema, timeoutMs } },
       },
       input,
@@ -532,6 +523,8 @@ async function scanProjectsWithAgent(
     ) {
       if (attempt === 0) {
         onEvent?.('Project scan timed out; retrying...');
+        // The retry runs on the same model, so a jittered pause keeps timed-out scans from re-hitting it in step.
+        await sleep(AGENTIC_DETECTION_RETRY_BACKOFF_MS * (1 + Math.random()));
         continue;
       }
       throw new AgenticDetectionTimeoutError(attempt + 1, timeoutMs);

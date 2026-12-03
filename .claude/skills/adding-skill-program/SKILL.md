@@ -15,10 +15,9 @@ metadata:
 
 Read [wizard-development](../wizard-development/SKILL.md) for the shared design
 policy. Use Pi for new agent work and prefer an orchestrator flow. Linear runs
-are for very simple work and existing flows. The Anthropic SDK remains a
-supported legacy fallback, deprecated as the default for new work; the shared
-guide owns the fallback criteria and gateway model/effort/system-prompt
-contract.
+are for very simple work and existing flows. The Anthropic SDK harness is
+deprecated and unused, so do not bind it; the shared guide owns the gateway
+model/effort/system-prompt contract.
 
 These are contribution defaults. A program whose config sets no `binding` runs
 on [DEFAULT_BINDING](../../../src/agent/runner/switchboard/index.ts), Pi and
@@ -65,11 +64,14 @@ changing execution behavior.
    `agentFlow` when its context-mill flow differs from `id`; setting it
    explicitly also documents the content dependency. Keep a `run` definition so
    `runProgram` executes agent work.
-2. Supply the flow's seed and task prompts in context-mill, including the task
-   dependencies and applicable skill variants. The
+2. Write the flow's task prompts in the program's `agent/` folder, one
+   `<type>.md` per task with its `dependsOn` and applicable skills, import them
+   in `agent-prompts.ts`, and set the config's `agentPrompts`; see
+   [agent prompts](../../../src/programs/README.md#agent-prompts). The
    [orchestrator](../../../src/agent/runner/sequence/orchestrator/orchestrator-runner.ts)
-   loads `agentFlow ?? id`, requires a seed prompt, and checks task-skill
-   variants before running. `run.skillId` alone does not define this flow.
+   reads them, queues a folder with no seed prompt from its frontmatter, and
+   checks task-skill variants before running. A program without `agentPrompts`
+   cannot run the orchestrator. `run.skillId` alone does not define this flow.
 3. Register the config: import it as
    `import { config as <name> } from '@programs/<id>'` in
    [program-registry.ts](../../../src/programs/program-runner/program-registry.ts) and add it
@@ -167,14 +169,16 @@ never use the UI: `run` gets a `RunnerContext`, `ciPreRun` gets a
 
 `requires` currently records metadata; it does not execute or enforce prior
 programs. Compose real work through `runSteps`, keyed by the flow step id, with
-`runProgramId`, `onRunPrep` and `targetDir` when needed.
+`runProgramId` and `onRunPrep` when needed.
 [Self-driving](../../../src/programs/self-driving/index.ts) runs
 `posthog-integration` composed at its `integrate-run` step. Composed sub-runs
 are structurally linear; orchestrators cannot nest. A run step without
-`runProgramId` can set `targetDir` and `onRunPrep` to scope the program's own
-agent to a picked project and keep its sequence, as
+`runProgramId` can set `onRunPrep` to prepare the program's own agent run in
+the picked project and keep its sequence, as
 [error-tracking](../../../src/programs/error-tracking/index.ts) does for its
-`run` step.
+`run` step. Every run works in the project the shared picker settles: give the
+program `appliesTo`, and an `exclusion` for each reason it leaves a project
+out.
 
 ## Validate the affected path
 

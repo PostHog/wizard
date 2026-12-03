@@ -79,7 +79,10 @@ describe('reportFsError (via walkProjectFiles / safeReadFile)', () => {
   it.each(['UNKNOWN', 'EBUSY', 'ECANCELED'])(
     'safeReadFile does not capture environmental read error %s',
     (code) => {
-      vi.spyOn(fs, 'statSync').mockReturnValue({ size: 1 } as fs.Stats);
+      vi.spyOn(fs, 'statSync').mockReturnValue({
+        size: 1,
+        isFile: () => true,
+      } as fs.Stats);
       vi.spyOn(fs, 'readFileSync').mockImplementation(() => {
         throw errnoError(code);
       });
@@ -107,6 +110,19 @@ describe('walkProjectFiles', () => {
 
   it('reports a walk that saw the whole tree as complete', () => {
     expect(walkProjectFiles(root, vi.fn())).toBe(true);
+  });
+
+  it('marks a depth-truncated walk incomplete only when incompleteOnDepthLimit is set', () => {
+    fs.mkdirSync(path.join(root, 'a', 'b', 'c'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'a', 'b', 'c', 'deep.ts'), '');
+
+    expect(walkProjectFiles(root, vi.fn(), 1)).toBe(true);
+    expect(
+      walkProjectFiles(root, vi.fn(), 1, { incompleteOnDepthLimit: true }),
+    ).toBe(false);
+    expect(
+      walkProjectFiles(root, vi.fn(), 3, { incompleteOnDepthLimit: true }),
+    ).toBe(true);
   });
 
   it('reports a walk that skipped a directory it could not open as partial', () => {

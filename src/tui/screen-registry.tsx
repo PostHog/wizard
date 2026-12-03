@@ -11,8 +11,6 @@
  */
 
 import type { ReactNode } from 'react';
-import path from 'node:path';
-import { getLogFilePath } from '@utils/debug';
 import type { WizardStore } from './store.js';
 import { ScreenId, Overlay, type ScreenName } from './router.js';
 import { listFlowOwners } from './flow-owner.js';
@@ -26,6 +24,7 @@ import { ManualAuthCodeScreen } from './screens/ManualAuthCodeScreen.js';
 import { SetupScreen } from './screens/SetupScreen.js';
 import { AuthScreen } from './screens/AuthScreen.js';
 import { AiOptInRequiredScreen } from './screens/AiOptInRequiredScreen.js';
+import { ProjectPickerScreen } from './screens/ProjectPickerScreen.js';
 import { RunScreen } from './screens/RunScreen.js';
 import { McpScreen } from './screens/McpScreen.js';
 import { SlackConnectScreen } from './screens/SlackConnectScreen.js';
@@ -48,9 +47,6 @@ export interface ScreenServices extends MintFailureServices {
 
 export function createServices(store: WizardStore): ScreenServices {
   return {
-    get logPath() {
-      return path.resolve(getLogFilePath());
-    },
     openAgent: (agent, spellbookPath) =>
       openCodingAgent(agent, store.session.installDir, spellbookPath),
     leaveSpellbook: () =>
@@ -89,6 +85,7 @@ export function createScreens(
     [ScreenId.Setup]: <SetupScreen store={store} />,
     [ScreenId.Auth]: <AuthScreen store={store} />,
     [ScreenId.AiOptIn]: <AiOptInRequiredScreen store={store} />,
+    [ScreenId.ProjectPicker]: <ProjectPickerScreen store={store} />,
     [ScreenId.Run]: <RunScreen store={store} />,
     [ScreenId.Mcp]: (
       <McpScreen store={store} installer={services.mcpInstaller} />

@@ -1,5 +1,152 @@
 # Changelog
 
+## [3.2.0](https://github.com/PostHog/wizard/compare/v3.1.0...v3.2.0) (2026-12-02)
+
+
+### Features
+
+* **pi:** track mid-stream agent stream stalls ([#1618](https://github.com/PostHog/wizard/issues/1618)) ([2c46fda](https://github.com/PostHog/wizard/commit/2c46fda57456eaf2a9a8282eadc73888c8e31b90))
+* **programs:** put every program on the shared project picker ([#1632](https://github.com/PostHog/wizard/issues/1632)) ([685a1c3](https://github.com/PostHog/wizard/commit/685a1c3eeaceeb3d3f11ee1a689471ab6c7930e8))
+
+## [3.1.0](https://github.com/PostHog/wizard/compare/v3.0.0...v3.1.0) (2026-12-01)
+
+
+### Features
+
+* **skills:** load the SDK skill for the installed PostHog major, behind a flag ([#1580](https://github.com/PostHog/wizard/issues/1580)) ([974ba69](https://github.com/PostHog/wizard/commit/974ba695b3b888ee866c7760cb84392973a04c89))
+* **telemetry:** track SDK version traits and upgrade posthog-node to v6 ([#1616](https://github.com/PostHog/wizard/issues/1616)) ([d78c285](https://github.com/PostHog/wizard/commit/d78c28590f4b28cbff013069cc060a764a2cd647))
+
+
+### Bug Fixes
+
+* **self-driving:** describe credit pricing in the learn deck ([#1601](https://github.com/PostHog/wizard/issues/1601)) ([dfec408](https://github.com/PostHog/wizard/commit/dfec408437ffa16505cba27d6ff6ace511677385))
+* **skills:** read PostHog SDK versions from Gradle submodules and version catalogs ([#1636](https://github.com/PostHog/wizard/issues/1636)) ([61ac9c0](https://github.com/PostHog/wizard/commit/61ac9c0e39fea323b96fd224f9c4ea5f00ea4529))
+* **skills:** refuse skill installs that pass through a link ([#1579](https://github.com/PostHog/wizard/issues/1579)) ([b4c7c61](https://github.com/PostHog/wizard/commit/b4c7c6173f49796bbe0c538566c061cc90940a37))
+* **tui:** give the no-framework screen a way out and a manual setup link ([#1611](https://github.com/PostHog/wizard/issues/1611)) ([1f07684](https://github.com/PostHog/wizard/commit/1f07684bb1504621316458bf887efb53503540fe))
+* **tui:** two-step failure screen for runs and logins, opt-in log report ([#1612](https://github.com/PostHog/wizard/issues/1612)) ([ae3685b](https://github.com/PostHog/wizard/commit/ae3685bc72782495854d184f188d63ac36adb674))
+
+## [3.0.0](https://github.com/PostHog/wizard/compare/v2.100.0...v3.0.0) (2026-11-26)
+
+
+### ⚠ BREAKING CHANGES
+
+* remove --signup ([#1607](https://github.com/PostHog/wizard/issues/1607))
+* sign up in the browser and remove account provisioning ([#1606](https://github.com/PostHog/wizard/issues/1606))
+
+### Features
+
+* **discovery:** offer a project choice when a model source sees several apps ([#1604](https://github.com/PostHog/wizard/issues/1604)) ([c240bf5](https://github.com/PostHog/wizard/commit/c240bf5a5de984d851366de32ed615aa1a6ba967))
+* remove --signup ([#1607](https://github.com/PostHog/wizard/issues/1607)) ([74a40c5](https://github.com/PostHog/wizard/commit/74a40c5eaa8902e6e3f8d35c3b20a1173c3b9bcd))
+* sign up in the browser and remove account provisioning ([#1606](https://github.com/PostHog/wizard/issues/1606)) ([e8b2c0c](https://github.com/PostHog/wizard/commit/e8b2c0c560c9953a08aa857b43141c9b5bb86957))
+
+
+### Bug Fixes
+
+* **error-tracking:** detect React Router 8 modes and pick the uploader from the build script ([#1598](https://github.com/PostHog/wizard/issues/1598)) ([0f9f8db](https://github.com/PostHog/wizard/commit/0f9f8db2f67da4f3d850fce7180cafe6c584d146))
+* **gateway:** send a session id on Pi gateway requests ([#1597](https://github.com/PostHog/wizard/issues/1597)) ([e8f1cdb](https://github.com/PostHog/wizard/commit/e8f1cdbd8aa0ef242a6352701a1c5beb945b664b))
+* **sdks:** follow SDK doc pins for Go, Rust, and KMP and update crate detection ([#1602](https://github.com/PostHog/wizard/issues/1602)) ([b88b1ef](https://github.com/PostHog/wizard/commit/b88b1ef60fd1b9085d0d8bc13ac798040d940700))
+
+## [2.100.0](https://github.com/PostHog/wizard/compare/v2.99.0...v2.100.0) (2026-11-23)
+
+
+### Features
+
+* **cli:** add a test discovery mode ([#1590](https://github.com/PostHog/wizard/issues/1590)) ([831708e](https://github.com/PostHog/wizard/commit/831708e024aab98b31363bc1628d306c8e40fc00))
+* **decisions:** run Decisions as a trait source, behind its flag ([#1589](https://github.com/PostHog/wizard/issues/1589)) ([1510a8f](https://github.com/PostHog/wizard/commit/1510a8f7afae55ec810f3eec8d2ce1ce42b7eee3))
+* **discovery:** find the workspace root and the projects in one walk ([#1585](https://github.com/PostHog/wizard/issues/1585)) ([bf30229](https://github.com/PostHog/wizard/commit/bf30229526e80c342d907b5bd720783fd875cd17))
+* **discovery:** pick one project per run on a plan screen ([#1588](https://github.com/PostHog/wizard/issues/1588)) ([c0e337a](https://github.com/PostHog/wizard/commit/c0e337a75d1772a8489270d1081acaf4eeaaf8b1))
+* **discovery:** settle traits per project from every source ([#1586](https://github.com/PostHog/wizard/issues/1586)) ([77f1448](https://github.com/PostHog/wizard/commit/77f1448b2bdb807517e728774675f33213aa576f))
+* **runner:** resolve skills for the run's own project ([#1587](https://github.com/PostHog/wizard/issues/1587)) ([79c2f45](https://github.com/PostHog/wizard/commit/79c2f455a7c533ffce61c550decc674ea25c20b8))
+
+
+### Bug Fixes
+
+* **detection:** read BOM package.json and stop malformed-file errors ([#1594](https://github.com/PostHog/wizard/issues/1594)) ([49df352](https://github.com/PostHog/wizard/commit/49df352a214ecc30965f6e0b421745dac878e506))
+* **integration:** capture docs-site actions and declare packages an install couldn't add ([#1595](https://github.com/PostHog/wizard/issues/1595)) ([b55d176](https://github.com/PostHog/wizard/commit/b55d17668c2602be6507a390ba92ba092adb0641))
+
+## [2.99.0](https://github.com/PostHog/wizard/compare/v2.98.0...v2.99.0) (2026-11-23)
+
+
+### Features
+
+* **analytics:** ask about the email provider after install ([#1508](https://github.com/PostHog/wizard/issues/1508)) ([a695952](https://github.com/PostHog/wizard/commit/a69595291dac47730668f3efcfa8a891560da687))
+* **audit:** add the spend audit program ([#1528](https://github.com/PostHog/wizard/issues/1528)) ([a496915](https://github.com/PostHog/wizard/commit/a496915662ef292f196f10561217d04ba81e1a8e))
+
+
+### Bug Fixes
+
+* **email-offer:** say the last key exits and ignore keys while hidden ([#1591](https://github.com/PostHog/wizard/issues/1591)) ([3872773](https://github.com/PostHog/wizard/commit/387277362b836cae44602b304205d0f414c55e9c))
+* **error-tracking-upload-source-maps:** find the Rust SDK under its 1.x crate name ([#1593](https://github.com/PostHog/wizard/issues/1593)) ([b9ffe67](https://github.com/PostHog/wizard/commit/b9ffe678e914691f160ab0415ddd1bca6738f59a))
+* **mobile:** install at the version the SDK docs pin and keep existing installs ([#1574](https://github.com/PostHog/wizard/issues/1574)) ([ca425cd](https://github.com/PostHog/wizard/commit/ca425cd9f814b32bdb72fcba2d739a00a14a3e99))
+
+## [2.98.0](https://github.com/PostHog/wizard/compare/v2.97.0...v2.98.0) (2026-11-19)
+
+
+### Features
+
+* **switchboard:** make the orchestrator permanent for the default flow ([#1561](https://github.com/PostHog/wizard/issues/1561)) ([2885dcb](https://github.com/PostHog/wizard/commit/2885dcb1211af4157fee6638d60e77754d43c831))
+
+
+### Bug Fixes
+
+* **wizard:** ignore quoted aborts and scope migration analytics ([#1575](https://github.com/PostHog/wizard/issues/1575)) ([0e1ea8c](https://github.com/PostHog/wizard/commit/0e1ea8c0fc89fbe2765e636ab4e16cbed8e34223))
+
+## [2.97.0](https://github.com/PostHog/wizard/compare/v2.96.0...v2.97.0) (2026-11-18)
+
+
+### Features
+
+* **transactional-email:** add a command that sets up the first email send ([#1507](https://github.com/PostHog/wizard/issues/1507)) ([6bd1a27](https://github.com/PostHog/wizard/commit/6bd1a279335ad95daef7398b63e36a92c1537661))
+
+
+### Bug Fixes
+
+* **rust:** add the tls feature to the blocking-client install ([#1572](https://github.com/PostHog/wizard/issues/1572)) ([b779973](https://github.com/PostHog/wizard/commit/b7799730366f95c14b8db8e3a4e7e0ea98999716))
+* **skills:** refuse a context-mill pin older than 1.67.0 ([#1576](https://github.com/PostHog/wizard/issues/1576)) ([e0cb6f4](https://github.com/PostHog/wizard/commit/e0cb6f4ecfd847325788a3f568b76243ff3f5a53))
+
+## [2.96.0](https://github.com/PostHog/wizard/compare/v2.95.0...v2.96.0) (2026-11-17)
+
+
+### Features
+
+* **orchestrator:** read the step skills by name and complete them from the pack ([#1566](https://github.com/PostHog/wizard/issues/1566)) ([a5e776a](https://github.com/PostHog/wizard/commit/a5e776a9d2f59b5c1eadf30b8b59308ba3997684))
+
+## [2.95.0](https://github.com/PostHog/wizard/compare/v2.94.0...v2.95.0) (2026-11-16)
+
+
+### Features
+
+* **orchestrator:** read the repackaged step skills behind wizard-agent-dag-skills ([#1559](https://github.com/PostHog/wizard/issues/1559)) ([555947b](https://github.com/PostHog/wizard/commit/555947b8ff3bd65bcb484afc332f615dc36f44d7))
+
+
+### Bug Fixes
+
+* **auth:** accept a user with no reachable current project ([#1563](https://github.com/PostHog/wizard/issues/1563)) ([39e6166](https://github.com/PostHog/wizard/commit/39e6166812974bff7a02e1ee6a94e786b5c21e2a))
+
+## [2.94.0](https://github.com/PostHog/wizard/compare/v2.93.0...v2.94.0) (2026-11-13)
+
+
+### Features
+
+* **analytics:** report detected email providers and identify signup runs ([#1506](https://github.com/PostHog/wizard/issues/1506)) ([b311f2f](https://github.com/PostHog/wizard/commit/b311f2f2990aa0de15c2f58e90e5bb8de784b43c))
+* **e2e-harness:** record the real TUI to an asciicast ([#1557](https://github.com/PostHog/wizard/issues/1557)) ([00c63a8](https://github.com/PostHog/wizard/commit/00c63a8b6d4398f1b0e431e1d92f19f21247eddc))
+* **orchestrator:** queue a flow with no planner prompt from its frontmatter ([#1553](https://github.com/PostHog/wizard/issues/1553)) ([1097024](https://github.com/PostHog/wizard/commit/1097024708410e4bc9b211b79771b8487199c1d0))
+* **programs:** bundle each orchestrator flow's agent prompts ([#1554](https://github.com/PostHog/wizard/issues/1554)) ([b715077](https://github.com/PostHog/wizard/commit/b71507732f116e8d0a497265689680a36be2ea81))
+* **skills:** pick task skills with one shared resolver, behind wizard-agent-dag ([#1551](https://github.com/PostHog/wizard/issues/1551)) ([126ded2](https://github.com/PostHog/wizard/commit/126ded22a46680d2a9382378ff1211e280b72b33))
+* **traits:** describe a project by its traits and hand the runner its match keys ([#1552](https://github.com/PostHog/wizard/issues/1552)) ([3032557](https://github.com/PostHog/wizard/commit/3032557b7ecd01adde5d397863b85173b2c1c129))
+
+## [2.93.0](https://github.com/PostHog/wizard/compare/v2.92.1...v2.93.0) (2026-11-12)
+
+
+### Features
+
+* **tui:** add community tip linking the forum and Discord ([#1548](https://github.com/PostHog/wizard/issues/1548)) ([56b9098](https://github.com/PostHog/wizard/commit/56b9098275fae817de8a899b3668e3547df994c7))
+
+
+### Bug Fixes
+
+* **mcp:** install the direct MCP entry for Claude Code and Codex, never the AI plugin ([#1549](https://github.com/PostHog/wizard/issues/1549)) ([da4df45](https://github.com/PostHog/wizard/commit/da4df45dc26d5216eb1e0dacaa7758f2da169dc0))
+
 ## [2.92.1](https://github.com/PostHog/wizard/compare/v2.92.0...v2.92.1) (2026-11-10)
 
 

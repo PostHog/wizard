@@ -3,10 +3,7 @@
  * source creation 403s without the external-data-source pair, on a consent
  * the user already granted.
  */
-import {
-  getOAuthScopesForProgram,
-  getProvisioningScopesForProgram,
-} from '../program-registry';
+import { getOAuthScopesForProgram } from '../program-registry';
 
 describe('posthog-integration scopes', () => {
   it('includes the warehouse pair for the orchestrator warehouse task', () => {
@@ -62,26 +59,26 @@ describe('audit scopes', () => {
   it('can read error tracking recommendations', () => {
     expect(getOAuthScopesForProgram('audit')).toContain('error_tracking:read');
   });
+
+  // The spend audit reads flags, recordings and exceptions to size savings, and
+  // never billing: the product prices the volumes it reports.
+  it('gives the spend audit its read scopes and no billing scope', () => {
+    const scopes = getOAuthScopesForProgram('spend-audit');
+    expect(scopes).toContain('feature_flag:read');
+    expect(scopes).toContain('session_recording:read');
+    expect(scopes).toContain('error_tracking:read');
+    expect(scopes).not.toContain('feature_flag:write');
+    expect(scopes.some((scope) => scope.startsWith('billing'))).toBe(false);
+  });
 });
 
-/**
- * The signup path mints a token from these scopes. A program's additions
- * must reach its own provisioned tokens and no one else's.
- */
-describe('provisioning scopes', () => {
-  it('layers replay-vision additions on the provisioning base', () => {
-    const scopes = getProvisioningScopesForProgram('replay-vision');
-    expect(scopes).toContain('replay_scanner:write');
-    expect(scopes).toContain('session_recording:read');
-    expect(scopes).toContain('product_enablement:write');
-    expect(scopes).toContain('project:read');
-  });
-
+/** A program's additions reach its own login, sign-up included, and no one else's. */
+describe('scope additions', () => {
   it('keeps other programs on the unmodified base', () => {
-    expect(getProvisioningScopesForProgram(null)).not.toContain(
+    expect(getOAuthScopesForProgram(null)).not.toContain(
       'replay_scanner:write',
     );
-    expect(getProvisioningScopesForProgram('metrics')).not.toContain(
+    expect(getOAuthScopesForProgram('metrics')).not.toContain(
       'replay_scanner:write',
     );
   });

@@ -15,6 +15,7 @@ export enum ScreenId {
   MintFailure = 'mint-failure',
   Exit = 'exit',
   AiOptIn = 'ai-opt-in',
+  ProjectPicker = 'project-picker',
 }
 
 /** Screens that interrupt programs as overlays. */

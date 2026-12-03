@@ -181,6 +181,13 @@ export interface WalkOptions {
    * machine, outside the project it is scanning.
    */
   followSymlinks?: boolean;
+  /** A directory the walk does not enter, by full path. */
+  skipDir?: (fullPath: string) => boolean;
+  /**
+   * Mark the walk incomplete (return `false`) when a non-ignored subdirectory
+   * is pruned because it exceeds `maxDepth`. Defaults to false.
+   */
+  incompleteOnDepthLimit?: boolean;
 }
 
 /**
@@ -199,7 +206,11 @@ export function walkProjectFiles(
   rootDir: string,
   onFile: (name: string, fullPath: string) => void,
   maxDepth = 3,
-  { followSymlinks = true }: WalkOptions = {},
+  {
+    followSymlinks = true,
+    skipDir,
+    incompleteOnDepthLimit = false,
+  }: WalkOptions = {},
 ): boolean {
   const visited = new Set<string>();
   let filesSeen = 0;
@@ -270,7 +281,12 @@ export function walkProjectFiles(
 
         if (isDir) {
           if (entry.name.startsWith('.')) continue; // skip hidden directories
-          if (depth < maxDepth) stack.push({ dir: fullPath, depth: depth + 1 });
+          if (skipDir?.(fullPath)) continue;
+          if (depth < maxDepth) {
+            stack.push({ dir: fullPath, depth: depth + 1 });
+          } else if (incompleteOnDepthLimit) {
+            complete = false;
+          }
         } else if (isFile) {
           filesSeen += 1;
           onFile(entry.name, fullPath);
@@ -296,7 +312,8 @@ export function readProjectFile(
   maxBytes = MAX_PROJECT_FILE_BYTES,
 ): string | null {
   try {
-    if (fs.statSync(filePath).size > maxBytes) return null;
+    const stat = fs.statSync(filePath);
+    if (!stat.isFile() || stat.size > maxBytes) return null;
     return fs.readFileSync(filePath, 'utf-8');
   } catch {
     return null;
@@ -307,9 +324,15 @@ export function readProjectFile(
  * `readProjectFile` that also reports unexpected errors to error tracking.
  * For walk callbacks where a failing read is worth a telemetry breadcrumb.
  */
-export function safeReadFile(fullPath: string): string | null {
+export function safeReadFile(
+  fullPath: string,
+  maxBytes = MAX_PROJECT_FILE_BYTES,
+): string | null {
   try {
-    if (fs.statSync(fullPath).size > MAX_PROJECT_FILE_BYTES) {
+    const stat = fs.statSync(fullPath);
+    // A device or a pipe reports no size and may never end.
+    if (!stat.isFile()) return null;
+    if (stat.size > maxBytes) {
       logToFile(`[bounded-fs] skipped oversized file: ${fullPath}`);
       return null;
     }

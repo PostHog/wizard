@@ -25,15 +25,10 @@ import {
 } from '@programs/self-driving/detect';
 import { getDetectedWarehouseSources } from '@services/warehouse-sources';
 import { SessionStore } from '@services/session';
-import { reportCodebaseScan, scanCodebaseFor } from '@services/codebase-scan';
+import { reportDiscovery, runDiscovery } from '@services/project-discovery';
 import { analytics } from '@utils/analytics';
 import type { DetectedSource } from '@services/warehouse-sources';
-import { toIntegrationReport } from '@programs/self-driving/detect-agentic';
-import {
-  PROJECT_MANIFESTS,
-  type AgenticDetectionReport,
-} from '@services/detection';
-import { Integration } from '@shared/constants';
+import { PROJECT_MANIFESTS } from '@services/detection';
 import { WIZARD_TOOL_NAMES } from '@agent';
 import { buildSession } from '@services/session';
 import { testRunnerContext } from '@programs/shared/__tests__/runner-context.no-jest';
@@ -88,8 +83,9 @@ describe('detectSelfDrivingPrerequisites', () => {
       JSON.stringify({ dependencies: deps }),
     );
     const session = buildSession({ installDir: tmpDir });
-    await scanCodebaseFor(selfDriving, {
+    await runDiscovery(selfDriving, {
       session,
+      setProjects: vi.fn(),
       setFrameworkContext: (key, value) => {
         session.frameworkContext[key] = value;
       },
@@ -125,7 +121,7 @@ describe('detectSelfDrivingPrerequisites', () => {
     );
     const store = new SessionStore(buildSession({ installDir: tmpDir }));
     const ready = store.readyContext();
-    await scanCodebaseFor(selfDriving, ready);
+    await runDiscovery(selfDriving, ready);
     await detectSelfDrivingPrerequisites(
       ready.session,
       ready.setFrameworkContext,
@@ -140,7 +136,7 @@ describe('detectSelfDrivingPrerequisites', () => {
     );
 
     store.grantSharing();
-    reportCodebaseScan(store);
+    reportDiscovery(store);
 
     expect(setTag).toHaveBeenCalledWith('connected_tools_detected', 'Sentry');
     setTag.mockRestore();
@@ -173,7 +169,7 @@ describe('the detect step does not leak into the composed integration run', () =
 
   it('stashes under its own key and leaves the warehouse key untouched', async () => {
     const store = new SessionStore(buildSession({ installDir: tmpDir }));
-    await scanCodebaseFor(selfDriving, store.readyContext());
+    await runDiscovery(selfDriving, store.readyContext());
     await selfDriving.onReady?.(store.readyContext());
 
     // Self-driving sees its tools...
@@ -539,50 +535,6 @@ describe('detectPostHogPresent', () => {
   });
 });
 
-describe('toIntegrationReport', () => {
-  const build = (
-    p: Partial<AgenticDetectionReport['projects'][number]>,
-  ): AgenticDetectionReport => ({
-    repoType: 'single',
-    projects: [
-      { path: '.', framework: 'App', targetId: null, hasPostHog: false, ...p },
-    ],
-  });
-
-  it('marks a supported project that already has PostHog as continuable, not instrumentable', () => {
-    const [p] = toIntegrationReport(
-      build({ targetId: Integration.nextjs, hasPostHog: true }),
-    ).projects;
-    expect(p.instrumentable).toBe(false);
-    expect(p.continuable).toBe(true);
-  });
-
-  it('marks an unsupported project that already has PostHog as continuable', () => {
-    // Self-driving needs PostHog present, not a wizard-supported framework.
-    const [p] = toIntegrationReport(
-      build({ targetId: null, hasPostHog: true }),
-    ).projects;
-    expect(p.continuable).toBe(true);
-    expect(p.instrumentable).toBe(false);
-  });
-
-  it('marks a supported project without PostHog as instrumentable, not continuable', () => {
-    const [p] = toIntegrationReport(
-      build({ targetId: Integration.nextjs, hasPostHog: false }),
-    ).projects;
-    expect(p.instrumentable).toBe(true);
-    expect(p.continuable).toBe(false);
-  });
-
-  it('marks an unsupported project without PostHog as neither', () => {
-    const [p] = toIntegrationReport(
-      build({ targetId: null, hasPostHog: false }),
-    ).projects;
-    expect(p.instrumentable).toBe(false);
-    expect(p.continuable).toBe(false);
-  });
-});
-
 describe('manifest list sync', () => {
   it('keeps the shared ecosystem manifests in both detection layers', () => {
     // POSTHOG_MANIFESTS (deterministic grep) and PROJECT_MANIFESTS (Haiku
@@ -612,25 +564,19 @@ describe('manifest list sync', () => {
   });
 });
 
-describe('integrate-run targetDir', () => {
-  const targetDir = selfDriving.runSteps?.['integrate-run']?.targetDir;
-
-  const dirFor = (picked: string): string | undefined => {
-    const session = buildSession({ installDir: '/repo' });
-    session.frameworkContext.selfDrivingIntegratePath = picked;
-    return typeof targetDir === 'function' ? targetDir(session) : targetDir;
-  };
-
-  it('scopes to the picked sub-app inside the repo', () => {
-    expect(dirFor('apps/web')).toBe('/repo/apps/web');
-    expect(dirFor('.')).toBe('/repo');
+describe('self-driving project selection', () => {
+  it('applies to any app, so the selection picks the project the integration and the run work in', () => {
+    expect(selfDriving.appliesTo?.({ projectRole: 'app' })).toBe(true);
+    expect(selfDriving.appliesTo?.({ projectRole: 'library' })).toBe(false);
+    expect(selfDriving.appliesTo?.({})).toBe(false);
   });
 
-  it('falls back to the repo root when the picked path escapes it', () => {
-    // Defense-in-depth: the path is LLM output; coerceAgenticReport clamps
-    // it, but the resolver must not trust the session value either.
-    expect(dirFor('../../etc')).toBe('/repo');
-    expect(dirFor('/etc')).toBe('/repo');
-    expect(dirFor('a/../..')).toBe('/repo');
+  it('runs the composed integration with prep and no directory of its own', () => {
+    expect(selfDriving.runSteps?.['integrate-run']).toMatchObject({
+      runProgramId: 'posthog-integration',
+    });
+    expect(selfDriving.runSteps?.['integrate-run']?.onRunPrep).toBeTypeOf(
+      'function',
+    );
   });
 });

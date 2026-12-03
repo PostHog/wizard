@@ -39,6 +39,7 @@ import { isSkillInstallCommand } from '@shared/skill-install';
 import {
   highestSeverityMatch,
   publishBlockingMatch,
+  flattenJsonForScan,
   scanVerdict,
 } from './yara-policy';
 import type { ScanAction, ScanContext } from './yara-policy';
@@ -834,14 +835,22 @@ export function createPreToolUseYaraHooks(
             // exact FQN lives in WIZARD_TOOL_NAMES (wizard-tools/tools.ts).
             if (
               typeof toolName !== 'string' ||
-              !toolName.endsWith('__publish_handoff')
+              !(
+                toolName.endsWith('__publish_handoff') ||
+                toolName.endsWith('__publish_program_result')
+              )
             ) {
               return {};
             }
 
+            // publish_program_result carries an object; its evidence strings quote the
+            // user's data, so its text clears the same bar.
             const toolInput = input.tool_input as Record<string, unknown>;
-            const content =
-              typeof toolInput?.content === 'string' ? toolInput.content : '';
+            const content = toolName.endsWith('__publish_program_result')
+              ? flattenJsonForScan(toolInput?.result)
+              : typeof toolInput?.content === 'string'
+              ? toolInput.content
+              : '';
 
             if (!content) return {};
 
@@ -1153,6 +1162,24 @@ export async function scanInstalledSkill(
 ): Promise<string | null> {
   recordScan();
   const matches = await scanSkillFiles(absoluteSkillDir, '.', llmProvider);
+  return installScanVerdict(matches, absoluteSkillDir);
+}
+
+/** Scan one file of an installed skill, on `scanInstalledSkill`'s verdict; throws when the file cannot be read, so an unread file never passes. */
+export async function scanInstalledSkillFile(
+  absoluteFile: string,
+  llmProvider: LLMProvider | undefined,
+): Promise<string | null> {
+  recordScan();
+  const matches = await scanTextFiles([absoluteFile], llmProvider, 'throw');
+  return installScanVerdict(matches, absoluteFile);
+}
+
+/** The reason an installed skill is refused, or null to keep it: terminal on a critical match only, as every scan surface is. */
+function installScanVerdict(
+  matches: ScanMatch[],
+  scanned: string,
+): string | null {
   const verdict = scanVerdict(matches);
   if (!verdict) return null;
   recordMatch(
@@ -1165,13 +1192,13 @@ export async function scanInstalledSkill(
     logToFile(
       `[YARA] ${verdict.match.rule} (${
         verdict.match.metadata.severity ?? 'unknown'
-      }) in ${absoluteSkillDir} — non-terminal, keeping the skill`,
+      }) in ${scanned} — non-terminal, keeping the skill`,
     );
     return null;
   }
   return `Poisoned skill detected: ${verdict.match.rule} (${
     verdict.match.metadata.severity ?? 'unknown'
-  }) in ${absoluteSkillDir}`;
+  }) in ${scanned}`;
 }
 
 /**
@@ -1205,7 +1232,15 @@ async function scanSkillFiles(
   logToFile(
     `[YARA] Scanning ${files.length} files in skill directory: ${skillDir}`,
   );
+  return scanTextFiles(files, llmProvider, 'skip');
+}
 
+/** Scan the given files for prompt injection and triage what they flag; an unreadable file is skipped, or thrown on when the caller cannot do without it. */
+async function scanTextFiles(
+  files: string[],
+  llmProvider: LLMProvider | undefined,
+  unreadable: 'skip' | 'throw',
+): Promise<ScanMatch[]> {
   // Pass 1 (sequential): read and scan ONE file at a time through the
   // chunk-aware path. Oversized files are scanned up to the cap and logged —
   // never silently skipped. Flagged chunks keep a reference to the exact
@@ -1224,6 +1259,7 @@ async function scanSkillFiles(
       }
     } catch (err) {
       logToFile(`[YARA] Could not read skill file ${filePath}:`, err);
+      if (unreadable === 'throw') throw err;
       continue;
     }
     if (content) {

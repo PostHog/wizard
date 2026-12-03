@@ -3,7 +3,7 @@
  * so the tools the wizard prompt depends on — skill discovery/install and
  * fenced `.env` edits — are exposed to pi as native `defineTool` tools backed
  * by the same helpers the claude-agent-sdk path uses (`fetchSkillMenu`,
- * `installSkillById`, `checkEnvKeys`, `mergeEnvValues`). Same tool names as the
+ * `installToolSkill`, `checkEnvKeys`, `mergeEnvValues`). Same tool names as the
  * MCP server so the shared prompt is unchanged. `wizard_ask` is wired here too
  * (same schema, caps, and askBridge as the MCP tool) so interactive programs
  * can interview the user on pi; without a bridge (CI) it errors on call.
@@ -53,9 +53,16 @@ import {
   WIZARD_ASK_TOOL_DESCRIPTION,
 } from '../../../tools/tools';
 import { fetchSkillMenu } from '@shared/skill-menu';
-import { installSkillById } from '@shared/skill-install';
 import type { LLMProvider } from '@posthog/warlock';
-import { scanInstalledSkill } from '../../../yara-hooks';
+import {
+  scanInstalledSkill,
+  scanInstalledSkillFile,
+} from '../../../yara-hooks';
+import {
+  incompleteSkillMessage,
+  installToolSkill,
+} from '../../sequence/orchestrator/repackaged-skills';
+import type { MatchKeys } from '@shared/skill-resolution';
 import type { ProgressEmitter } from '../../../progress';
 import {
   isFullyCancelled,
@@ -67,6 +74,13 @@ import {
   PUBLISH_HANDOFF_TOOL_NAME,
   publishHandoff,
 } from '../../../tools/handoff';
+import {
+  PUBLISH_PROGRAM_RESULT_DESCRIPTION,
+  PUBLISH_PROGRAM_RESULT_PARAM_DESCRIPTION,
+  PUBLISH_PROGRAM_RESULT_TOOL_NAME,
+  allowsPublishProgramResult,
+  publishProgramResult,
+} from '../../../tools/program-result';
 import { createSecretVault } from '@shared/secret-vault';
 import {
   AUDIT_CHECKS_FILE,
@@ -100,8 +114,12 @@ export interface PiToolsContext {
   onAskPendingChange?: (pending: boolean) => void;
   /** Program disallow list; gates wizard_ask here since pi tools carry bare names the MCP-prefixed security gate misses. */
   disallowedTools?: readonly string[];
+  /** Program or task allow list; opt-in tools such as `publish_program_result` register only when it names them. */
+  allowedTools?: readonly string[];
   /** Scan-triage classifier, resolved once in bootstrap. Absent → scans fail closed. */
   triageProvider?: LLMProvider;
+  /** The run's match keys, which pick the framework's pack for a skill `install_skill` completes from it. */
+  matchKeys?: () => MatchKeys;
   /** Where `publish_handoff` reports. Absent → the handoff is written but reported nowhere. */
   emit?: ProgressEmitter;
   /** Set for one task of an orchestrated run: `publish_handoff` then reminds it to report with complete_task. */
@@ -171,12 +189,17 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
       skillId: Type.String({ description: 'Skill ID from load_skill_menu' }),
     }),
     async execute(_id, args) {
-      const result = await installSkillById(
-        args.skillId,
-        workingDirectory,
+      const result = await installToolSkill(args.skillId, {
+        installDir: workingDirectory,
         skillsBaseUrl,
-        { scan: (dir) => scanInstalledSkill(dir, triageProvider) },
-      );
+        matchKeys: ctx.matchKeys?.() ?? {},
+        scan: (dir) => scanInstalledSkill(dir, triageProvider),
+        scanFile: (file) => scanInstalledSkillFile(file, triageProvider),
+      });
+      if (result.kind === 'incomplete') {
+        logToFile(`[pi] install_skill ${args.skillId}: ${result.reason}`);
+        return text(incompleteSkillMessage(result.skillId, result.reason));
+      }
       if (result.kind !== 'ok') {
         logToFile(`[pi] install_skill ${args.skillId}: ${result.kind}`);
         return text(
@@ -394,9 +417,9 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
     name: 'detect_package_manager',
     label: 'Detect package manager',
     description:
-      "Detect the project's package manager(s). Returns the name and the install command for each. Call this before installing a dependency, then RUN the returned install command (with the posthog package) via bash — the SDK package must end up in the project manifest, or the app will not build.",
+      "Detect the project's package manager(s). Returns the name and install command for each, and a recommendation. Call this before installing a dependency and follow the recommendation. When the install command takes a package name (such as `npm add` or `pip install`), RUN it via bash with the posthog package. When it takes none (such as `pod install`), make the manifest change the recommendation describes, then run the command as is. The SDK package must end up in the project manifest, or the app will not build.",
     promptSnippet:
-      'detect_package_manager() — find the PM + install command, then run it via bash to add the SDK',
+      'detect_package_manager() — find the PM and follow its recommendation to add the SDK to the manifest',
     parameters: Type.Object({}),
     async execute() {
       const result = await detectPackageManager(workingDirectory);
@@ -580,6 +603,27 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
     },
   });
 
+  // Native mirror of the MCP `publish_program_result` tool (shared description, so no drift).
+  const publishProgramResultTool = defineTool({
+    name: PUBLISH_PROGRAM_RESULT_TOOL_NAME,
+    label: 'Publish result',
+    description: PUBLISH_PROGRAM_RESULT_DESCRIPTION,
+    promptSnippet:
+      'publish_program_result(result) — publish the machine-readable run result to the host',
+    parameters: Type.Object({
+      result: Type.Unknown({
+        description: PUBLISH_PROGRAM_RESULT_PARAM_DESCRIPTION,
+      }),
+    }),
+    execute(_id, args) {
+      const result = publishProgramResult(args.result, {
+        taskAgent: ctx.taskAgent,
+      });
+      logToFile(`[pi] publish_program_result: ${result.message}`);
+      return Promise.resolve(text(result.message));
+    },
+  });
+
   const tools = [
     loadSkillMenu,
     installSkill,
@@ -593,6 +637,10 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
     // Sequential: it publishes the run's handoff.
     withMode(publishHandoffTool, 'sequential'),
   ];
+  // Opt-in: only a program or task whose allow list names it writes the result file.
+  if (allowsPublishProgramResult(ctx.allowedTools)) {
+    tools.push(withMode(publishProgramResultTool, 'sequential'));
+  }
   // Register wizard_ask only when the program allows it. posthog-integration
   // disallows it (runs without structured user input); self-driving keeps it.
   // Sequential: the ask bridge holds a single in-flight question slot, so a

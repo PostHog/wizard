@@ -45,7 +45,7 @@ Each domain has a dedicated boundary:
   [src/host/README.md](src/host/README.md)
 - **Services** → `src/services/`, part of the program layer: what programs
   consume, such as the session store, detection, the framework configs, the
-  codebase scan and the tool catalog. It imports env, shared, the agent and the
+  project discovery and the tool catalog. It imports env, shared, the agent and the
   program contract (`@programs/program-contract`, in `src/programs/program-contract/`), which
   sits below it and imports no service. Code outside it imports a service
   through its entry, `@services/<service>`; see
@@ -55,8 +55,8 @@ Each domain has a dedicated boundary:
   is an agent run; see [src/programs/README.md](src/programs/README.md) and the
   [developer interfaces](docs/developer-interfaces.md)
 - **Tools** → `src/tools/` (`@tools`, one entry), the commands that run no
-  agent: `mcp add`, `mcp remove`, `mcp tutorial`, `slack`, `doctor`,
-  `provision`, `cli add` and `skill list`. A tool may import env, shared and the
+  agent: `mcp add`, `mcp remove`, `mcp tutorial`, `slack`, `doctor`, `cli add`
+  and `skill list`. A tool may import env, shared and the
   `@agent` entry (the MCP tutorial's prompt stream only), never the programs,
   host, TUI, headless or CLI, and no program imports it. Its screens live in
   `src/tui/tools/<id>/`, run by `runTuiTool`; every tool runner resolves an exit
@@ -130,8 +130,9 @@ any structural change; then load the relevant procedural skill:
 
 Default new work to **Pi**, and prefer the **orchestrator** sequence. Linear
 execution remains useful for very simple tasks and legacy support. The Anthropic
-Agent SDK is a supported legacy fallback, deprecated as the default; retain it
-for major Pi vulnerabilities or gaps in support for new Anthropic models.
+Agent SDK harness is deprecated and unused: no program binds it and no run falls
+back to it. Its code is retained for a major Pi vulnerability or a gap in Pi's
+support for a new Anthropic model.
 
 This is the contribution policy; existing programs' bindings vary, and
 `DEFAULT_BINDING` is Pi + linear. Set new bindings
@@ -168,6 +169,7 @@ aliases.
 | `wizard audit identify`       | `$identify` implementation                           |
 | `wizard audit session-replay` | session replay setup                                 |
 | `wizard audit web-analytics`  | web analytics setup (**wizard-native**, not a skill) |
+| `wizard audit spend`          | spend: volume that buys nothing, fixed in a PR and a notebook (**wizard-native** orchestrator) |
 
 ### Commands vs. skills (the `audit [skill]` gotcha)
 

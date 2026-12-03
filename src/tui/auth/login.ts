@@ -7,6 +7,8 @@ import type {
 import { analytics } from '@utils/analytics';
 import { logToFile } from '@utils/debug';
 import type { WizardStore } from '@tui/store';
+import { classifyRunFailure, ErrorCodes, WizardError } from '@shared/errors';
+import { abortOnScreens } from '@tui/abort';
 import { getOrAskForProjectData } from './project-data.js';
 
 /** Log in once through OAuth for the session's launch values. */
@@ -19,14 +21,34 @@ export async function oauthLogin(
   logToFile('[agent-runner] starting OAuth');
   const data = await getOrAskForProjectData({
     store,
-    signup: session.signup,
     projectId: session.projectId,
-    email: session.email,
-    region: session.region,
     baseUrl: session.baseUrl,
     localMcp: session.localMcp,
     programId,
     completionScopeOptional,
+  }).catch(async (error: unknown) => {
+    // Without an abort a login error reaches the TUI host with no credentials set, which ends the run as completed.
+    if (
+      error instanceof WizardError &&
+      error.code === ErrorCodes.AuthProjectFetchFailed
+    ) {
+      return abortOnScreens(store, {
+        code: error.code,
+        message: error.message,
+        error,
+      });
+    }
+    const failure = classifyRunFailure(error);
+    if (failure.coded) throw error;
+    return abortOnScreens(store, {
+      code: ErrorCodes.AuthLoginFailed,
+      message: failure.message,
+      error: new WizardError(
+        failure.message,
+        undefined,
+        ErrorCodes.AuthLoginFailed,
+      ),
+    });
   });
   analytics.wizardCapture('auth complete', { project_id: data.projectId });
   return {
@@ -34,7 +56,6 @@ export async function oauthLogin(
       accessToken: data.accessToken,
       refreshToken: data.refreshToken,
       expiresAt: data.expiresAt,
-      oauthClientId: data.oauthClientId,
       projectApiKey: data.projectApiKey,
       host: data.host,
       projectId: data.projectId,

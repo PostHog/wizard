@@ -9,7 +9,10 @@
 import type { FlowStep } from '@tui/flow';
 import { RunPhase } from '@shared/run-state';
 import { HEALTH_CHECK_STEP } from '@tui/programs/shared/health-check-step';
+import { PROJECT_SELECTION_STEP } from '@tui/programs/shared/project-selection-step';
 import type { WizardSession } from '@programs/types';
+import { emailProviderOffer } from '@programs/posthog-integration';
+import { PostHogIntegrationScreenId } from './screen-ids.js';
 
 function needsSetup(session: WizardSession): boolean {
   const config = session.frameworkConfig;
@@ -41,6 +44,7 @@ export const POSTHOG_INTEGRATION_FLOW: FlowStep[] = [
     screenId: 'auth',
     isComplete: ({ session }) => session.credentials !== null,
   },
+  PROJECT_SELECTION_STEP,
   {
     id: 'run',
     label: 'Integration',
@@ -60,5 +64,12 @@ export const POSTHOG_INTEGRATION_FLOW: FlowStep[] = [
     label: 'MCP servers',
     screenId: 'mcp',
     isComplete: (tui) => tui.mcpComplete,
+  },
+  {
+    id: 'email-provider-offer',
+    label: 'Email',
+    screenId: PostHogIntegrationScreenId.EmailProviderOffer,
+    show: ({ session }) => emailProviderOffer(session) !== undefined,
+    isComplete: (tui) => tui.emailProviderOfferDone,
   },
 ];

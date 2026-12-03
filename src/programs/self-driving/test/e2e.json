@@ -1,6 +1,6 @@
 {
   "program": "self-driving",
-  "summary": "Self-driving, integration-first: answer \"no, set it up first\" at the integration check so the run sets up the PostHog SDK before Self-driving. After auth the detector scans the repo and a project is picked; the composed integration run instruments it; a handoff bridges to the Self-driving run; the GitHub gate confirms the App is connected; then the terminal outro exits. The integration run's own screens + task list are not captured in this self-driving control-plane trace.",
+  "summary": "Self-driving, integration-first: answer \"no, set it up first\" at the integration check so the run sets up the PostHog SDK before Self-driving. After auth the shared project picker settles the project the run works in; the composed integration run detects its framework and instruments it; a handoff bridges to the Self-driving run; the GitHub gate confirms the App is connected; then the terminal outro exits. The integration run's own screens + task list are not captured in this self-driving control-plane trace.",
   "profile": {
     "setup": "first",
     "healthCheck": "dismiss",
@@ -27,8 +27,8 @@
       "auto": "(external) \u2014 the runner injects credentials"
     },
     {
-      "screen": "self-driving-integration-detect",
-      "auto": "(external) \u2014 the detector scans the repo; the pick (framework + path) commits which project to set PostHog up in"
+      "screen": "project-picker",
+      "auto": "(external) \u2014 shown only when several projects are eligible; the host takes the default with pick_project"
     },
     {
       "screen": "run",

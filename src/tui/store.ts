@@ -34,7 +34,6 @@ import {
 import { type DiscoveredFeature } from '@shared/discovered-feature';
 import { McpOutcome, RunPhase } from '@shared/run-state';
 import type { SettingsConflict } from '@shared/claude-settings';
-import type { CloudRegion } from '@utils/types';
 import { type WizardReadinessResult } from '@shared/health-checks/readiness';
 import {
   WizardRouter,
@@ -45,14 +44,22 @@ import {
   type ProgramId,
 } from './router.js';
 import { analytics, sessionProperties } from '@utils/analytics';
+import { failureReportProperties } from './mint-failure.js';
 import {
   buildSession,
   findProgramConfig,
-  reportCodebaseScan,
-  scanCodebaseFor,
+  reportDiscovery,
+  runDiscovery,
+  scopeToProject,
   SessionStore,
+  settleProjects,
 } from '@programs';
-import type { PlannedEvent, TaskItem, WizardSession } from '@programs/types';
+import type {
+  PlannedEvent,
+  ProjectSelection,
+  TaskItem,
+  WizardSession,
+} from '@programs/types';
 import {
   addTokenUsage,
   EMPTY_TOKEN_USAGE,
@@ -221,8 +228,13 @@ export class WizardStore implements TuiView {
   async runReadyHooks(): Promise<void> {
     const config = findProgramConfig(this.router.activeProgram);
     const ctx = this.sessions.readyContext();
-    if (config) await scanCodebaseFor(config, ctx);
+    if (config) {
+      await runDiscovery(config, ctx);
+      // The run works in the project it started in, also when launched below it.
+      scopeToProject(this.sessions, this.sessions.session.runProject);
+    }
     await config?.onReady?.(ctx);
+    settleProjects(ctx);
     this.sessions.setDetectionComplete();
   }
 
@@ -383,6 +395,14 @@ export class WizardStore implements TuiView {
     return this.$tui.get().outroDismissed;
   }
 
+  get emailProviderOfferDone(): TuiState['emailProviderOfferDone'] {
+    return this.$tui.get().emailProviderOfferDone;
+  }
+
+  get emailSetup(): TuiState['emailSetup'] {
+    return this.$tui.get().emailSetup;
+  }
+
   get integrate(): TuiState['integrate'] {
     return this.$tui.get().integrate;
   }
@@ -429,6 +449,26 @@ export class WizardStore implements TuiView {
 
   get mintHandoff(): TuiState['mintHandoff'] {
     return this.$tui.get().mintHandoff;
+  }
+
+  get projectSelection(): TuiState['projectSelection'] {
+    return this.$tui.get().projectSelection;
+  }
+
+  /** Open the project picker on the projects the run offers. */
+  showProjectPicker(selection: ProjectSelection): void {
+    this._write({
+      projectSelection: { selection, confirmedProjectPath: null },
+    });
+  }
+
+  /** The person's pick on the project picker. */
+  confirmProjectPick(projectPath: string): void {
+    const picker = this.projectSelection;
+    if (!picker) return;
+    this._write({
+      projectSelection: { ...picker, confirmedProjectPath: projectPath },
+    });
   }
 
   /** Write TUI state, then `sessionWrites`' session fields, with one notification either way. */
@@ -502,7 +542,7 @@ export class WizardStore implements TuiView {
     // Reports first: analytics merges tags into an event as it is sent, so
     // `setup confirmed` only carries the warehouse tags if they are already
     // set. On main they were, because reporting happened back in detect.
-    reportCodebaseScan(this.sessions);
+    reportDiscovery(this.sessions);
     analytics.wizardCapture('setup confirmed', sessionProperties(this.session));
     this._write({ setupConfirmed: true });
   }
@@ -519,7 +559,7 @@ export class WizardStore implements TuiView {
   /**
    * Sharing is off. Suppresses reporting only — local detection still ran and
    * the results stay in the session, so the outro suggestion and the warehouse
-   * task are unaffected; see `scanConsent` on `WizardSession`.
+   * task are unaffected; see `discoveryConsent` on `WizardSession`.
    *
    * Deliberately does not report. The panel's toggle can come back here, so
    * marking the run reported would strand a user who turns sharing off and
@@ -578,6 +618,13 @@ export class WizardStore implements TuiView {
     this._write({ mintHandoff: action }, () => {
       this.cancelPendingQuestion();
       if (this.session.taskNotice) this.resolveTaskNotice(false);
+    });
+  }
+
+  sendFailureReport(): void {
+    analytics.wizardCapture('failure reported', {
+      ...sessionProperties(this.session),
+      ...failureReportProperties(this.session, this.router.activeProgram),
     });
   }
 
@@ -695,6 +742,12 @@ export class WizardStore implements TuiView {
   /** Dismiss the manual OAuth code overlay without submitting. */
   dismissManualAuthCode(): void {
     this.popOverlay();
+  }
+
+  /** Close the paste-code overlay if it is open, because the login settled without it. */
+  closeManualAuthCode(): void {
+    this._resolveManualAuthCode = null;
+    if (this.router.activeScreen === Overlay.ManualAuthCode) this.popOverlay();
   }
 
   /**
@@ -867,27 +920,6 @@ export class WizardStore implements TuiView {
   }
 
   /**
-   * Self-driving "no PostHog account" branch of the integration check. The
-   * project has no SDK, so we always integrate (`integrate = true`); and since
-   * the user has no account, we flip `signup` and record the `email` / `region`
-   * collected on the screen so `authenticate` → `getOrAskForProjectData` takes
-   * the provisioning path (create account + email a login link) instead of
-   * OAuth. The "yes, I have an account" branch uses `setIntegrate(true)` and
-   * leaves `signup` false so auth runs the normal OAuth login.
-   */
-  chooseProvisionAccount(email: string, region: CloudRegion): void {
-    analytics.wizardCapture('self-driving integration check', {
-      self_driving_integrate: true,
-      self_driving_has_account: false,
-      provision_region: region,
-      ...sessionProperties(this.session),
-    });
-    this._write({ integrate: true }, () =>
-      this.sessions.update({ signup: true, email, region }),
-    );
-  }
-
-  /**
    * Self-driving handoff confirmed — the user acknowledged the post-integration
    * screen, so the Self-driving run can begin. Gate resolves via _checkGates().
    */
@@ -913,6 +945,14 @@ export class WizardStore implements TuiView {
 
   setOutroDismissed(dismissed = true): void {
     this._write({ outroDismissed: dismissed });
+  }
+
+  setEmailProviderOfferDone(): void {
+    this._write({ emailProviderOfferDone: true });
+  }
+
+  setEmailSetup(setup: NonNullable<TuiState['emailSetup']>): void {
+    this._write({ emailSetup: setup });
   }
 
   setOutroData(data: OutroData): void {

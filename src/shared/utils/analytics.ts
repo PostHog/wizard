@@ -9,7 +9,7 @@ import {
   reportableDiscoveredFeatures,
   reportableDetections,
   type RunPhase,
-  type ScanConsent,
+  type DiscoveryConsent,
 } from '@shared/run-state';
 import type { DiscoveredFeature } from '@shared/discovered-feature';
 import type { Integration } from '@shared/constants';
@@ -47,7 +47,7 @@ export type SessionFacts = {
   typescript: boolean;
   credentials: { projectId: number } | null;
   discoveredFeatures: DiscoveredFeature[];
-  scanConsent: ScanConsent;
+  discoveryConsent: DiscoveryConsent;
   runPhase: RunPhase;
   posthogSdkDetected: boolean;
   mcpServerCandidates: readonly string[];
@@ -61,7 +61,7 @@ export function sessionProperties(
   session: SessionFacts,
 ): Record<string, unknown> {
   // reportableDiscoveredFeatures() owns the consent decision; this file
-  // never needs to know what `scanConsent` means, only that the result
+  // never needs to know what `discoveryConsent` means, only that the result
   // might be absent. An absent key is unambiguous, while an empty array
   // would read as "we looked and found nothing" instead of "not reported".
   const discoveredFeatures = reportableDiscoveredFeatures(session);
@@ -78,7 +78,7 @@ export function sessionProperties(
     ...(discoveredFeatures !== undefined
       ? { discovered_features: discoveredFeatures }
       : {}),
-    scan_consent: session.scanConsent,
+    scan_consent: session.discoveryConsent,
     run_phase: session.runPhase,
     ...(detections
       ? {
@@ -120,6 +120,7 @@ function flagResponseValue(value: string): string | boolean {
 
 export class Analytics {
   private client: PostHog;
+  private programTags: Readonly<Record<string, string>> = {};
   private tags: Record<string, string | boolean | number | null | undefined> =
     {};
   private distinctId?: string;
@@ -139,27 +140,53 @@ export class Analytics {
       flushAt: 1,
       flushInterval: 0,
       enableExceptionAutocapture: true,
-      before_send: (event) => {
+      beforeSend: (event) => {
         if (!event) return event;
         if (Object.keys(this.groups).length > 0) {
-          event.groups = { ...this.groups, ...event.groups };
+          const existingGroups =
+            event.properties?.$groups &&
+            typeof event.properties.$groups === 'object' &&
+            !Array.isArray(event.properties.$groups)
+              ? (event.properties.$groups as Record<string, string>)
+              : {};
+          event.properties = {
+            ...(event.properties ?? {}),
+            $groups: { ...this.groups, ...existingGroups },
+          };
         }
         // Autocaptured exceptions arrive with a random uuid and
-        // `$process_person_profile: false` — reattach the run's identity
+        // `options.process_person_profile: false` — reattach the run's identity
         // and tags so they land on the same person as everything else.
         if (event.event === '$exception') {
           event.distinctId = this.distinctId ?? this.anonymousId;
+          if (event.options) {
+            delete event.options.process_person_profile;
+          }
           const { $process_person_profile, ...properties } =
             event.properties ?? {};
           void $process_person_profile;
-          event.properties = { ...this.tags, ...properties };
+          event.properties = {
+            ...this.tags,
+            ...this.programTags,
+            ...properties,
+          };
         }
         // The SDK captures this one itself, bypassing capture(), so tags merge here.
         if (event.event === '$feature_flag_called') {
-          event.properties = { ...this.tags, ...(event.properties ?? {}) };
+          event.properties = {
+            ...this.tags,
+            ...this.programTags,
+            ...(event.properties ?? {}),
+          };
         }
         return event;
       },
+    });
+
+    // In posthog-node v6, unhandled delivery failures log to console.warn,
+    // which corrupts the Ink TUI and headless output. Route them to the log file.
+    this.client.on('error', (error) => {
+      logToFile('[analytics] delivery error:', error);
     });
 
     this.tags = { $app_name: this.appName };
@@ -272,6 +299,10 @@ export class Analytics {
     };
   }
 
+  setProgramTags(tags: Readonly<Record<string, string>> = {}) {
+    this.programTags = tags;
+  }
+
   setTag(key: string, value: string | boolean | number | null | undefined) {
     this.tags[key] = value;
   }
@@ -284,12 +315,16 @@ export class Analytics {
     const code =
       (error instanceof WizardError && error.code) ||
       (typeof properties.error_code === 'string' ? properties.error_code : '');
-    this.client.captureException(error, this.distinctId ?? this.anonymousId, {
-      team: ANALYTICS_TEAM_TAG,
-      // One issue per error code: the stack's install path and chunk hash otherwise split it per route and release.
-      ...(code ? { $exception_fingerprint: `wizard_${code}` } : {}),
-      ...this.tags,
-      ...properties,
+    this.client.captureException(error, {
+      distinctId: this.distinctId ?? this.anonymousId,
+      properties: {
+        team: ANALYTICS_TEAM_TAG,
+        // One issue per error code: the stack's install path and chunk hash otherwise split it per route and release.
+        ...(code ? { $exception_fingerprint: `wizard_${code}` } : {}),
+        ...this.tags,
+        ...this.programTags,
+        ...properties,
+      },
     });
   }
 
@@ -299,6 +334,7 @@ export class Analytics {
       event: eventName,
       properties: {
         ...this.tags,
+        ...this.programTags,
         ...this.wizardFlagFeatureProperties(),
         ...properties,
       },
@@ -401,7 +437,9 @@ export class Analytics {
     return this.activeFlagPayloads;
   }
 
-  async shutdown(status: 'success' | 'error' | 'cancelled') {
+  async shutdown(
+    status: 'success' | 'error' | 'cancelled' | 'nothing_to_set_up',
+  ) {
     if (Object.keys(this.tags).length === 0) {
       return;
     }
@@ -421,10 +459,13 @@ export class Analytics {
       properties: {
         // Flat for filtering; the nested `tags` snapshot stays for back-compat.
         ...this.tags,
+        ...this.programTags,
+        // The run's wizard flags, so an outcome can be split by flag variant.
+        ...this.wizardFlagFeatureProperties(),
         run_id: this._runId,
         ...(this.sessionId ? { $session_id: this.sessionId } : {}),
         status,
-        tags: this.tags,
+        tags: { ...this.tags, ...this.programTags },
       },
     });
 

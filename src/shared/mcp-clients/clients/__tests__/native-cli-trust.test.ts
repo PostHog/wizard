@@ -3,6 +3,7 @@ import * as os from 'os';
 import * as path from 'node:path';
 import { ClaudeCodeMCPClient } from '@shared/mcp-clients/clients/claude-code';
 import { CodexMCPClient } from '@shared/mcp-clients/clients/codex';
+import { CopilotCLIMCPClient } from '@shared/mcp-clients/clients/copilot-cli';
 
 vi.mock('os', async (importOriginal) => {
   const actual = await importOriginal<typeof import('os')>();
@@ -134,6 +135,19 @@ console.log(process.argv.includes('--json') ? '[]' : '3.0.0');
     expect(
       recorded.every((call) => !call.path.split(path.delimiter).includes(bin)),
     ).toBe(true);
+    expect(fs.existsSync(marker)).toBe(false);
+  });
+
+  it('detects Copilot CLI only from a trusted path, without running it', async () => {
+    cli(path.join(bin, 'copilot'));
+    await expect(new CopilotCLIMCPClient().isClientSupported()).resolves.toBe(
+      false,
+    );
+    cli(path.join(system, 'copilot'));
+    await expect(new CopilotCLIMCPClient().isClientSupported()).resolves.toBe(
+      true,
+    );
+    expect(fs.existsSync(calls)).toBe(false);
     expect(fs.existsSync(marker)).toBe(false);
   });
 });

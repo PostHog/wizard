@@ -38,12 +38,6 @@ export const GLOBAL_OPTIONS = {
       'Write the debug log to this file (default: posthog-wizard.log in the temp dir)\nenv: POSTHOG_WIZARD_LOG_FILE',
     type: 'string' as const,
   },
-  signup: {
-    default: false,
-    describe:
-      'Create a new PostHog account during setup\nenv: POSTHOG_WIZARD_SIGNUP',
-    type: 'boolean' as const,
-  },
   telemetry: {
     default: true,
     describe:
@@ -60,10 +54,25 @@ export const GLOBAL_OPTIONS = {
       'PostHog project ID to use (optional; when not set, uses default from API key or OAuth)\nenv: POSTHOG_WIZARD_PROJECT_ID',
     type: 'string' as const,
   },
-  email: {
+  // Hidden: a caller's option, for runs with nobody to ask.
+  project: {
     describe:
-      'Email address for signup (used with --signup)\nenv: POSTHOG_WIZARD_EMAIL',
+      'The project a non-interactive run works in, as a path from the workspace root (e.g. apps/web)\nenv: POSTHOG_WIZARD_PROJECT',
     type: 'string' as const,
+    hidden: true,
+  },
+  // Hidden: a caller's mode. The run stops once its project selection is built and prints it.
+  'discovery-only': {
+    describe:
+      'With a non-interactive run: do what the run does up to its project selection, print the selection on a `phw-discovery:` line, and exit. No agent runs and no file changes.\nenv: POSTHOG_WIZARD_DISCOVERY_ONLY',
+    type: 'boolean' as const,
+    hidden: true,
+  },
+  'discovery-out': {
+    describe:
+      'With --discovery-only: save the discovery result as JSON to this file instead of printing it\nenv: POSTHOG_WIZARD_DISCOVERY_OUT',
+    type: 'string' as const,
+    hidden: true,
   },
   // ── Internal modes ─────────────────────────────────────────────────
   // Hidden from `--help`.
@@ -82,7 +91,7 @@ export const GLOBAL_OPTIONS = {
   },
   'context-mill-version': {
     describe:
-      'Fetch skills from this context-mill release (e.g. 1.59.0) instead of the latest\nenv: POSTHOG_WIZARD_CONTEXT_MILL_VERSION',
+      'Fetch skills from this context-mill release (e.g. 1.67.0) instead of the latest\nenv: POSTHOG_WIZARD_CONTEXT_MILL_VERSION',
     type: 'string' as const,
     coerce: parseContextMillVersion,
     hidden: true,
@@ -107,6 +116,10 @@ export class Wizard {
   private cli: Argv;
 
   private constructor() {
+    // An empty variable would read as a bare `--test-discovery`, which turns a run into a printout.
+    if (process.env.POSTHOG_WIZARD_TEST_DISCOVERY === '') {
+      delete process.env.POSTHOG_WIZARD_TEST_DISCOVERY;
+    }
     let cli: Argv = yargs(hideBin(process.argv))
       .env('POSTHOG_WIZARD')
       .options(GLOBAL_OPTIONS);
@@ -133,14 +146,14 @@ export class Wizard {
         // Runner overrides — dev/test only, same lifecycle as --ci.
         .option('harness', {
           describe:
-            'Override the agent harness (anthropic | pi). Wins over the PostHog runner flag.\nenv: POSTHOG_WIZARD_HARNESS',
+            'Override the agent harness (pi | anthropic, deprecated). Wins over the PostHog runner flag.\nenv: POSTHOG_WIZARD_HARNESS',
           choices: Object.values(Harness),
           type: 'string',
           hidden: true,
         })
         .option('sequence', {
           describe:
-            'Override the runner sequence (linear | orchestrator). Wins over the PostHog orchestrator flag.\nenv: POSTHOG_WIZARD_SEQUENCE',
+            "Override the runner sequence (linear | orchestrator). Wins over the program's binding.\nenv: POSTHOG_WIZARD_SEQUENCE",
           choices: Object.values(Sequence),
           type: 'string',
           hidden: true,
@@ -157,6 +170,17 @@ export class Wizard {
             "Capture wizard LLM calls as $ai_generation events in the authenticated project's AI Observability tab.\nenv: POSTHOG_WIZARD_CAPTURE_AIO",
           type: 'boolean',
           hidden: true,
+        })
+        .option('test-discovery', {
+          describe:
+            'Test discovery mode: print the projects, traits and project selection a run finds before login, then exit. Pass json for JSON.',
+          type: 'string',
+          choices: ['', 'text', 'json'],
+        })
+        .option('test-discovery-out', {
+          describe:
+            'With --test-discovery: save the report to this file instead of printing it. A .json path saves JSON. Repeat it to save more than one file.\nenv: POSTHOG_WIZARD_TEST_DISCOVERY_OUT',
+          type: 'string',
         })
         // Rides beside the PostHog destination rather than replacing it, so a
         // logged run is the same run the backend sees.

@@ -2,7 +2,12 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { DEFAULT_BINDING, runAgent, RunOutcome } from '@agent';
-import { Harness, Integration, Sequence } from '@shared/constants';
+import {
+  Harness,
+  Integration,
+  Sequence,
+  WIZARD_VERSIONED_SDK_SKILLS_FLAG_KEY,
+} from '@shared/constants';
 import { HostResolution } from '@shared/host-resolution';
 import type { ApiUser } from '@shared/api';
 import type { AgentProgress, RunResult } from '@agent/types';
@@ -21,6 +26,7 @@ import {
   type WizardReadinessResult,
 } from '@shared/health-checks/readiness';
 import { ServiceHealthStatus } from '@shared/health-checks/types';
+import { runDecisionsSource } from '@services/detection/decisions';
 import { analytics } from '@utils/analytics';
 import { registerCleanup } from '@utils/cleanup';
 import { logToFile } from '@utils/debug';
@@ -39,6 +45,7 @@ import type {
   ProgramStep,
 } from '../program-input';
 import type { ProgramSession } from '@programs/program-contract';
+import { nothingToSetUp } from '@programs/program-contract';
 import type { ProgramReadyContext } from '@programs/program-contract';
 import type { ProgramRun } from '@programs/program-contract';
 import type {
@@ -46,6 +53,15 @@ import type {
   RunnerContext,
 } from '@programs/program-contract';
 import type { WizardSession } from '@services/session';
+import {
+  DISCOVERY_KEY,
+  getDiscovery,
+  getTraits,
+  runDiscovery,
+  setTrait,
+  VERSIONED_SDK_SKILLS_ENABLED_KEY,
+} from '@services/project-discovery';
+import { scopeToProject } from '../detect-program';
 import { AUDIT_CHECKS_KEY } from '@programs/audit';
 import { FRAMEWORK_REGISTRY } from '@services/frameworks';
 import { detectErrorCode } from '../detect-map';
@@ -61,6 +77,8 @@ import {
 vi.mock('@agent', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@agent')>()),
   runAgent: vi.fn(),
+  // Decisions mints through this; no test reaches the gateway.
+  gatewayAuth: vi.fn(() => Promise.reject(new Error('no gateway in tests'))),
 }));
 vi.mock('@utils/analytics', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@utils/analytics')>()),
@@ -68,11 +86,14 @@ vi.mock('@utils/analytics', async (importOriginal) => ({
     runId: 'analytics-run-id',
     build: 'test',
     setTag: vi.fn(),
+    setProgramTags: vi.fn(),
     wizardCapture: vi.fn(),
     captureException: vi.fn(),
     identifyUser: vi.fn(),
     setGroups: vi.fn(),
     groupIdentify: vi.fn(),
+    getAllFlagsForWizard: vi.fn().mockResolvedValue({}),
+    getCachedWizardFlags: vi.fn(() => null),
   },
 }));
 vi.mock(import('@shared/oauth-tokens'), () => ({
@@ -80,6 +101,20 @@ vi.mock(import('@shared/oauth-tokens'), () => ({
   missingOAuthScopes: vi.fn(() => []),
 }));
 vi.mock('@utils/debug');
+vi.mock('@services/detection/decisions', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@services/detection/decisions')>()),
+  runDecisionsSource: vi.fn(() => Promise.resolve(null)),
+}));
+// Every run discovers, and discovery downloads the tool catalog.
+vi.mock(
+  import('@services/warehouse-sources/registry'),
+  async (importOriginal) =>
+    (
+      await import(
+        '@services/warehouse-sources/__tests__/helpers/tool-catalog.no-jest'
+      )
+    ).withFixtureCatalog(await importOriginal()),
+);
 vi.mock(import('@utils/cleanup'), () => ({
   registerCleanup: vi.fn(() => () => undefined),
 }));
@@ -157,10 +192,10 @@ const store = (fields: Partial<WizardSession> = {}) => {
   return s;
 };
 
-/** The metrics program with the test's run definition laid over it. */
+/** A plain program by default: it picks no project, whatever the registered config says. */
 const input = (over: Partial<ProgramInput> = {}): ProgramInput => ({
   store: store(),
-  config: { run },
+  config: { run, appliesTo: undefined },
   ...over,
 });
 
@@ -422,6 +457,34 @@ describe('runProgram', () => {
       expect(order).toEqual(['login', 'flags']);
       expect(runAgent).toHaveBeenCalledOnce();
     });
+  });
+
+  it('fails before any agent when the PostHog SDK is too old for the program', async () => {
+    const dir = fs.realpathSync(
+      fs.mkdtempSync(path.join(os.tmpdir(), 'sdk-too-old-')),
+    );
+    fs.writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({ dependencies: { 'posthog-node': '4.3.0' } }),
+    );
+    try {
+      const result = await runProgram(
+        'metrics',
+        input({
+          store: store({ installDir: dir }),
+          config: { run, sdkFeature: 'errorTracking' },
+          wizardFlags: { [WIZARD_VERSIONED_SDK_SKILLS_FLAG_KEY]: 'true' },
+        }),
+        { credentials: login() },
+      );
+      expect(result).toMatchObject({
+        outcome: RunOutcome.Failed,
+        failure: { code: ErrorCodes.DetectSdkTooOld },
+      });
+      expect(runAgent).not.toHaveBeenCalled();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('fails a program with no run configuration before anything starts', async () => {
@@ -781,7 +844,6 @@ describe('runProgram', () => {
           FRAMEWORK_REGISTRY[Integration.nextjs].metadata.docsUrl,
         flags: {
           ci: true,
-          signup: false,
           debug: true,
           yaraReport: true,
           e2eAsk: true,
@@ -998,19 +1060,16 @@ describe('runProgram', () => {
     },
   );
 
-  it.each([{ ci: true }, { signup: true }])(
-    'skips the AI approval for a %o session',
-    async (fields) => {
-      const result = await runProgram(
-        'metrics',
-        input({ store: store(fields) }),
-        { credentials: login(null) },
-      );
+  it('skips the AI approval for a CI session', async () => {
+    const result = await runProgram(
+      'metrics',
+      input({ store: store({ ci: true }) }),
+      { credentials: login(null) },
+    );
 
-      expect(result.outcome).toBe(RunOutcome.Success);
-      expect(runAgent).toHaveBeenCalledTimes(1);
-    },
-  );
+    expect(result.outcome).toBe(RunOutcome.Success);
+    expect(runAgent).toHaveBeenCalledTimes(1);
+  });
 
   it.each<[RunOutcome, RunResult['failure']]>([
     [
@@ -1195,7 +1254,12 @@ describe('runProgram', () => {
       'metrics',
       input({
         config: {
-          run: { ...run, integrationLabel: 'custom-label', skillId: 'skill-x' },
+          run: {
+            ...run,
+            integrationLabel: 'custom-label',
+            skillId: 'skill-x',
+            analyticsTags: { example: 'program-tag' },
+          },
         },
       }),
       {
@@ -1223,6 +1287,10 @@ describe('runProgram', () => {
       'refresh',
       'runAgent',
     ]);
+    expect(analytics.setProgramTags).toHaveBeenCalledWith();
+    expect(analytics.setProgramTags).toHaveBeenLastCalledWith({
+      example: 'program-tag',
+    });
     expect(analytics.wizardCapture).toHaveBeenCalledWith('agent started', {
       integration: 'custom-label',
       program_id: 'metrics',
@@ -1293,7 +1361,6 @@ describe('runProgram', () => {
     expect(refreshAccessToken).toHaveBeenCalledExactlyOnceWith(
       'phr_aging',
       'https://posthog.example',
-      undefined,
     );
     expect(agentInput().credentials.accessToken).toBe('pha_refreshed');
     expect(s.session).toMatchObject({
@@ -1345,17 +1412,16 @@ describe('runProgram', () => {
   });
 
   it("pre-installs error-tracking's posthog-cli for the project the host picks before its run step", async () => {
-    const s = store({ detectionComplete: true });
-    const host = workflow((step) => {
-      // The TUI's project pick lands before it confirms the run step.
-      if (step.kind === 'run') s.update({ integration: Integration.swift });
-      return true;
+    // Detection found the framework of the project the run works in.
+    const s = store({
+      detectionComplete: true,
+      integration: Integration.swift,
     });
 
     await runProgram(
       'error-tracking',
       { store: s, credentials },
-      { workflow: host },
+      { workflow: workflow() },
     );
 
     expect(preinstallPostHogCliOnce).toHaveBeenCalledWith(
@@ -1372,7 +1438,6 @@ describe('runProgram', () => {
       runSteps: {
         'integrate-run': {
           runProgramId: 'metrics',
-          targetDir: () => '/project/apps/web',
           onRunPrep: prep,
         },
       },
@@ -1399,7 +1464,8 @@ describe('runProgram', () => {
         programId: 'metrics',
         composed: true,
       });
-      expect(agentInput(0).installDir).toBe('/project/apps/web');
+      // Every run works in the project the run works in.
+      expect(agentInput(0).installDir).toBe('/project');
       expect(agentConfig(1)).toMatchObject({
         programId: 'self-driving',
         composed: false,
@@ -1548,6 +1614,991 @@ describe('runProgram', () => {
       const s = new SessionStore(buildSession({ installDir }));
       await runProgram('audit', audit(s));
       expect(s.session.frameworkContext[AUDIT_CHECKS_KEY]).toEqual(checks);
+    });
+  });
+
+  describe('a (program, project) pair', () => {
+    let repo: string;
+    const write = (file: string, content: string, dir = repo) => {
+      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      fs.writeFileSync(path.join(dir, file), content);
+    };
+
+    beforeEach(() => {
+      repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pair-')));
+      write('package.json', '{}');
+      write('pnpm-workspace.yaml', 'packages:\n  - apps/*\n');
+      write(
+        'apps/web/package.json',
+        JSON.stringify({ dependencies: { 'posthog-js': '^1.0.0' } }),
+      );
+      write('apps/api/package.json', '{}');
+    });
+
+    afterEach(() => fs.rmSync(repo, { recursive: true, force: true }));
+
+    const pairStore = () =>
+      new SessionStore(buildSession({ installDir: repo }));
+
+    describe('the picker and the program agree', () => {
+      it('finds the MCP server of a workspace member from the workspace root', async () => {
+        write(
+          'apps/mcp-server/package.json',
+          JSON.stringify({
+            dependencies: { '@modelcontextprotocol/sdk': '^1' },
+          }),
+        );
+        write(
+          'apps/mcp-server/src/index.ts',
+          "import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';\nnew McpServer({ name: 'demo', version: '1.0.0' });\n",
+        );
+
+        const result = await runProgram(
+          'mcp-analytics',
+          { store: pairStore(), config: {} },
+          { credentials: login(), workflow: workflow() },
+        );
+
+        expect(result.failure).toBeUndefined();
+        expect(agentInput().installDir).toBe(
+          path.join(repo, 'apps/mcp-server'),
+        );
+      });
+
+      it('finds an MCP server the scan names by its app folder, not by a file', async () => {
+        // The entry point starts a server another file builds, so the scan suggests the app, not one file.
+        write(
+          'apps/mcp/package.json',
+          JSON.stringify({
+            name: '@acme/mcp',
+            bin: { 'acme-mcp': 'dist/index.js' },
+            dependencies: { '@modelcontextprotocol/server': '^1' },
+          }),
+        );
+        write(
+          'apps/mcp/src/index.ts',
+          "import { serveStdio } from '@modelcontextprotocol/server/stdio';\nimport { createMcpServer } from './shared';\nserveStdio(createMcpServer);\n",
+        );
+        write(
+          'apps/mcp/src/shared.ts',
+          "import { McpServer } from '@modelcontextprotocol/server';\nexport function createMcpServer() {\n  return new McpServer({ name: 'acme', version: '1.0.0' });\n}\n",
+        );
+        const { scanMcpAnalyticsProject } = await import(
+          '../../mcp-analytics/setup'
+        );
+        expect((await scanMcpAnalyticsProject(repo)).candidates).toEqual([
+          'apps/mcp',
+        ]);
+
+        const result = await runProgram(
+          'mcp-analytics',
+          { store: pairStore(), config: {} },
+          { credentials: login(), workflow: workflow() },
+        );
+
+        expect(result.failure).toBeUndefined();
+        expect(agentInput().installDir).toBe(path.join(repo, 'apps/mcp'));
+      });
+
+      /** A host that picks `project` on the project selection, and keeps every step it was asked. */
+      const picking = (project: string) => {
+        const host = workflow();
+        host.confirmStep.mockImplementation((step: ProgramStep) => {
+          host.steps.push(step);
+          if (step.kind === 'project-selection') step.selectProject(project);
+          return Promise.resolve(true);
+        });
+        return host;
+      };
+
+      it('runs revenue analytics in a Django API the picker lists as eligible', async () => {
+        write(
+          'apps/shop/package.json',
+          JSON.stringify({
+            dependencies: { 'posthog-js': '^1', stripe: '^14' },
+          }),
+        );
+        write('apps/billing/manage.py', '');
+        write(
+          'apps/billing/requirements.txt',
+          'django==5.0\nposthog==3.5.0\nstripe==9.0.0\n',
+        );
+
+        const result = await runProgram(
+          'revenue-analytics-setup',
+          { store: pairStore(), config: {} },
+          { credentials: login(), workflow: picking('apps/billing') },
+        );
+
+        expect(result.failure).toBeUndefined();
+        expect(agentInput().installDir).toBe(path.join(repo, 'apps/billing'));
+      });
+
+      it('runs the web analytics doctor in a Nuxt app the picker lists as eligible', async () => {
+        write(
+          'apps/web/package.json',
+          JSON.stringify({ dependencies: { next: '^15', 'posthog-js': '^1' } }),
+        );
+        write(
+          'apps/site/package.json',
+          JSON.stringify({
+            dependencies: { nuxt: '^3', '@posthog/nuxt': '^1' },
+          }),
+        );
+
+        const result = await runProgram(
+          'web-analytics-doctor',
+          { store: pairStore(), config: {} },
+          { credentials: login(), workflow: picking('apps/site') },
+        );
+
+        expect(result.failure).toBeUndefined();
+        expect(agentInput().installDir).toBe(path.join(repo, 'apps/site'));
+      });
+
+      it('runs the audit in a root app that keeps a library in a workspace', async () => {
+        const app = fs.realpathSync(
+          fs.mkdtempSync(path.join(os.tmpdir(), 'app-')),
+        );
+        write(
+          'package.json',
+          JSON.stringify({
+            workspaces: ['packages/*'],
+            dependencies: { next: '^15', react: '^19', 'posthog-js': '^1' },
+          }),
+          app,
+        );
+        write(
+          'packages/ui/package.json',
+          JSON.stringify({ name: '@acme/ui', dependencies: { react: '^19' } }),
+          app,
+        );
+
+        const result = await runProgram(
+          'audit',
+          {
+            store: new SessionStore(buildSession({ installDir: app })),
+            config: {},
+          },
+          { credentials: login(), workflow: workflow() },
+        );
+
+        expect(result.failure).toBeUndefined();
+        expect(agentInput().installDir).toBe(app);
+        fs.rmSync(app, { recursive: true, force: true });
+      });
+    });
+
+    it("runs in the pair's project and reads its traits", async () => {
+      const s = pairStore();
+      const result = await runProgram(
+        'metrics',
+        input({ store: s, project: 'apps/web' }),
+        { credentials: login() },
+      );
+
+      expect(result.outcome).toBe(RunOutcome.Success);
+      expect(agentInput().installDir).toBe(path.join(repo, 'apps/web'));
+      expect(s.session.runProject).toBe('apps/web');
+      expect(agentConfig().traitKeys?.()).toMatchObject({
+        posthogInstalled: ['yes'],
+        workspaceRoot: ['.'],
+      });
+    });
+
+    it('runs in the project the run started in when the caller names none', async () => {
+      const s = pairStore();
+      await runProgram('metrics', input({ store: s }), {
+        credentials: login(),
+      });
+
+      expect(agentInput().installDir).toBe(repo);
+      expect(s.session.runProject).toBe('.');
+    });
+
+    const everyProject = { run, appliesTo: () => true };
+
+    it('asks the host which project to work in, and works in the pick', async () => {
+      const s = pairStore();
+      const host = workflow();
+      host.confirmStep.mockImplementation((step: ProgramStep) => {
+        host.steps.push(step);
+        if (step.kind === 'project-selection') step.selectProject('apps/web');
+        return Promise.resolve(true);
+      });
+
+      const result = await runProgram(
+        'metrics',
+        input({ store: s, config: everyProject }),
+        { credentials: login(), workflow: host },
+      );
+
+      expect(result.outcome).toBe(RunOutcome.Success);
+      const selectionStep = host.steps.find(
+        (step) => step.kind === 'project-selection',
+      );
+      // The root only holds the apps, so the selection starts on the first one.
+      expect(selectionStep).toMatchObject({
+        projectSelection: {
+          repoType: 'monorepo',
+          selectedProjectPath: 'apps/api',
+        },
+      });
+      expect(agentInput().installDir).toBe(path.join(repo, 'apps/web'));
+      expect(s.session.runProject).toBe('apps/web');
+    });
+
+    it('stays in the folder the run started in when the person picks it, though it only holds the apps', async () => {
+      const s = pairStore();
+      const host = workflow();
+      host.confirmStep.mockImplementation((step: ProgramStep) => {
+        if (step.kind === 'project-selection') step.selectProject('.');
+        return Promise.resolve(true);
+      });
+
+      const result = await runProgram(
+        'metrics',
+        input({ store: s, config: everyProject }),
+        { credentials: login(), workflow: host },
+      );
+
+      expect(result.outcome).toBe(RunOutcome.Success);
+      expect(agentInput().installDir).toBe(repo);
+      expect(s.session.runProject).toBe('.');
+    });
+
+    describe('discovery only', () => {
+      const discovered = (over: Partial<ProgramInput> = {}) =>
+        runProgram(
+          'metrics',
+          input({ store: pairStore(), config: everyProject, ...over }),
+          { credentials: login() },
+        );
+
+      it('stops at the project selection: no agent runs and no report is sent', async () => {
+        const s = new SessionStore(
+          buildSession({ installDir: repo, ci: true }),
+        );
+
+        const result = await discovered({ store: s, discoveryOnly: true });
+
+        expect(result.outcome).toBe(RunOutcome.Success);
+        expect(result.discovery?.nothingToSetUp).toBeNull();
+        expect(result.discovery?.projectSelection).toMatchObject({
+          repoType: 'monorepo',
+          selectedProjectPath: 'apps/api',
+        });
+        expect(runAgent).not.toHaveBeenCalled();
+        // The run that follows sends the report and its events.
+        expect(s.session.discoveryReport).toBeFalsy();
+        expect(s.session.runProject).toBe('.');
+      });
+
+      it('says Decisions ranked the projects, and fails when it could not', async () => {
+        const ranked = { ...everyProject, rankWith: ['decisions' as const] };
+        const flags = { 'wizard-decisions-detection': 'traits' };
+        vi.mocked(runDecisionsSource).mockImplementationOnce((_keys, ctx) => {
+          if (ctx.sink) {
+            setTrait(ctx.sink, 'apps/web', 'mainApp', 'yes', 'decisions', 0.9);
+          }
+          ctx.onRanked?.(true);
+          return Promise.resolve(null);
+        });
+
+        const answered = await discovered({
+          config: ranked,
+          wizardFlags: flags,
+          discoveryOnly: true,
+        });
+
+        expect(answered.discovery?.rankedBy).toBe('decisions');
+        expect(answered.discovery?.projectSelection?.selectedProjectPath).toBe(
+          'apps/web',
+        );
+
+        // No gateway token, or the call failed: a selection built without the ranking would pass for the real one.
+        vi.mocked(runDecisionsSource).mockImplementationOnce((_keys, ctx) => {
+          ctx.onRanked?.(false);
+          return Promise.resolve(null);
+        });
+
+        const refused = await discovered({
+          config: ranked,
+          wizardFlags: flags,
+          discoveryOnly: true,
+        });
+
+        expect(refused.outcome).toBe(RunOutcome.Failed);
+        expect(refused.failure?.code).toBe(ErrorCodes.DetectIncomplete);
+        expect(refused.discovery).toBeUndefined();
+      });
+
+      it('has no selection for a program that picks no project', async () => {
+        const result = await discovered({
+          config: { run, appliesTo: undefined },
+          discoveryOnly: true,
+        });
+
+        expect(result.outcome).toBe(RunOutcome.Success);
+        expect(result.discovery).toEqual({
+          projectSelection: null,
+          rankedBy: null,
+          nothingToSetUp: null,
+        });
+      });
+
+      it('says why there is nothing to set up, beside the selection that shows it', async () => {
+        const result = await discovered({
+          config: {
+            run,
+            appliesTo: () => false,
+            exclusion: () => ({
+              reason: 'has-posthog',
+              label: 'already has PostHog',
+            }),
+          },
+          discoveryOnly: true,
+        });
+
+        expect(result.outcome).toBe(RunOutcome.Success);
+        expect(result.discovery?.nothingToSetUp?.reason).toBe('has-posthog');
+        expect(result.discovery?.nothingToSetUp?.message).toContain(
+          'Nothing to set up',
+        );
+        expect(
+          result.discovery?.projectSelection?.projects.length,
+        ).toBeGreaterThan(0);
+        expect(runAgent).not.toHaveBeenCalled();
+      });
+
+      it('keeps the selection when the program stops before it with nothing to set up', async () => {
+        // One project with neither SDK: revenue analytics stops in its own detection.
+        const single = fs.realpathSync(
+          fs.mkdtempSync(path.join(os.tmpdir(), 'discovery-only-')),
+        );
+        write('package.json', JSON.stringify({ dependencies: {} }), single);
+
+        const result = await runProgram(
+          'revenue-analytics-setup',
+          {
+            store: new SessionStore(buildSession({ installDir: single })),
+            config: {},
+            discoveryOnly: true,
+          },
+          { credentials: login() },
+        );
+
+        expect(result.failure?.code).toBe(ErrorCodes.DetectNothingToSetUp);
+        expect(result.discovery?.nothingToSetUp?.reason).toBe('no-sdks');
+        expect(result.discovery?.projectSelection?.projects).toHaveLength(1);
+        expect(runAgent).not.toHaveBeenCalled();
+        fs.rmSync(single, { recursive: true, force: true });
+      });
+    });
+
+    it('works in the default when the person keeps it', async () => {
+      const s = pairStore();
+      const host = workflow();
+      host.confirmStep.mockImplementation((step: ProgramStep) => {
+        if (step.kind === 'project-selection')
+          step.selectProject(step.projectSelection.selectedProjectPath);
+        return Promise.resolve(true);
+      });
+
+      await runProgram('metrics', input({ store: s, config: everyProject }), {
+        credentials: login(),
+        workflow: host,
+      });
+
+      expect(agentInput().installDir).toBe(path.join(repo, 'apps/api'));
+    });
+
+    it('builds the discovery report once the project is picked, with the pick in it', async () => {
+      // A CI session starts with sharing granted.
+      const s = new SessionStore(buildSession({ installDir: repo, ci: true }));
+      const seen: (string | undefined)[] = [];
+      vi.mocked(runAgent).mockImplementationOnce(() => {
+        // By the time an agent runs, the report holds the project it runs in.
+        seen.push(
+          s.session.discoveryReport?.discovery?.selection?.selected_app,
+        );
+        return Promise.resolve({ outcome: RunOutcome.Success, snapshot });
+      });
+
+      await runProgram(
+        'metrics',
+        input({ store: s, config: everyProject, project: 'apps/api' }),
+        { credentials: login() },
+      );
+
+      expect(seen).toEqual(['apps/api']);
+      expect(s.session.discoveryReport?.discovery).toMatchObject({
+        repo_type: 'monorepo',
+        app_count: 3,
+        selection: {
+          program_id: 'metrics',
+          selected_app: 'apps/api',
+          picked_by: 'caller',
+        },
+      });
+    });
+
+    it('reports no selection for a program that picks no project', async () => {
+      const s = new SessionStore(buildSession({ installDir: repo, ci: true }));
+      await runProgram('metrics', input({ store: s }), {
+        credentials: login(),
+      });
+      expect(s.session.discoveryReport?.discovery?.selection).toBeNull();
+    });
+
+    describe('nothing to set up', () => {
+      const captured = () =>
+        vi
+          .mocked(analytics.wizardCapture)
+          .mock.calls.filter(([event]) => event === 'nothing to set up');
+      /** Every app already has what the program sets up. */
+      const allDone = {
+        run,
+        appliesTo: () => false,
+        exclusion: (traits: { posthogInstalled?: string }) =>
+          traits.posthogInstalled === 'yes'
+            ? { reason: 'has-posthog', label: 'already has PostHog' }
+            : { reason: 'needs-stripe', label: 'no Stripe SDK found' },
+      };
+
+      it('ends the run before login when no project is eligible, with the reason the apps share', async () => {
+        const provider = { resolve: vi.fn(login().resolve) };
+        const s = pairStore();
+        const result = await runProgram(
+          'metrics',
+          input({ store: s, config: allDone }),
+          { credentials: provider },
+        );
+
+        // An ending, not a failure: aborted, with the code and the reason.
+        expect(result.outcome).toBe(RunOutcome.Aborted);
+        expect(result.failure).toMatchObject({
+          code: ErrorCodes.DetectNothingToSetUp,
+          detail: { reason: expect.stringMatching(/^[a-z0-9]+(-[a-z0-9]+)*$/) },
+        });
+        expect(s.session.outroData).toMatchObject({
+          kind: OutroKind.NothingToSetUp,
+          errorDetail: result.failure?.detail,
+        });
+        expect(provider.resolve).not.toHaveBeenCalled();
+        expect(runAgent).not.toHaveBeenCalled();
+        expect(captured()).toEqual([
+          [
+            'nothing to set up',
+            { program_id: 'metrics', ...result.failure?.detail },
+          ],
+        ]);
+      });
+
+      it('waits for login and the sources when a model source ranks the projects', async () => {
+        const provider = { resolve: vi.fn(login().resolve) };
+        const result = await runProgram(
+          'metrics',
+          input({
+            store: pairStore(),
+            config: { ...allDone, rankWith: ['decisions' as const] },
+          }),
+          { credentials: provider },
+        );
+
+        expect(provider.resolve).toHaveBeenCalled();
+        expect(result.failure?.code).toBe(ErrorCodes.DetectNothingToSetUp);
+        expect(runAgent).not.toHaveBeenCalled();
+      });
+
+      it('fails as incomplete when discovery could not check the whole repo', async () => {
+        const s = pairStore();
+        await runDiscovery({ id: 'metrics' }, s.readyContext());
+        const discovery = getDiscovery(s.session);
+        if (!discovery) throw new Error('discovery ran');
+        // Framework detection ran out of budget before it reached every project.
+        s.setFrameworkContext(DISCOVERY_KEY, {
+          ...discovery,
+          detectComplete: false,
+        });
+
+        const result = await runProgram(
+          'metrics',
+          input({ store: s, config: allDone }),
+          { credentials: login() },
+        );
+
+        expect(result.outcome).toBe(RunOutcome.Failed);
+        expect(result.failure?.code).toBe(ErrorCodes.DetectIncomplete);
+        expect(captured()).toEqual([]);
+      });
+
+      it("ends the run with the program's own reason when it stops in the one project there is", async () => {
+        fs.rmSync(path.join(repo, 'pnpm-workspace.yaml'));
+        fs.rmSync(path.join(repo, 'apps'), { recursive: true });
+        const result = await runProgram(
+          'metrics',
+          input({
+            store: pairStore(),
+            config: {
+              appliesTo: () => true,
+              run: () =>
+                Promise.reject(
+                  nothingToSetUp({
+                    reason: 'unsupported-platform',
+                    label: 'not supported on this platform yet',
+                    detected: 'kmp',
+                  }),
+                ),
+            },
+          }),
+          { credentials: login() },
+        );
+
+        expect(result.outcome).toBe(RunOutcome.Aborted);
+        expect(result.failure).toMatchObject({
+          code: ErrorCodes.DetectNothingToSetUp,
+          detail: { reason: 'unsupported-platform', detected: 'kmp' },
+        });
+      });
+
+      it.each([
+        ['missing-stripe', 'needs-stripe'],
+        ['no-posthog-sdk', 'needs-posthog'],
+        ['no-sdks', 'no-sdks'],
+        ['unsupported-platform', 'unsupported-platform'],
+      ])(
+        'turns the %s prerequisite into the %s reason, not a failure',
+        async (kind, reason) => {
+          const result = await runProgram(
+            'metrics',
+            input({
+              config: {
+                run,
+                appliesTo: undefined,
+                onReady: (ctx) => {
+                  ctx.setFrameworkContext('detectError', { kind });
+                  return Promise.resolve();
+                },
+              },
+            }),
+            { credentials: login() },
+          );
+
+          expect(result.outcome).toBe(RunOutcome.Aborted);
+          expect(result.failure).toMatchObject({
+            code: ErrorCodes.DetectNothingToSetUp,
+            detail: { reason },
+          });
+          expect(runAgent).not.toHaveBeenCalled();
+        },
+      );
+    });
+
+    describe('at a workspace root with no framework of its own', () => {
+      /** A program that cannot run in the root, as posthog-integration cannot with no framework there. */
+      const noFrameworkAtRoot = {
+        appliesTo: () => true,
+        run: (session: ProgramSession) =>
+          session.installDir === repo
+            ? Promise.reject(
+                new ProgramAbort({
+                  message: 'No framework detected',
+                  code: ErrorCodes.DetectNoFramework,
+                }),
+              )
+            : Promise.resolve(run),
+      };
+      const picking = (projectPath: string | undefined) => {
+        const host = workflow();
+        host.confirmStep.mockImplementation((step: ProgramStep) => {
+          host.steps.push(step);
+          if (step.kind === 'project-selection')
+            step.selectProject(
+              projectPath ?? step.projectSelection.selectedProjectPath,
+            );
+          return Promise.resolve(true);
+        });
+        return host;
+      };
+      const started = () =>
+        vi
+          .mocked(analytics.wizardCapture)
+          .mock.calls.filter(([event]) => event === 'agent started');
+
+      it('reaches the project picker, and runs in the app the person picks', async () => {
+        const host = picking('apps/api');
+        const s = pairStore();
+        const result = await runProgram(
+          'metrics',
+          input({
+            store: s,
+            config: noFrameworkAtRoot,
+          }),
+          { credentials: login(), workflow: host },
+        );
+
+        expect(
+          host.steps.some((step) => step.kind === 'project-selection'),
+        ).toBe(true);
+        expect(result.outcome).toBe(RunOutcome.Success);
+        expect(agentInput().installDir).toBe(path.join(repo, 'apps/api'));
+        expect(s.session.runProject).toBe('apps/api');
+        // The start is reported once, for the project the run works in.
+        expect(started()).toHaveLength(1);
+      });
+
+      it('stops with the root\u2019s own failure when the caller keeps the run there', async () => {
+        const result = await runProgram(
+          'metrics',
+          input({
+            store: pairStore(),
+            config: noFrameworkAtRoot,
+            project: '.',
+          }),
+          { credentials: login(), workflow: picking(undefined) },
+        );
+
+        expect(result.outcome).toBe(RunOutcome.Failed);
+        expect(result.failure?.code).toBe(ErrorCodes.DetectNoFramework);
+        expect(runAgent).not.toHaveBeenCalled();
+      });
+    });
+
+    it('takes the main app Decisions named when there is nobody to ask', async () => {
+      vi.mocked(runDecisionsSource).mockImplementationOnce((_keys, ctx) => {
+        // What the Decisions ranking writes: the main app, as a trait.
+        if (ctx.sink) {
+          setTrait(ctx.sink, 'apps/api', 'mainApp', 'yes', 'decisions', 0.9);
+        }
+        return Promise.resolve(null);
+      });
+      const s = pairStore();
+
+      const result = await runProgram(
+        'metrics',
+        input({
+          store: s,
+          config: { ...everyProject, rankWith: ['decisions'] },
+          wizardFlags: { 'wizard-decisions-detection': 'traits' },
+        }),
+        { credentials: login() },
+      );
+
+      expect(result.outcome).toBe(RunOutcome.Success);
+      expect(s.session.runProject).toBe('apps/api');
+      expect(agentInput().installDir).toBe(path.join(repo, 'apps/api'));
+    });
+
+    it('asks nobody without a host, and never for a program that picks no project', async () => {
+      await runProgram(
+        'metrics',
+        input({
+          store: pairStore(),
+          config: everyProject,
+        }),
+        { credentials: login() },
+      );
+      // Nobody to ask: the run ends on the first app, not on the root that only holds them.
+      expect(agentInput().installDir).toBe(path.join(repo, 'apps/api'));
+
+      const host = workflow();
+      await runProgram('metrics', input({ store: pairStore() }), {
+        credentials: login(),
+        workflow: host,
+      });
+      expect(host.steps.some((step) => step.kind === 'project-selection')).toBe(
+        false,
+      );
+    });
+
+    it('stops when the host declines the project selection', async () => {
+      const result = await runProgram(
+        'metrics',
+        input({
+          store: pairStore(),
+          config: everyProject,
+        }),
+        {
+          credentials: login(),
+          workflow: workflow((step) => step.kind !== 'project-selection'),
+        },
+      );
+      expect(result.outcome).toBe(RunOutcome.Aborted);
+      expect(runAgent).not.toHaveBeenCalled();
+    });
+
+    it('works in the project a launch below it started in', async () => {
+      fs.mkdirSync(path.join(repo, 'apps/web/src'));
+      const s = new SessionStore(
+        buildSession({ installDir: path.join(repo, 'apps/web/src') }),
+      );
+      await runProgram('metrics', input({ store: s }), {
+        credentials: login(),
+      });
+
+      expect(s.session.runProject).toBe('apps/web');
+      expect(agentInput().installDir).toBe(path.join(repo, 'apps/web'));
+    });
+
+    it('runs a composed step in the project the run works in, on its own copy of the session', async () => {
+      const s = pairStore();
+      const prepped: string[] = [];
+      const composed = {
+        run,
+        runSteps: {
+          'integrate-run': {
+            runProgramId: 'metrics' as const,
+            onRunPrep: (session: ProgramSession) => {
+              prepped.push(session.installDir);
+              session.frameworkContext.prepped = true;
+              return Promise.resolve();
+            },
+          },
+        },
+      };
+
+      const result = await runProgram(
+        'self-driving',
+        input({ store: s, config: composed, project: 'apps/web' }),
+        { credentials: login(), workflow: workflow() },
+      );
+
+      expect(result.outcome).toBe(RunOutcome.Success);
+      expect(prepped).toEqual([path.join(repo, 'apps/web')]);
+      expect(agentInput(0).installDir).toBe(path.join(repo, 'apps/web'));
+      // apps/web holds posthog-js; the root project does not.
+      expect(agentConfig(0).traitKeys?.()).toMatchObject({
+        posthogInstalled: ['yes'],
+      });
+      // The prep's writes stay on the step's copy.
+      expect(s.session.frameworkContext.prepped).toBeUndefined();
+    });
+
+    it('propagates wizard-versioned-sdk-skills into traits, matchKeys, and scopeToProject only when true', async () => {
+      fs.writeFileSync(
+        path.join(repo, 'apps/api/package.json'),
+        JSON.stringify({ dependencies: { 'posthog-node': '^5.4.0' } }),
+      );
+      vi.mocked(analytics.getCachedWizardFlags).mockReturnValue({
+        [WIZARD_VERSIONED_SDK_SKILLS_FLAG_KEY]: 'true',
+      });
+
+      const offStore = new SessionStore(
+        buildSession({ installDir: path.join(repo, 'apps/api') }),
+      );
+      await runProgram(
+        'metrics',
+        input({
+          store: offStore,
+          wizardFlags: { [WIZARD_VERSIONED_SDK_SKILLS_FLAG_KEY]: 'false' },
+        }),
+        { credentials: login() },
+      );
+      expect(agentConfig(0).matchKeys?.()).not.toHaveProperty('posthogSdks');
+
+      vi.mocked(runAgent).mockClear();
+      const onStore = new SessionStore(
+        buildSession({ installDir: path.join(repo, 'apps/api') }),
+      );
+      await runProgram(
+        'metrics',
+        input({
+          store: onStore,
+          wizardFlags: { [WIZARD_VERSIONED_SDK_SKILLS_FLAG_KEY]: 'true' },
+        }),
+        { credentials: login() },
+      );
+      expect(agentConfig(0).matchKeys?.()).toMatchObject({
+        posthogSdks: ['npm:posthog-node@5'],
+      });
+
+      const scopedStore = pairStore();
+      await runDiscovery({ id: 'metrics' }, scopedStore.readyContext());
+      scopedStore.setFrameworkContext(VERSIONED_SDK_SKILLS_ENABLED_KEY, true);
+      scopeToProject(scopedStore, 'apps/api');
+      expect(getTraits(scopedStore.session, 'apps/api').posthogSdks).toEqual([
+        'npm:posthog-node@5',
+      ]);
+    });
+
+    it("checks SDK minimums against the pair's project", async () => {
+      fs.writeFileSync(
+        path.join(repo, 'apps/api/package.json'),
+        JSON.stringify({ dependencies: { 'posthog-node': '4.3.0' } }),
+      );
+      const s = pairStore();
+      await runDiscovery({ id: 'metrics' }, s.readyContext());
+      s.setDetectionComplete();
+      const result = await runProgram(
+        'metrics',
+        input({
+          store: s,
+          project: 'apps/api',
+          config: { run, sdkFeature: 'errorTracking' },
+          wizardFlags: { [WIZARD_VERSIONED_SDK_SKILLS_FLAG_KEY]: 'true' },
+        }),
+        { credentials: login(), workflow: workflow() },
+      );
+      expect(result).toMatchObject({
+        outcome: RunOutcome.Failed,
+        failure: { code: ErrorCodes.DetectSdkTooOld },
+      });
+      expect(runAgent).not.toHaveBeenCalled();
+    });
+
+    it('stops on a project whose real directory is outside the workspace', async () => {
+      const outside = fs.realpathSync(
+        fs.mkdtempSync(path.join(os.tmpdir(), 'outside-')),
+      );
+      fs.writeFileSync(path.join(outside, 'package.json'), '{}');
+      fs.rmSync(path.join(repo, 'apps/api'), { recursive: true });
+      const s = pairStore();
+      await runDiscovery({ id: 'metrics' }, s.readyContext());
+      // Discovery never follows a link, so it lists none; a project list from elsewhere could.
+      fs.symlinkSync(outside, path.join(repo, 'apps/api'));
+      s.setProjects([...s.session.projects, { path: 'apps/api', traits: {} }]);
+
+      const result = await runProgram(
+        'metrics',
+        input({ store: s, project: 'apps/api' }),
+        { credentials: login() },
+      );
+
+      expect(result.outcome).toBe(RunOutcome.Aborted);
+      expect(result.failure?.code).toBe(ErrorCodes.DetectBadDirectory);
+      expect(runAgent).not.toHaveBeenCalled();
+      fs.rmSync(outside, { recursive: true, force: true });
+    });
+
+    it('stops on a project discovery did not find', async () => {
+      const result = await runProgram(
+        'metrics',
+        input({ store: pairStore(), project: 'apps/missing' }),
+        { credentials: login() },
+      );
+
+      expect(result.outcome).toBe(RunOutcome.Aborted);
+      expect(result.failure?.code).toBe(ErrorCodes.DetectBadDirectory);
+      expect(runAgent).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Decisions as a source', () => {
+    const asks = {
+      run,
+      rankWith: ['decisions' as const],
+      appliesTo: undefined,
+    };
+
+    it('asks nothing for a program that does not rank with Decisions', async () => {
+      await runProgram('metrics', input(), { credentials: login() });
+      expect(runDecisionsSource).not.toHaveBeenCalled();
+    });
+
+    const COMPARE = { 'wizard-decisions-detection': 'compare' };
+    const TRAITS = { 'wizard-decisions-detection': 'traits' };
+
+    it('asks nothing while its flag is off, absent or unreadable', async () => {
+      const s = store();
+      await runProgram('metrics', input({ store: s, config: asks }), {
+        credentials: login(),
+      });
+      await runProgram(
+        'metrics',
+        input({
+          config: asks,
+          wizardFlags: { 'wizard-decisions-detection': 'false' },
+        }),
+        { credentials: login() },
+      );
+      expect(runDecisionsSource).not.toHaveBeenCalled();
+      // Every Decisions request reads this, so nothing else asks either.
+      expect(s.session.frameworkContext.decisionsUse).toBe('off');
+    });
+
+    it('only compares, with nowhere to write traits, when the flag says compare', async () => {
+      for (const wizardFlags of [
+        COMPARE,
+        { 'wizard-decisions-detection': 'true' },
+      ]) {
+        vi.mocked(runDecisionsSource).mockClear();
+        await runProgram('metrics', input({ config: asks, wizardFlags }), {
+          credentials: login(),
+        });
+        expect(runDecisionsSource).toHaveBeenCalledOnce();
+        expect(
+          vi.mocked(runDecisionsSource).mock.calls[0][1].sink,
+        ).toBeUndefined();
+      }
+    });
+
+    it('writes its answers as traits when the flag says traits', async () => {
+      await runProgram(
+        'metrics',
+        input({ config: asks, wizardFlags: TRAITS }),
+        { credentials: login() },
+      );
+      const asked = vi.mocked(runDecisionsSource).mock.calls[0][1];
+      expect(asked.sink).toBeDefined();
+      // A program with no project to pick reads no ranking of them.
+      expect(asked.rankProjects).toBe(false);
+    });
+
+    it("asks the questions again for the pair's project when the pick moves the run", async () => {
+      const repo = fs.realpathSync(
+        fs.mkdtempSync(path.join(os.tmpdir(), 'decisions-pair-')),
+      );
+      try {
+        fs.writeFileSync(path.join(repo, 'package.json'), '{}');
+        fs.writeFileSync(
+          path.join(repo, 'pnpm-workspace.yaml'),
+          'packages:\n  - apps/*\n',
+        );
+        for (const app of ['web', 'api']) {
+          fs.mkdirSync(path.join(repo, 'apps', app), { recursive: true });
+          fs.writeFileSync(path.join(repo, 'apps', app, 'package.json'), '{}');
+        }
+        const host = workflow();
+        host.confirmStep.mockImplementation((step: ProgramStep) => {
+          if (step.kind === 'project-selection') step.selectProject('apps/api');
+          return Promise.resolve(true);
+        });
+
+        await runProgram(
+          'metrics',
+          input({
+            store: new SessionStore(buildSession({ installDir: repo })),
+            config: { ...asks, appliesTo: () => true },
+            wizardFlags: TRAITS,
+          }),
+          { credentials: login(), workflow: host },
+        );
+
+        const calls = vi.mocked(runDecisionsSource).mock.calls;
+        expect(calls).toHaveLength(2);
+        // The repo is ranked once; the picked project only answers the questions.
+        expect(calls[0][1].rankProjects).toBe(true);
+        expect(calls[1][1]).toMatchObject({ rankProjects: false });
+        expect(calls[1][1].session.runProject).toBe('apps/api');
+
+        // A comparison asks once, after the pick, about the project the run works in.
+        vi.mocked(runDecisionsSource).mockClear();
+        await runProgram(
+          'metrics',
+          input({
+            store: new SessionStore(buildSession({ installDir: repo })),
+            config: { ...asks, appliesTo: () => true },
+            wizardFlags: COMPARE,
+          }),
+          { credentials: login(), workflow: host },
+        );
+        const compared = vi.mocked(runDecisionsSource).mock.calls;
+        expect(compared).toHaveLength(1);
+        expect(compared[0][1].session.runProject).toBe('apps/api');
+      } finally {
+        fs.rmSync(repo, { recursive: true, force: true });
+      }
     });
   });
 });

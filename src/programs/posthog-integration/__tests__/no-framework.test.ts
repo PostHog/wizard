@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProgramAbort } from '@programs/program-contract';
 import type { ProgramReadyContext } from '@programs/program-contract';
 import { buildSession, SessionStore } from '@services/session';
-import { scanCodebaseFor } from '@services/codebase-scan';
+import { runDiscovery } from '@services/project-discovery';
 import { getDetectedWarehouseSources } from '@services/warehouse-sources';
 import { config as posthogIntegration } from '@programs/posthog-integration';
 import { testCiRunnerContext } from '@programs/shared/__tests__/runner-context.no-jest';
@@ -13,10 +13,6 @@ import { ErrorCodes } from '@shared/errors';
 import { OutroKind } from '@shared/outro';
 import { Integration } from '@shared/constants';
 import { analytics } from '@utils/analytics';
-
-vi.mock('@services/detection/project-scope', () => ({
-  scopeInstallDirToProject: vi.fn().mockResolvedValue(undefined),
-}));
 
 vi.mock('@utils/analytics', () => ({
   analytics: {
@@ -52,6 +48,7 @@ function readyContext(
     setDetectedFramework: vi.fn(),
     setPosthogSdkDetected: vi.fn(),
     setMcpServerCandidates: vi.fn(),
+    setProjects: vi.fn(),
     setSkillId: vi.fn(),
     setUnsupportedVersion: vi.fn(),
     addDiscoveredFeature: vi.fn(),
@@ -65,7 +62,7 @@ describe.each([
     program: posthogIntegration,
     integration: Integration.javascriptNode,
     dependencies: {},
-    message: 'Could not detect a framework',
+    message: 'no supported framework was found',
   },
 ])(
   '$name framework detection',
@@ -87,10 +84,11 @@ describe.each([
 
       await expect(stopped).rejects.toBeInstanceOf(ProgramAbort);
       await expect(stopped).rejects.toMatchObject({
-        code: ErrorCodes.DetectNoFramework,
+        code: ErrorCodes.DetectNothingToSetUp,
+        detail: { reason: 'unsupported-framework' },
         message: expect.stringContaining(message),
         outroData: expect.objectContaining({
-          kind: OutroKind.Error,
+          kind: OutroKind.NothingToSetUp,
           instruction: expect.stringContaining('an app root directory'),
         }),
       });
@@ -121,7 +119,7 @@ describe.each([
       const store = new SessionStore(buildSession({ installDir, ci: true }));
       const info = vi.fn();
 
-      await scanCodebaseFor(program, store.readyContext());
+      await runDiscovery(program, store.readyContext());
       await store.edit((draft) =>
         program.ciPreRun?.(draft, {
           ...testCiRunnerContext(),
@@ -143,8 +141,8 @@ describe.each([
         JSON.stringify({ dependencies }),
       );
       const session = buildSession({ installDir, ci: true });
-      // A scan with no tool list makes the warehouse pass throw.
-      session.frameworkContext.codebaseScan = { tools: null };
+      // A discovery with no tool list makes the warehouse pass throw.
+      session.frameworkContext.discovery = { tools: { tools: null } };
       const info = vi.fn();
 
       await program.ciPreRun?.(session, {
@@ -200,7 +198,8 @@ describe('posthog-integration with no detected framework', () => {
 
     await expect(stopped).rejects.toBeInstanceOf(ProgramAbort);
     await expect(stopped).rejects.toMatchObject({
-      code: ErrorCodes.DetectNoFramework,
+      code: ErrorCodes.DetectNothingToSetUp,
+      detail: { reason: 'unsupported-framework' },
     });
   });
 });

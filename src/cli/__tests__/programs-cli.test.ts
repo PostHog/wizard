@@ -6,6 +6,9 @@ const { mockRunWizard, mockRunWizardCI } = vi.hoisted(() => ({
 vi.mock(import('@cli/runners'), () => ({
   runWizard: mockRunWizard,
   runWizardCI: mockRunWizardCI,
+  // As the real one: the flag, alone or with a format.
+  wantsDiscoveryTest: (options: Record<string, unknown>) =>
+    options.testDiscovery !== undefined,
 }));
 
 vi.mock('@shared/skill-menu', async (importOriginal) => {
@@ -172,6 +175,14 @@ describe('dispatchFamily', () => {
     expect(config.id).toBe(Program.WebAnalyticsDoctor);
   });
 
+  test('runs the wizard-native spend audit for `audit spend` without touching the registry', async () => {
+    await dispatchFamily('audit', makeArgv({ skill: 'spend' }));
+    expect(mockFetchSkillMenu).not.toHaveBeenCalled();
+    expect(mockRunWizard).toHaveBeenCalledTimes(1);
+    const [config] = mockRunWizard.mock.calls[0] as [{ id?: string }];
+    expect(config.id).toBe(Program.SpendAudit);
+  });
+
   test('the comprehensive `audit all` runs the specialized audit program, not agent-skill', async () => {
     // skillId 'audit' (what context-mill emits for `audit all`) signals
     // the wizard to use the `audit` program (custom hooks, content blocks).
@@ -333,12 +344,6 @@ describe('pickerChildrenToShow (today: picker shows only the default leaf)', () 
 describe('self-driving rejects unsupported modes', () => {
   // The guard lives in selfDrivingCommand.check, so it runs at the yargs layer
   // before the handler — parseCommand exercises that real path.
-  test('rejects --signup', async () => {
-    await expect(
-      parseCommand(selfDrivingCommand, 'self-driving --signup'),
-    ).rejects.toThrow(/--signup/i);
-  });
-
   test('rejects --ci', async () => {
     await expect(
       parseCommand(selfDrivingCommand, 'self-driving --ci'),
@@ -348,6 +353,12 @@ describe('self-driving rejects unsupported modes', () => {
   test('accepts a plain run', async () => {
     await expect(
       parseCommand(selfDrivingCommand, 'self-driving --install-dir /tmp/app'),
+    ).resolves.toBeDefined();
+  });
+
+  test('accepts --ci in test discovery mode, which only prints', async () => {
+    await expect(
+      parseCommand(selfDrivingCommand, 'self-driving --ci --test-discovery'),
     ).resolves.toBeDefined();
   });
 });
