@@ -1380,7 +1380,10 @@ async function executeOrchestrator(
               signal: taskSignal,
               config,
               input,
-              boot,
+              // Only the report task's handoff is the run report, so only it carries the appendix.
+              boot: registry.sinkTypes.includes(task.type)
+                ? boot
+                : { ...boot, handoffAppendix: undefined },
               emit: (event) => {
                 if (deliversRunReport(registry.sinkTypes, task.type, event)) {
                   reportDeliveredIds.add(task.id);

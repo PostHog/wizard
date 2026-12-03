@@ -172,6 +172,11 @@ export async function publishHandoff(
     handoffNotebook?: boolean;
     /** The program publishing, so programs sharing a process keep separate notebooks. */
     programId?: string;
+    /**
+     * Program text appended to the report. The report is trimmed to leave room
+     * for it, so a report at the size limit still ends with the whole appendix.
+     */
+    appendix?: () => string | undefined;
   } = {},
 ): Promise<PublishHandoffResult> {
   if (content.trim() === '') {
@@ -185,8 +190,15 @@ export async function publishHandoff(
         'Error: `content` must be the complete report markdown (a non-empty string).',
     };
   }
-  const truncated = content.length > MAX_HANDOFF_TEXT_CHARS;
-  const text = truncated ? content.slice(0, MAX_HANDOFF_TEXT_CHARS) : content;
+  const appendix = opts.appendix?.()?.trim();
+  const suffix =
+    appendix && appendix.length + 2 < MAX_HANDOFF_TEXT_CHARS
+      ? `\n\n${appendix}`
+      : '';
+  const body = suffix ? content.trimEnd() : content;
+  const room = MAX_HANDOFF_TEXT_CHARS - suffix.length;
+  const truncated = body.length > room;
+  const text = (truncated ? body.slice(0, room) : body) + suffix;
   emit?.({ kind: 'handoff', text });
 
   const handoffOutputPath = runtimeEnv('POSTHOG_HANDOFF_OUTPUT_PATH');
@@ -222,6 +234,7 @@ export async function publishHandoff(
     handoff_chars: text.length,
     handoff_truncated: truncated,
     handoff_output_written: handoffOutputWritten,
+    handoff_appendix_chars: suffix ? suffix.length : undefined,
     notebook_requested: notebookRequested,
     notebook_outcome: notebook?.outcome,
     notebook_skip_reason:
