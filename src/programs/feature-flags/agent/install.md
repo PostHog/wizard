@@ -16,9 +16,11 @@ dependsOn: []
 
 Make sure each side in your `sides` input has its PostHog SDK in the
 manifest: the server library for `backend`, the browser or mobile library
-for `frontend`. Leave an SDK that is already there alone and say so.
-Install a missing one following your skill, which owns the package manager
-and version rules.
+for `frontend`, or a unified framework package covering both sides (such as
+`@posthog/next`), which already satisfies both `backend` and `frontend` — do
+not add standalone `posthog-js` or `posthog-node` alongside it. Leave an SDK
+that is already there alone and say so. Install a missing one following your
+skill, which owns the package manager and version rules.
 
 A frontend that is only scripts in server-rendered templates has no package
 to install: the init task adds the PostHog snippet there. Install nothing for

@@ -23,8 +23,9 @@ release.
 
 First establish three facts from the repo:
 
-**1. Is PostHog already integrated?** Look for `posthog-js` or a server SDK in
-the dependency manifests, or a `posthog.init(...)` / snippet in the source.
+**1. Is PostHog already integrated?** Look for a PostHog SDK (`posthog-js`,
+`@posthog/next`, or a server SDK) in the dependency manifests, or a
+`posthog.init(...)` / framework provider / snippet in the source.
 Check the project state for existing events if the repo is ambiguous.
 
 Integrated means the init runs, not that the package is listed. An init point

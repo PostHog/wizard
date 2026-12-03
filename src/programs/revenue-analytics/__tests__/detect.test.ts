@@ -77,6 +77,17 @@ describe('detectRevenuePrerequisites', () => {
     expect(ctx.detectedStripeSdks).toEqual(['stripe']);
   });
 
+  it('succeeds when @posthog/next and Stripe SDKs are present', () => {
+    writePackageJson(tmpDir, { '@posthog/next': '^1.0.0', stripe: '13.0.0' });
+
+    const session = buildSession({ installDir: tmpDir });
+    detectRevenuePrerequisites(session, setCtx);
+
+    expect(ctx.detectError).toBeUndefined();
+    expect(ctx.detectedPosthogSdks).toEqual(['@posthog/next']);
+    expect(ctx.detectedStripeSdks).toEqual(['stripe']);
+  });
+
   it('aggregates SDKs across monorepo packages', () => {
     writePackageJson(tmpDir, { 'posthog-js': '1.0.0' });
 

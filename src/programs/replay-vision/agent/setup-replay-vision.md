@@ -21,9 +21,10 @@ Scanners only see what session replay records, so the plan has two halves:
 make sure recordings flow, then create scanners tailored to this product.
 
 First, establish one fact from the repo: **is PostHog already integrated?**
-Look for `posthog-js` or a server SDK in the dependency manifests, or a
-`posthog.init(...)` / snippet in the source. Check the project state for
-existing events if the repo is ambiguous.
+Look for a PostHog SDK (`posthog-js`, `@posthog/next`, or a server SDK) in the
+dependency manifests, or a `posthog.init(...)` / framework provider / snippet
+in the source. Check the project state for existing events if the repo is
+ambiguous.
 
 Then seed one of two graphs:
 

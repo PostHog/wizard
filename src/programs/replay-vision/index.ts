@@ -101,7 +101,7 @@ const base = createSkillProgram({
   customPrompt:
     'Set up PostHog Replay vision. Run the `replay-vision` skill end-to-end: ' +
     'make sure session replay is recording (server-side enable plus a ' +
-    'posthog-js init check), then create the vision scanners the skill ' +
+    'PostHog browser init check), then create the vision scanners the skill ' +
     "defines, scoped to this product's key flows read out of the repo. If " +
     'PostHog is not integrated yet, install and initialize the SDK first as ' +
     'the skill instructs — do not abort. The final report is written to ' +

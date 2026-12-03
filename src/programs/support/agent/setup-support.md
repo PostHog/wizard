@@ -27,15 +27,17 @@ client components, a single-page app, or page templates that can take the
 PostHog snippet. A pure API or a mobile app has none, so there is nothing to
 put the widget in. Plan only `enable-support` and `report` in that case.
 
-**2. Is `posthog-js` (or the snippet) already integrated?** Look for
-`posthog-js` in the dependency manifests, or the snippet in a base template,
-and a `posthog.init(...)` call in the source. When you cannot tell, treat it
-as missing: the init task re-checks and leaves a complete init alone.
+**2. Is PostHog (the browser SDK or snippet) already integrated?** Look for
+`posthog-js` or a framework PostHog SDK (such as `@posthog/next` or
+`@posthog/nuxt`) in the dependency manifests, or the snippet in a base
+template, and a `posthog.init(...)` call or framework provider in the source.
+When you cannot tell, treat it as missing: the init task re-checks and leaves a
+complete init alone.
 
 Then seed the graph:
 
-- `install`, only when `posthog-js` is missing from a frontend that has a
-  manifest. A template-only frontend gets the snippet from `init`, not a
+- `install`, only when the browser PostHog SDK is missing from a frontend that
+  has a manifest. A template-only frontend gets the snippet from `init`, not a
   package.
 - `init`, whenever the init is missing or unproven.
 - `enable-support`, with no dependencies. It only talks to PostHog.
@@ -50,5 +52,5 @@ Support, nothing else.
 
 Every task above is queued with that dependency shape, `report` depends on
 every other task, and your plan states whether the app has a web frontend,
-whether `posthog-js` is integrated, and the files that told you. Keep labels
+whether PostHog is integrated, and the files that told you. Keep labels
 short.

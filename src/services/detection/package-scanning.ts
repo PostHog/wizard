@@ -8,6 +8,7 @@ export const POSTHOG_SDKS = new Set([
   'posthog-react-native',
   'posthog-android',
   'posthog-ios',
+  '@posthog/next',
 ]);
 
 export const STRIPE_SDKS = new Set([

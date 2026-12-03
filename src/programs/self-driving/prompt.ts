@@ -131,8 +131,12 @@ STEP 2 — Read project and current Signals state. (skill: "Read context")
    The user picked that project on the PostHog login screen, and that
    screen preselects the last project they opened in the browser, so it
    can be the wrong one. Find the project token in this repo's PostHog
-   client setup (the init call, its env var, and that env var's value in
-   any .env file). This project's token is ${ctx.projectApiKey}. If the
+   client setup (the init call or framework provider/factory such as
+   @posthog/next's <PostHogProvider> or createPostHog(), its env var —
+   including implicit NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN /
+   NEXT_PUBLIC_POSTHOG_KEY resolution when projectToken is omitted — and
+   that env var's value in any .env file). This project's token is
+   ${ctx.projectApiKey}. If the
    repo's token is a different phc_ token, STOP before any write and ask
    ONE wizard_ask: continue with project ${ctx.projectId}, or stop so they
    can run the wizard again for the repo's project. Say which token the
@@ -157,8 +161,9 @@ STEP 3 — Enable products. (skill: "Enable products")
    only Session Replay and Error Tracking, so you can skip those if they
    are already ON; it does not show Support, but every enable is idempotent
    so enabling any of them again is safe regardless. For a web app, also
-   make sure this repo's posthog-js
-   init doesn't disable them; for a pure backend or mobile app the server
+   make sure this repo's PostHog browser initialization (including framework
+   provider options such as @posthog/next's PostHogProvider clientOptions)
+   doesn't disable them; for a pure backend or mobile app the server
    flip is inert, so just record that for the report and move on. The skill
    names the exact tool and the per-platform detail.
 
