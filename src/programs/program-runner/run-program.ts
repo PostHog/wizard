@@ -795,6 +795,7 @@ async function invokeProgram(
             allowedTools: planned.config.allowedTools,
             disallowedTools: planned.config.disallowedTools,
             posthogTools: planned.config.posthogTools,
+            deniedPosthogTools: planned.config.deniedPosthogTools?.(current),
             subagentPosthogTools:
               planned.config.subagentPosthogTools?.(current),
             handoffNotebook:

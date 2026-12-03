@@ -143,6 +143,12 @@ export const ACTION_REGISTRY: Partial<Record<string, DriverAction[]>> = {
   [WarehouseSourceScreenId.Intro]: [
     {
       ...confirmSetupAction,
+      apply: (store) => onceDetected(store, () => store.completeSetup()),
+    },
+    {
+      id: 'describe_tables',
+      description:
+        'Answer yes to the question about table descriptions, which lets the agent write to the data catalog, and continue.',
       apply: (store) =>
         onceDetected(store, () => {
           if (getCatalogHints(store.session)?.offered)

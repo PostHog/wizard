@@ -250,13 +250,14 @@ describe('runAgent', () => {
       );
     };
 
-    it.each([false, true])(
-      'blocks a call off the list with warlock disabled=%s',
-      async (warlockDisabled) => {
-        const outputs = await preToolUse(
-          { posthogTools: ['batch-export-get'] },
-          warlockDisabled,
-        );
+    it.each([
+      [{ posthogTools: ['batch-export-get'] }, false],
+      [{ posthogTools: ['batch-export-get'] }, true],
+      [{ deniedPosthogTools: ['batch-export-delete'] }, true],
+    ])(
+      'blocks a call under %j with warlock disabled=%s',
+      async (config, warlockDisabled) => {
+        const outputs = await preToolUse(config, warlockDisabled);
         expect(outputs).toContainEqual({
           decision: 'block',
           reason: expect.stringContaining('batch-export-delete'),

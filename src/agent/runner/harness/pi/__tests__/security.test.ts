@@ -283,7 +283,19 @@ describe('pi-security: warlock scan wiring', () => {
   // Built at runtime so the literal never sits in source for a secret scanner to flag.
   const FAKE_PERSONAL_KEY = `phx_${'a'.repeat(40)}`;
 
-  test('a critical publish_program_result match blocks', async () => {
+  test.each([
+    [
+      'publish_program_result',
+      { result: { checks_passed: [FAKE_PERSONAL_KEY] } },
+    ],
+    [
+      'call_posthog_tool',
+      {
+        tool: 'external-data-sources-catalog-hints-create',
+        input: { descriptions: [{ description: FAKE_PERSONAL_KEY }] },
+      },
+    ],
+  ])('a critical %s match blocks', async (tool, input) => {
     mockedScan.mockResolvedValueOnce({
       matched: true,
       matches: [
@@ -301,9 +313,8 @@ describe('pi-security: warlock scan wiring', () => {
         },
       ],
     });
-    const decision = await evaluateToolCall('publish_program_result', {
-      result: { checks_passed: [FAKE_PERSONAL_KEY] },
-    });
+    const decision = await evaluateToolCall(tool, input);
+    expect(mockedScan.mock.lastCall?.[0]).toContain(FAKE_PERSONAL_KEY);
     expect(decision.block).toBe(true);
     expect(decision.reason).toContain('posthog_hardcoded_personal_api_key');
   });
@@ -1089,6 +1100,47 @@ describe('pi-security: PostHog MCP tool allowlist', () => {
     ['mcp', { tool: 'batch-export-delete' }],
   ])('without an allowlist, %s passes as before', async (tool, input) => {
     expect(await evaluateToolCall(tool, input)).toEqual({ block: false });
+  });
+
+  describe('with a denied tool and no allowlist', () => {
+    const ctx = { deniedPosthogTools: ['batch-export-delete'] };
+    test.each([
+      ['a call', 'posthog_exec', { command: 'call batch-export-delete {}' }],
+      [
+        'a call with a flag',
+        'posthog_exec',
+        { command: 'call --json batch-export-delete {}' },
+      ],
+      ['the proxy', 'mcp', { tool: 'batch-export-delete', args: '{}' }],
+      ['a direct tool', 'posthog_batch-export-delete', {}],
+      ['a subagent', 'call_posthog_tool', { tool: 'batch-export-delete' }],
+    ])('blocks it through %s', async (_name, tool, input) => {
+      const decision = await evaluateToolCall(tool, input, ctx);
+      expect(decision.block).toBe(true);
+      expect(decision.reason).toContain('batch-export-delete is not allowed');
+    });
+
+    test.each([
+      ['another call', 'posthog_exec', { command: 'call batch-export-get {}' }],
+      ['discovery', 'posthog_exec', { command: 'info batch-export-delete' }],
+      ['a file search', 'grep', { pattern: 'batch-export-delete' }],
+    ])('allows %s', async (_name, tool, input) => {
+      expect(await evaluateToolCall(tool, input, ctx)).toEqual({
+        block: false,
+      });
+    });
+  });
+
+  test.each([
+    ['batch-export-get', false],
+    ['batch-export-delete', true],
+  ])('the allowlist covers the subagent call of %s', async (tool, block) => {
+    const decision = await evaluateToolCall(
+      'call_posthog_tool',
+      { tool, input: {} },
+      { posthogTools: POSTHOG_TOOLS },
+    );
+    expect(decision.block).toBe(block);
   });
 
   test('other tools are unaffected by the allowlist', async () => {

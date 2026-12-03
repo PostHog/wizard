@@ -11,7 +11,11 @@ const say = (text: string) => ({
 });
 
 // A child session that replies with `replies`, one message_end each.
-function dispatch(replies: string[]) {
+function dispatch(
+  replies: string[],
+  signal?: AbortSignal,
+  whileRunning?: () => void,
+) {
   let listener: (e: unknown) => void = () => undefined;
   const child = {
     subscribe: (fn: (e: unknown) => void) => {
@@ -20,6 +24,7 @@ function dispatch(replies: string[]) {
     },
     prompt: vi.fn(() => {
       for (const reply of replies) listener(say(reply));
+      whileRunning?.();
       return Promise.resolve();
     }),
     abort: vi.fn(() => Promise.resolve()),
@@ -33,9 +38,14 @@ function dispatch(replies: string[]) {
       SessionManager: { inMemory: () => ({}) },
     },
   } as unknown as SubagentContext) as unknown as {
-    execute(id: string, args: object): Promise<{ content: { text: string }[] }>;
+    execute(
+      id: string,
+      args: object,
+      signal?: AbortSignal,
+    ): Promise<{ content: { text: string }[] }>;
   };
-  return { child, run: tool.execute('t1', { description: 'd', prompt: 'p' }) };
+  const args = { description: 'd', prompt: 'p' };
+  return { child, run: tool.execute('t1', args, signal) };
 }
 
 it('returns a refusal from a non-final subagent turn and ends the child', async () => {
@@ -49,6 +59,17 @@ it('returns a refusal from a non-final subagent turn and ends the child', async 
   expect(result.content[0].text).toBe(
     '[posthog:abort] Request is out of scope',
   );
+  expect(child.abort).toHaveBeenCalledTimes(1);
+});
+
+it('ends the child when the parent is cancelled', async () => {
+  const cancel = new AbortController();
+  const { child, run } = dispatch(['Findings.'], cancel.signal, () =>
+    cancel.abort(),
+  );
+
+  await run;
+
   expect(child.abort).toHaveBeenCalledTimes(1);
 });
 

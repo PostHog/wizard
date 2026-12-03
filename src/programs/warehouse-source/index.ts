@@ -70,6 +70,11 @@ export const config: ProgramConfig = {
   healthCheck: false,
   reportFile: 'posthog-warehouse-report.md',
   allowedTools: ['Agent'],
+  // A key can hold the scopes of a step that the user did not choose.
+  deniedPosthogTools: (session) =>
+    wantsCatalogHints(session)
+      ? []
+      : [CATALOG_HINTS_TOOL, JOIN_CANDIDATES_TOOL],
   // Subagents send the catalog hints of the tables they read. The parent drops most items when it has to copy them.
   subagentPosthogTools: (session) =>
     wantsCatalogHints(session)

@@ -3,6 +3,7 @@
 import path from 'node:path';
 import type { ProgramSession } from '@programs/program-contract';
 import { getRepoFiles, type RepoFiles } from '@services/project-discovery';
+import { readProjectFile } from '@utils/bounded-fs';
 import { WIZARD_WAREHOUSE_CATALOG_HINTS_FLAG_KEY } from '@shared/constants';
 import { analytics } from '@utils/analytics';
 
@@ -35,6 +36,9 @@ export const CATALOG_HINTS_KEY = 'warehouseCatalogHints';
 
 /** The prompt lists at most this many files per ORM; the agent finds the rest. */
 export const MAX_PATHS_PER_ORM = 3;
+
+/** The run reads at most this many SQL files to find the ones that define tables. */
+const MAX_SQL_FILES_READ = 50;
 
 /** The PostHog MCP tool that stores catalog hints. */
 export const CATALOG_HINTS_TOOL = 'external-data-sources-catalog-hints-create';
@@ -140,6 +144,21 @@ const ORM_RULES: readonly OrmRule[] = [
   },
 ];
 
+// A dump starts its data statements at the start of a line. A function body indents them.
+const TABLE_DEFINITION = /^\s*create\s+(?:unlogged\s+)?table\b/im;
+const DATA_STATEMENT =
+  /^(?:insert|replace)\s+(?:ignore\s+)?into\s+(\S+)|^copy\s[^;]*\sfrom\s+stdin/gim;
+/** `db/structure.sql` of Rails ends with the versions of its migrations. */
+const MIGRATION_TABLE = /schema_migrations/i;
+
+/** Whether a SQL file defines tables and holds no rows. A file too large to read counts as a dump. */
+export function definesTablesOnly(sql: string | null): boolean {
+  if (!sql || !TABLE_DEFINITION.test(sql)) return false;
+  return [...sql.matchAll(DATA_STATEMENT)].every(([, table]) =>
+    MIGRATION_TABLE.test(table ?? ''),
+  );
+}
+
 // Test data and copied code describe no table that the app owns.
 const SKIPPED_DIR =
   /(^|\/)(tests?|__tests__|specs?|e2e|fixtures|__fixtures__|__mocks__|testdata|third_party)\//;
@@ -167,6 +186,7 @@ function gateOpen(
 /** The ORM and SQL files in the walk, at most {@link MAX_PATHS_PER_ORM} per ORM, in rule order. */
 export function findCatalogSignals(
   repo: Pick<RepoFiles, 'files' | 'manifests'>,
+  isSqlSchema: (file: string) => boolean,
 ): CatalogSignal[] {
   const candidates = repo.files.filter(
     (file) => !SKIPPED_DIR.test(file) && !SKIPPED_FILE.test(file),
@@ -184,7 +204,12 @@ export function findCatalogSignals(
           (rule.accept?.(file, facts) ?? true),
       ),
     );
-    for (const file of [...new Set(matched)].slice(0, MAX_PATHS_PER_ORM)) {
+    const files = [...new Set(matched)];
+    const accepted =
+      rule.orm === 'SQL'
+        ? files.slice(0, MAX_SQL_FILES_READ).filter(isSqlSchema)
+        : files;
+    for (const file of accepted.slice(0, MAX_PATHS_PER_ORM)) {
       claimed.add(file);
       signals.push({ orm: rule.orm, path: file });
     }
@@ -207,8 +232,9 @@ export async function detectCatalogHints(
   sourceKinds: readonly string[],
   setFrameworkContext: (key: string, value: unknown) => void,
 ): Promise<CatalogHints> {
-  const signals = findCatalogSignals(
-    getRepoFiles(session, setFrameworkContext),
+  const repo = getRepoFiles(session, setFrameworkContext);
+  const signals = findCatalogSignals(repo, (file) =>
+    definesTablesOnly(readProjectFile(path.join(repo.dir, file))),
   );
   const applies =
     signals.length > 0 &&

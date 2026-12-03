@@ -13,8 +13,7 @@ import { defineTool } from '@earendil-works/pi-coding-agent';
 import type { ToolDefinition } from '@earendil-works/pi-coding-agent';
 import { VERSION } from '@shared/version';
 import { logToFile } from '@utils/debug';
-
-export const SUBAGENT_POSTHOG_TOOL = 'call_posthog_tool';
+import { SUBAGENT_POSTHOG_TOOL } from '../../../posthog-tool-policy';
 
 export interface SubagentPosthogContext {
   mcpUrl: string;
@@ -74,7 +73,7 @@ export function createSubagentPosthogTool(
         description: "The tool's input, as its schema defines it",
       }),
     }),
-    async execute(_id, args) {
+    async execute(_id, args, signal) {
       // The schema already limits `tool`; this check keeps the limit if a caller skips validation.
       if (!allowed.includes(args.tool)) {
         throw new Error(
@@ -96,11 +95,17 @@ export function createSubagentPosthogTool(
             },
           },
         );
-        await client.connect(transport);
-        const result = await client.callTool({
-          name: 'exec',
-          arguments: { command: execCommand(args.tool, args.input) },
-        });
+        await client.connect(transport, { signal });
+        // The handshake can end after a cancel, and the call would still write.
+        signal?.throwIfAborted();
+        const result = await client.callTool(
+          {
+            name: 'exec',
+            arguments: { command: execCommand(args.tool, args.input) },
+          },
+          undefined,
+          { signal },
+        );
         const body = resultText(result);
         logToFile(
           `[pi] subagent ${SUBAGENT_POSTHOG_TOOL} ${String(args.tool)} → ${

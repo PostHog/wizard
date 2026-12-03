@@ -7,7 +7,7 @@ vi.mock('@utils/debug');
 
 describe('createPostHogToolHook', () => {
   const hook = createPostHogToolHook(
-    ['batch-export-get', 'batch-export-create'],
+    { allowed: ['batch-export-get', 'batch-export-create'] },
     'posthog-wizard',
   ).hooks[0];
   const run = (tool_name: unknown, tool_input: unknown) =>
@@ -74,6 +74,27 @@ describe('createPostHogToolHook', () => {
       decision: 'block',
       reason: expect.stringContaining(reason),
     });
+  });
+});
+
+describe('createPostHogToolHook with denied tools only', () => {
+  const hook = createPostHogToolHook(
+    { denied: ['batch-export-delete'] },
+    'posthog-wizard',
+  ).hooks[0];
+
+  test.each([
+    ['exec', { command: 'call --json batch-export-delete {}' }, true],
+    ['batch-export-delete', {}, true],
+    ['exec', { command: 'call batch-export-get {}' }, false],
+    ['exec', { command: 'info batch-export-delete' }, false],
+  ])('%s %j is blocked: %s', async (tool, tool_input, blocked) => {
+    const output = await hook(
+      { tool_name: `mcp__posthog-wizard__${tool}`, tool_input },
+      undefined,
+      { signal: new AbortController().signal },
+    );
+    expect('decision' in output).toBe(blocked);
   });
 });
 

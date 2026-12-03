@@ -33,6 +33,9 @@ import { analytics } from '@utils/analytics';
 import {
   CATALOG_HINTS_CHOICE_KEY,
   CATALOG_HINTS_KEY,
+  CATALOG_HINTS_TOOL,
+  JOIN_CANDIDATES_TOOL,
+  definesTablesOnly,
   findCatalogSignals,
   getCatalogHints,
   type CatalogSignal,
@@ -173,7 +176,36 @@ describe('findCatalogSignals', () => {
       signals('SQL', 'a.sql', 'b.sql', 'c.sql'),
     ],
   ])('finds %s', (_name, files, manifests, expected) => {
-    expect(findCatalogSignals({ files, manifests })).toEqual(expected);
+    expect(findCatalogSignals({ files, manifests }, () => true)).toEqual(
+      expected,
+    );
+  });
+
+  it.each([
+    [
+      'a schema with a function that inserts rows',
+      'CREATE TABLE a (id int);\nCREATE FUNCTION f() AS $$\nBEGIN\n  INSERT INTO log VALUES (1);\nEND $$;',
+      true,
+    ],
+    [
+      'a Rails structure.sql with its migration versions',
+      'CREATE TABLE public.a (id int);\nINSERT INTO "schema_migrations" (version) VALUES\n(\'1\');',
+      true,
+    ],
+    [
+      'a pg_dump with rows',
+      'CREATE TABLE public.a (id int);\nCOPY public.a (id) FROM stdin;\n1\n\\.',
+      false,
+    ],
+    [
+      'a mysqldump with rows',
+      'CREATE TABLE `a` (`id` int);\nINSERT INTO `a` VALUES (1);',
+      false,
+    ],
+    ['a query', 'SELECT * FROM a;', false],
+    ['a file too large to read', null, false],
+  ])('reads %s', (_name, sql, expected) => {
+    expect(definesTablesOnly(sql)).toBe(expected);
   });
 });
 
@@ -240,6 +272,9 @@ describe('catalog hints prompt section', () => {
     expect(warehouse.subagentPosthogTools?.(session)).toHaveLength(
       choice === 'describe' ? 2 : 0,
     );
+    expect(warehouse.deniedPosthogTools?.(session)).toEqual(
+      choice === 'describe' ? [] : [CATALOG_HINTS_TOOL, JOIN_CANDIDATES_TOOL],
+    );
   });
 
   it.each<[string, string | undefined, string, boolean]>([
@@ -259,6 +294,12 @@ describe('catalog hints prompt section', () => {
       );
       fs.mkdirSync(path.join(dir, 'prisma'));
       fs.writeFileSync(path.join(dir, 'prisma', 'schema.prisma'), '');
+      const table = 'CREATE TABLE a (id int);\n';
+      fs.writeFileSync(path.join(dir, 'schema.sql'), table);
+      fs.writeFileSync(
+        path.join(dir, 'production-dump.sql'),
+        `${table}INSERT INTO a VALUES (1);`,
+      );
       const session = buildSession({ installDir: dir, ci: true });
       const setFrameworkContext = (key: string, value: unknown) => {
         session.frameworkContext[key] = value;
@@ -271,7 +312,10 @@ describe('catalog hints prompt section', () => {
       await detectWarehousePrerequisites(session, setFrameworkContext);
 
       expect(getCatalogHints(session)).toEqual({
-        signals: signals('Prisma', 'prisma/schema.prisma'),
+        signals: [
+          ...signals('Prisma', 'prisma/schema.prisma'),
+          ...signals('SQL', 'schema.sql'),
+        ],
         offered,
       });
     } finally {

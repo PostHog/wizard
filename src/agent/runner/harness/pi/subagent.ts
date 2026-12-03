@@ -108,7 +108,7 @@ export function createDispatchAgentTool(ctx: SubagentContext): ToolDefinition {
       prompt: Type.String({ description: 'Full instruction for the subagent' }),
     }),
     // eslint-disable-next-line @typescript-eslint/require-await -- pi tool contract returns a Promise
-    async execute(_id, args) {
+    async execute(_id, args, signal) {
       const { createAgentSession, DefaultResourceLoader, SessionManager } =
         ctx.sdk;
 
@@ -168,13 +168,18 @@ export function createDispatchAgentTool(ctx: SubagentContext): ToolDefinition {
           }
         }
       });
+      // pi aborts only the session it knows, so a cancel of the parent has to reach the child from here.
+      const abortChild = () => void child.abort();
+      signal?.addEventListener('abort', abortChild, { once: true });
       logToFile(`[pi] subagent dispatch: ${args.description}`);
       try {
+        signal?.throwIfAborted();
         await child.prompt(args.prompt);
         if (refusal) return text(refusal);
         const failure = gatewayTerminalFailure(finalTurn);
         if (failure) throw new Error(`Subagent failed: ${failure.message}`);
       } finally {
+        signal?.removeEventListener('abort', abortChild);
         unsub();
       }
       logToFile(`[pi] subagent "${args.description}" → ${result.length} chars`);
