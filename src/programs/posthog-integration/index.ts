@@ -53,7 +53,7 @@ import {
   webAnalyticsExcludedTypes,
   webAnalyticsFacts,
   webAnalyticsSeedTasks,
-} from './web-analytics/seed.js';
+} from '@programs/posthog-integration/web-analytics/seed';
 
 const WAREHOUSE_SOURCES_DOCS_URL =
   'https://posthog.com/docs/data-warehouse/sources';

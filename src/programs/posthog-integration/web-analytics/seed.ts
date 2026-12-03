@@ -6,7 +6,7 @@ import {
   describeCandidate,
   scanConversionCandidates,
   type ConversionScan,
-} from './conversion-candidates.js';
+} from '@programs/posthog-integration/web-analytics/conversion-candidates';
 
 /** Task type of the seeded web analytics step, as `agent/web-analytics.md` declares it. */
 export const WEB_ANALYTICS_TASK_TYPE = 'web-analytics';

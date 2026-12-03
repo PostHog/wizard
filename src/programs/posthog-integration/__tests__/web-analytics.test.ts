@@ -22,11 +22,11 @@ vi.mock('@utils/analytics', () => ({
 
 import { config as posthogIntegration } from '@programs/posthog-integration';
 import { buildSession } from '@services/session';
-import { AGENT_PROMPTS } from '../agent-prompts';
+import { AGENT_PROMPTS } from '@programs/posthog-integration/agent-prompts';
 import {
   routeForFile,
   scanConversionCandidates,
-} from '../web-analytics/conversion-candidates';
+} from '@programs/posthog-integration/web-analytics/conversion-candidates';
 
 type Tree = Record<string, string>;
 

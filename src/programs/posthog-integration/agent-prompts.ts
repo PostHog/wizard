@@ -10,8 +10,8 @@ import mcpAnalytics from './agent/mcp-analytics.md';
 import report from './agent/report.md';
 import review from './agent/review.md';
 import warehouse from './agent/warehouse.md';
-import webAnalytics from './agent/web-analytics.md';
-import webAnalyticsReport from './agent/web-analytics-report.md';
+import webAnalytics from '@programs/posthog-integration/agent/web-analytics.md';
+import webAnalyticsReport from '@programs/posthog-integration/agent/web-analytics-report.md';
 
 /** This program's agent prompts by task type, imported as text, in the order tasks that can start together are queued. */
 export const AGENT_PROMPTS: Readonly<Record<string, string>> = {
