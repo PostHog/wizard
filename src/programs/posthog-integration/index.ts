@@ -1,14 +1,14 @@
 import {
   detectMcpServer,
   detectPostHogIntegration,
-  noteScannedWarehouseSources,
+  noteDiscoveredWarehouseSources,
 } from '@services/detection';
 import type { ProgramConfig } from '@programs/program-contract';
 import type { ProgramRun } from '@programs/program-contract';
 import { AgentSignals, WIZARD_TOOL_NAMES } from '@agent';
 import { shouldDisableAsk } from '@shared/ask-policy';
 import type { ProgramSession } from '@programs/program-contract';
-import { mayReportScanResults } from '@shared/run-state';
+import { mayReportDiscovery } from '@shared/run-state';
 import { OutroKind } from '@shared/outro';
 import {
   DEFAULT_PACKAGE_INSTALLATION,
@@ -17,31 +17,39 @@ import {
 import { tryGetPackageJson, isUsingTypeScript } from '@utils/setup-utils';
 import { analytics } from '@utils/analytics';
 import { detectFramework } from '@services/detection';
-import { IS_PRODUCTION_BUILD } from '@env';
+import { judgeMissingIntegration } from './decisions';
 import { gatherFrameworkContext } from '@services/detection';
 import { noteDetectedFramework } from '@services/detection';
-import { scopeInstallDirToProject } from '@services/detection';
+import { getProject, sdkFeatureGaps } from '@services/project-discovery';
+import { sdkUpgradeNextSteps } from '../shared/sdk-upgrade-steps';
 import type {
   CiRunnerContext,
   RunnerContext,
+  SdkFeature,
 } from '@programs/program-contract';
 import { FRAMEWORK_REGISTRY } from '@services/frameworks';
 import { abortNoFrameworkDetected } from '../shared/abort-no-framework';
 import {
+  frameworkExclusion,
+  HAS_POSTHOG,
+  hasPostHog,
+  isFrameworkApp,
+} from '../shared/project-exclusions';
+import {
+  GPT5_6_SOL_MODEL,
+  Harness,
   SETUP_REPORT_FILE,
+  Sequence,
   WIZARD_DEFAULT_AIO_LOGS_FLAG_KEY,
   WIZARD_DEFAULT_MCP_ANALYTICS_FLAG_KEY,
   WIZARD_INTERACTION_EVENT_NAME,
 } from '@shared/constants';
-import { requestDeepLink } from '@utils/provisioning';
-import { openTrackedLink, withUtm } from '@utils/links';
+import { withUtm } from '@utils/links';
 import type { HostResolution } from '@shared/host-resolution';
 import { getDetectedWarehouseSources } from '@services/warehouse-sources';
 import { buildCodingAgentPrompt } from './handoff.js';
 import { EVENT_PLAN_FILE } from './constants.js';
 import { WAREHOUSE_SOURCE_SCOPE_ADDITIONS } from '../shared/program-scopes';
-
-const DASHBOARD_DEEP_LINK_KEY = 'dashboardDeepLink';
 
 const WAREHOUSE_SOURCES_DOCS_URL =
   'https://posthog.com/docs/data-warehouse/sources';
@@ -49,8 +57,26 @@ const WAREHOUSE_SOURCES_DOCS_URL =
 /** Task type of the seeded step below, matched against the drain's result. */
 const WAREHOUSE_SEED_TASK_TYPE = 'warehouse';
 
-/** The context-mill `integration-v2` task that instruments the project's MCP server. */
+/** The `integration-v2` flow's task that instruments the project's MCP server. */
 const MCP_ANALYTICS_TASK_TYPE = 'mcp-analytics';
+
+/** This flow's tasks by the product each sets up, for products with a PostHog SDK minimum. */
+const SDK_FEATURE_TASKS: ReadonlyArray<readonly [string, SdkFeature]> = [
+  ['error-tracking', 'errorTracking'],
+  [MCP_ANALYTICS_TASK_TYPE, 'mcpAnalytics'],
+  ['ai-observability', 'aiObservability'],
+];
+
+/** The products this run would set up for the project, among those with a PostHog SDK minimum. */
+function offeredSdkFeatures(sess: ProgramSession): SdkFeature[] {
+  return [
+    'errorTracking',
+    ...(sess.mcpServerCandidates.length > 0 ? ['mcpAnalytics' as const] : []),
+    ...(getProject(sess).traits.callsLlmApi === 'yes'
+      ? ['aiObservability' as const]
+      : []),
+  ];
+}
 
 /** Candidate paths the MCP fact names before it summarizes the rest. */
 const MCP_FACT_PATH_LIMIT = 5;
@@ -76,16 +102,6 @@ function mcpServerFact(candidates: readonly string[]): string {
   return `MCP server candidates from the wizard's scan, examples last: ${shown}${
     more > 0 ? ` (and ${more} more)` : ''
   }`;
-}
-
-function resolveContinueUrl(
-  sess: ProgramSession,
-  host: HostResolution,
-  deepLink: unknown,
-): string | undefined {
-  if (!sess.signup) return undefined;
-  if (typeof deepLink === 'string' && deepLink) return deepLink;
-  return withUtm(`${host.appHost}/products?source=wizard`, 'outro-continue');
 }
 
 /** Sources listed with their own link before the outro falls back to a summary line. */
@@ -176,6 +192,21 @@ function buildWarehouseNextSteps(
   return { heading: 'Query your other data in PostHog:', items };
 }
 
+/** The outro's next steps: products a too-old PostHog SDK skipped, then data sources to connect. */
+function buildNextSteps(
+  sess: ProgramSession,
+  host: HostResolution,
+  projectId: number | string,
+): { heading: string; items: string[] } | undefined {
+  const upgrades = sdkUpgradeNextSteps(sess, offeredSdkFeatures(sess));
+  const warehouse = buildWarehouseNextSteps(sess, host, projectId);
+  if (!upgrades || !warehouse) return upgrades ?? warehouse;
+  return {
+    heading: 'Next steps:',
+    items: [...upgrades.items, ...warehouse.items],
+  };
+}
+
 /**
  * Prompt fragment asking the agent to note the detected data sources in the
  * setup report's checklist.
@@ -206,20 +237,14 @@ function warehouseReportInstruction(sess: ProgramSession): string {
  * by `seeded-deps.ts` once the planner has run) — this file only decides whether
  * the task belongs in the run at all.
  *
- * Empty when detection found no `in-cli` source, and in CI, signup, and any
+ * Empty when detection found no `in-cli` source, and in CI and any
  * other run where `wizard_ask` is disabled — a credential prompt nobody can
- * answer would burn the task's whole timeout and then fail the run. Empty too
- * when the login came back without the warehouse scopes: every source call
- * would be refused, so the offer could only end blocked. Capped at
+ * answer would burn the task's whole timeout and then fail the run. Capped at
  * {@link WAREHOUSE_SEED_LIMIT} sources; {@link buildWarehouseNextSteps} hands
  * every detected source over as an outro link.
  */
 const warehouseSeedTasks: NonNullable<ProgramConfig['seedTasks']> = (sess) => {
   if (shouldDisableAsk(sess)) return [];
-  const missingScopes = sess.credentials?.missingScopes ?? [];
-  if (WAREHOUSE_SOURCE_SCOPE_ADDITIONS.some((s) => missingScopes.includes(s))) {
-    return [];
-  }
   const sources = getDetectedWarehouseSources(sess);
   // A deep-link source has no credential to ask for, so the outro link is all
   // the step could give it.
@@ -231,7 +256,7 @@ const warehouseSeedTasks: NonNullable<ProgramConfig['seedTasks']> = (sess) => {
 
   // The task is queued either way. A decline withholds reporting, not the
   // feature. See the matching gate in reportWarehouseSourcesDetected.
-  if (mayReportScanResults(sess)) {
+  if (mayReportDiscovery(sess)) {
     analytics.wizardCapture('orchestrator warehouse task queued', {
       warehouse_source_count: sources.length,
       warehouse_source_kinds: sources.map((s) => s.kind),
@@ -279,14 +304,33 @@ const warehouseSeedTasks: NonNullable<ProgramConfig['seedTasks']> = (sess) => {
 };
 
 export { EVENT_PLAN_FILE } from './constants.js';
+export {
+  EmailProviderOfferAnswer,
+  emailProviderOffer,
+  reportEmailProviderOfferAnswered,
+  reportEmailProviderOfferShown,
+  type EmailProviderOffer,
+} from './email-provider-offer.js';
 
 export const config: ProgramConfig = {
+  // An app with a supported framework that PostHog is not in yet.
+  appliesTo: (traits) => isFrameworkApp(traits) && !hasPostHog(traits),
+  exclusion: (traits) =>
+    hasPostHog(traits) ? HAS_POSTHOG : frameworkExclusion(traits),
+  rankWith: ['decisions'],
   description: 'Set up PostHog SDK integration',
   id: 'posthog-integration',
+  // Orchestrator on pi. Each stage's model and effort come from the flow's frontmatter; a composed sub-run is linear on this model.
+  binding: {
+    sequence: Sequence.orchestrator,
+    harness: Harness.pi,
+    model: GPT5_6_SOL_MODEL,
+    thinkingLevel: 'medium',
+  },
   agentFlow: 'integration-v2',
+  agentPrompts: () => import('./agent-prompts').then((m) => m.AGENT_PROMPTS),
   handoffNotebook: true,
   eventPlanFile: EVENT_PLAN_FILE,
-  scansCodebase: true,
   onReady: (ctx) => detectPostHogIntegration(ctx),
   // Basic integration runs without structured user input; drop wizard_ask
   // so the model can't pop modal prompts mid-run. The runner forwards this
@@ -318,6 +362,9 @@ export const config: ProgramConfig = {
       ? ['ai-observability', 'logs']
       : []),
     ...(mcpAnalyticsStepOn(flags, sess) ? [] : [MCP_ANALYTICS_TASK_TYPE]),
+    ...SDK_FEATURE_TASKS.filter(([, feature]) =>
+      sdkFeatureGaps(sess, [feature]).some((gap) => gap.blocking),
+    ).map(([type]) => type),
   ],
   // The fact exists only beside the task, so no other task acts on it alone.
   detectedFacts: (flags, sess) =>
@@ -331,7 +378,6 @@ export const config: ProgramConfig = {
     session: ProgramSession,
     runner: CiRunnerContext,
   ): Promise<void> => {
-    await scopeInstallDirToProject(session, runner);
     // The scan reads source files, so it runs beside framework detection.
     const mcpServer = detectMcpServer(
       {
@@ -344,12 +390,7 @@ export const config: ProgramConfig = {
 
     const integration =
       (await detectFramework(session.installDir)) ??
-      // Production builds drop this import, and with it the Decisions service.
-      (IS_PRODUCTION_BUILD
-        ? undefined
-        : await (
-            await import('./decisions')
-          ).judgeMissingIntegration(session, runner));
+      (await judgeMissingIntegration(session, runner));
     if (!integration) {
       abortNoFrameworkDetected();
     }
@@ -362,7 +403,6 @@ export const config: ProgramConfig = {
     const context = await gatherFrameworkContext(frameworkConfig, {
       installDir: session.installDir,
       debug: session.debug,
-      signup: session.signup,
       ci: true,
       benchmark: session.benchmark,
       yaraReport: session.yaraReport,
@@ -373,7 +413,7 @@ export const config: ProgramConfig = {
       }
     }
     noteDetectedFramework(session, frameworkConfig, context, runner.log);
-    await noteScannedWarehouseSources(session, runner.log);
+    await noteDiscoveredWarehouseSources(session, runner.log);
     await mcpServer;
   },
 
@@ -541,37 +581,16 @@ ${warehouseReportInstruction(session)}
             });
           }
         }
-
-        if (sess.signup) {
-          const deepLink = await requestDeepLink(
-            credentials.accessToken,
-            credentials.host,
-          );
-          if (deepLink) {
-            const taggedDeepLink = withUtm(deepLink, 'dashboard-deeplink');
-            sess.frameworkContext[DASHBOARD_DEEP_LINK_KEY] = taggedDeepLink;
-            openTrackedLink(taggedDeepLink, 'dashboard-deeplink', {
-              auto: true,
-            });
-          }
-        }
       },
 
       buildOutroNextSteps: (sess, credentials) =>
-        buildWarehouseNextSteps(sess, credentials.host, credentials.projectId),
+        buildNextSteps(sess, credentials.host, credentials.projectId),
 
       buildOutroData: (sess, credentials) => {
         const envVars = config.environment.getEnvVars(
           credentials.projectApiKey,
           credentials.host.apiHost,
         );
-        const deepLink = sess.frameworkContext[DASHBOARD_DEEP_LINK_KEY];
-        const continueUrl = resolveContinueUrl(
-          sess,
-          credentials.host,
-          deepLink,
-        );
-
         const changes = [
           ...config.ui.getOutroChanges(frameworkContext),
           Object.keys(envVars).length > 0
@@ -584,9 +603,8 @@ ${warehouseReportInstruction(session)}
           message: 'Successfully installed PostHog!',
           changes,
           docsUrl: config.metadata.docsUrl,
-          continueUrl,
           // `buildOutroNextSteps` carries the orchestrated case.
-          nextSteps: buildWarehouseNextSteps(
+          nextSteps: buildNextSteps(
             sess,
             credentials.host,
             credentials.projectId,
