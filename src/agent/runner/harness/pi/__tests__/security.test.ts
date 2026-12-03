@@ -1112,6 +1112,19 @@ describe('pi-security: PostHog MCP tool allowlist', () => {
         { command: 'call --json batch-export-delete {}' },
       ],
       ['the proxy', 'mcp', { tool: 'batch-export-delete', args: '{}' }],
+      [
+        'the proxy with an escaped name',
+        'mcp',
+        {
+          tool: 'posthog_exec',
+          args: '{"command":"call \\u0062atch-export-delete {}"}',
+        },
+      ],
+      [
+        'the proxy with a discovery command beside the call',
+        'mcp',
+        { command: 'info', tool: 'batch-export-delete', args: '{}' },
+      ],
       ['a direct tool', 'posthog_batch-export-delete', {}],
       ['a subagent', 'call_posthog_tool', { tool: 'batch-export-delete' }],
     ])('blocks it through %s', async (_name, tool, input) => {
