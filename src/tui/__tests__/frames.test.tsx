@@ -120,6 +120,7 @@ import { listTuiTools } from '@tui/tools/index';
 import { ScreenId, Overlay } from '@tui/router';
 import { createServices, type ScreenServices } from '@tui/screen-registry';
 import { OutroKind } from '@shared/outro';
+import { ErrorCodes } from '@shared/errors';
 import { RunPhase } from '@shared/run-state';
 import { HostResolution } from '@shared/host-resolution';
 import { Integration } from '@shared/constants';
@@ -285,6 +286,7 @@ const PLAN_OFFER: ProjectSelection = {
       path: '.',
       eligible: false,
       exclusionReason: 'workspace-root',
+      exclusionLabel: 'workspace root',
       isMainApp: false,
     },
     {
@@ -300,6 +302,7 @@ const PLAN_OFFER: ProjectSelection = {
       frameworkName: 'Vue',
       eligible: false,
       exclusionReason: 'has-posthog',
+      exclusionLabel: 'already has PostHog',
       isMainApp: false,
     },
     {
@@ -313,6 +316,7 @@ const PLAN_OFFER: ProjectSelection = {
       path: 'packages/ui',
       eligible: false,
       exclusionReason: 'library',
+      exclusionLabel: 'library',
       isMainApp: false,
     },
   ],
@@ -448,13 +452,6 @@ const FIXTURES: Record<string, Fixture> = {
   [SourceMapsScreenId.Intro]: {
     program: Program.ErrorTrackingUploadSourceMaps,
   },
-  [SourceMapsScreenId.Detect]: {
-    program: Program.ErrorTrackingUploadSourceMaps,
-    arrange: (s) => {
-      s.completeSetup();
-      s.setCredentials(CREDENTIALS);
-    },
-  },
   [SourceMapsScreenId.Outro]: {
     program: Program.ErrorTrackingUploadSourceMaps,
     arrange: (s) => {
@@ -491,21 +488,10 @@ const FIXTURES: Record<string, Fixture> = {
       s.setDetectionComplete();
     },
   },
-  [ErrorTrackingScreenId.Detect]: {
-    program: Program.ErrorTracking,
-    arrange: authed,
-  },
   [SelfDrivingScreenId.Intro]: { program: Program.SelfDriving },
   [SelfDrivingScreenId.IntegrationCheck]: {
     program: Program.SelfDriving,
     arrange: (s) => s.completeSetup(),
-  },
-  [SelfDrivingScreenId.IntegrationDetect]: {
-    program: Program.SelfDriving,
-    arrange: (s) => {
-      s.setIntegrate(true);
-      authed(s);
-    },
   },
   [SelfDrivingScreenId.Handoff]: {
     program: Program.SelfDriving,
@@ -583,7 +569,7 @@ const FIXTURES: Record<string, Fixture> = {
     program: Program.PostHogIntegration,
     arrange: (s) => {
       authed(s);
-      s.showProjectPicker(PLAN_OFFER, false);
+      s.showProjectPicker(PLAN_OFFER);
     },
   },
   [ScreenId.Run]: {
@@ -675,6 +661,7 @@ const FIXTURES: Record<string, Fixture> = {
       s.setOutroData({
         kind: OutroKind.Error,
         message: 'The agent run failed',
+        errorCode: ErrorCodes.AgentRateLimit,
       });
     },
   },

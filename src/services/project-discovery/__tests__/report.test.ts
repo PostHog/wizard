@@ -67,16 +67,19 @@ describe('reportDiscovery', () => {
     return store;
   }
 
-  it('hands the scan to the task stream once per run, after login', async () => {
+  it('hands the scan to the task stream once per run, after login and the pick', async () => {
     const store = await ciStore();
 
-    reportDiscovery(store);
+    reportDiscovery(store, null);
     expect(store.session.discoveryReport).toBeNull();
 
     store.setCredentials(CREDENTIALS);
+    // Logged in, but the project is not picked yet: only the tags and events go out.
     reportDiscovery(store);
+    expect(store.session.discoveryReport).toBeNull();
+    reportDiscovery(store, null);
     const first = store.session.discoveryReport;
-    reportDiscovery(store);
+    reportDiscovery(store, null);
 
     expect(store.session.discoveryReport).toBe(first);
     expect(first).toMatchObject({
@@ -89,6 +92,14 @@ describe('reportDiscovery', () => {
         },
       ],
     });
+    // Built after the pick: the repo's projects travel with it, and each tool names its project.
+    expect(first?.discovery).toMatchObject({
+      repo_type: 'single',
+      app_count: 1,
+      apps: [{ path: '.' }],
+      selection: null,
+    });
+    expect(first?.tools[0].app).toBe('.');
     // The stream adds its own session_id, so the scan joins its session.
     expect(first).not.toHaveProperty('session_id');
     expect(first?.workspace_fingerprint).toMatch(/^[0-9a-f]{64}$/);
@@ -104,15 +115,15 @@ describe('reportDiscovery', () => {
       rootDir: tmpDir,
       runDir: tmpDir,
       runProject: '.',
-      mode: 'off',
       files: walkRepo(tmpDir),
       tools: { tools: [], complete: false, failed: true },
       projects: discoverProjects(walkRepo(tmpDir)),
       detected: {},
+      detectComplete: true,
     } satisfies Discovery);
     store.setCredentials(CREDENTIALS);
 
-    reportDiscovery(store);
+    reportDiscovery(store, null);
 
     expect(store.session.discoveryReport).toBeNull();
   });
@@ -122,7 +133,7 @@ describe('reportDiscovery', () => {
     const store = await ciStore();
     store.setCredentials(CREDENTIALS);
 
-    reportDiscovery(store);
+    reportDiscovery(store, null);
 
     expect(store.session.frameworkContext[DISCOVERY_KEY]).toMatchObject({
       tools: { failed: true },
@@ -139,7 +150,7 @@ describe('reportDiscovery', () => {
     });
     store.setCredentials(CREDENTIALS);
 
-    reportDiscovery(store);
+    reportDiscovery(store, null);
 
     expect(store.session.discoveryReport?.workspace_fingerprint).toBe(
       workspaceFingerprint(CREDENTIALS.projectId, tmpDir),
@@ -160,7 +171,7 @@ describe('reportDiscovery', () => {
     vi.restoreAllMocks();
     store.setCredentials(CREDENTIALS);
 
-    reportDiscovery(store);
+    reportDiscovery(store, null);
 
     expect(store.session.discoveryReport).toMatchObject({
       complete: false,
@@ -187,7 +198,7 @@ describe('reportDiscovery', () => {
       expect(tagged()).toEqual([]);
 
       store.grantSharing();
-      reportDiscovery(store);
+      reportDiscovery(store, null);
 
       expect(tagged()).toEqual([['warehouse_source_kinds', 'Stripe']]);
     });
@@ -196,7 +207,7 @@ describe('reportDiscovery', () => {
       const store = tag({ installDir: tmpDir });
 
       store.declineSharing();
-      reportDiscovery(store);
+      reportDiscovery(store, null);
 
       expect(tagged()).toEqual([]);
     });
@@ -210,9 +221,57 @@ describe('reportDiscovery', () => {
     it('never applies the tags with telemetry off', () => {
       const store = tag({ installDir: tmpDir, ci: true, noTelemetry: true });
 
-      reportDiscovery(store);
+      reportDiscovery(store, null);
 
       expect(tagged()).toEqual([]);
+    });
+
+    it('reports PostHog SDK tags and event across monorepo subprojects only when sharing is allowed', async () => {
+      vi.mocked(analytics.wizardCapture).mockClear();
+      const webDir = path.join(tmpDir, 'apps', 'web');
+      fs.mkdirSync(webDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(webDir, 'package.json'),
+        JSON.stringify({ dependencies: { 'posthog-node': '^5.1.0' } }),
+      );
+
+      // Declined sharing sends neither tags nor event.
+      const declined = new SessionStore(buildSession({ installDir: tmpDir }));
+      await runDiscovery(PROGRAM, declined.readyContext());
+      declined.declineSharing();
+      declined.setCredentials(CREDENTIALS);
+      vi.mocked(analytics.setTag).mockClear();
+      reportDiscovery(declined, null);
+      expect(tagged()).toEqual([]);
+      expect(analytics.wizardCapture).not.toHaveBeenCalledWith(
+        'posthog sdks detected',
+        expect.anything(),
+      );
+
+      // Granted sharing reports subproject SDKs under runProject '.'.
+      const store = await ciStore();
+      store.setCredentials(CREDENTIALS);
+      reportDiscovery(store, null);
+
+      expect(tagged()).toEqual(
+        expect.arrayContaining([
+          ['has_existing_sdk', true],
+          ['detected_sdk_count', 1],
+          ['sdk_version_found', 'npm:posthog-node@5.1'],
+          ['sdk_version_pin', 'major_range'],
+        ]),
+      );
+      expect(analytics.wizardCapture).toHaveBeenCalledWith(
+        'posthog sdks detected',
+        {
+          has_existing_sdk: true,
+          sdk_version_found: 'npm:posthog-node@5.1',
+          sdk_version_pin: 'major_range',
+          detected_sdk_count: 1,
+          unversioned_sdk_count: 0,
+          detected_sdks: ['npm:posthog-node'],
+        },
+      );
     });
   });
 });

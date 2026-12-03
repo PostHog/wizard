@@ -203,6 +203,7 @@ export const CONTEXT_MILL_URL = 'https://github.com/PostHog/context-mill';
 export const CONTEXT_MILL_RELEASES_URL =
   'https://github.com/PostHog/context-mill/releases/latest';
 export const POSTHOG_DOCS_URL = 'https://posthog.com/docs';
+export const POSTHOG_INSTALL_DOCS_URL = `${POSTHOG_DOCS_URL}/getting-started/install`;
 export const POSTHOG_WIZARD_REPO_URL = 'https://github.com/PostHog/wizard';
 export const POSTHOG_TERMS_URL = 'https://posthog.com/terms';
 export const POSTHOG_PRIVACY_URL = 'https://posthog.com/privacy';
@@ -322,21 +323,16 @@ export const WIZARD_ORCHESTRATOR_OVERRIDE_FLAG_KEY =
 /** Boolean flag: on → pi for self-driving. Payload carries `{model, effort?, harness?, sequence?}` (model = a `MODEL_FLAG_VARIANTS` key); missing/invalid payload keeps the non-flagged default. */
 export const WIZARD_SELF_DRIVING_USE_PI_HARNESS_FLAG_KEY =
   'wizard-self-driving-use-pi-harness';
-/** Boolean flag: agentic project scoping for non-interactive basic-integration runs. */
-export const WIZARD_BASIC_INTEGRATION_AGENTIC_DETECTION_FLAG_KEY =
-  'wizard-basic-integration-agentic-detection';
 /** Kill switch over a shipped default: ONLY an explicit 'false' excludes the AI Observability and Logs tasks from default integration runs — absent or fetch-failed means include, so the default never vanishes on a network hiccup. */
 export const WIZARD_DEFAULT_AIO_LOGS_FLAG_KEY = 'wizard-default-aio-logs';
 /** Launch flag: ONLY an explicit 'true' includes the MCP analytics task in default integration runs — absent or fetch-failed means exclude. */
 export const WIZARD_DEFAULT_MCP_ANALYTICS_FLAG_KEY =
   'wizard-default-mcp-analytics';
-/** Multivariate flag for the Decisions service. `compare`, or `true`, asks and only logs the answers. `traits` also writes them as traits when project discovery is on. Anything else, a failed read included, makes no request. */
+/** Multivariate flag for the Decisions service. `compare`, or `true`, asks and only logs the answers. `traits` also writes them as traits. Anything else, a failed read included, makes no request. */
 export const WIZARD_DECISIONS_DETECTION_FLAG_KEY = 'wizard-decisions-detection';
 /** Boolean flag: true lets the warehouse-destination program run. */
 export const WIZARD_WAREHOUSE_DESTINATIONS_FLAG_KEY =
   'wizard-warehouse-destinations';
-/** Multivariate flag: `one-project` or `run-lists` turns project discovery on; anything else is `off`. */
-export const WIZARD_PROJECT_DISCOVERY_FLAG_KEY = 'wizard-project-discovery';
 /** Boolean flag: ONLY an explicit 'true' asks the email provider question after a successful interactive install. */
 export const WIZARD_EMAIL_PROVIDER_OFFER_FLAG_KEY =
   'wizard-email-provider-offer';
@@ -349,12 +345,10 @@ export const WIZARD_FLAG_KEYS = [
   WIZARD_RUN_SYNC_FLAG_KEY,
   WIZARD_ORCHESTRATOR_OVERRIDE_FLAG_KEY,
   WIZARD_SELF_DRIVING_USE_PI_HARNESS_FLAG_KEY,
-  WIZARD_BASIC_INTEGRATION_AGENTIC_DETECTION_FLAG_KEY,
   WIZARD_DEFAULT_AIO_LOGS_FLAG_KEY,
   WIZARD_DEFAULT_MCP_ANALYTICS_FLAG_KEY,
   WIZARD_DECISIONS_DETECTION_FLAG_KEY,
   WIZARD_WAREHOUSE_DESTINATIONS_FLAG_KEY,
-  WIZARD_PROJECT_DISCOVERY_FLAG_KEY,
   WIZARD_EMAIL_PROVIDER_OFFER_FLAG_KEY,
   WIZARD_VERSIONED_SDK_SKILLS_FLAG_KEY,
 ] as const;

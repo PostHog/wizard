@@ -21,6 +21,19 @@ export type ModelSource = Extract<TraitSource, 'agentic' | 'decisions'>;
 
 /** frameworkContext key holding what each model source called the repo. */
 export const MODEL_REPO_TYPES_KEY = 'modelRepoTypes';
+/** Decisions' probability that each project is the repo's main app, by path from the workspace root. */
+export const MAIN_APP_ODDS_KEY = 'mainAppOdds';
+
+/** The main-app odds a Decisions ranking left on the session. Empty when nothing was ranked. */
+export function getMainAppOdds(
+  session: Pick<ProgramSession, 'frameworkContext'>,
+): Record<string, number> {
+  return (
+    (session.frameworkContext[MAIN_APP_ODDS_KEY] as
+      | Record<string, number>
+      | undefined) ?? {}
+  );
+}
 
 /** Where a report lands: its traits, and with the setter, what its source called the repo. */
 export type ReportSink = TraitSink &

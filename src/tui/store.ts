@@ -44,6 +44,7 @@ import {
   type ProgramId,
 } from './router.js';
 import { analytics, sessionProperties } from '@utils/analytics';
+import { failureReportProperties } from './mint-failure.js';
 import {
   buildSession,
   findProgramConfig,
@@ -454,20 +455,10 @@ export class WizardStore implements TuiView {
     return this.$tui.get().projectSelection;
   }
 
-  /** Open the project picker on the projects the run offers. `ranking` while a model source still answers. */
-  showProjectPicker(selection: ProjectSelection, ranking: boolean): void {
+  /** Open the project picker on the projects the run offers. */
+  showProjectPicker(selection: ProjectSelection): void {
     this._write({
-      projectSelection: { selection, ranking, confirmedProjectPath: null },
-    });
-  }
-
-  /** The model sources answered: the project picker takes their selection. */
-  setProjectsRanked(selection: ProjectSelection): void {
-    // A pick made while the sources still answered stands.
-    const confirmedProjectPath =
-      this.projectSelection?.confirmedProjectPath ?? null;
-    this._write({
-      projectSelection: { selection, ranking: false, confirmedProjectPath },
+      projectSelection: { selection, confirmedProjectPath: null },
     });
   }
 
@@ -630,6 +621,13 @@ export class WizardStore implements TuiView {
     });
   }
 
+  sendFailureReport(): void {
+    analytics.wizardCapture('failure reported', {
+      ...sessionProperties(this.session),
+      ...failureReportProperties(this.session, this.router.activeProgram),
+    });
+  }
+
   setSkillId(skillId: string | null): void {
     this.sessions.setSkillId(skillId);
   }
@@ -744,6 +742,12 @@ export class WizardStore implements TuiView {
   /** Dismiss the manual OAuth code overlay without submitting. */
   dismissManualAuthCode(): void {
     this.popOverlay();
+  }
+
+  /** Close the paste-code overlay if it is open, because the login settled without it. */
+  closeManualAuthCode(): void {
+    this._resolveManualAuthCode = null;
+    if (this.router.activeScreen === Overlay.ManualAuthCode) this.popOverlay();
   }
 
   /**

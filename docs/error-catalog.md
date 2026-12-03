@@ -34,7 +34,7 @@ New codes follow the pattern `PHW_<GROUP>_<NAME>` (see `ERROR_CODE_PATTERN` in
    the run ends:
 
    ```
-   phw-error: {"code":"PHW_DETECT_NO_FRAMEWORK","message":"Could not auto-detect your framework for this project.","detail":{"reason":"no matches"}}
+   phw-error: {"code":"PHW_DETECT_NOTHING_TO_SET_UP","message":"Nothing to set up: no supported framework was found","detail":{"reason":"unsupported-framework"}}
    ```
 
    Sandboxes should scrape the last `phw-error:` line on stderr. It is the only
@@ -61,6 +61,39 @@ boundaries — the `phw-error:` stderr line and the task-stream push — so fiel
 like filesystem paths never reach remote telemetry. Local surfaces (TUI error
 screen, debug log) keep the full detail.
 
+## Nothing to set up
+
+`PHW_DETECT_NOTHING_TO_SET_UP` is an ending, not a failure. The run looked at
+the repo and found no project its program can work in. It travels the same
+channels as a failure so a host can read it, and each channel marks it apart:
+
+- **stderr**: the `phw-error:` line carries `detail.reason`.
+- **Exit code**: 0.
+- **Run row**: a row that is open ends `completed`. A run that started no agent
+  opens no row.
+- **Analytics**: `setup wizard finished` has the status `nothing_to_set_up`, a
+  `nothing to set up` event carries the program and the reason, and no exception
+  is captured.
+- **TUI**: the outro shows the reason and how to go on, without the error state.
+
+`detail.reason` is kebab-case, at most 50 characters:
+
+| Reason                  | What the run found                                                  |
+| ----------------------- | ------------------------------------------------------------------- |
+| `no-projects`           | the repo has no manifest, so no app to set up                       |
+| `unsupported-framework` | no supported framework                                              |
+| `has-posthog`           | PostHog is already installed                                        |
+| `library`, `tooling`    | only libraries or tooling, no app                                   |
+| `unsupported-platform`  | a framework the program does not run on; `detail.detected` names it |
+| `needs-posthog`         | the program needs PostHog installed first                           |
+| `needs-stripe`          | no Stripe SDK                                                       |
+| `no-sdks`               | none of the SDKs the program needs                                  |
+| a program's own         | such as `no-mcp-server`, `no-llm-calls`, `no-email-provider`        |
+
+`PHW_DETECT_INCOMPLETE` is a failure. No project was found, and discovery hit a
+cap or ran out of time before it checked the whole repo, so the project to work
+in may be in the part it missed.
+
 ## Catalog
 
 | Code                                           | Group    | Fires when                                                                                                                                                                                                   | Retry        |
@@ -80,10 +113,12 @@ screen, debug log) keep the full detail.
 | `PHW_AUTH_SETTINGS_CONFLICT`                   | auth     | Claude settings file overrides the gateway credential                                                                                                                                                        | no           |
 | `PHW_AUTH_STORED_LOGIN_CONFLICT`               | auth     | SDK authenticated from a stored Claude login instead of the gateway token                                                                                                                                    | no           |
 | `PHW_AUTH_PROJECT_FETCH_FAILED`                | auth     | user/project data fetch from the PostHog API failed                                                                                                                                                          | yes          |
+| `PHW_AUTH_LOGIN_FAILED`                        | auth     | OAuth login failed for a reason other than a timeout or a denial                                                                                                                                             | yes          |
+| `PHW_AUTH_ACCESS_DENIED`                       | auth     | access denied on the OAuth consent screen                                                                                                                                                                    | no           |
 | `PHW_ENV_LOCAL_SERVICES_DOWN`                  | env      | a local dev target (`--local-*`) is not running                                                                                                                                                              | yes          |
 | `PHW_ENV_SERVICE_OUTAGE`                       | env      | blocking external services down (interactive abort; non-interactive continues)                                                                                                                               | yes          |
 | `PHW_DETECT_BAD_DIRECTORY`                     | detect   | install dir missing, not a directory, or unreadable                                                                                                                                                          | no           |
-| `PHW_DETECT_NO_FRAMEWORK`                      | detect   | framework auto-detection found nothing (`ciPreRun` headless abort)                                                                                                                                           | no           |
+| `PHW_DETECT_NO_FRAMEWORK`                      | detect   | no longer emitted; a run with no supported framework ends with `PHW_DETECT_NOTHING_TO_SET_UP` and the reason `unsupported-framework`                                                                         | no           |
 | `PHW_DETECT_UNSUPPORTED_VERSION`               | detect   | detected framework version below the supported minimum                                                                                                                                                       | no           |
 | `PHW_DETECT_UNSUPPORTED_PLATFORM`              | detect   | platform has no matching skill variant (e.g. replay vision on backend-only)                                                                                                                                  | no           |
 | `PHW_DETECT_NO_POSTHOG_SDK`                    | detect   | program requires an installed PostHog SDK; none found                                                                                                                                                        | no           |
@@ -94,6 +129,8 @@ screen, debug log) keep the full detail.
 | `PHW_DETECT_NO_SDKS`                           | detect   | none of the SDKs the program needs are installed                                                                                                                                                             | no           |
 | `PHW_DETECT_MISSING_STRIPE`                    | detect   | revenue analytics found PostHog but no Stripe SDK                                                                                                                                                            | no           |
 | `PHW_DETECT_UNCLASSIFIED`                      | detect   | detect step failed with a `kind` this catalog has no code for                                                                                                                                                | no           |
+| `PHW_DETECT_NOTHING_TO_SET_UP`                 | detect   | not a failure: the run found no project it can work in; `detail.reason` says why (see [nothing to set up](#nothing-to-set-up))                                                                               | no           |
+| `PHW_DETECT_INCOMPLETE`                        | detect   | no project to work in was found, and discovery could not check the whole repo                                                                                                                                | no           |
 | `PHW_SKILL_MENU_FETCH_FAILED`                  | skill    | context-mill menu fetch failed                                                                                                                                                                               | yes          |
 | `PHW_SKILL_NOT_FOUND`                          | skill    | skill id absent from the context-mill menu                                                                                                                                                                   | no           |
 | `PHW_SKILL_DOWNLOAD_FAILED`                    | skill    | skill download/extraction failed                                                                                                                                                                             | yes          |

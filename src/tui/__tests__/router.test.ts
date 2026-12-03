@@ -4,10 +4,8 @@ import { OutroKind } from '@shared/outro';
 import { HostResolution } from '@shared/host-resolution';
 import { WizardReadiness } from '@shared/health-checks/readiness';
 import { WizardRouter, ScreenId, Overlay, Program } from '@tui/router';
-import { Integration } from '@shared/constants';
 import { ErrorCodes } from '@shared/errors';
-import { FRAMEWORK_REGISTRY, PROGRAM_REGISTRY } from '@programs';
-import { ErrorTrackingScreenId } from '@tui/programs/error-tracking';
+import { PROGRAM_REGISTRY } from '@programs';
 import { McpScreenId } from '@tui/tools/mcp';
 import { PostHogIntegrationScreenId } from '@tui/programs/posthog-integration';
 import { SelfDrivingScreenId } from '@tui/programs/self-driving';
@@ -48,16 +46,53 @@ describe('WizardRouter', () => {
     },
   );
 
-  it.each([...PROGRAM_REGISTRY, ...TOOL_REGISTRY].map((program) => program.id))(
-    'shows a failed run over every step and overlay in %s',
+  it.each(PROGRAM_REGISTRY.map((program) => program.id))(
+    'shows a failed run over every step in %s',
     (program) => {
       const router = new WizardRouter(program);
-      router.pushOverlay(Overlay.WizardAsk);
       const view = failedRunView();
       view.outroDismissed = true;
       expect(router.resolve(view)).toBe(ScreenId.MintFailure);
     },
   );
+
+  it.each(TOOL_REGISTRY.map((tool) => tool.id))(
+    'keeps a logged-in failure in %s on its own outro, so Exit ends the tool',
+    (tool) => {
+      const router = new WizardRouter(tool);
+      const view = failedRunView();
+      view.session.runPhase = RunPhase.Error;
+      expect(router.resolve(view)).toBe(ScreenId.Outro);
+      view.outroDismissed = true;
+      expect(router.resolve(view)).toBe(ScreenId.Exit);
+    },
+  );
+
+  it('shows the auth error overlay over a failed run', () => {
+    const router = new WizardRouter(Program.PostHogIntegration);
+    router.pushOverlay(Overlay.AuthError);
+    const view = failedRunView();
+    view.session.outroData = {
+      kind: OutroKind.Error,
+      message: 'settings conflict',
+      errorCode: ErrorCodes.AuthSettingsConflict,
+    };
+    expect(router.resolve(view)).toBe(Overlay.AuthError);
+  });
+
+  it.each([
+    ErrorCodes.AuthSettingsConflict,
+    ErrorCodes.AuthInvalidOrExpired,
+    ErrorCodes.AuthMissingScope,
+    ErrorCodes.DetectNoPosthogSdk,
+    ErrorCodes.CliInteractiveRequired,
+  ])('keeps a logged-in %s on its own outro', (errorCode) => {
+    const router = new WizardRouter(Program.Audit);
+    const view = failedRunView();
+    view.session.runPhase = RunPhase.Error;
+    view.session.outroData = { kind: OutroKind.Error, message: 'x', errorCode };
+    expect(router.resolve(view)).toBe(ScreenId.Outro);
+  });
 
   it('shows a security stop on its own outro, never the busy handoff', () => {
     const router = new WizardRouter(Program.PostHogIntegration);
@@ -314,25 +349,37 @@ describe('WizardRouter', () => {
       return view;
     }
 
-    it('shows the detect+pick screen after auth, before a project is picked', () => {
+    it('goes to the integration run after login, with no picker of its own', () => {
       const router = new WizardRouter(Program.SelfDriving);
-      const view = readyToIntegrate(); // integration still null
-      expect(router.resolve(view)).toBe(SelfDrivingScreenId.IntegrationDetect);
+      // integrate-run shares the 'run' screen; the phase hasn't completed yet.
+      expect(router.resolve(readyToIntegrate())).toBe(ScreenId.Run);
     });
 
-    it('advances to the integration run once a project is picked', () => {
+    it('shows the shared project picker once the run offers several projects', () => {
       const router = new WizardRouter(Program.SelfDriving);
       const view = readyToIntegrate();
-      view.session.integration = Integration.javascriptNode; // picked
-      view.session.frameworkConfig =
-        FRAMEWORK_REGISTRY[Integration.javascriptNode];
-      // integrate-run shares the 'run' screen; the phase hasn't completed yet.
-      expect(router.resolve(view)).toBe(ScreenId.Run);
+      view.projectSelection = {
+        selection: {
+          repoType: 'monorepo',
+          projects: [],
+          selectedProjectPath: '.',
+          isDiscoveryComplete: true,
+        },
+        confirmedProjectPath: null,
+      };
+      expect(router.resolve(view)).toBe(ScreenId.ProjectPicker);
+    });
+
+    it('skips the integration once the picked project already has PostHog', () => {
+      const router = new WizardRouter(Program.SelfDriving);
+      const view = readyToIntegrate();
+      view.session.frameworkContext.postHogPresent = true;
+      expect(router.resolve(view)).toBe(SelfDrivingScreenId.Github);
     });
   });
 
-  describe('error-tracking project picker', () => {
-    function loggedIn() {
+  describe('error-tracking flow', () => {
+    it('goes from login to the run, with no picker of its own', () => {
       const view = baseView();
       view.setupConfirmed = true;
       view.session.readinessResult = {
@@ -346,19 +393,7 @@ describe('WizardRouter', () => {
         host: HostResolution.fromApiHost('https://app.posthog.com'),
         projectId: 1,
       };
-      return view;
-    }
-
-    it('shows the project picker after login, before a project is picked', () => {
       const router = new WizardRouter(Program.ErrorTracking);
-      expect(router.resolve(loggedIn())).toBe(ErrorTrackingScreenId.Detect);
-    });
-
-    it('advances to the run once a project is picked', () => {
-      const router = new WizardRouter(Program.ErrorTracking);
-      const view = loggedIn();
-      view.session.integration = Integration.nextjs;
-      view.session.frameworkConfig = FRAMEWORK_REGISTRY[Integration.nextjs];
       expect(router.resolve(view)).toBe(ScreenId.Run);
     });
   });

@@ -152,27 +152,37 @@ end`;
     implementation(libs.posthog)
 }
 repositories { maven { url "https://jitpack.io" } }`;
-    expect(Object.keys(parseGradleBuild(content))).toEqual([
-      'io.sentry:sentry-android',
-      'com.mixpanel.android:mixpanel-android',
-      'com.amplitude:analytics-android',
-    ]);
+    expect(parseGradleBuild(content)).toEqual({
+      'io.sentry:sentry-android': '7.14.0',
+      'com.mixpanel.android:mixpanel-android': '7.+',
+      'com.amplitude:analytics-android': '1.16.0',
+    });
   });
 
-  it('libs.versions.toml: module, group and name, and plain coordinates', () => {
+  it('libs.versions.toml: module, group and name, and plain coordinates with versions', () => {
     const content = `[versions]
 sentry = "7.14.0"
+posthog = "3.55.2"
 
 [libraries]
 sentry = { module = "io.sentry:sentry-android", version.ref = "sentry" }
+posthog = { group = "com.posthog", name = "posthog-android", version.ref = "posthog" }
 amplitude = { group = "com.amplitude", name = "analytics-android", version = "1.16.0" }
 mixpanel = "com.mixpanel.android:mixpanel-android:7.5.2"
 `;
-    expect(Object.keys(parseGradleVersionCatalog(content))).toEqual([
-      'io.sentry:sentry-android',
-      'com.amplitude:analytics-android',
-      'com.mixpanel.android:mixpanel-android',
-    ]);
+    expect(parseGradleVersionCatalog(content)).toEqual({
+      'io.sentry:sentry-android': '7.14.0',
+      'com.posthog:posthog-android': '3.55.2',
+      'com.amplitude:analytics-android': '1.16.0',
+      'com.mixpanel.android:mixpanel-android': '7.5.2',
+    });
+  });
+
+  it('libs.versions.toml: parses adversarial U+2028 inline-table lines in linear time', () => {
+    const line = `posthog = {${'}#'.repeat(32_000)}\u2028`;
+    const started = Date.now();
+    expect(parseGradleVersionCatalog(line)).toEqual({});
+    expect(Date.now() - started).toBeLessThan(500);
   });
 
   it('pom.xml: groupId and artifactId per dependency', () => {

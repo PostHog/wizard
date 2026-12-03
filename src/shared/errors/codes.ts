@@ -18,9 +18,12 @@ export const ErrorCodes = {
   AuthSettingsConflict: 'PHW_AUTH_SETTINGS_CONFLICT',
   AuthStoredLoginConflict: 'PHW_AUTH_STORED_LOGIN_CONFLICT',
   AuthProjectFetchFailed: 'PHW_AUTH_PROJECT_FETCH_FAILED',
+  AuthLoginFailed: 'PHW_AUTH_LOGIN_FAILED',
+  AuthAccessDenied: 'PHW_AUTH_ACCESS_DENIED',
   EnvLocalServicesDown: 'PHW_ENV_LOCAL_SERVICES_DOWN',
   EnvServiceOutage: 'PHW_ENV_SERVICE_OUTAGE',
   DetectBadDirectory: 'PHW_DETECT_BAD_DIRECTORY',
+  /** No longer emitted: a run with no supported framework ends with `DetectNothingToSetUp`. Kept because released codes stay in the catalog. */
   DetectNoFramework: 'PHW_DETECT_NO_FRAMEWORK',
   DetectUnsupportedVersion: 'PHW_DETECT_UNSUPPORTED_VERSION',
   DetectUnsupportedPlatform: 'PHW_DETECT_UNSUPPORTED_PLATFORM',
@@ -32,6 +35,9 @@ export const ErrorCodes = {
   DetectNoSdks: 'PHW_DETECT_NO_SDKS',
   DetectMissingStripe: 'PHW_DETECT_MISSING_STRIPE',
   DetectUnclassified: 'PHW_DETECT_UNCLASSIFIED',
+  /** Not a failure: the run found no project it can work in. `detail.reason` says why. */
+  DetectNothingToSetUp: 'PHW_DETECT_NOTHING_TO_SET_UP',
+  DetectIncomplete: 'PHW_DETECT_INCOMPLETE',
   SkillMenuFetchFailed: 'PHW_SKILL_MENU_FETCH_FAILED',
   SkillNotFound: 'PHW_SKILL_NOT_FOUND',
   SkillDownloadFailed: 'PHW_SKILL_DOWNLOAD_FAILED',

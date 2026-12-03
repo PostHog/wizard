@@ -6,12 +6,12 @@ reject `--ci`, so a headless run needs a checkout or a `build:ci` build.
 `runProgram` runs one program on a session store you own, and `runAgent` runs
 only the agent.
 
-| Way          | Entry                                                                                                     | Use it for                                            | Reference                                                                    |
-| ------------ | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------- |
-| TUI          | `npx @posthog/wizard`, through [`runTui`](../src/tui/run.ts)                                              | End users setting up PostHog in a terminal            | [README](../README.md#what-calls-what)                                       |
-| Headless     | `pnpm try --ci` in a checkout, through [`runHeadless`](../src/headless/run.ts)                            | CI and scripts, with no screens                       | [Local credentials](local-dev.md#credentials-for-local-ci-and-headless-runs) |
-| `runProgram` | `runProgram(programId, input, options)` from `@programs`                                                  | One program, from code, with its policy and telemetry | [`runProgram`](#runprogram), [programs reference](../src/programs/README.md) |
-| `runAgent`   | `runAgent(config, input, options)` from `@agent`                                                          | Only the agent, from a resolved config                | [`runAgent`](#runagent), [agent reference](../src/agent/README.md)           |
+| Way          | Entry                                                                          | Use it for                                            | Reference                                                                    |
+| ------------ | ------------------------------------------------------------------------------ | ----------------------------------------------------- | ---------------------------------------------------------------------------- |
+| TUI          | `npx @posthog/wizard`, through [`runTui`](../src/tui/run.ts)                   | End users setting up PostHog in a terminal            | [README](../README.md#what-calls-what)                                       |
+| Headless     | `pnpm try --ci` in a checkout, through [`runHeadless`](../src/headless/run.ts) | CI and scripts, with no screens                       | [Local credentials](local-dev.md#credentials-for-local-ci-and-headless-runs) |
+| `runProgram` | `runProgram(programId, input, options)` from `@programs`                       | One program, from code, with its policy and telemetry | [`runProgram`](#runprogram), [programs reference](../src/programs/README.md) |
+| `runAgent`   | `runAgent(config, input, options)` from `@agent`                               | Only the agent, from a resolved config                | [`runAgent`](#runagent), [agent reference](../src/agent/README.md)           |
 
 ![The TUI and headless each build a session store and call runProgram with it; the TUI's WizardStore sits on top of its store. The workbench builds its own store and calls runProgram. runProgram calls runAgent, and detection calls runAgent directly](images/wizard-run-paths.svg)
 
@@ -77,26 +77,26 @@ export const signature: (
 
 ### Field definitions
 
-| Field                                                        | Type                | What it's for                                                                    |
-| ------------------------------------------------------------ | ------------------- | -------------------------------------------------------------------------------- |
-| `programId`                                                  | `string`            | Which registered program runs. It names analytics, the route and the gateway spend. |
-| [`input`](../src/programs/program-runner/program-input.ts) | `ProgramInput` | What the program runs on. Only `store` is required. |
-| [`input.store`](../src/services/session/session-store.ts) | `SessionStore` | Launch values, detection and run state. `new SessionStore(buildSession({ installDir }))` builds one. |
-| `input.config` | `Partial<ProgramConfig>` | Laid over the registered config, such as a one-off `run`. |
-| `input.credentials` | `ResolvedProgramCredentials` | A login you already hold. Without it the run uses the store's login, then `options.credentials`. |
-| `input.wizardFlags`, `input.wizardFlagPayloads` | `Record` | A flag snapshot. Without `wizardFlags` the run calls `options.featureFlags`, if you pass it. |
-| `input.runId` | `string` | Labels the program's own agent run in progress events. Generated when absent. |
-| `input.composed` | `boolean` | A run inside another's: its caller writes the outro. `runProgram` still settles the phase. |
-| `input.discoveryMode` | `ProjectDiscoveryMode` | The project discovery mode the host already showed the person. The run keeps it through login, where it otherwise reads the flag again. |
-| `input.project` | `string` | The pair's project, as a path from the workspace root. The run works in that project's directory and resolves skills from its traits. Without it the run works in the project it started in. |
-| [`options`](../src/programs/program-runner/program-input.ts)                | `ProgramOptions`    | The login, the answerer, the workflow, flags, progress and cancellation.         |
-| `options.credentials` | `CredentialsProvider` | Resolves the login when neither `input` nor the store has one. |
-| `options.interaction` | `AgentInteraction` | Answers the agent's questions and notices. Absent, the agent asks nothing. |
-| `options.workflow` | `ProgramWorkflowConnector` | Answers each [step](#the-steps-a-run-waits-on) with a yes or no. Absent, each step takes its default. |
-| `options.onProgress` | `(ProgramProgress) => void` | Every agent event with its `runId` and, for a composed run, its `stepId`. Never awaited. |
-| `options.featureFlags` | `() => Promise<WizardFlagSnapshot>` | Loads the flags when `input` has none. |
-| `options.signal` | `AbortSignal` | Cancels the run. |
-| [Outcome](../src/programs/program-runner/program-input.ts) | `ProgramRunOutcome` | How the run ended, each agent run's result in order, the report path, any failure and any observer diagnostics. |
+| Field                                                        | Type                                | What it's for                                                                                                                                                                                               |
+| ------------------------------------------------------------ | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `programId`                                                  | `string`                            | Which registered program runs. It names analytics, the route and the gateway spend.                                                                                                                         |
+| [`input`](../src/programs/program-runner/program-input.ts)   | `ProgramInput`                      | What the program runs on. Only `store` is required.                                                                                                                                                         |
+| [`input.store`](../src/services/session/session-store.ts)    | `SessionStore`                      | Launch values, detection and run state. `new SessionStore(buildSession({ installDir }))` builds one.                                                                                                        |
+| `input.config`                                               | `Partial<ProgramConfig>`            | Laid over the registered config, such as a one-off `run`.                                                                                                                                                   |
+| `input.credentials`                                          | `ResolvedProgramCredentials`        | A login you already hold. Without it the run uses the store's login, then `options.credentials`.                                                                                                            |
+| `input.wizardFlags`, `input.wizardFlagPayloads`              | `Record`                            | A flag snapshot. Without `wizardFlags` the run calls `options.featureFlags`, if you pass it.                                                                                                                |
+| `input.runId`                                                | `string`                            | Labels the program's own agent run in progress events. Generated when absent.                                                                                                                               |
+| `input.composed`                                             | `boolean`                           | A run inside another's: its caller writes the outro. `runProgram` still settles the phase.                                                                                                                  |
+| `input.project`                                              | `string`                            | The pair's project, as a path from the workspace root. The run works in that project's directory and resolves skills from its traits. Without it the run works in the project it started in.                |
+| `input.discoveryOnly`                                        | `boolean`                           | Stop once the project selection is built and return it as `discovery` on the outcome. No agent runs, no file changes and no report is sent. See [discovery only](../src/programs/README.md#discovery-only). |
+| [`options`](../src/programs/program-runner/program-input.ts) | `ProgramOptions`                    | The login, the answerer, the workflow, flags, progress and cancellation.                                                                                                                                    |
+| `options.credentials`                                        | `CredentialsProvider`               | Resolves the login when neither `input` nor the store has one.                                                                                                                                              |
+| `options.interaction`                                        | `AgentInteraction`                  | Answers the agent's questions and notices. Absent, the agent asks nothing.                                                                                                                                  |
+| `options.workflow`                                           | `ProgramWorkflowConnector`          | Answers each [step](#the-steps-a-run-waits-on) with a yes or no. Absent, each step takes its default.                                                                                                       |
+| `options.onProgress`                                         | `(ProgramProgress) => void`         | Every agent event with its `runId` and, for a composed run, its `stepId`. Never awaited.                                                                                                                    |
+| `options.featureFlags`                                       | `() => Promise<WizardFlagSnapshot>` | Loads the flags when `input` has none.                                                                                                                                                                      |
+| `options.signal`                                             | `AbortSignal`                       | Cancels the run.                                                                                                                                                                                            |
+| [Outcome](../src/programs/program-runner/program-input.ts)   | `ProgramRunOutcome`                 | How the run ended, each agent run's result in order, the report path, any failure and any observer diagnostics.                                                                                             |
 
 The store holds PostHog tokens, including the refresh token, once the run logs
 in. Don't log or serialize its credentials.
@@ -123,13 +123,13 @@ one whose only run step the workflow declined, leaves the phase as it was.
 `runProgram` asks `options.workflow.confirmStep(step, { signal })` at each point
 that needs a decision, and continues on `true`:
 
-| `step.kind`         | When                                                                  | With no workflow                    |
-| ------------------- | --------------------------------------------------------------------- | ----------------------------------- |
-| `ai-approval`       | The organization hasn't approved AI data processing                   | The run fails                       |
-| `service-outage`    | A service the run needs is down; `step.readiness` says which          | The run goes on and logs the outage |
-| `settings-conflict` | A Claude settings file redirects the agent; `step.fix()` removes it   | The run fails closed                |
-| `project-selection` | After login, when several projects are eligible: `step.projectSelection` lists them, `step.rankProjects()` waits for the model sources and `step.selectProject(path)` names the one the run works in | The run takes `step.projectSelection.selectedProjectPath` |
-| `run`               | Before each agent run: a composed sub-run from `runSteps`, then `run` | Only the program's own run runs     |
+| `step.kind`         | When                                                                                                                                                         | With no workflow                                          |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------- |
+| `ai-approval`       | The organization hasn't approved AI data processing                                                                                                          | The run fails                                             |
+| `service-outage`    | A service the run needs is down; `step.readiness` says which                                                                                                 | The run goes on and logs the outage                       |
+| `settings-conflict` | A Claude settings file redirects the agent; `step.fix()` removes it                                                                                          | The run fails closed                                      |
+| `project-selection` | After login, when the run can end on more than one project: `step.projectSelection` lists them and `step.selectProject(path)` names the one the run works in | The run takes `step.projectSelection.selectedProjectPath` |
+| `run`               | Before each agent run: a composed sub-run from `runSteps`, then `run`                                                                                        | Only the program's own run runs                           |
 
 `finishStep(step, result)` reports each agent run step once it settles. The TUI
 answers a `run` step once the flow reaches it, so the screens before it settle
@@ -179,10 +179,11 @@ own login and its own gateway token, so a later run never uses an earlier one's.
 
 Programs never use the UI. A program's `run` and `ciPreRun` receive a runner
 context instead. Both types come from `@programs/types` and are defined in
-[`runner-context.ts`](../src/programs/program-contract/runner-context.ts). `runProgram` runs a CI
-session's `ciPreRun`, or any other session's `onReady`, as its detection. It
-calls `run` with a runner over the store: framework-context reads and writes go
-to the store, and log lines and the spinner arrive as the run's progress.
+[`runner-context.ts`](../src/programs/program-contract/runner-context.ts).
+`runProgram` runs a CI session's `ciPreRun`, or any other session's `onReady`,
+as its detection. It calls `run` with a runner over the store: framework-context
+reads and writes go to the store, and log lines and the spinner arrive as the
+run's progress.
 
 | Context           | Passed to  | Fields                                                                                                                        |
 | ----------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -190,9 +191,9 @@ to the store, and log lines and the spinner arrive as the run's progress.
 | `CiRunnerContext` | `ciPreRun` | `log.info`, `log.warn`, `authenticate(programId)`, which logs in once, and an optional `onProgress(event)` for scan progress. |
 
 Both read the session as a `ProgramSession`, defined in
-[`program-session.ts`](../src/programs/program-contract/program-session.ts). A `run` or
-`ciPreRun` that writes to the session it is handed writes to a copy, and
-`runProgram` stores what it changed.
+[`program-session.ts`](../src/programs/program-contract/program-session.ts). A
+`run` or `ciPreRun` that writes to the session it is handed writes to a copy,
+and `runProgram` stores what it changed.
 
 A run step's `onRunPrep` runs once the workflow confirms that step, on the run's
 own copy of the session, and receives the runner's `log`.
@@ -242,34 +243,34 @@ pre-issued one in `input.credentials.gateway`, as the quack example does.
 
 ### Field definitions
 
-| Field                                                                | Type                 | What it's for                                                                   |
-| -------------------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------- |
-| [`config`](../src/agent/runner/shared/types.ts)                      | `RunConfig`          | What the agent runs, with its routing and tools.                                |
-| `config.programId` | `string` | Names the gateway spend and the analytics label. The agent treats it as opaque. |
-| `config.run`                                                         | `AgentRunDefinition` | The prompt and run options, such as `collectTranscript`, `readOnly`, and `structured`, a JSON schema and deadline for a typed result. |
-| `config.composed` | `boolean` | A run inside another's leaves the terminal outro to its caller. |
-| `config.routing` | `AgentRouting` | The program's binding (`DEFAULT_BINDING` from `@agent` when it has none), the launch overrides, and `scan` for a project scan's triage route. |
-| `config.skillsBaseUrl` | `string` | The skills origin, from `getSkillsBaseUrl()`. |
-| `config.wizardFlags`, `config.wizardFlagPayloads` | `Record` | The flag snapshot the caller evaluated. Empty when there are no flags. |
-| `config.matchKeys`, `config.traitKeys` | `() => MatchKeys` | The project's traits: as match keys, which pick each skill, and by name, which each task's `skipWhen` reads. |
-| `config.allowedTools`                                                | `readonly string[]`  | Tools added to the base tools.                                                  |
-| `config.disallowedTools`                                             | `readonly string[]`  | Tools removed from the base tools.                                              |
-| `config.accountOwnerContext` | `boolean` | Adds the account owner from `POSTHOG_ACCOUNT_OWNER_NAME` and `POSTHOG_ACCOUNT_OWNER_EMAIL` to each orchestrator task's project context. |
-| `config.posthogTools` | `readonly string[]` | When set, the only PostHog MCP tools the agent may call. Every harness blocks other calls. |
-| `config.hooks` | `RunHooks` | The caller's completion hooks: `postRun`, the outro builders and `recordTaskOutcomes`. |
-| [`input`](../src/agent/runner/shared/types.ts) | `RunInput` | Where and as whom: `installDir`, `credentials`, `project`, `apiUser`, `flags` and `host`. |
-| `options.onProgress` | `(AgentProgress) => unknown` | Every progress event in order. Never awaited. A throwing observer is logged and the run goes on. |
-| `options.interaction` | `AgentInteraction` | Answers the agent's questions and notices. Absent, the agent has no ask bridge and declines notices. |
-| `options.signal` | `AbortSignal` | Cancels the run. |
-| [Result](../src/agent/runner/shared/types.ts) | `RunResult` | `outcome`, a `failure` on any non-success, a snapshot of the run's tasks and transcript, and the `structuredOutput` of a typed run. |
+| Field                                             | Type                         | What it's for                                                                                                                                 |
+| ------------------------------------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`config`](../src/agent/runner/shared/types.ts)   | `RunConfig`                  | What the agent runs, with its routing and tools.                                                                                              |
+| `config.programId`                                | `string`                     | Names the gateway spend and the analytics label. The agent treats it as opaque.                                                               |
+| `config.run`                                      | `AgentRunDefinition`         | The prompt and run options, such as `collectTranscript`, `readOnly`, and `structured`, a JSON schema and deadline for a typed result.         |
+| `config.composed`                                 | `boolean`                    | A run inside another's leaves the terminal outro to its caller.                                                                               |
+| `config.routing`                                  | `AgentRouting`               | The program's binding (`DEFAULT_BINDING` from `@agent` when it has none), the launch overrides, and `scan` for a project scan's triage route. |
+| `config.skillsBaseUrl`                            | `string`                     | The skills origin, from `getSkillsBaseUrl()`.                                                                                                 |
+| `config.wizardFlags`, `config.wizardFlagPayloads` | `Record`                     | The flag snapshot the caller evaluated. Empty when there are no flags.                                                                        |
+| `config.matchKeys`, `config.traitKeys`            | `() => MatchKeys`            | The project's traits: as match keys, which pick each skill, and by name, which each task's `skipWhen` reads.                                  |
+| `config.allowedTools`                             | `readonly string[]`          | Tools added to the base tools.                                                                                                                |
+| `config.disallowedTools`                          | `readonly string[]`          | Tools removed from the base tools.                                                                                                            |
+| `config.accountOwnerContext`                      | `boolean`                    | Adds the account owner from `POSTHOG_ACCOUNT_OWNER_NAME` and `POSTHOG_ACCOUNT_OWNER_EMAIL` to each orchestrator task's project context.       |
+| `config.posthogTools`                             | `readonly string[]`          | When set, the only PostHog MCP tools the agent may call. Every harness blocks other calls.                                                    |
+| `config.hooks`                                    | `RunHooks`                   | The caller's completion hooks: `postRun`, the outro builders and `recordTaskOutcomes`.                                                        |
+| [`input`](../src/agent/runner/shared/types.ts)    | `RunInput`                   | Where and as whom: `installDir`, `credentials`, `project`, `apiUser`, `flags` and `host`.                                                     |
+| `options.onProgress`                              | `(AgentProgress) => unknown` | Every progress event in order. Never awaited. A throwing observer is logged and the run goes on.                                              |
+| `options.interaction`                             | `AgentInteraction`           | Answers the agent's questions and notices. Absent, the agent has no ask bridge and declines notices.                                          |
+| `options.signal`                                  | `AbortSignal`                | Cancels the run.                                                                                                                              |
+| [Result](../src/agent/runner/shared/types.ts)     | `RunResult`                  | `outcome`, a `failure` on any non-success, a snapshot of the run's tasks and transcript, and the `structuredOutput` of a typed run.           |
 
 ### Callers
 
-| Caller                                                                            | What it runs                                    |
-| --------------------------------------------------------------------------------- | ----------------------------------------------- |
-| `runProgram`                                                                      | One program's agent run.                        |
+| Caller                                                                            | What it runs                                                     |
+| --------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `runProgram`                                                                      | One program's agent run.                                         |
 | `detectProjectsWithAgent` in [`agentic.ts`](../src/services/detection/agentic.ts) | The agentic project scan, one typed, read-only call per attempt. |
-| [`a3-fault-probe.no-jest.ts`](../scripts/a3-fault-probe.no-jest.ts)               | A fault probe against a local gateway.          |
+| [`a3-fault-probe.no-jest.ts`](../scripts/a3-fault-probe.no-jest.ts)               | A fault probe against a local gateway.                           |
 
 ### Do a quack
 

@@ -96,6 +96,7 @@ type RuntimeEnvKey =
   | 'ConEmuTask'
   // Platform: paths
   | 'APPDATA'
+  | 'COPILOT_HOME'
   | 'OPENCODE_CONFIG_DIR'
   | 'XDG_CONFIG_HOME'
   // Platform: where MCP client CLIs are looked up (mcp-clients/trusted-binary.ts).

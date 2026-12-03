@@ -49,6 +49,9 @@ is written to ./${AI_OBSERVABILITY_REPORT_FILE}.`;
  * gateway, or monorepo projects.
  */
 export const config: ProgramConfig = {
+  // A project that calls an LLM API.
+  appliesTo: (traits) => traits.callsLlmApi === 'yes',
+  exclusion: () => ({ reason: 'no-llm-calls', label: 'no LLM calls found' }),
   rankWith: ['decisions'],
   decisions: ['calls_llm_api'],
   binding: {

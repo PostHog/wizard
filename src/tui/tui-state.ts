@@ -82,8 +82,6 @@ export type TuiState = {
 /** What the project picker shows: the projects offered, and the person's pick once they confirm. */
 export type ProjectPickerView = {
   selection: ProjectSelection;
-  /** A model source is still answering, so the main app is not marked yet. */
-  ranking: boolean;
   /** The project the person confirmed; null until they do. */
   confirmedProjectPath: string | null;
 };

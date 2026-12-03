@@ -14,12 +14,15 @@ export type { ProgramRun } from '@programs/program-contract';
 export type { ProgramSession } from '@programs/program-contract';
 export type {
   CiRunnerContext,
+  DiscoveryResult,
+  DiscoveryResultProject,
   RunnerContext,
 } from '@programs/program-contract';
 export type {
   ProgramDiagnostic,
   ProgramInput,
   ProgramOptions,
+  DiscoveryOutcome,
   ProgramProgress,
   ProgramRunOutcome,
   ProgramStep,

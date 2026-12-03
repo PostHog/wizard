@@ -5,25 +5,25 @@ import {
   DEFAULT_AGENT_MODEL,
 } from '@shared/constants';
 import { detectFramework } from '@services/detection';
-import { scopeInstallDirToProject } from '@services/detection';
 import { FRAMEWORK_REGISTRY } from '@services/frameworks';
 import type { ProgramRun } from '@programs/program-contract';
 import {
   ERROR_TRACKING_UNSUPPORTED,
-  errorTrackingProjectDir,
   gatherErrorTrackingContext,
-} from './detect-agentic';
+} from './framework-context';
 import type { ProgramConfig } from '@programs/program-contract';
 import type { ProgramSession } from '@programs/program-contract';
-import type {
-  CiRunnerContext,
-  RunnerContext,
-} from '@programs/program-contract';
+import type { RunnerContext } from '@programs/program-contract';
 import { preinstallPostHogCliOnce } from '../shared/posthog-cli-preinstall';
 import { analytics } from '@utils/analytics';
-import { ProgramAbort } from '@programs/program-contract';
-import { ErrorCodes } from '@shared/errors';
 import { abortNoFrameworkDetected } from '../shared/abort-no-framework';
+import {
+  abortExcluded,
+  frameworkExclusion,
+  isFrameworkApp,
+  unsupportedPlatformExclusion,
+  type FrameworkHelp,
+} from '../shared/project-exclusions';
 import { sdkUpgradeNextSteps } from '../shared/sdk-upgrade-steps';
 import { sdkFeatureGaps } from '@services/project-discovery';
 
@@ -47,18 +47,23 @@ export const SYMBOL_UPLOAD_CLI_FRAMEWORKS: ReadonlySet<Integration> = new Set([
   Integration.rust,
 ]);
 
+/** What a person reads about a framework the flow has no skill variant for. */
+const ERROR_TRACKING_HELP: FrameworkHelp = {
+  unsupported: (integration) => ({
+    message: `Nothing to set up: the wizard cannot set up error tracking for ${
+      FRAMEWORK_REGISTRY[integration]?.metadata.name ?? integration
+    } projects yet`,
+    docsLabel: 'Set it up manually:',
+    docsUrl: ERROR_TRACKING_DOCS_URL,
+  }),
+};
+
 function abortUnsupportedPlatform(integration: Integration): never {
-  const name = FRAMEWORK_REGISTRY[integration]?.metadata.name ?? integration;
   // A clean exit, not a crash: an event, never an `error` for captureException.
   analytics.wizardCapture('error tracking unsupported platform', {
     integration,
   });
-  throw new ProgramAbort({
-    code: ErrorCodes.DetectUnsupportedPlatform,
-    message:
-      `The wizard cannot set up error tracking for ${name} projects yet.\n\n` +
-      `Set it up manually:\n  ${ERROR_TRACKING_DOCS_URL}`,
-  });
+  abortExcluded(unsupportedPlatformExclusion(integration, ERROR_TRACKING_HELP));
 }
 
 /**
@@ -152,19 +157,25 @@ const ERROR_TRACKING_RUN: ProgramRun = {
  * - No `run.skillId`: the flow's tasks resolve per-framework mini-skills
  *   themselves (there is no bare `error-tracking` menu entry), so the intro is
  *   a custom screen rather than the generic skill intro.
- * - The user picks the project after auth, which sets the framework preflight
- *   needs and the directory the run is scoped to (`runSteps.run.targetDir`).
- * - The run step's `onRunPrep` runs after the pick (`ciPreRun` headless), so
- *   the posthog-cli pre-install, which the agent cannot do (warlock blocks
- *   \`npm install -g\`), waits for the project.
+ * - `appliesTo` offers the apps on a platform the flow supports, so the
+ *   project selection picks the project after login. `onReady` detects the
+ *   framework preflight needs in the project the run works in.
+ * - The run step's `onRunPrep` runs after the pick in both hosts, so the
+ *   posthog-cli pre-install, which the agent cannot do (warlock blocks
+ *   \`npm install -g\`), waits for the project, and a `--discovery-only` run,
+ *   which stops before it, installs nothing.
  * - `agentFlow` pinned (the id would default to the same value — explicit so
  *   renaming the program can't silently detach the flow).
- * - `ciPreRun` mirrors replay-vision: scope the install dir to the right
- *   project (monorepos), then detect the framework — the headless equivalent
- *   of the project picker.
+ * - `ciPreRun` is the headless equivalent of `onReady`: it detects and changes nothing.
  */
 export const config: ProgramConfig = {
-  rankWith: ['agentic', 'decisions'],
+  // An app with a framework the flow has a skill variant for.
+  appliesTo: (traits) =>
+    isFrameworkApp(traits) &&
+    !ERROR_TRACKING_UNSUPPORTED.has(traits.framework as Integration),
+  exclusion: (traits) =>
+    frameworkExclusion(traits, ERROR_TRACKING_UNSUPPORTED, ERROR_TRACKING_HELP),
+  rankWith: ['decisions'],
   decisions: ['web_frontend', 'server_runtime'],
   // Orchestrator on pi, like metrics. The binding routes only; every stage's
   // model and effort are pinned context-mill side in the flow's frontmatter
@@ -187,22 +198,27 @@ export const config: ProgramConfig = {
     sdkFeatureGaps(session, ['releaseLinking']).some((gap) => gap.blocking)
       ? ['link-releases']
       : [],
-  // The run is scoped to the project the user picks after login.
-  runSteps: {
-    run: {
-      targetDir: errorTrackingProjectDir,
-      onRunPrep: prepareErrorTrackingRun,
-    },
+  // The framework of the project the run works in, for the flow's preflight.
+  onReady: async (ctx) => {
+    const integration = await detectFramework(ctx.session.installDir);
+    if (integration) {
+      ctx.setFrameworkConfig(integration, FRAMEWORK_REGISTRY[integration]);
+    }
+  },
+  // The run's prep waits for the project the selection picks.
+  runSteps: { run: { onRunPrep: prepareErrorTrackingRun } },
+
+  // A run in a project with no supported framework stops here, before any agent starts.
+  run: (session: ProgramSession): Promise<ProgramRun> => {
+    const { integration } = session;
+    if (!integration) abortNoFrameworkDetected();
+    if (ERROR_TRACKING_UNSUPPORTED.has(integration)) {
+      abortUnsupportedPlatform(integration);
+    }
+    return Promise.resolve(ERROR_TRACKING_RUN);
   },
 
-  run: ERROR_TRACKING_RUN,
-
-  ciPreRun: async (
-    session: ProgramSession,
-    runner: CiRunnerContext,
-  ): Promise<void> => {
-    await scopeInstallDirToProject(session, runner);
-
+  ciPreRun: async (session: ProgramSession): Promise<void> => {
     const integration = await detectFramework(session.installDir);
     if (!integration) {
       abortNoFrameworkDetected();
@@ -214,14 +230,5 @@ export const config: ProgramConfig = {
     analytics.setTag('integration', integration);
     session.frameworkConfig = FRAMEWORK_REGISTRY[integration];
     session.skillId = integration;
-
-    await prepareErrorTrackingRun(session, runner.log);
   },
 };
-
-export {
-  ERROR_TRACKING_PROJECT_PATH_KEY,
-  detectErrorTrackingProjects,
-  type ErrorTrackingDetectionReport,
-  type ErrorTrackingProject,
-} from './detect-agentic.js';

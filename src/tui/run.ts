@@ -11,9 +11,7 @@ import {
   createFileDestination,
   createWizardRunSync,
   getAuditChecks,
-  getDiscovery,
   getProgramConfig,
-  pickLeavesRunProject,
   PostHogDestination,
   ProgramAbort,
   RunOutcome,
@@ -153,7 +151,12 @@ export async function runTui(
       activeTui.unmount();
       const report = async (): Promise<void> => {
         try {
-          await analytics.shutdown(code === 0 ? 'cancelled' : 'error');
+          // A screen that left with nothing to set up reports that ending, not a cancel.
+          const nothing =
+            store.session.outroData?.kind === OutroKind.NothingToSetUp;
+          await analytics.shutdown(
+            nothing ? 'nothing_to_set_up' : code === 0 ? 'cancelled' : 'error',
+          );
         } catch {
           logToFile('[run-wizard] exit request shutdown failed');
         }
@@ -183,6 +186,7 @@ export async function runTui(
           code: error.code,
           message: error.message,
           outroData: error.outroData,
+          detail: error.detail,
         });
       }
       await store.getGate('intro');
@@ -282,7 +286,7 @@ export async function runTui(
     }
 
     if (signalled) return;
-    const runFailed = isRunFailure(store.session);
+    const runFailed = isRunFailure(store.session, store.router.activeProgram);
     await activeStream.finishRun(runFailed ? 'failed' : 'completed');
     // After a failed run the host owns the end: the user leaves the handoff, or
     // continues through the post-run steps to the exit screen.
@@ -356,13 +360,9 @@ export async function runProgramOnScreens(
       capabilityFailure ??= { error };
       throw error;
     });
-  // The intro showed the person that a project is picked after login, so the run keeps that mode.
-  const discoveryMode = pickLeavesRunProject(store.session, config)
-    ? getDiscovery(store.session)?.mode
-    : undefined;
   const result = await runProgram(
     config.id,
-    { store: store.sessions, config, discoveryMode },
+    { store: store.sessions, config },
     {
       credentials: {
         resolve: (programId, context) =>

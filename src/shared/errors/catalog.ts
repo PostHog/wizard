@@ -87,6 +87,18 @@ export const ERROR_CATALOG: Record<ErrorCode, ErrorCatalogEntry> = {
     retry: 'yes',
     description: 'Fetching user or project data from the PostHog API failed.',
   },
+  [ErrorCodes.AuthLoginFailed]: {
+    group: 'auth',
+    retry: 'yes',
+    description:
+      'The OAuth login failed for a reason other than a timeout or a denial.',
+  },
+  [ErrorCodes.AuthAccessDenied]: {
+    group: 'auth',
+    retry: 'no',
+    description:
+      'The user denied the wizard access on the OAuth consent screen.',
+  },
   [ErrorCodes.EnvLocalServicesDown]: {
     group: 'env',
     retry: 'yes',
@@ -106,7 +118,8 @@ export const ERROR_CATALOG: Record<ErrorCode, ErrorCatalogEntry> = {
   [ErrorCodes.DetectNoFramework]: {
     group: 'detect',
     retry: 'no',
-    description: 'Framework auto-detection found no supported framework.',
+    description:
+      'No longer emitted. Framework auto-detection found no supported framework, before that became a nothing-to-set-up ending.',
   },
   [ErrorCodes.DetectUnsupportedVersion]: {
     group: 'detect',
@@ -163,6 +176,19 @@ export const ERROR_CATALOG: Record<ErrorCode, ErrorCatalogEntry> = {
     // only burn budget — fail closed rather than inheriting `internal`'s 'yes'.
     retry: 'no',
     description: 'A detect step failed with a kind absent from the catalog.',
+  },
+  [ErrorCodes.DetectNothingToSetUp]: {
+    group: 'detect',
+    // Not a failure: a retry on the same repo ends the same way.
+    retry: 'no',
+    description:
+      'The run found no project it can work in. Not a failure; `detail.reason` says why.',
+  },
+  [ErrorCodes.DetectIncomplete]: {
+    group: 'detect',
+    retry: 'no',
+    description:
+      'No project to work in was found, and discovery could not check the whole repo.',
   },
   [ErrorCodes.SkillMenuFetchFailed]: {
     group: 'skill',
