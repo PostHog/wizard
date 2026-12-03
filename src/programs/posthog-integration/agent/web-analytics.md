@@ -89,8 +89,10 @@ what you would have proposed in your report.
   call `action-create` with the name `<Label> (conversion goal)`, the description
   `Conversion goal created during PostHog setup`, and the steps from step 3. A
   `goal_other` that starts with `/` is a page; anything else is an event name.
-- Domain: call `project-settings-update` with `app_urls` set to the existing list
-  plus the new URL. The field replaces the list, so always send the whole list.
+- Domain: call `project-get` again right before the update, since the user may
+  have taken a while to answer and someone may have changed the list meanwhile.
+  Then call `project-settings-update` with `app_urls` set to that fresh list plus
+  the new URL. The field replaces the list, so always send the whole list.
 - Extras: call `project-settings-update` with `autocapture_web_vitals_opt_in`
   and `heatmaps_opt_in` set to `true` for the ones the user picked.
 
