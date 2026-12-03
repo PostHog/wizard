@@ -16,9 +16,9 @@
  *
  * Programs are keyed by program ID, and tasks by the `type` in their prompt's
  * frontmatter. Models are gateway ids, accepted by family (`isValidModel`).
- * When `wizard-gateway-allowlist`'s payload is readable, a program, model or
- * effort it doesn't list is rejected too, so an arm can't name something the
- * gateway refuses. A bad entry is dropped on its own and reported, and a
+ * A program, model or effort `wizard-gateway-allowlist` doesn't list is
+ * rejected too, so an arm can't name something the gateway refuses; when that
+ * flag can't be read, the whole payload is set aside. A bad entry is dropped on its own and reported, and a
  * scope's model and effort stand or fall together; the rest of the payload
  * stands. `../model-resolution.ts` decides where an entry ranks against the
  * code.
@@ -30,7 +30,6 @@ import {
 import { analytics } from '@utils/analytics';
 import { logToFile } from '@utils/debug';
 import { isThinkingLevel, isValidModel, type EffortLevel } from '../models';
-import { coerceJson } from './schemes';
 
 /** A model, an effort, or both, for one scope. */
 export interface OverrideEntry {
@@ -55,6 +54,21 @@ export interface ModelOverrides {
   default?: OverrideEntry;
   programs: Record<string, ProgramOverrides>;
   rejected: RejectedOverride[];
+}
+
+/**
+ * PostHog serves a variant's payload as a JSON string, e.g.
+ * `'{"default":{"model":"openai/gpt-6.2-sol"}}'`; local CI overrides inject
+ * the same payloads as already-parsed objects. Coerce both to the value;
+ * anything unparseable is undefined.
+ */
+function coerceJson(raw: unknown): unknown {
+  if (typeof raw !== 'string') return raw;
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    return undefined;
+  }
 }
 
 const ID = /^[a-z0-9][a-z0-9_-]*$/;
@@ -185,7 +199,7 @@ export function parseModelOverrides(
           rejected.push({ scope, reason: 'unknown program' });
           continue;
         }
-        const entry = parseEntry(rawProgram, scope, rejected, allowlist, [
+        let entry = parseEntry(rawProgram, scope, rejected, allowlist, [
           'tasks',
         ]);
         if (!entry) continue;
@@ -193,6 +207,8 @@ export function parseModelOverrides(
         const rawTasks = (rawProgram as Record<string, unknown>).tasks;
         if (rawTasks !== undefined && !isRecord(rawTasks)) {
           rejected.push({ scope: `${scope}.tasks`, reason: 'not an object' });
+          // A malformed field drops the program's own model and effort, like any other.
+          entry = {};
         }
         for (const [task, rawTask] of Object.entries(
           isRecord(rawTasks) ? rawTasks : {},
@@ -217,20 +233,30 @@ export function parseModelOverrides(
   return out;
 }
 
-/** The run's overrides from the flag snapshot. An absent or `false` flag sets nothing. */
+/**
+ * The run's overrides from the flag snapshot. An absent or `false` flag sets
+ * nothing. A payload is applied only when `wizard-gateway-allowlist` can be
+ * read: without it nothing is checked, so the run keeps the code's models and
+ * reports why.
+ */
 export function readModelOverrides(
   flags: Record<string, string>,
   flagPayloads?: Record<string, unknown>,
 ): ModelOverrides {
   const variant = flags[WIZARD_MODEL_OVERRIDES_FLAG_KEY];
   if (!variant || variant === 'false') return { programs: {}, rejected: [] };
-  return {
-    variant,
-    ...parseModelOverrides(
-      flagPayloads?.[WIZARD_MODEL_OVERRIDES_FLAG_KEY],
-      readGatewayAllowlist(flagPayloads),
-    ),
-  };
+  const payload = flagPayloads?.[WIZARD_MODEL_OVERRIDES_FLAG_KEY];
+  if (payload === undefined || payload === null)
+    return { variant, programs: {}, rejected: [] };
+  const allowlist = readGatewayAllowlist(flagPayloads);
+  if (!allowlist) {
+    return {
+      variant,
+      programs: {},
+      rejected: [{ scope: 'payload', reason: 'gateway allowlist unreadable' }],
+    };
+  }
+  return { variant, ...parseModelOverrides(payload, allowlist) };
 }
 
 /** Task entries for this program that name no task in its flow. */

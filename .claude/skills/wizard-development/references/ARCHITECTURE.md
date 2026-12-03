@@ -77,7 +77,7 @@ than copying their fields into another document. It receives the program, flag
 snapshot/payloads, composition state, and development overrides, returning the
 binding and stamping a trace of the selected precedence rungs.
 
-- Harness: development CLI override, declared flag route, the program's binding
+- Harness: development CLI override, then the program's binding
   (`DEFAULT_BINDING` when it declares none).
 - Model and effort:
   [model resolution](../../../../src/agent/runner/switchboard/model-resolution.ts)
@@ -85,14 +85,13 @@ binding and stamping a trace of the selected precedence rungs.
   then everything, with the flag winning at each scope. The development CLI
   `--model` beats both.
 - Sequence: composed linear clamp, development CLI override, `runTask`
-  capability clamp, program flag route, sequence experiment, binding/default.
+  capability clamp, binding/default.
 
 [Harness](../../../../src/agent/runner/switchboard/harness.ts) and
 [sequence](../../../../src/agent/runner/switchboard/sequence.ts) contain the
-exact chains. Published builds omit CLI overrides. `RUN_SURFACE` can disable
-harness experiments; static bindings and harness capabilities also affect
-resolution. Composed sub-runs remain linear even when a CLI override requests
-orchestration.
+exact chains. Published builds omit CLI overrides. Static bindings and harness
+capabilities also affect resolution. Composed sub-runs remain linear even when a
+CLI override requests orchestration.
 
 Effort resolves in two stages: the binding supplies an override, then
 [modelCapabilities](../../../../src/agent/runner/switchboard/models.ts) applies

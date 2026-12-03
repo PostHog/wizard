@@ -11,10 +11,10 @@ import { resolveSequence } from './sequence';
 
 /** Which precedence rung decided each axis. Stamped by middlewares as they assert. */
 export interface SwitchboardTrace {
-  harness?: 'cli' | 'flag' | 'binding';
+  harness?: 'cli' | 'binding';
   model?: ValueSource;
   effort?: ValueSource;
-  sequence?: 'cli' | 'composed' | 'runtask-clamp' | 'payload' | 'binding';
+  sequence?: 'cli' | 'composed' | 'runtask-clamp' | 'binding';
 }
 
 /** Everything a resolver middleware may branch on. Built once per run. */

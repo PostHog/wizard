@@ -8,7 +8,6 @@ import { logToFile } from '@utils/debug';
 import { anthropicBackend } from '../harness/anthropic';
 import { piBackend } from '../harness/pi';
 import type { AgentHarness } from '../harness/types';
-import { resolveFlagRoute } from './flags';
 import { resolveModelFor } from './model-resolution';
 import {
   runChain,
@@ -31,18 +30,6 @@ export function getHarness(name: Harness): AgentHarness {
   return harness;
 }
 
-/**
- * PostHog-flag routing to pi (see `./flags`). No valid route — flag off, no
- * config, or an invalid payload — keeps the binding's harness.
- */
-const flagRunnerOverride: Middleware<Harness> = (ctx, next) => {
-  const harness = next();
-  const route = resolveFlagRoute(ctx.program, ctx.flags, ctx.flagPayloads);
-  if (!route) return harness;
-  if (ctx.trace) ctx.trace.harness = 'flag';
-  return route.harness ?? Harness.pi;
-};
-
 /** `--harness` override. Dev/test only — the option is gated out of published builds. */
 const cliHarnessOverride: Middleware<Harness> = (ctx, next) => {
   const harness = next();
@@ -51,11 +38,10 @@ const cliHarnessOverride: Middleware<Harness> = (ctx, next) => {
   return ctx.cliHarness;
 };
 
-// Order = precedence: CLI > flag > binding. The prod spread collapses to [],
+// Order = precedence: CLI > binding. The prod spread collapses to [],
 // dropping the CLI override from the chain.
 const HARNESS_MIDDLEWARE: Middleware<Harness>[] = [
   ...(IS_PRODUCTION_BUILD ? [] : [cliHarnessOverride]),
-  flagRunnerOverride,
 ];
 
 /**

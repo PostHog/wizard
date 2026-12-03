@@ -1,9 +1,6 @@
 // Turns a caller's routing into the resolved config the sequences read.
 
-import {
-  Sequence,
-  WIZARD_SELF_DRIVING_USE_PI_HARNESS_FLAG_KEY,
-} from '@shared/constants';
+import { Sequence } from '@shared/constants';
 import { analytics } from '@utils/analytics';
 import { logToFile } from '@utils/debug';
 import { buildRunTags } from '../../agent-interface';
@@ -79,11 +76,6 @@ function captureSwitchboardDecision(
   const effortSource = perTaskModel ? 'per-task' : trace.effort;
   analytics.wizardCapture('switchboard resolved', {
     program: ctx.program,
-    flag_self_driving_use_pi_harness:
-      ctx.flags[WIZARD_SELF_DRIVING_USE_PI_HARNESS_FLAG_KEY],
-    flag_self_driving_pi_payload: JSON.stringify(
-      ctx.flagPayloads?.[WIZARD_SELF_DRIVING_USE_PI_HARNESS_FLAG_KEY] ?? null,
-    ),
     cli_harness: ctx.cliHarness,
     cli_sequence: ctx.cliSequence,
     cli_model: ctx.cliModel,

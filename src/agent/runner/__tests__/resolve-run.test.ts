@@ -4,12 +4,20 @@ import {
   GPT5_6_SOL_MODEL,
   Harness,
   Sequence,
+  WIZARD_GATEWAY_ALLOWLIST_FLAG_KEY,
   WIZARD_MODEL_OVERRIDES_FLAG_KEY,
 } from '@shared/constants';
 import { analytics } from '@utils/analytics';
 import { resolveRunConfig } from '@agent/runner/switchboard/resolve-run';
 import type { ProgramBinding } from '@agent/runner/switchboard';
 import type { RunConfig } from '@agent/runner/shared/types';
+
+/** The gateway allowlist an override is checked against: without it, a payload is set aside. */
+const ALLOWLIST = {
+  models: ['gpt-6.2-sol', 'gpt-6.1-terra'],
+  efforts: ['none', 'low', 'medium', 'high'],
+  programs: ['posthog-integration'],
+};
 
 vi.mock('@utils/analytics');
 
@@ -47,8 +55,6 @@ describe('the switchboard resolved event', () => {
 
     expect(recorded()).toStrictEqual({
       program: 'posthog-integration',
-      flag_self_driving_use_pi_harness: undefined,
-      flag_self_driving_pi_payload: 'null',
       cli_harness: undefined,
       cli_sequence: undefined,
       cli_model: undefined,
@@ -91,6 +97,7 @@ describe('the switchboard resolved event', () => {
             [WIZARD_MODEL_OVERRIDES_FLAG_KEY]: {
               default: { model: 'openai/gpt-6.2-sol' },
             },
+            [WIZARD_GATEWAY_ALLOWLIST_FLAG_KEY]: ALLOWLIST,
           },
         },
       ),
@@ -123,6 +130,7 @@ describe('rejected model overrides', () => {
           [WIZARD_MODEL_OVERRIDES_FLAG_KEY]: {
             default: { model: 'gpt-6-1-terra', effort: 'medium' },
           },
+          [WIZARD_GATEWAY_ALLOWLIST_FLAG_KEY]: ALLOWLIST,
         },
       },
     );

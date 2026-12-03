@@ -152,6 +152,11 @@ describe('queueing a flow from its frontmatter', () => {
       [],
       { [MO]: 'variant-b' },
       {
+        'wizard-gateway-allowlist': {
+          models: ['claude-sonnet-5-5', 'gpt-6.2-sol', 'gpt-5.6-terra'],
+          efforts: ['low', 'medium', 'high'],
+          programs: ['flow'],
+        },
         [MO]: {
           default: { model: 'claude-sonnet-5-5', effort: 'high' },
           programs: {

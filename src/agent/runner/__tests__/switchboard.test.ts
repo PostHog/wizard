@@ -21,8 +21,8 @@ import {
   SONNET_5_MODEL,
   Harness,
   Sequence,
+  WIZARD_GATEWAY_ALLOWLIST_FLAG_KEY,
   WIZARD_MODEL_OVERRIDES_FLAG_KEY,
-  WIZARD_SELF_DRIVING_USE_PI_HARNESS_FLAG_KEY,
 } from '@shared/constants';
 import {
   DEFAULT_BINDING,
@@ -39,10 +39,6 @@ import {
   VALID_MODELS,
 } from '@agent/runner/switchboard/models';
 import { runBindingCases } from '@agent/runner/switchboard/flags/__tests__/binding-cases.no-jest';
-
-const SD = WIZARD_SELF_DRIVING_USE_PI_HARNESS_FLAG_KEY;
-// A flag payload that asks for the orchestrator; its legacy model key is ignored.
-const SD_PAYLOAD = { model: 'gpt-5-6-terra', sequence: 'orchestrator' };
 
 const DEFAULT_RESOLVED = {
   sequence: Sequence.linear,
@@ -149,27 +145,6 @@ describe('switchboard CLI precedence (dev builds)', () => {
       trace: { ...BINDING_TRACE, harness: 'cli' },
     },
     {
-      name: 'cliModel wins for the model; the route flag still sets harness + sequence',
-      ctx: {
-        program: 'self-driving',
-        flags: { [SD]: 'true' },
-        flagPayloads: { [SD]: SD_PAYLOAD },
-        cliModel: 'openai/o4-mini',
-      },
-      binding: {
-        sequence: Sequence.orchestrator,
-        harness: Harness.pi,
-        model: 'openai/o4-mini',
-        thinkingLevel: DEFAULT_RUN_EFFORT,
-      },
-      trace: {
-        harness: 'flag',
-        model: 'cli',
-        effort: 'builtin',
-        sequence: 'payload',
-      },
-    },
-    {
       name: 'cliHarness + cliModel pin both axes',
       ctx: {
         program: 'posthog-integration',
@@ -202,16 +177,6 @@ describe('switchboard decision trace', () => {
       trace: BUILTIN_TRACE,
     },
     {
-      name: 'a route payload → harness traced to the flag, sequence to the payload',
-      ctx: {
-        program: 'self-driving',
-        flags: { [SD]: 'true' },
-        flagPayloads: { [SD]: SD_PAYLOAD },
-      },
-      binding: { ...DEFAULT_RESOLVED, sequence: Sequence.orchestrator },
-      trace: { ...BUILTIN_TRACE, harness: 'flag', sequence: 'payload' },
-    },
-    {
       name: 'a model-overrides entry → model and effort traced to the flag',
       ctx: {
         program: 'self-driving',
@@ -221,6 +186,11 @@ describe('switchboard decision trace', () => {
             programs: {
               'self-driving': { model: GPT5_6_TERRA_MODEL, effort: 'high' },
             },
+          },
+          [WIZARD_GATEWAY_ALLOWLIST_FLAG_KEY]: {
+            models: ['gpt-5.6-terra'],
+            efforts: ['high'],
+            programs: ['self-driving'],
           },
         },
       },
@@ -289,17 +259,6 @@ describe('switchboard composed clamp', () => {
       },
       binding: DEFAULT_RESOLVED,
       trace: { ...BUILTIN_TRACE, sequence: 'composed' },
-    },
-    {
-      name: 'a composed run keeps its flag-routed harness — only the sequence is clamped',
-      ctx: {
-        program: 'self-driving',
-        composed: true,
-        flags: { [SD]: 'true' },
-        flagPayloads: { [SD]: SD_PAYLOAD },
-      },
-      binding: DEFAULT_RESOLVED,
-      trace: { ...BUILTIN_TRACE, harness: 'flag', sequence: 'composed' },
     },
   ]);
 });
@@ -455,20 +414,6 @@ describe('a project scan binding', () => {
 
   it('follows a --harness override', () => {
     expect(scan({ cliHarness: Harness.anthropic })).toEqual({
-      sequence: Sequence.linear,
-      harness: Harness.anthropic,
-      model: TRIAGE_MODELS[Harness.anthropic],
-    });
-  });
-
-  it('follows a flag payload that names a harness, and ignores its sequence', () => {
-    expect(
-      scan({
-        program: 'self-driving',
-        flags: { [SD]: 'true' },
-        flagPayloads: { [SD]: { ...SD_PAYLOAD, harness: 'anthropic' } },
-      }),
-    ).toEqual({
       sequence: Sequence.linear,
       harness: Harness.anthropic,
       model: TRIAGE_MODELS[Harness.anthropic],

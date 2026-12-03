@@ -16,7 +16,6 @@ import {
   Sequence,
   WIZARD_GATEWAY_ALLOWLIST_FLAG_KEY,
   WIZARD_MODEL_OVERRIDES_FLAG_KEY,
-  WIZARD_SELF_DRIVING_USE_PI_HARNESS_FLAG_KEY,
 } from '@shared/constants';
 import { analytics } from '@utils/analytics';
 import {
@@ -33,7 +32,6 @@ import {
   unknownTaskOverrides,
   type ModelOverrides,
 } from '@agent/runner/switchboard/flags';
-import { SELF_DRIVING_EXPERIMENT } from '@agent/runner/switchboard/flags/self-driving';
 import {
   resolveModel,
   type ModelInputs,
@@ -42,9 +40,28 @@ import { runBindingCases } from './binding-cases.no-jest';
 
 vi.mock('@utils/analytics');
 
-const SD = WIZARD_SELF_DRIVING_USE_PI_HARNESS_FLAG_KEY;
 const MO = WIZARD_MODEL_OVERRIDES_FLAG_KEY;
 const GA = WIZARD_GATEWAY_ALLOWLIST_FLAG_KEY;
+// The live allowlist's shape, as PostHog serves it: a JSON string, models in the mint's spelling.
+const GATEWAY = JSON.stringify({
+  models: [
+    'claude-sonnet-5',
+    'claude-sonnet-5-5',
+    'gpt-5.6-luna',
+    'gpt-5.6-sol',
+    'gpt-5.6-terra',
+    'gpt-6.1-terra',
+    'gpt-6.2-sol',
+  ],
+  efforts: ['none', 'minimal', 'low', 'medium', 'high'],
+  programs: [
+    'posthog-integration',
+    'audit',
+    'ai-observability',
+    'metrics',
+    'self-driving',
+  ],
+});
 const SONNET_5_5 = 'claude-sonnet-5-5';
 const SOL_6_2 = 'openai/gpt-6.2-sol';
 
@@ -56,76 +73,23 @@ const LINEAR_DEFAULT = {
 } as const;
 const BUILTIN_TRACE = { model: 'builtin', effort: 'builtin' } as const;
 
-describe('flag declarations', () => {
-  it('self-driving pi covers exactly self-driving', () => {
-    expect(SELF_DRIVING_EXPERIMENT.program).toBe('self-driving');
-    expect(SELF_DRIVING_EXPERIMENT.flags.useFlag).toBe(SD);
-  });
-});
-
-describe('the truth table — self-driving × its pi payload flag', () => {
+// Older wizards still read the self-driving route flag; this one routes nothing from it.
+describe('the retired self-driving route flag', () => {
   runBindingCases([
     {
-      name: 'off/absent → the default route',
-      ctx: { program: 'self-driving', flags: {} },
-      binding: LINEAR_DEFAULT,
-    },
-    {
-      name: 'on + payload → its sequence; a legacy model and effort are ignored',
+      name: 'routes nothing, even a sequence-only payload for a program with no flow',
       ctx: {
         program: 'self-driving',
-        flags: { [SD]: 'true' },
+        flags: { 'wizard-self-driving-use-pi-harness': 'true' },
         flagPayloads: {
-          [SD]: {
-            model: 'gpt-5-6-terra',
-            effort: 'high',
+          'wizard-self-driving-use-pi-harness': {
+            harness: 'anthropic',
             sequence: 'orchestrator',
           },
         },
       },
-      binding: { ...LINEAR_DEFAULT, sequence: Sequence.orchestrator },
-      trace: {
-        harness: 'flag',
-        sequence: 'payload',
-        ...BUILTIN_TRACE,
-      },
-    },
-    {
-      name: 'on + JSON-string payload → parsed and routed the same',
-      ctx: {
-        program: 'self-driving',
-        flags: { [SD]: 'true' },
-        flagPayloads: { [SD]: JSON.stringify({ sequence: 'orchestrator' }) },
-      },
-      binding: { ...LINEAR_DEFAULT, sequence: Sequence.orchestrator },
-    },
-    {
-      name: 'on + the Anthropic harness → a Claude model, since that harness runs nothing else',
-      ctx: {
-        program: 'self-driving',
-        flags: { [SD]: 'true' },
-        flagPayloads: { [SD]: { harness: 'anthropic' } },
-      },
-      binding: {
-        ...LINEAR_DEFAULT,
-        harness: Harness.anthropic,
-        model: DEFAULT_AGENT_MODEL,
-        thinkingLevel: 'high', // Sonnet 5's own effort
-      },
-    },
-    {
-      name: 'on + invalid payload → fail closed to the default',
-      ctx: {
-        program: 'self-driving',
-        flags: { [SD]: 'true' },
-        flagPayloads: { [SD]: { harness: 'banana' } },
-      },
       binding: LINEAR_DEFAULT,
-    },
-    {
-      name: 'on + missing payload → fail closed to the default',
-      ctx: { program: 'self-driving', flags: { [SD]: 'true' } },
-      binding: LINEAR_DEFAULT,
+      trace: { harness: 'binding', sequence: 'binding', ...BUILTIN_TRACE },
     },
   ]);
 });
@@ -226,6 +190,16 @@ describe('wizard-model-overrides payload', () => {
     ).toEqual({ metrics: { tasks: { report: { effort: 'low' } } } });
   });
 
+  it("drops a program's own model and effort when its tasks map is malformed", () => {
+    const parsed = parseModelOverrides({
+      programs: { metrics: { model: SOL_6_2, effort: 'low', tasks: [] } },
+    });
+    expect(parsed.programs).toEqual({ metrics: { tasks: {} } });
+    expect(parsed.rejected).toEqual([
+      { scope: 'programs.metrics.tasks', reason: 'not an object' },
+    ]);
+  });
+
   it('reads nothing when the flag is off, absent or false', () => {
     const payloads = { [MO]: { default: { model: SOL_6_2 } } };
     expect(readModelOverrides({}, payloads)).toEqual({
@@ -246,7 +220,7 @@ describe('wizard-model-overrides payload', () => {
     expect(
       readModelOverrides(
         { [MO]: 'gpt-6-2-sol' },
-        { [MO]: { default: { model: SOL_6_2 } } },
+        { [MO]: { default: { model: SOL_6_2 } }, [GA]: GATEWAY },
       ),
     ).toMatchObject({ variant: 'gpt-6-2-sol', default: { model: SOL_6_2 } });
   });
@@ -317,15 +291,24 @@ describe('the gateway allowlist', () => {
       'holding a non-string',
       JSON.stringify({ models: [1], efforts: [], programs: [] }),
     ],
-  ])('skips the checks when the allowlist is %s', (_name, allowlist) => {
-    expect(readGatewayAllowlist({ [GA]: allowlist })).toBeUndefined();
-    expect(
-      readModelOverrides(
-        { [MO]: 'variant-b' },
-        { [MO]: { default: { model: 'openai/gpt-7-sol' } }, [GA]: allowlist },
-      ).default,
-    ).toEqual({ model: 'openai/gpt-7-sol' });
-  });
+  ])(
+    'sets the payload aside, and says why, when the allowlist is %s',
+    (_name, allowlist) => {
+      expect(readGatewayAllowlist({ [GA]: allowlist })).toBeUndefined();
+      expect(
+        readModelOverrides(
+          { [MO]: 'variant-b' },
+          { [MO]: { default: { model: SOL_6_2 } }, [GA]: allowlist },
+        ),
+      ).toEqual({
+        variant: 'variant-b',
+        programs: {},
+        rejected: [
+          { scope: 'payload', reason: 'gateway allowlist unreadable' },
+        ],
+      });
+    },
+  );
 });
 
 describe('reporting rejected overrides', () => {
@@ -553,7 +536,7 @@ describe('cloud runs', () => {
         program: 'posthog-integration',
         binding: DEFAULT_BINDING,
         flags: { [MO]: 'control' },
-        flagPayloads: { [MO]: { default: { model: SOL_6_2 } } },
+        flagPayloads: { [MO]: { default: { model: SOL_6_2 } }, [GA]: GATEWAY },
       };
       expect(
         onCloud.resolveModelFor(ctx, { harness: Harness.pi }),
@@ -577,7 +560,7 @@ describe('the truth table — wizard-model-overrides on linear runs', () => {
   };
   const flag = (payload: unknown) => ({
     flags: { [MO]: 'variant-b' },
-    flagPayloads: { [MO]: payload },
+    flagPayloads: { [MO]: payload, [GA]: GATEWAY },
   });
   runBindingCases([
     {
@@ -649,19 +632,9 @@ describe('isolation — everything on at once', () => {
     ]),
   );
 
-  it('only self-driving reroutes; every program keeps its own model', () => {
-    const covered: SwitchboardCtx = {
-      program: 'self-driving',
-      binding: DEFAULT_BINDING,
-      flags,
-      flagPayloads,
-    };
-    expect(resolveBinding(covered)).toEqual({
-      ...LINEAR_DEFAULT,
-      sequence: Sequence.orchestrator, // from its own payload only
-    });
-    // That payload is no override document, so wizard-model-overrides sets nothing.
-    const uncovered: Array<[ProgramBinding, object]> = [
+  it('no flag reroutes a program, and every program keeps its own model', () => {
+    // No flag routes harness or sequence, and an unreadable allowlist sets the override payload aside.
+    const cases: Array<[ProgramBinding, object]> = [
       [DEFAULT_BINDING, LINEAR_DEFAULT],
       [
         {
@@ -686,16 +659,13 @@ describe('isolation — everything on at once', () => {
         },
       ],
     ];
-    for (const [binding, expected] of uncovered) {
-      const ctx: SwitchboardCtx = {
-        program: 'uncovered-program',
-        binding,
-        flags,
-        flagPayloads,
-      };
-      expect(resolveBinding(ctx)).toEqual(expected);
-      expect(ctx.trace?.harness).toBe('binding');
-      expect(ctx.trace?.sequence).toBe('binding');
+    for (const program of ['self-driving', 'posthog-integration']) {
+      for (const [binding, expected] of cases) {
+        const ctx: SwitchboardCtx = { program, binding, flags, flagPayloads };
+        expect(resolveBinding(ctx)).toEqual(expected);
+        expect(ctx.trace?.harness).toBe('binding');
+        expect(ctx.trace?.sequence).toBe('binding');
+      }
     }
   });
 });

@@ -324,9 +324,6 @@ export const WIZARD_RUN_SYNC_FLAG_KEY = 'wizard-run-sync';
 export const WIZARD_MODEL_OVERRIDES_FLAG_KEY = 'wizard-model-overrides';
 /** Boolean flag read by posthog's mint: its payload lists the models, efforts and programs each gateway token admits. The wizard reads it to reject overrides the gateway would refuse. */
 export const WIZARD_GATEWAY_ALLOWLIST_FLAG_KEY = 'wizard-gateway-allowlist';
-/** Boolean flag: on → pi for self-driving. Payload carries `{harness?, sequence?}`; models come from `wizard-model-overrides`. */
-export const WIZARD_SELF_DRIVING_USE_PI_HARNESS_FLAG_KEY =
-  'wizard-self-driving-use-pi-harness';
 /** Kill switch over a shipped default: ONLY an explicit 'false' excludes the AI Observability and Logs tasks from default integration runs — absent or fetch-failed means include, so the default never vanishes on a network hiccup. */
 export const WIZARD_DEFAULT_AIO_LOGS_FLAG_KEY = 'wizard-default-aio-logs';
 /** Launch flag: ONLY an explicit 'true' includes the MCP analytics task in default integration runs — absent or fetch-failed means exclude. */
@@ -349,7 +346,6 @@ export const WIZARD_FLAG_KEYS = [
   WIZARD_RUN_SYNC_FLAG_KEY,
   WIZARD_MODEL_OVERRIDES_FLAG_KEY,
   WIZARD_GATEWAY_ALLOWLIST_FLAG_KEY,
-  WIZARD_SELF_DRIVING_USE_PI_HARNESS_FLAG_KEY,
   WIZARD_DEFAULT_AIO_LOGS_FLAG_KEY,
   WIZARD_DEFAULT_MCP_ANALYTICS_FLAG_KEY,
   WIZARD_DECISIONS_DETECTION_FLAG_KEY,
