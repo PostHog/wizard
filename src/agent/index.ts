@@ -20,8 +20,12 @@ export { WIZARD_TOOL_NAMES } from './tools';
 
 /** The binding a program gets when it declares none. */
 export { DEFAULT_BINDING } from './runner';
-/** Whether a model or effort set in code is one the wizard accepts. */
-export { isThinkingLevel, isValidModel } from './runner/switchboard/models';
+/** Whether a model or effort set in code is one the wizard accepts, and the reader that finds them in a prompt. */
+export {
+  isRegisteredModel,
+  isSendableEffort,
+} from './runner/switchboard/models';
+export { readPromptFrontmatter } from './prompt-frontmatter';
 
 /** What a scan's matches decide: end the session or only warn. The Warlock release gate reads it. */
 export { scanVerdict } from './yara-policy';

@@ -514,6 +514,26 @@ describe('model resolution order', () => {
     expect(minimal(SOL_6_2)).toBe('minimal');
   });
 
+  it('takes any GPT 5+ or Claude model from a flag entry, but only a registered one from code', () => {
+    const typo = 'openai/gpt-6.1-tera';
+    expect(
+      resolveModel(
+        overrides(undefined),
+        P,
+        { model: typo },
+        inputs({ node: { model: typo } }),
+      ),
+    ).toMatchObject({ model: DEFAULT_RUN_MODEL, modelSource: 'builtin' });
+    expect(
+      resolveModel(
+        overrides({ default: { model: typo } }),
+        P,
+        undefined,
+        inputs(),
+      ),
+    ).toMatchObject({ model: typo, modelSource: 'flag' });
+  });
+
   it('lets --model beat every step for the model only', () => {
     expect(
       resolveModel(

@@ -29,6 +29,11 @@ export function isThinkingLevel(value: unknown): value is ThinkingLevel {
   return (THINKING_LEVELS as readonly unknown[]).includes(value);
 }
 
+/** Whether Pi sends this effort unchanged: the wizard's gateway model declares no `xhigh`, so Pi lowers it to `high`. */
+export function isSendableEffort(value: unknown): value is ThinkingLevel {
+  return isThinkingLevel(value) && value !== 'xhigh';
+}
+
 /**
  * An effort *override* is always a positive level — `'off'` is a model trait
  * (`reasoning: false`), not something a flag may force onto a reasoning model.
@@ -77,6 +82,11 @@ const OPENAI_REASONING_FAMILY =
   /^openai\/gpt-(?:[5-9]|[1-9]\d)(?:\.\d+)?(?:-[a-z0-9]+)*$/;
 /** Anthropic models, which Pi reaches through the Messages transport. */
 const CLAUDE_FAMILY = /^claude-[a-z]+(?:-\d+)+$/;
+
+/** Whether the value is a registered model: the only kind a prompt or binding may set. */
+export function isRegisteredModel(model: unknown): model is string {
+  return typeof model === 'string' && VALID_MODELS.has(model);
+}
 
 /** Whether the value names a model the wizard can dispatch on: a registered one, or one of a known family. The gateway still decides admission. */
 export function isValidModel(model: unknown): model is string {

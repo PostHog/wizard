@@ -107,9 +107,10 @@ frontmatter contract rather than copying an old manifest example:
 - `seed`, `sink`, and `runnerSeeded` distinguish planning, final reporting, and
   tasks placed by the runner.
 - `model_pi`/`effort_pi` set the task's model and effort on Pi, and
-  `model_sdk`/`effort_sdk` on the legacy SDK harness. They are optional: a task
-  without them runs its program's default. A `wizard-model-overrides` entry that
-  names the task beats them; see
+  `model_sdk`/`effort_sdk` on the legacy SDK harness. A task without them runs
+  `DEFAULT_RUN_MODEL`. Setting them is a deliberate exception: the model must be
+  registered, and `coded-models.test.ts` lists each one with its reason. A
+  `wizard-model-overrides` entry that names the task beats them; see
   [model resolution](../switchboard/model-resolution.ts). Both must satisfy
   gateway model/effort admission and required prompt compatibility.
 - `skills`, `allowedTools`, and `disallowedTools` shape the task's capabilities.
