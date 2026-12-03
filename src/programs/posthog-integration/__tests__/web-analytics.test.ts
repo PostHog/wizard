@@ -92,6 +92,10 @@ describe('routeForFile', () => {
     ['src/routes/book-a-demo/+page.svelte', '/book-a-demo'],
     ['src/pages/contact.astro', '/contact'],
     ['app/routes/thank-you.tsx', '/thank-you'],
+    ['app/routes/checkout.success.tsx', '/checkout/success'],
+    ['app/routes/_auth.sign-up_.confirm/route.tsx', '/sign-up/confirm'],
+    ['app/routes/_index.tsx', '/'],
+    ['src/routes/sign-up/+page.server.ts', '/sign-up'],
     ['src/components/Signup.tsx', undefined],
   ])('maps %s to %s', (file, route) => {
     expect(routeForFile(file)).toBe(route);

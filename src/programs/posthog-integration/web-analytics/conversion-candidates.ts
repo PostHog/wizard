@@ -123,18 +123,22 @@ export function routeForFile(relativePath: string): string | undefined {
   let rootIndex = parts.findIndex((part) => ROUTE_ROOTS.has(part));
   if (rootIndex === -1) return undefined;
   // Remix and React Router keep their routes in `app/routes`, one root, not two.
-  if (parts[rootIndex] === 'app' && parts[rootIndex + 1] === 'routes') {
-    rootIndex += 1;
-  }
+  const remix = parts[rootIndex] === 'app' && parts[rootIndex + 1] === 'routes';
+  if (remix) rootIndex += 1;
 
   const segments = parts.slice(rootIndex + 1);
   const last = segments.pop();
   if (last === undefined) return undefined;
-  const base = last.replace(/\.[^.]+$/, '').replace(/\.[^.]+$/, '');
+  const base = last.replace(/\.[^.]+$/, '').replace(/\.(server|client)$/, '');
   if (!INDEX_NAMES.test(base)) segments.push(base);
 
-  const urlSegments = segments
-    // Next.js route groups and private folders don't reach the URL.
+  // Remix flat routes put the URL's segments in one name: `checkout.success`,
+  // with `_` at the end of a segment that opts out of its parent's layout.
+  const routeSegments = remix
+    ? segments.flatMap((s) => s.split('.')).map((s) => s.replace(/_$/, ''))
+    : segments;
+  const urlSegments = routeSegments
+    // Route groups, private folders and Remix pathless layouts don't reach the URL.
     .filter((s) => !/^\(.*\)$/.test(s) && !s.startsWith('_'))
     .map((s) => s.replace(/^\$/, ':'));
   return '/' + urlSegments.join('/');
