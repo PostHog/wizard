@@ -6,7 +6,10 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import type { WizardSession } from '@services/session';
-import { Integration } from '@shared/constants';
+import {
+  Integration,
+  WIZARD_WEB_ANALYTICS_SETUP_FLAG_KEY,
+} from '@shared/constants';
 
 vi.mock('@utils/analytics', () => ({
   analytics: {
@@ -17,10 +20,7 @@ vi.mock('@utils/analytics', () => ({
   },
 }));
 
-import {
-  config as posthogIntegration,
-  WIZARD_WEB_ANALYTICS_SETUP_FLAG_KEY,
-} from '@programs/posthog-integration';
+import { config as posthogIntegration } from '@programs/posthog-integration';
 import { buildSession } from '@services/session';
 import { AGENT_PROMPTS } from '../agent-prompts';
 import {

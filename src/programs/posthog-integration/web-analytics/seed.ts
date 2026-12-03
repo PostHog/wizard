@@ -1,5 +1,6 @@
 import type { ProgramConfig, ProgramSession } from '@programs/program-contract';
 import { shouldDisableAsk } from '@shared/ask-policy';
+import { WIZARD_WEB_ANALYTICS_SETUP_FLAG_KEY } from '@shared/constants';
 import { getProject } from '@services/project-discovery';
 import {
   describeCandidate,
@@ -15,9 +16,6 @@ export const WEB_ANALYTICS_TASK_TYPE = 'web-analytics';
  * holds no PostHog tool, so it can only report what it would propose.
  */
 export const WEB_ANALYTICS_REPORT_TASK_TYPE = 'web-analytics-report';
-
-/** Launch flag: the step runs only where it reads 'true', so a failed flag fetch leaves it out. */
-export const WIZARD_WEB_ANALYTICS_SETUP_FLAG_KEY = 'wizard-web-analytics-setup';
 
 const WEB_ANALYTICS_DOCS_URL = 'https://posthog.com/docs/web-analytics';
 

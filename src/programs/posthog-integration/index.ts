@@ -308,7 +308,6 @@ const warehouseSeedTasks: NonNullable<ProgramConfig['seedTasks']> = (sess) => {
 };
 
 export { EVENT_PLAN_FILE } from './constants.js';
-export { WIZARD_WEB_ANALYTICS_SETUP_FLAG_KEY } from './web-analytics/seed.js';
 export {
   EmailProviderOfferAnswer,
   emailProviderOffer,

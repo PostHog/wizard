@@ -10,11 +10,9 @@
 import {
   WIZARD_DEFAULT_AIO_LOGS_FLAG_KEY,
   WIZARD_DEFAULT_MCP_ANALYTICS_FLAG_KEY,
-} from '@shared/constants';
-import {
-  config as posthogIntegration,
   WIZARD_WEB_ANALYTICS_SETUP_FLAG_KEY,
-} from '@programs/posthog-integration';
+} from '@shared/constants';
+import { config as posthogIntegration } from '@programs/posthog-integration';
 import { buildSession } from '@services/session';
 import { analytics } from '@utils/analytics';
 import { promptFor } from './helpers/integration-prompt.no-jest';
