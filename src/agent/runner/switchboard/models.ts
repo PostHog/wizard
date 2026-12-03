@@ -43,9 +43,8 @@ export interface ModelCapabilities {
  * Explicit per-model traits. Anything absent falls back to `defaultCaps`.
  *
  * A reasoning model without a `thinkingLevel` leaves the effort to the harness,
- * and the mint pins effort per model (posthog `WIZARD_MODEL_ALLOWLIST`), so an
- * unpinned reasoning model is refused with no tool calls. Every level below is
- * one the mint allows for that model.
+ * which the gateway refuses with no tool calls, so every reasoning model here
+ * names a level the gateway allowlist admits.
  */
 export const MODEL_CAPABILITIES: Record<string, ModelCapabilities> = {
   // The mint takes sonnet 5 at `none` or `high`; high is the only level it
@@ -82,9 +81,20 @@ export const VALID_MODELS: ReadonlySet<string> = new Set(
   Object.keys(MODEL_CAPABILITIES),
 );
 
-/** Whether the value is an allow-listed model. */
+/** OpenAI reasoning models from GPT 5 on, which Pi reaches through the Responses transport. */
+const OPENAI_REASONING_FAMILY =
+  /^openai\/gpt-(?:[5-9]|[1-9]\d)(?:\.\d+)?(?:-[a-z0-9]+)*$/;
+/** Anthropic models, which Pi reaches through the Messages transport. */
+const CLAUDE_FAMILY = /^claude-[a-z]+(?:-\d+)+$/;
+
+/** Whether the value names a model the wizard can dispatch on: a registered one, or one of a known family. The gateway still decides admission. */
 export function isValidModel(model: unknown): model is string {
-  return typeof model === 'string' && VALID_MODELS.has(model);
+  return (
+    typeof model === 'string' &&
+    (VALID_MODELS.has(model) ||
+      OPENAI_REASONING_FAMILY.test(model) ||
+      CLAUDE_FAMILY.test(model))
+  );
 }
 
 /** First allow-listed candidate, else throw so a bad id fails loud. */
@@ -98,8 +108,11 @@ export function requireKnownModel(
   );
 }
 
-// Unknown Anthropic models default to reasoning; OpenAI models must opt in through the local table.
+// Unregistered models: the OpenAI reasoning family and Anthropic models reason; other OpenAI models don't.
 function defaultCaps(modelId: string): ModelCapabilities {
+  if (OPENAI_REASONING_FAMILY.test(modelId)) {
+    return { reasoning: true, thinkingLevel: 'medium' };
+  }
   return { reasoning: !modelId.startsWith('openai/') };
 }
 

@@ -24,7 +24,11 @@ import {
 import * as path from 'path';
 import { OutroKind } from '@shared/outro';
 import type { AgentProgress, TaskNotice } from '../../../progress';
-import { POSTHOG_DOCS_URL, WIZARD_CONTACT_EMAIL } from '@shared/constants';
+import {
+  Harness,
+  POSTHOG_DOCS_URL,
+  WIZARD_CONTACT_EMAIL,
+} from '@shared/constants';
 import { missingSetupScopes } from '@shared/oauth-tokens';
 import { installSkillById } from '@shared/skill-install';
 import {
@@ -64,10 +68,17 @@ import { createAskBridge } from '../../shared/ask';
 import {
   getHarness,
   resolveHarness,
-  resolveStageOverrides,
   type HarnessPick,
 } from '../../switchboard';
-import { isValidModel, requireKnownModel } from '../../switchboard/models';
+import {
+  reportRejectedOverrides,
+  unknownTaskOverrides,
+} from '../../switchboard/flags';
+import {
+  resolveModelFor,
+  type ResolvedModel,
+} from '../../switchboard/model-resolution';
+import { requireKnownModel } from '../../switchboard/models';
 import type { AgentHarness } from '../../harness/types';
 import {
   QueueStore,
@@ -106,7 +117,6 @@ import {
   bundledRegistry,
   promptModelFor,
   resolveTask,
-  taskModelSpec,
   ASK_TOOL,
   type AgentPrompt,
   type OrchestratorPromptContext,
@@ -736,12 +746,6 @@ async function executeOrchestrator(
   const flow = config.agentFlow ?? programId;
   const registryOptions = {
     exclude: effectiveExcludedTaskTypes(config, boot.wizardFlags),
-    // Baked into the prompts at load, so enqueue, dispatch, and telemetry all read one effective spec.
-    overrides: resolveStageOverrides(
-      programId,
-      boot.wizardFlags,
-      boot.wizardFlagPayloads,
-    ),
   };
   // A program that runs the orchestrator bundles its prompts; without them the run has no plan.
   const bundledPrompts = await config
@@ -777,26 +781,59 @@ async function executeOrchestrator(
   // A flow with no planner prompt is queued from its frontmatter.
   const seedPrompt = registry.seed;
 
+  // A task's model and effort: the flag and its prompt's frontmatter, scope by scope (see `model-resolution.ts`).
+  const modelFor = (type: string, harness: Harness, planner?: string) => {
+    const prompt = type === 'seed' ? seedPrompt : registry.get(type);
+    return resolveModelFor(switchboardCtx, {
+      task: type,
+      node: prompt && promptModelFor(prompt, harness),
+      planner,
+      harness,
+    });
+  };
+
   // The end decision the switchboard event defers to: the model each task will actually run on.
-  const taskModels = Object.fromEntries(
-    [...(seedPrompt ? ['seed'] : []), ...registry.types].map((type) => {
-      const prompt = type === 'seed' ? seedPrompt : registry.get(type);
-      const pick = resolveHarness(switchboardCtx, type);
-      const specModel = prompt && promptModelFor(prompt, pick.harness).model;
-      return [type, isValidModel(specModel) ? specModel : pick.model];
-    }),
+  const taskChoices = Object.fromEntries(
+    [...(seedPrompt ? ['seed'] : []), ...registry.types].map((type) => [
+      type,
+      modelFor(type, resolveHarness(switchboardCtx, type).harness),
+    ]),
   );
+  const perTask = <K extends keyof ResolvedModel>(key: K) =>
+    Object.fromEntries(
+      Object.entries(taskChoices).map(([type, choice]) => [type, choice[key]]),
+    );
+  const taskModels = perTask('model');
   logToFile(
-    `[orchestrator] task models: ${Object.entries(taskModels)
-      .map(([t, m]) => `${t}=${m}`)
+    `[orchestrator] task models: ${Object.entries(taskChoices)
+      .map(
+        ([t, c]) =>
+          `${t}=${c.model}/${c.effort} (${c.modelSource}/${c.effortSource})`,
+      )
       .join(' ')}`,
+  );
+  // Task entries that name no task in this flow; excluded tasks still count as known.
+  reportRejectedOverrides(
+    switchboardCtx.modelOverrides?.variant,
+    switchboardCtx.modelOverrides
+      ? unknownTaskOverrides(switchboardCtx.modelOverrides, programId, [
+          'seed',
+          ...registry.graph.map((task) => task.type),
+        ])
+      : [],
   );
   logToFile(
     `[orchestrator] excluded task types: ${
       registry.excludedTypes.join(', ') || 'none'
     }`,
   );
-  analytics.wizardCapture('orchestrator task models', taskModels);
+  analytics.wizardCapture('orchestrator task models', {
+    ...taskModels,
+    task_efforts: perTask('effort'),
+    task_model_sources: perTask('modelSource'),
+    task_effort_sources: perTask('effortSource'),
+    model_overrides_variant: switchboardCtx.modelOverrides?.variant,
+  });
 
   // Responsiveness is the headline metric of the dark launch: time to first
   // visible progress, and no single step dominating wall-clock. Track it from
@@ -817,11 +854,10 @@ async function executeOrchestrator(
   const store = new QueueStore(input.installDir, runId, {
     onTransition: (event, task) => {
       const pick = resolveHarness(switchboardCtx, task.type);
-      // Mirror dispatch's allow-list fallback so attribution names the model that runs.
-      const specModel = taskModelSpec(registry, task, pick.harness).model;
+      // Mirror dispatch so attribution names the model that runs.
       const base = {
         type: task.type,
-        model: isValidModel(specModel) ? specModel : pick.model,
+        model: modelFor(task.type, pick.harness, task.model).model,
         attempts: task.attempts,
         // A failed optional task aborts nothing (see drainVerdict).
         optional: task.optional === true,
@@ -1189,13 +1225,10 @@ async function executeOrchestrator(
   // plans the graph, it is not a task. A flow with no planner prompt is queued
   // from the graph its frontmatter declares instead.
   //
-  // Prompt-frontmatter model wins over the switchboard pick (§3.6 of the
-  // switchboard plan) — the switchboard's model is the fallback when the
-  // prompt is silent.
   if (seedPrompt) {
     const seedPick = resolveHarness(switchboardCtx, 'seed');
     const seedHarness = requireTaskHarness(seedPick);
-    const seedModel = promptModelFor(seedPrompt, seedPick.harness);
+    const seedModel = modelFor('seed', seedPick.harness);
     const seedResult = await seedHarness.runTask({
       signal,
       config,
@@ -1212,7 +1245,7 @@ async function executeOrchestrator(
         registry.excludedTypes,
       ),
       spinner,
-      model: requireKnownModel(seedModel.model, seedPick.model),
+      model: requireKnownModel(seedModel.model),
       effort: seedModel.effort,
       ...agentRunTools(seedPrompt),
       orchestrator: orchestratorCtx(),
@@ -1462,11 +1495,10 @@ async function executeOrchestrator(
       // spinner with its own error text.
       //
       // Per-task role = task.type — the switchboard consults the program
-      // binding's contextMillOverride?.[task.type] for wizard-side per-agent
-      // overrides. Prompt-frontmatter model still wins (§3.6).
+      // binding's contextMillOverride?.[task.type] for the harness.
       const taskPick = resolveHarness(switchboardCtx, task.type);
       const taskHarness = requireTaskHarness(taskPick);
-      const taskModel = taskModelSpec(registry, task, taskPick.harness);
+      const taskModel = modelFor(task.type, taskPick.harness, task.model);
       let taskResult: AgentResult;
       let activeCommand: string | undefined;
       const deadlineAt =
@@ -1499,7 +1531,7 @@ async function executeOrchestrator(
                 skillPaths,
               ),
               spinner,
-              model: requireKnownModel(taskModel.model, taskPick.model),
+              model: requireKnownModel(taskModel.model),
               effort: taskModel.effort,
               allowedTools: resolved.allowedTools,
               disallowedTools: resolved.disallowedTools,

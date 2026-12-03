@@ -74,11 +74,11 @@ describe('checkEnqueueGuards', () => {
     expect(r).toEqual({ ok: true });
   });
 
-  it('rejects an enqueue that pins a non-allow-listed model', () => {
+  it('rejects an enqueue that pins a model the wizard does not accept', () => {
     const r = checkEnqueueGuards(ctx, {
       type: 'init',
       reason: 'x',
-      model: 'openai/gpt-5',
+      model: 'openai/gpt-4o',
     });
     expect(r).toMatchObject({ ok: false, guard: 'invalid-model' });
   });

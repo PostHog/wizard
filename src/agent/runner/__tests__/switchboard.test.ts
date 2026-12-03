@@ -12,6 +12,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   DEFAULT_AGENT_MODEL,
+  DEFAULT_RUN_EFFORT,
+  DEFAULT_RUN_MODEL,
   GPT5_6_LUNA_MODEL,
   GPT5_6_SOL_MODEL,
   GPT5_6_TERRA_MODEL,
@@ -19,6 +21,7 @@ import {
   SONNET_5_MODEL,
   Harness,
   Sequence,
+  WIZARD_MODEL_OVERRIDES_FLAG_KEY,
   WIZARD_SELF_DRIVING_USE_PI_HARNESS_FLAG_KEY,
 } from '@shared/constants';
 import {
@@ -39,14 +42,14 @@ import {
 import { runBindingCases } from '@agent/runner/switchboard/flags/__tests__/binding-cases.no-jest';
 
 const SD = WIZARD_SELF_DRIVING_USE_PI_HARNESS_FLAG_KEY;
-// A flag payload that pins the model and asks for the orchestrator.
+// A flag payload that asks for the orchestrator; its legacy model key is ignored.
 const SD_PAYLOAD = { model: 'gpt-5-6-terra', sequence: 'orchestrator' };
 
 const DEFAULT_RESOLVED = {
   sequence: Sequence.linear,
   harness: Harness.pi,
-  model: GPT5_6_SOL_MODEL,
-  thinkingLevel: 'medium',
+  model: DEFAULT_RUN_MODEL,
+  thinkingLevel: DEFAULT_RUN_EFFORT,
 } as const;
 
 // Bindings a program config may declare.
@@ -67,6 +70,19 @@ const ORCHESTRATOR_ANTHROPIC: ProgramBinding = {
   model: DEFAULT_AGENT_MODEL,
 };
 
+const BINDING_TRACE = {
+  harness: 'binding',
+  model: 'binding',
+  effort: 'builtin',
+  sequence: 'binding',
+} as const;
+const BUILTIN_TRACE = {
+  harness: 'binding',
+  model: 'builtin',
+  effort: 'builtin',
+  sequence: 'binding',
+} as const;
+
 describe('switchboard program bindings', () => {
   runBindingCases([
     {
@@ -78,18 +94,18 @@ describe('switchboard program bindings', () => {
         model: GPT5_6_TERRA_MODEL,
         thinkingLevel: 'high',
       },
-      trace: { harness: 'binding', model: 'binding', sequence: 'binding' },
+      trace: { ...BINDING_TRACE, effort: 'binding' },
     },
     {
-      name: 'an orchestrator binding without an effort leaves stage efforts to the flow frontmatter',
+      name: 'a binding without an effort takes the built-in effort',
       ctx: { program: 'bound-program', binding: ORCHESTRATOR_PI, flags: {} },
       binding: {
         sequence: Sequence.orchestrator,
         harness: Harness.pi,
         model: DEFAULT_AGENT_MODEL,
-        thinkingLevel: undefined,
+        thinkingLevel: DEFAULT_RUN_EFFORT,
       },
-      trace: { harness: 'binding', model: 'binding', sequence: 'binding' },
+      trace: BINDING_TRACE,
     },
     {
       name: 'a binding may pick the Anthropic harness',
@@ -102,20 +118,15 @@ describe('switchboard program bindings', () => {
         sequence: Sequence.orchestrator,
         harness: Harness.anthropic,
         model: DEFAULT_AGENT_MODEL,
-        thinkingLevel: undefined,
+        thinkingLevel: DEFAULT_RUN_EFFORT,
       },
-      trace: { harness: 'binding', model: 'binding', sequence: 'binding' },
+      trace: BINDING_TRACE,
     },
     {
-      name: 'falls back to DEFAULT_BINDING for an unmapped program',
+      name: 'a program with no binding runs DEFAULT_BINDING on the built-in model and effort',
       ctx: { program: 'not-a-program', flags: {} },
-      binding: {
-        sequence: DEFAULT_BINDING.sequence,
-        harness: DEFAULT_BINDING.harness,
-        model: DEFAULT_BINDING.model,
-        thinkingLevel: DEFAULT_BINDING.thinkingLevel,
-      },
-      trace: { harness: 'binding', model: 'binding', sequence: 'binding' },
+      binding: DEFAULT_RESOLVED,
+      trace: BUILTIN_TRACE,
     },
   ]);
 });
@@ -134,12 +145,12 @@ describe('switchboard CLI precedence (dev builds)', () => {
         sequence: Sequence.orchestrator,
         harness: Harness.pi,
         model: DEFAULT_AGENT_MODEL,
-        thinkingLevel: undefined,
+        thinkingLevel: DEFAULT_RUN_EFFORT,
       },
-      trace: { harness: 'cli', model: 'binding', sequence: 'binding' },
+      trace: { ...BINDING_TRACE, harness: 'cli' },
     },
     {
-      name: 'cliModel wins over the flag pin; the flag still routes harness + sequence',
+      name: 'cliModel wins for the model; the route flag still sets harness + sequence',
       ctx: {
         program: 'self-driving',
         flags: { [SD]: 'true' },
@@ -150,9 +161,14 @@ describe('switchboard CLI precedence (dev builds)', () => {
         sequence: Sequence.orchestrator,
         harness: Harness.pi,
         model: 'openai/o4-mini',
-        thinkingLevel: 'medium',
+        thinkingLevel: DEFAULT_RUN_EFFORT,
       },
-      trace: { harness: 'flag', model: 'cli', sequence: 'payload' },
+      trace: {
+        harness: 'flag',
+        model: 'cli',
+        effort: 'builtin',
+        sequence: 'payload',
+      },
     },
     {
       name: 'cliHarness + cliModel pin both axes',
@@ -162,23 +178,18 @@ describe('switchboard CLI precedence (dev builds)', () => {
         cliHarness: Harness.pi,
         cliModel: 'openai/gpt-5',
       },
-      binding: {
-        sequence: Sequence.linear,
-        harness: Harness.pi,
-        model: 'openai/gpt-5',
-        thinkingLevel: 'medium',
-      },
-      trace: { harness: 'cli', model: 'cli', sequence: 'binding' },
+      binding: { ...DEFAULT_RESOLVED, model: 'openai/gpt-5' },
+      trace: { ...BUILTIN_TRACE, harness: 'cli', model: 'cli' },
     },
     {
-      name: 'cliModel alone leaves every other axis at the binding default',
+      name: 'cliModel alone leaves every other axis at its default',
       ctx: {
         program: 'posthog-integration',
         flags: {},
         cliModel: 'openai/gpt-5',
       },
       binding: { ...DEFAULT_RESOLVED, model: 'openai/gpt-5' },
-      trace: { harness: 'binding', model: 'cli', sequence: 'binding' },
+      trace: { ...BUILTIN_TRACE, model: 'cli' },
     },
   ]);
 });
@@ -186,25 +197,40 @@ describe('switchboard CLI precedence (dev builds)', () => {
 describe('switchboard decision trace', () => {
   runBindingCases([
     {
-      name: 'nothing overrides → all axes traced to the binding',
+      name: 'nothing overrides → harness and sequence from the binding, model and effort built in',
       ctx: { program: 'posthog-integration', flags: {} },
       binding: DEFAULT_RESOLVED,
-      trace: { harness: 'binding', model: 'binding', sequence: 'binding' },
+      trace: BUILTIN_TRACE,
     },
     {
-      name: 'a flag payload → harness and model traced to the flag, sequence to the payload',
+      name: 'a route payload → harness traced to the flag, sequence to the payload',
       ctx: {
         program: 'self-driving',
         flags: { [SD]: 'true' },
         flagPayloads: { [SD]: SD_PAYLOAD },
       },
-      binding: {
-        sequence: Sequence.orchestrator,
-        harness: Harness.pi,
-        model: GPT5_6_TERRA_MODEL,
-        thinkingLevel: 'medium',
+      binding: { ...DEFAULT_RESOLVED, sequence: Sequence.orchestrator },
+      trace: { ...BUILTIN_TRACE, harness: 'flag', sequence: 'payload' },
+    },
+    {
+      name: 'a model-overrides entry → model and effort traced to the flag',
+      ctx: {
+        program: 'self-driving',
+        flags: { [WIZARD_MODEL_OVERRIDES_FLAG_KEY]: 'variant-b' },
+        flagPayloads: {
+          [WIZARD_MODEL_OVERRIDES_FLAG_KEY]: {
+            programs: {
+              'self-driving': { model: GPT5_6_TERRA_MODEL, effort: 'high' },
+            },
+          },
+        },
       },
-      trace: { harness: 'flag', model: 'flag', sequence: 'payload' },
+      binding: {
+        ...DEFAULT_RESOLVED,
+        model: GPT5_6_TERRA_MODEL,
+        thinkingLevel: 'high',
+      },
+      trace: { ...BUILTIN_TRACE, model: 'flag', effort: 'flag' },
     },
   ]);
 });
@@ -221,21 +247,13 @@ describe('switchboard composed clamp', () => {
           thinkingLevel: 'high',
         },
       ],
-      [
-        ORCHESTRATOR_PI,
-        {
-          ...DEFAULT_RESOLVED,
-          model: DEFAULT_AGENT_MODEL,
-          thinkingLevel: undefined,
-        },
-      ],
+      [ORCHESTRATOR_PI, { ...DEFAULT_RESOLVED, model: DEFAULT_AGENT_MODEL }],
       [
         ORCHESTRATOR_ANTHROPIC,
         {
           ...DEFAULT_RESOLVED,
           harness: Harness.anthropic,
           model: DEFAULT_AGENT_MODEL,
-          thinkingLevel: undefined,
         },
       ],
     ];
@@ -263,18 +281,18 @@ describe('switchboard composed clamp', () => {
         cliSequence: Sequence.orchestrator,
       },
       binding: DEFAULT_RESOLVED,
-      trace: { harness: 'binding', model: 'binding', sequence: 'composed' },
+      trace: { ...BUILTIN_TRACE, sequence: 'composed' },
     },
     {
-      name: 'a composed run keeps its flag-routed harness and model — only the sequence is clamped',
+      name: 'a composed run keeps its flag-routed harness — only the sequence is clamped',
       ctx: {
         program: 'self-driving',
         composed: true,
         flags: { [SD]: 'true' },
         flagPayloads: { [SD]: SD_PAYLOAD },
       },
-      binding: { ...DEFAULT_RESOLVED, model: GPT5_6_TERRA_MODEL },
-      trace: { harness: 'flag', model: 'flag', sequence: 'composed' },
+      binding: DEFAULT_RESOLVED,
+      trace: { ...BUILTIN_TRACE, harness: 'flag', sequence: 'composed' },
     },
   ]);
 });
@@ -322,8 +340,12 @@ describe('switchboard modelCapabilities (stage 2: effective effort)', () => {
     }
   });
 
-  it('defaults unknown models by transport: anthropic on, openai off', () => {
+  it('defaults unregistered models: Claude and the OpenAI reasoning family on, other OpenAI models off', () => {
     expect(modelCapabilities('claude-future-9').reasoning).toBe(true);
+    expect(modelCapabilities('openai/gpt-6.2-sol')).toEqual({
+      reasoning: true,
+      thinkingLevel: 'medium',
+    });
     expect(modelCapabilities('openai/whatever').reasoning).toBe(false);
   });
 
@@ -355,7 +377,7 @@ describe('switchboard model allow-list', () => {
   ];
   const bare = (model: string): string => model.replace(/^openai\//, '');
 
-  it('never widens past the gateway mint allow-list', () => {
+  it('registers only models on the gateway mint allow-list', () => {
     expect([...VALID_MODELS].map(bare).sort()).toEqual(
       [...GATEWAY_ALLOWLIST].sort(),
     );
@@ -365,7 +387,7 @@ describe('switchboard model allow-list', () => {
     }
   });
 
-  it('allow-lists the sonnet, haiku and gpt-5.6 line, nothing older', () => {
+  it('accepts registered models and the two families; the gateway decides admission', () => {
     for (const m of [
       DEFAULT_AGENT_MODEL,
       SONNET_5_MODEL,
@@ -373,37 +395,41 @@ describe('switchboard model allow-list', () => {
       GPT5_6_LUNA_MODEL,
       GPT5_6_TERRA_MODEL,
       GPT5_6_SOL_MODEL,
-    ]) {
-      expect(isValidModel(m)).toBe(true);
-    }
-    // The retired openai ids are gone — no longer valid to dispatch on.
-    for (const m of ['openai/gpt-5', 'openai/gpt-5.4', 'openai/gpt-5.5']) {
-      expect(isValidModel(m)).toBe(false);
-    }
-    // Dropped from the gateway's allow-list, so they must fail here first.
-    for (const m of [
-      'claude-sonnet-4-6',
+      'openai/gpt-6.1-terra',
+      'openai/gpt-6.2-sol',
+      'openai/gpt-10',
+      'claude-sonnet-5-5',
       'claude-opus-4-8',
-      'claude-haiku-4-5-20251001',
     ]) {
-      expect(isValidModel(m)).toBe(false);
+      expect([m, isValidModel(m)]).toEqual([m, true]);
     }
-    expect(isValidModel('')).toBe(false);
-    expect(isValidModel(undefined)).toBe(false);
+    for (const m of [
+      'openai/gpt-4o',
+      'openai/o4-mini',
+      'gpt-6.2-sol',
+      'gpt-6-1-terra',
+      'openai/GPT-6',
+      'claude',
+      'claude-sonnet',
+      '',
+      undefined,
+    ]) {
+      expect([m, isValidModel(m)]).toEqual([m, false]);
+    }
   });
 
-  it('requireKnownModel takes the first allow-listed candidate', () => {
+  it('requireKnownModel takes the first accepted candidate', () => {
     expect(requireKnownModel(undefined, GPT5_6_TERRA_MODEL)).toBe(
       GPT5_6_TERRA_MODEL,
     );
-    expect(requireKnownModel('openai/gpt-5', GPT5_6_TERRA_MODEL)).toBe(
+    expect(requireKnownModel('openai/gpt-4o', GPT5_6_TERRA_MODEL)).toBe(
       GPT5_6_TERRA_MODEL,
     );
   });
 
-  it('requireKnownModel throws loud when no candidate is allow-listed', () => {
+  it('requireKnownModel throws loud when no candidate is accepted', () => {
     // A dead/empty id must fail here, not reach the gateway.
-    expect(() => requireKnownModel(undefined, '', 'openai/gpt-5')).toThrow(
+    expect(() => requireKnownModel(undefined, '', 'openai/gpt-4o')).toThrow(
       /No valid model/,
     );
   });

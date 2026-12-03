@@ -13,7 +13,6 @@ import {
   queueTools,
   renderToolInventory,
   resolveTask,
-  taskModelSpec,
   type AgentPrompt,
   type AgentRegistry,
   type OrchestratorPromptContext,
@@ -347,42 +346,6 @@ describe('buildRegistry', () => {
     expect(registry.excludedTypes).toEqual(['logs']);
     expect(buildRegistry(prompts, 'f').excludedTypes).toEqual([]);
   });
-
-  it('bakes stage overrides into the pi frontmatter at load; unnamed stages and sdk fields untouched', () => {
-    const prompts = [
-      prompt({
-        type: 'plan',
-        flow: 'f',
-        seed: true,
-        modelPi: 'openai/gpt-5.6-terra',
-        effortPi: 'medium',
-      }),
-      prompt({
-        type: 'review',
-        flow: 'f',
-        modelPi: 'openai/gpt-5.6-terra',
-        effortPi: 'medium',
-        modelSdk: 'claude-sonnet-5',
-      }),
-      prompt({ type: 'install', flow: 'f', modelPi: 'openai/gpt-5.6-luna' }),
-    ];
-    const registry = buildRegistry(prompts, 'f', {
-      overrides: {
-        review: { model: 'openai/gpt-5.6-sol' },
-        seed: { effort: 'high' },
-      },
-    });
-    expect(registry.get('review')).toMatchObject({
-      modelPi: 'openai/gpt-5.6-sol',
-      effortPi: 'medium',
-      modelSdk: 'claude-sonnet-5',
-    });
-    expect(registry.seed).toMatchObject({
-      modelPi: 'openai/gpt-5.6-terra',
-      effortPi: 'high',
-    });
-    expect(registry.get('install')?.modelPi).toBe('openai/gpt-5.6-luna');
-  });
 });
 
 describe('resolveTask', () => {
@@ -430,22 +393,14 @@ describe('resolveTask', () => {
     ]);
   });
 
-  it('resolves per-harness model + effort from the prompt', () => {
+  it('reads per-harness model + effort from the prompt', () => {
     const registry = registryOf([prompt]);
-    const task = store.enqueue({ type: 'capture' });
-    expect(taskModelSpec(registry, task, 'pi')).toEqual({
+    const capture = registry.get('capture') as AgentPrompt;
+    expect(promptModelFor(capture, 'pi')).toEqual({
       model: 'openai/gpt-5.6-luna',
       effort: 'low',
     });
-    expect(taskModelSpec(registry, task, 'anthropic').model).toBe(
-      'claude-haiku-4-5',
-    );
-  });
-
-  it('prefers the enqueue model override over the prompt model', () => {
-    const registry = registryOf([prompt]);
-    const task = store.enqueue({ type: 'capture', model: 'override-x' });
-    expect(taskModelSpec(registry, task, 'pi').model).toBe('override-x');
+    expect(promptModelFor(capture, 'anthropic').model).toBe('claude-haiku-4-5');
   });
 
   it("appends upstream dependencies' handoffs as context", () => {
@@ -557,32 +512,6 @@ describe('queueTools', () => {
       'complete_task',
       'read_handoffs',
     ]);
-  });
-});
-
-describe('taskModelSpec', () => {
-  const prompt = parseAgentPrompt(
-    '---\nmodel_pi: prompt-model\n---\nx',
-    'capture',
-  );
-
-  it('prefers the enqueue override, then the prompt; the switchboard pick is the caller fallback', () => {
-    const registry = registryOf([prompt]);
-    const task = { type: 'capture' };
-    expect(
-      taskModelSpec(registry, { ...task, model: 'override' } as never, 'pi')
-        .model,
-    ).toBe('override');
-    expect(taskModelSpec(registry, task as never, 'pi').model).toBe(
-      'prompt-model',
-    );
-    // An empty column stays undefined — the caller falls back to its switchboard pick.
-    expect(
-      taskModelSpec(registry, task as never, 'anthropic').model,
-    ).toBeUndefined();
-    expect(
-      taskModelSpec(registryOf([]), task as never, 'pi').model,
-    ).toBeUndefined();
   });
 });
 

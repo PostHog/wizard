@@ -54,6 +54,8 @@ describe('program bindings', () => {
     model: GPT5_6_SOL_MODEL,
     thinkingLevel: 'medium',
   };
+  // DEFAULT_BINDING sets no model or effort, so these run DEFAULT_RUN_MODEL and DEFAULT_RUN_EFFORT.
+  const linearDefault = { sequence: Sequence.linear, harness: Harness.pi };
   const orchestratorOnPi = {
     sequence: Sequence.orchestrator,
     harness: Harness.pi,
@@ -69,7 +71,7 @@ describe('program bindings', () => {
         ...linearOnSol,
         sequence: Sequence.orchestrator,
       },
-      'mcp-analytics': linearOnSol,
+      'mcp-analytics': linearDefault,
       'replay-vision': {
         sequence: Sequence.orchestrator,
         harness: Harness.pi,
@@ -82,23 +84,23 @@ describe('program bindings', () => {
         thinkingLevel: 'high',
       },
       metrics: orchestratorOnPi,
-      audit: linearOnSol,
-      'events-audit': linearOnSol,
-      'web-analytics-doctor': linearOnSol,
+      audit: linearDefault,
+      'events-audit': linearDefault,
+      'web-analytics-doctor': linearDefault,
       'spend-audit': orchestratorOnPi,
-      migration: linearOnSol,
-      'revenue-analytics-setup': linearOnSol,
-      'warehouse-source': linearOnSol,
+      migration: linearDefault,
+      'revenue-analytics-setup': linearDefault,
+      'warehouse-source': linearDefault,
       'warehouse-destination': {
         sequence: Sequence.linear,
         harness: Harness.pi,
         model: DEFAULT_AGENT_MODEL,
       },
-      'self-driving': linearOnSol,
-      'error-tracking-upload-source-maps': linearOnSol,
+      'self-driving': linearDefault,
+      'error-tracking-upload-source-maps': linearDefault,
       'error-tracking': orchestratorOnPi,
       'feature-flags': orchestratorOnPi,
-      'agent-skill': linearOnSol,
+      'agent-skill': linearDefault,
       'transactional-email': linearOnSol,
       support: orchestratorOnPi,
     });

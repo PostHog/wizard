@@ -7,7 +7,7 @@ import { VERSION } from './version';
 // ── Models ──────────────────────────────────────────────────────────
 // Coordinate IDs/efforts with the mint allowlists and gateway transport/required prompt policy; see agent/runner/README.md.
 
-/** Next sonnet generation (a `MODEL_FLAG_VARIANTS` key in the switchboard). */
+/** Next sonnet generation. */
 export const SONNET_5_MODEL = 'claude-sonnet-5';
 
 /**
@@ -30,6 +30,10 @@ export const GPT5_6_LUNA_MODEL = 'openai/gpt-5.6-luna';
 export const GPT5_6_TERRA_MODEL = 'openai/gpt-5.6-terra';
 export const GPT5_6_SOL_MODEL = 'openai/gpt-5.6-sol';
 export const GPT6_SOL_MODEL = 'openai/gpt-6-sol';
+
+/** The model and effort a task runs on when no flag entry, prompt or binding sets one. */
+export const DEFAULT_RUN_MODEL = GPT5_6_SOL_MODEL;
+export const DEFAULT_RUN_EFFORT = 'medium' as const;
 
 // ── Agent runner routing axes ────────────────────────────────────────
 
@@ -316,10 +320,9 @@ export const WIZARD_INTERACTION_EVENT_NAME = 'wizard interaction';
 export const WIZARD_REMARK_EVENT_NAME = 'wizard remark';
 /** Multivariate flag: `wizard-run` publishes to WizardRun, anything else to WizardSession. */
 export const WIZARD_RUN_SYNC_FLAG_KEY = 'wizard-run-sync';
-/** Multivariate flag: per-stage orchestrator overrides ride each variant's JSON payload (`{stage: {model?, effort?}}`). */
-export const WIZARD_ORCHESTRATOR_OVERRIDE_FLAG_KEY =
-  'wizard-orchestrator-override';
-/** Boolean flag: on → pi for self-driving. Payload carries `{model, effort?, harness?, sequence?}` (model = a `MODEL_FLAG_VARIANTS` key); missing/invalid payload keeps the non-flagged default. */
+/** Multivariate flag: each variant's JSON payload sets models and efforts for the whole wizard, a program or one task (see `switchboard/flags/model-overrides.ts`). */
+export const WIZARD_MODEL_OVERRIDES_FLAG_KEY = 'wizard-model-overrides';
+/** Boolean flag: on → pi for self-driving. Payload carries `{harness?, sequence?}`; models come from `wizard-model-overrides`. */
 export const WIZARD_SELF_DRIVING_USE_PI_HARNESS_FLAG_KEY =
   'wizard-self-driving-use-pi-harness';
 /** Kill switch over a shipped default: ONLY an explicit 'false' excludes the AI Observability and Logs tasks from default integration runs — absent or fetch-failed means include, so the default never vanishes on a network hiccup. */
@@ -342,7 +345,7 @@ export const WIZARD_VERSIONED_SDK_SKILLS_FLAG_KEY =
 // `wizard-` prefix anyone can name into — decides what a run evaluates. Test-pinned exhaustive.
 export const WIZARD_FLAG_KEYS = [
   WIZARD_RUN_SYNC_FLAG_KEY,
-  WIZARD_ORCHESTRATOR_OVERRIDE_FLAG_KEY,
+  WIZARD_MODEL_OVERRIDES_FLAG_KEY,
   WIZARD_SELF_DRIVING_USE_PI_HARNESS_FLAG_KEY,
   WIZARD_DEFAULT_AIO_LOGS_FLAG_KEY,
   WIZARD_DEFAULT_MCP_ANALYTICS_FLAG_KEY,

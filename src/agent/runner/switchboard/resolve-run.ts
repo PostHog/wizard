@@ -12,6 +12,7 @@ import type {
   ResolvedRunConfig,
   RunConfig,
 } from '../shared/types';
+import { readModelOverrides, reportRejectedOverrides } from './flags';
 import { resolveBinding, resolveScanBinding, type SwitchboardCtx } from '.';
 
 /** Resolve the run's binding from its routing, and build its trace tags. */
@@ -26,6 +27,10 @@ export function resolveRunConfig(config: RunConfig): ResolvedRunConfig {
     cliHarness: routing.overrides?.harness,
     cliSequence: routing.overrides?.sequence,
     cliModel: routing.overrides?.model,
+    modelOverrides: readModelOverrides(
+      config.wizardFlags,
+      config.wizardFlagPayloads,
+    ),
   };
   const binding = routing.scan
     ? resolveScanBinding(switchboard)
@@ -35,6 +40,13 @@ export function resolveRunConfig(config: RunConfig): ResolvedRunConfig {
     analytics.setTag('sequence', binding.sequence);
     analytics.setTag('harness', binding.harness);
     captureSwitchboardDecision(switchboard, binding);
+    // A composed sub-run reads the same payload as its parent.
+    if (!config.composed) {
+      reportRejectedOverrides(
+        switchboard.modelOverrides?.variant,
+        switchboard.modelOverrides?.rejected ?? [],
+      );
+    }
   }
   const wizardMetadata = {
     ...buildRunTags({
@@ -59,11 +71,12 @@ function captureSwitchboardDecision(
   binding: ResolvedBinding,
 ): void {
   const trace = ctx.trace ?? {};
-  // Unpinned orchestrator runs choose a model per task from the context-mill agent prompts; the orchestrator logs that map once the prompts load.
+  // An orchestrator run resolves each task's model with its prompt; `orchestrator task models` records them.
   const perTaskModel =
-    binding.sequence === Sequence.orchestrator && trace.model === 'binding';
+    binding.sequence === Sequence.orchestrator && trace.model !== 'cli';
   const model = perTaskModel ? 'chosen-per-task' : binding.model;
-  const modelSource = perTaskModel ? 'agent-prompts' : trace.model;
+  const modelSource = perTaskModel ? 'per-task' : trace.model;
+  const effortSource = perTaskModel ? 'per-task' : trace.effort;
   analytics.wizardCapture('switchboard resolved', {
     program: ctx.program,
     flag_self_driving_use_pi_harness:
@@ -76,6 +89,8 @@ function captureSwitchboardDecision(
     cli_model: ctx.cliModel,
     harness_source: trace.harness,
     model_source: modelSource,
+    effort_source: effortSource,
+    model_overrides_variant: ctx.modelOverrides?.variant,
     sequence_source: trace.sequence,
     harness: binding.harness,
     model,

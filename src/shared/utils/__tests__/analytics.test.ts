@@ -294,7 +294,7 @@ describe('Analytics', () => {
     beforeEach(() => {
       mockFlags({
         'wizard-default-aio-logs': true,
-        'wizard-orchestrator-override': 'sol-review',
+        'wizard-model-overrides': 'sol-review',
         'unrelated-flag': 'variant-x',
       });
     });
@@ -333,7 +333,7 @@ describe('Analytics', () => {
       const flags = await analytics.getAllFlagsForWizard();
       expect(flags).toEqual({
         'wizard-default-aio-logs': 'true',
-        'wizard-orchestrator-override': 'sol-review',
+        'wizard-model-overrides': 'sol-review',
       });
     });
 
@@ -345,7 +345,7 @@ describe('Analytics', () => {
       );
       const props = (call![0] as any).properties;
       expect(props['$feature/wizard-default-aio-logs']).toBe(true);
-      expect(props['$feature/wizard-orchestrator-override']).toBe('sol-review');
+      expect(props['$feature/wizard-model-overrides']).toBe('sol-review');
       expect(props['$feature/unrelated-flag']).toBeUndefined();
     });
 
@@ -353,7 +353,7 @@ describe('Analytics', () => {
       mockFlags({
         'wizard-default-aio-logs': true,
         'wizard-self-driving-use-pi-harness': false,
-        'wizard-orchestrator-override': 'sol-review',
+        'wizard-model-overrides': 'sol-review',
         'unrelated-flag': 'variant-x',
       });
       await analytics.getAllFlagsForWizard();
@@ -363,7 +363,7 @@ describe('Analytics', () => {
       );
       expect((call![0] as any).properties.$active_feature_flags).toEqual([
         'wizard-default-aio-logs',
-        'wizard-orchestrator-override',
+        'wizard-model-overrides',
       ]);
     });
 

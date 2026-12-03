@@ -370,28 +370,15 @@ export function buildRegistry(
   flow: string,
   opts?: {
     exclude?: readonly string[];
-    /** Per-stage pi model/effort overlays, keyed by task type ('seed' for the planner). Applied here — the one place prompts enter the wizard — so every downstream read sees the effective spec. */
-    overrides?: Record<
-      string,
-      { model?: string; effort?: ThinkingLevel } | undefined
-    >;
   },
 ): AgentRegistry {
   // The harness can exclude task types (CI excludes dashboards). An excluded
   // type does not exist for the run: the seed cannot enqueue it and no agent
   // is ever spun up for it.
   const excluded = new Set(opts?.exclude ?? []);
-  const inFlow = prompts
-    .filter((p) => p.flow === flow && !excluded.has(p.type))
-    .map((p) => {
-      const o = opts?.overrides?.[p.seed ? 'seed' : p.type];
-      if (!o) return p;
-      return {
-        ...p,
-        modelPi: o.model ?? p.modelPi,
-        effortPi: o.effort ?? p.effortPi,
-      };
-    });
+  const inFlow = prompts.filter(
+    (p) => p.flow === flow && !excluded.has(p.type),
+  );
   const byType = new Map(inFlow.map((p) => [p.type, p]));
   const tasks = inFlow.filter((p) => !p.seed);
   const flowTasks = prompts.filter((p) => p.flow === flow && !p.seed);
@@ -690,22 +677,3 @@ export function resolveTask(
     onTimeout: prompt.onTimeout,
   };
 }
-
-/** The model + effort a task runs on for a harness: enqueue override, then the
- * prompt's per-profile frontmatter; the caller's switchboard pick is the fallback. */
-export function taskModelSpec(
-  registry: AgentRegistry,
-  task: QueuedTask,
-  harness: string,
-): { model?: string; effort?: ThinkingLevel } {
-  const picked = promptModelFor(
-    registry.get(task.type) ?? EMPTY_PROMPT,
-    harness,
-  );
-  return {
-    model: task.model ?? picked.model,
-    effort: picked.effort,
-  };
-}
-
-const EMPTY_PROMPT = {} as AgentPrompt;
