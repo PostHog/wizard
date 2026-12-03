@@ -3,10 +3,6 @@ type: web-analytics-report
 flow: integration-v2
 label: Propose web analytics setup
 runnerSeeded: true
-model_pi: openai/gpt-5.6-terra
-effort_pi: medium
-model_sdk: claude-sonnet-5
-effort_sdk: medium
 skipWhen: [webFrontend:no]
 allowedTools: [Read, Glob, Grep]
 disallowedTools: [Write, Edit, Bash, enqueue_task, wizard_ask, posthog_exec, mcp__wizard-tools__set_env_values]

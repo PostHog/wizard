@@ -3,10 +3,6 @@ type: web-analytics
 flow: integration-v2
 label: Set up web analytics
 runnerSeeded: true
-model_pi: openai/gpt-5.6-terra
-effort_pi: medium
-model_sdk: claude-sonnet-5
-effort_sdk: medium
 skills: [integration-mcp]
 skipWhen: [webFrontend:no]
 allowedTools: [Read, Glob, Grep, wizard_ask, posthog_exec]
