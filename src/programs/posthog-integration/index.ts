@@ -36,7 +36,7 @@ import {
   isFrameworkApp,
 } from '../shared/project-exclusions';
 import {
-  GPT6_2_SOL_MODEL,
+  GPT5_6_SOL_MODEL,
   Harness,
   SETUP_REPORT_FILE,
   Sequence,
@@ -324,8 +324,8 @@ export const config: ProgramConfig = {
   binding: {
     sequence: Sequence.orchestrator,
     harness: Harness.pi,
-    model: GPT6_2_SOL_MODEL,
-    thinkingLevel: 'low',
+    model: GPT5_6_SOL_MODEL,
+    thinkingLevel: 'medium',
   },
   agentFlow: 'integration-v2',
   agentPrompts: () => import('./agent-prompts').then((m) => m.AGENT_PROMPTS),

@@ -2,7 +2,7 @@
 type: install
 flow: integration-v2
 label: Add the PostHog SDK to the manifest
-model_pi: openai/gpt-6.2-sol
+model_pi: openai/gpt-5.6-terra
 effort_pi: low
 model_sdk: claude-haiku-4-5
 skills: [integration-install]
