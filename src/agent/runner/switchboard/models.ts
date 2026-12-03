@@ -6,6 +6,9 @@ import {
   GPT5_6_SOL_MODEL,
   GPT5_6_TERRA_MODEL,
   GPT6_SOL_MODEL,
+  GPT6_1_TERRA_MODEL,
+  GPT6_2_SOL_MODEL,
+  SONNET_5_5_MODEL,
   HAIKU_TRIAGE_MODEL,
   Harness,
 } from '@shared/constants';
@@ -58,6 +61,10 @@ export const MODEL_CAPABILITIES: Record<string, ModelCapabilities> = {
   [GPT5_6_TERRA_MODEL]: { reasoning: true, thinkingLevel: 'medium' },
   [GPT5_6_SOL_MODEL]: { reasoning: true, thinkingLevel: 'medium' },
   [GPT6_SOL_MODEL]: { reasoning: true, thinkingLevel: 'medium' },
+  // The models the first override test compares, at the default effort.
+  [GPT6_1_TERRA_MODEL]: { reasoning: true, thinkingLevel: 'medium' },
+  [GPT6_2_SOL_MODEL]: { reasoning: true, thinkingLevel: 'medium' },
+  [SONNET_5_5_MODEL]: { reasoning: true, thinkingLevel: 'medium' },
 };
 
 // Local model choices; gateway admission also requires allowed models, efforts, and prompt compatibility.

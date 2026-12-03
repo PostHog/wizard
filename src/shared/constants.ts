@@ -30,9 +30,12 @@ export const GPT5_6_LUNA_MODEL = 'openai/gpt-5.6-luna';
 export const GPT5_6_TERRA_MODEL = 'openai/gpt-5.6-terra';
 export const GPT5_6_SOL_MODEL = 'openai/gpt-5.6-sol';
 export const GPT6_SOL_MODEL = 'openai/gpt-6-sol';
+export const GPT6_1_TERRA_MODEL = 'openai/gpt-6.1-terra';
+export const GPT6_2_SOL_MODEL = 'openai/gpt-6.2-sol';
+export const SONNET_5_5_MODEL = 'claude-sonnet-5-5';
 
 /** The model and effort a task runs on when no flag entry, prompt or binding sets one. */
-export const DEFAULT_RUN_MODEL = GPT5_6_SOL_MODEL;
+export const DEFAULT_RUN_MODEL = GPT6_1_TERRA_MODEL;
 export const DEFAULT_RUN_EFFORT = 'medium' as const;
 
 // ── Agent runner routing axes ────────────────────────────────────────

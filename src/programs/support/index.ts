@@ -1,10 +1,5 @@
 import { headlessOption, regionOption } from '@shared/headless-mode';
-import {
-  DEFAULT_AGENT_MODEL,
-  Harness,
-  Integration,
-  Sequence,
-} from '@shared/constants';
+import { Harness, Integration, Sequence } from '@shared/constants';
 import type { Credentials } from '@shared/api';
 import { analytics } from '@utils/analytics';
 import { FRAMEWORK_REGISTRY } from '@services/frameworks';
@@ -112,7 +107,6 @@ export const config: ProgramConfig = {
   binding: {
     sequence: Sequence.orchestrator,
     harness: Harness.pi,
-    model: DEFAULT_AGENT_MODEL,
   },
   // Explicit so renaming the program can't silently detach the flow.
   agentFlow: 'support',

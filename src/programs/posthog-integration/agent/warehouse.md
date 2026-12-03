@@ -3,10 +3,6 @@ type: warehouse
 flow: integration-v2
 label: Connect your data sources
 runnerSeeded: true
-model_pi: openai/gpt-5.6-terra
-effort_pi: medium
-model_sdk: claude-sonnet-5
-effort_sdk: medium
 skills: [integration-warehouse, integration-mcp]
 allowedTools: [Read, Glob, Grep, wizard_ask, posthog_exec]
 disallowedTools: [Write, Edit, Bash, enqueue_task]

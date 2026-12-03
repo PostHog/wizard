@@ -2,10 +2,6 @@
 type: setup-support
 flow: support
 seed: true
-model_pi: openai/gpt-6.1-terra
-effort_pi: medium
-model_sdk: claude-sonnet-5-5
-effort_sdk: high
 skills: []
 allowedTools: [Read, Glob, Grep]
 disallowedTools: [Write, Edit, Bash, complete_task]

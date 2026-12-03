@@ -2,10 +2,6 @@
 type: identify
 flow: integration-v2
 label: Wire user identification
-model_pi: openai/gpt-5.6-terra
-effort_pi: medium
-model_sdk: claude-sonnet-5
-effort_sdk: high
 skills: [integration-identify, posthog-best-practices]
 allowedTools: [Read, Edit, Glob, Grep]
 disallowedTools: [enqueue_task]

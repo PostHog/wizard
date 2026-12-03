@@ -2,10 +2,6 @@
 type: evaluate
 flow: feature-flags
 label: Evaluate the flags in the app
-model_pi: openai/gpt-5.6-sol
-effort_pi: medium
-model_sdk: claude-sonnet-5
-effort_sdk: high
 skills: [integration-feature-flags]
 allowedTools: [Read, Write, Edit, Glob, Grep]
 disallowedTools: [enqueue_task]

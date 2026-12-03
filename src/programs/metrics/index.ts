@@ -1,4 +1,4 @@
-import { Harness, Sequence, DEFAULT_AGENT_MODEL } from '@shared/constants';
+import { Harness, Sequence } from '@shared/constants';
 import type { ProgramConfig } from '@programs/program-contract';
 
 const METRICS_REPORT_FILE = 'posthog-metrics-report.md';
@@ -19,13 +19,10 @@ export const config: ProgramConfig = {
   command: 'metrics',
   description: 'Add PostHog application metrics to your project',
   id: 'metrics',
-  // Orchestrator on pi. The binding routes only; every stage's model and
-  // effort are pinned context-mill side in the flow's frontmatter
-  // (`model_pi`/`effort_pi`: terra seed, sol tasks, luna report).
+  // Orchestrator on pi. The binding routes only; models and efforts come from `DEFAULT_RUN_MODEL` unless `wizard-model-overrides` or a task's prompt sets one.
   binding: {
     sequence: Sequence.orchestrator,
     harness: Harness.pi,
-    model: DEFAULT_AGENT_MODEL,
   },
   // Orchestrator flow (the prompts in this program's `agent/` folder): the seed queues
   // verify-sdk → instrument-metrics → report; the tasks install the matching

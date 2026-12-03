@@ -11,14 +11,7 @@ import {
   DECISIONS_MAX_QUESTIONS_PER_CALL,
   QUESTIONS,
 } from '@services/detection/decisions';
-import {
-  DEFAULT_AGENT_MODEL,
-  GPT5_6_SOL_MODEL,
-  GPT6_SOL_MODEL,
-  GPT5_6_TERRA_MODEL,
-  Harness,
-  Sequence,
-} from '@shared/constants';
+import { Harness, Sequence } from '@shared/constants';
 import { config as agentSkill } from '@programs/agent-skill';
 import { testRunnerContext } from '../../shared/__tests__/runner-context.no-jest';
 import type { WizardSession } from '@services/session';
@@ -45,64 +38,38 @@ describe('getProgramConfig', () => {
   });
 });
 
-// A binding sets a program's sequence, harness, model and effort, so an edit
-// changes the cost and output of every run of it.
+// A binding sets a program's sequence and harness. Models and efforts come from
+// DEFAULT_RUN_MODEL / DEFAULT_RUN_EFFORT unless a flag entry or a task's prompt
+// sets one, so a model here is a deliberate exception.
 describe('program bindings', () => {
-  const linearOnSol = {
-    sequence: Sequence.linear,
-    harness: Harness.pi,
-    model: GPT5_6_SOL_MODEL,
-    thinkingLevel: 'medium',
-  };
-  // DEFAULT_BINDING sets no model or effort, so these run DEFAULT_RUN_MODEL and DEFAULT_RUN_EFFORT.
-  const linearDefault = { sequence: Sequence.linear, harness: Harness.pi };
-  const orchestratorOnPi = {
-    sequence: Sequence.orchestrator,
-    harness: Harness.pi,
-    model: DEFAULT_AGENT_MODEL,
-  };
+  const linear = { sequence: Sequence.linear, harness: Harness.pi };
+  const orchestrator = { sequence: Sequence.orchestrator, harness: Harness.pi };
 
   it('routes every program, and the default for one with no binding', () => {
     const routes = Object.fromEntries(
       PROGRAM_REGISTRY.map((c) => [c.id, c.binding ?? DEFAULT_BINDING]),
     );
     expect(routes).toEqual({
-      'posthog-integration': {
-        ...linearOnSol,
-        sequence: Sequence.orchestrator,
-      },
-      'mcp-analytics': linearDefault,
-      'replay-vision': {
-        sequence: Sequence.orchestrator,
-        harness: Harness.pi,
-        model: GPT6_SOL_MODEL,
-      },
-      'ai-observability': {
-        sequence: Sequence.linear,
-        harness: Harness.pi,
-        model: GPT5_6_TERRA_MODEL,
-        thinkingLevel: 'high',
-      },
-      metrics: orchestratorOnPi,
-      audit: linearDefault,
-      'events-audit': linearDefault,
-      'web-analytics-doctor': linearDefault,
-      'spend-audit': orchestratorOnPi,
-      migration: linearDefault,
-      'revenue-analytics-setup': linearDefault,
-      'warehouse-source': linearDefault,
-      'warehouse-destination': {
-        sequence: Sequence.linear,
-        harness: Harness.pi,
-        model: DEFAULT_AGENT_MODEL,
-      },
-      'self-driving': linearDefault,
-      'error-tracking-upload-source-maps': linearDefault,
-      'error-tracking': orchestratorOnPi,
-      'feature-flags': orchestratorOnPi,
-      'agent-skill': linearDefault,
-      'transactional-email': linearOnSol,
-      support: orchestratorOnPi,
+      'posthog-integration': orchestrator,
+      'mcp-analytics': linear,
+      'replay-vision': orchestrator,
+      'ai-observability': linear,
+      metrics: orchestrator,
+      audit: linear,
+      'events-audit': linear,
+      'web-analytics-doctor': linear,
+      'spend-audit': orchestrator,
+      migration: linear,
+      'revenue-analytics-setup': linear,
+      'warehouse-source': linear,
+      'warehouse-destination': linear,
+      'self-driving': linear,
+      'error-tracking-upload-source-maps': linear,
+      'error-tracking': orchestrator,
+      'feature-flags': orchestrator,
+      'agent-skill': linear,
+      'transactional-email': linear,
+      support: orchestrator,
     });
   });
 });

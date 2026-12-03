@@ -4,10 +4,6 @@ flow: integration-v2
 label: Verify and review the integration
 timeoutSeconds: 600
 onTimeout: continue
-model_pi: openai/gpt-5.6-sol
-effort_pi: medium
-model_sdk: claude-sonnet-5
-effort_sdk: high
 skills: [posthog-best-practices, integration-build]
 allowedTools: [Read, Edit, Glob, Grep, Bash]
 disallowedTools: [enqueue_task]

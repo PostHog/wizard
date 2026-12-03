@@ -1,9 +1,4 @@
-import {
-  Harness,
-  Integration,
-  Sequence,
-  DEFAULT_AGENT_MODEL,
-} from '@shared/constants';
+import { Harness, Integration, Sequence } from '@shared/constants';
 import { detectFramework } from '@services/detection';
 import { FRAMEWORK_REGISTRY } from '@services/frameworks';
 import type { ProgramRun } from '@programs/program-contract';
@@ -177,13 +172,10 @@ export const config: ProgramConfig = {
     frameworkExclusion(traits, ERROR_TRACKING_UNSUPPORTED, ERROR_TRACKING_HELP),
   rankWith: ['decisions'],
   decisions: ['web_frontend', 'server_runtime'],
-  // Orchestrator on pi, like metrics. The binding routes only; every stage's
-  // model and effort are pinned context-mill side in the flow's frontmatter
-  // (`model_pi`/`effort_pi`: terra seed, install and init, sol tasks, luna report).
+  // Orchestrator on pi, like metrics. The binding routes only; models and efforts come from `DEFAULT_RUN_MODEL` unless `wizard-model-overrides` or a task's prompt sets one.
   binding: {
     sequence: Sequence.orchestrator,
     harness: Harness.pi,
-    model: DEFAULT_AGENT_MODEL,
   },
   command: 'error-tracking',
   description:

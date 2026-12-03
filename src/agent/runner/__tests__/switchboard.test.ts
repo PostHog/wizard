@@ -322,18 +322,21 @@ describe('switchboard modelCapabilities (stage 2: effective effort)', () => {
 
 describe('switchboard model allow-list', () => {
   /**
-   * The gateway's mint allow-list, as Django pins it into `allowed_models`
-   * (`WIZARD_MODEL_ALLOWLIST` in posthog `posthog/llm/wizard_gateway_token.py`),
-   * with the `openai/` prefix Django strips already off. The gateway refuses a
-   * model outside it, so this list bounds what the wizard may dispatch.
+   * Models on the `wizard-gateway-allowlist` flag, which the mint pins into
+   * each token's `allowed_models` (posthog `posthog/llm/wizard_gateway_token.py`),
+   * without the `openai/` prefix. The gateway refuses a model outside it, so
+   * every registered model must be on it.
    */
   const GATEWAY_ALLOWLIST = [
     'claude-sonnet-5',
+    'claude-sonnet-5-5',
     'claude-haiku-4-5',
     'gpt-5.6-luna',
     'gpt-5.6-sol',
     'gpt-5.6-terra',
     'gpt-6-sol',
+    'gpt-6.1-terra',
+    'gpt-6.2-sol',
   ];
   const bare = (model: string): string => model.replace(/^openai\//, '');
 

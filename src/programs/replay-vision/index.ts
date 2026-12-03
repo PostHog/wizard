@@ -3,7 +3,6 @@ import {
   Harness,
   Integration,
   Sequence,
-  GPT6_SOL_MODEL,
   REPLAY_VISION_SUPPORTED,
 } from '@shared/constants';
 import { FRAMEWORK_REGISTRY } from '@services/frameworks';
@@ -141,11 +140,10 @@ export const config: ProgramConfig = {
   rankWith: ['decisions'],
   decisions: ['framework', 'web_frontend', 'primary_user_flow'],
   ...base,
-  // Orchestrator on pi; the flow's `model_pi`/`effort_pi` pin each stage, this model is the fallback.
+  // Orchestrator on pi. The binding routes only; models and efforts come from `DEFAULT_RUN_MODEL` unless `wizard-model-overrides` or a task's prompt sets one.
   binding: {
     sequence: Sequence.orchestrator,
     harness: Harness.pi,
-    model: GPT6_SOL_MODEL,
   },
   agentFlow: 'replay-vision',
   agentPrompts: () => import('./agent-prompts').then((m) => m.AGENT_PROMPTS),

@@ -36,7 +36,6 @@ import {
   isFrameworkApp,
 } from '../shared/project-exclusions';
 import {
-  GPT5_6_SOL_MODEL,
   Harness,
   SETUP_REPORT_FILE,
   Sequence,
@@ -326,12 +325,10 @@ export const config: ProgramConfig = {
   rankWith: ['decisions'],
   description: 'Set up PostHog SDK integration',
   id: 'posthog-integration',
-  // Orchestrator on pi. Each stage's model and effort come from the flow's frontmatter; a composed sub-run is linear on this model.
+  // Orchestrator on pi; a composed sub-run is linear. The binding routes only; models and efforts come from `DEFAULT_RUN_MODEL` unless `wizard-model-overrides` or a task's prompt sets one.
   binding: {
     sequence: Sequence.orchestrator,
     harness: Harness.pi,
-    model: GPT5_6_SOL_MODEL,
-    thinkingLevel: 'medium',
   },
   agentFlow: 'integration-v2',
   agentPrompts: () => import('./agent-prompts').then((m) => m.AGENT_PROMPTS),

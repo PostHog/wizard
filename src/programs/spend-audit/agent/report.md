@@ -3,10 +3,6 @@ type: report
 flow: spend-audit
 label: Write the audit notebook
 sink: true
-model_pi: openai/gpt-5.6-sol
-effort_pi: medium
-model_sdk: claude-sonnet-5
-effort_sdk: high
 skills: [spend-audit-findings, spend-audit-notebook, spend-audit-result]
 allowedTools: [Read, Glob, Grep, posthog_exec, publish_program_result]
 disallowedTools: [Write, Edit, Bash, enqueue_task]
