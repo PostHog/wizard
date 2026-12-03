@@ -81,6 +81,16 @@ function requireString(
   return v;
 }
 
+/** Act when detection is done, as a screen does that shows Continue only then. */
+function onceDetected(store: WizardStore, act: () => void): void {
+  if (store.session.detectionComplete) return act();
+  const unsubscribe = store.subscribe(() => {
+    if (!store.session.detectionComplete) return;
+    unsubscribe();
+    act();
+  });
+}
+
 /**
  * Screens the driver does not commit an action on, listed explicitly so the
  * exhaustiveness test can tell "intentionally empty" from "forgotten". Two
@@ -133,11 +143,12 @@ export const ACTION_REGISTRY: Partial<Record<string, DriverAction[]>> = {
   [WarehouseSourceScreenId.Intro]: [
     {
       ...confirmSetupAction,
-      apply: (store) => {
-        if (getCatalogHints(store.session)?.offered)
-          store.setFrameworkContext(CATALOG_HINTS_CHOICE_KEY, 'describe');
-        store.completeSetup();
-      },
+      apply: (store) =>
+        onceDetected(store, () => {
+          if (getCatalogHints(store.session)?.offered)
+            store.setFrameworkContext(CATALOG_HINTS_CHOICE_KEY, 'describe');
+          store.completeSetup();
+        }),
     },
   ],
   [SelfDrivingScreenId.Intro]: [confirmSetupAction],

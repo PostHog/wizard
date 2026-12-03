@@ -15,7 +15,7 @@
 import { Box, Text } from 'ink';
 import { useState, useSyncExternalStore } from 'react';
 import type { WizardStore } from '@tui/store';
-import { PickerMenu } from '@tui/primitives/index';
+import { LoadingBox, PickerMenu } from '@tui/primitives/index';
 import { IntroScreenLayout } from '@tui/screens/IntroScreenLayout';
 import {
   applySharingChoice,
@@ -58,6 +58,8 @@ export const WarehouseIntroScreen = ({ store }: WarehouseIntroScreenProps) => {
     | WarehouseDetectError
     | undefined;
   const detected = getDetectedWarehouseSources(session);
+  // Detection decides whether to ask about the tables, so a run cannot start before it is done.
+  const detecting = !session.detectionComplete;
   const orms = [
     ...new Set(getCatalogHints(session)?.signals.map((s) => s.orm)),
   ].join(', ');
@@ -119,6 +121,12 @@ export const WarehouseIntroScreen = ({ store }: WarehouseIntroScreenProps) => {
         <Text>Let's connect your data to PostHog's data warehouse.</Text>
       </Box>
 
+      {detecting && (
+        <Box marginTop={1}>
+          <LoadingBox message="Looking for data sources..." />
+        </Box>
+      )}
+
       {detected.length > 0 && (
         <Box flexDirection="column" marginTop={1}>
           <Text dimColor>Detected warehouse sources:</Text>
@@ -165,7 +173,7 @@ export const WarehouseIntroScreen = ({ store }: WarehouseIntroScreenProps) => {
         { label: 'Back', value: 'back' },
       ]
     : [
-        { label: 'Continue', value: 'continue' },
+        ...(detecting ? [] : [{ label: 'Continue', value: 'continue' }]),
         { label: 'More info', value: 'more-info' },
         { label: 'Cancel', value: 'cancel' },
       ];
