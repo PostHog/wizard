@@ -50,6 +50,7 @@ import { buildCodingAgentPrompt } from './handoff.js';
 import { EVENT_PLAN_FILE } from './constants.js';
 import { WAREHOUSE_SOURCE_SCOPE_ADDITIONS } from '../shared/program-scopes';
 import {
+  WEB_ANALYTICS_SCOPE_ADDITIONS,
   webAnalyticsExcludedTypes,
   webAnalyticsFacts,
   webAnalyticsSeedTasks,
@@ -345,7 +346,10 @@ export const config: ProgramConfig = {
   // When detection finds data sources, the orchestrator's warehouse task
   // creates them through `external-data-sources-create`. Without the
   // warehouse pair that call 403s on a token the user already granted.
-  oauthScopeAdditions: [...WAREHOUSE_SOURCE_SCOPE_ADDITIONS],
+  oauthScopeAdditions: [
+    ...WAREHOUSE_SOURCE_SCOPE_ADDITIONS,
+    ...WEB_ANALYTICS_SCOPE_ADDITIONS,
+  ],
 
   // Consent notices show in this order: warehouse first, then web analytics.
   seedTasks: (sess) => [

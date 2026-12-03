@@ -17,6 +17,16 @@ export const WEB_ANALYTICS_TASK_TYPE = 'web-analytics';
  */
 export const WEB_ANALYTICS_REPORT_TASK_TYPE = 'web-analytics-report';
 
+/**
+ * Scopes the web-analytics task needs on top of `WIZARD_OAUTH_SCOPES`: it
+ * reuses an existing action (`action-list`) or creates the conversion goal
+ * (`action-create`).
+ */
+export const WEB_ANALYTICS_SCOPE_ADDITIONS = [
+  'action:read',
+  'action:write',
+] as const;
+
 const WEB_ANALYTICS_DOCS_URL = 'https://posthog.com/docs/web-analytics';
 
 type SeedTask = ReturnType<NonNullable<ProgramConfig['seedTasks']>>[number];
