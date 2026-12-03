@@ -40,9 +40,10 @@ export interface ProgramRun extends AgentRunDefinition {
     completedSeededTypes: readonly string[],
   ) => { heading: string; items: string[] } | undefined;
   /**
-   * Markdown the orchestrated sequence appends to the run report once the
-   * report step has published it. The text is the program's own and reaches
-   * the user without a model in between. Return undefined to add nothing.
+   * Markdown `publish_handoff` appends to the run report, in the linear and
+   * orchestrated sequences alike. The report is trimmed to leave room for it.
+   * The text is the program's own and reaches the user without a model in
+   * between. Return undefined to add nothing.
    */
   buildReportAppendix?: (
     session: ProgramSession,

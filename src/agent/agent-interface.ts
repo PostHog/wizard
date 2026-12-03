@@ -225,6 +225,8 @@ export type AgentConfig = {
   programId: string;
   /** Whether this program's `publish_handoff` mirrors the report into a PostHog notebook. */
   handoffNotebook?: boolean;
+  /** Program text `publish_handoff` appends to the report. */
+  handoffAppendix?: () => string | undefined;
   /** Program identifier — selects the model for that program. */
   integrationLabel?: string;
   /**
@@ -712,6 +714,7 @@ export async function initializeAgent(
       emit: config.emit,
       programId: config.programId,
       handoffNotebook: config.handoffNotebook,
+      handoffAppendix: config.handoffAppendix,
     });
     mcpServers['wizard-tools'] = wizardToolsServer;
 

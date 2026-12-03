@@ -75,7 +75,6 @@ import { RunOutcome } from '../../../shared/types';
 import { runOrchestrator } from '../orchestrator-runner';
 import type { SequenceContext } from '../../../shared/types';
 import type { QueueStore } from '../queue';
-import type { AgentProgress } from '../../../../progress';
 
 type Inputs = {
   onBashCommand?: (command: string | undefined) => void;
@@ -83,6 +82,7 @@ type Inputs = {
   signal: AbortSignal;
   analyticsProperties: { task_type: string; task_id?: string };
   orchestrator: { store: QueueStore };
+  boot: { handoffAppendix?: () => string | undefined };
 };
 
 type Behavior = (inputs: Inputs, taskId: string) => void | Promise<void>;
@@ -140,17 +140,13 @@ describe('a task failing after the run report was published', () => {
 
   afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-  const run = (
-    signal?: AbortSignal,
-    over: { hooks?: object; emit?: (event: AgentProgress) => void } = {},
-  ) =>
+  const run = (signal?: AbortSignal, over: { boot?: object } = {}) =>
     runOrchestrator({
       config: {
         programId: 'test-flow',
         wizardFlags: {},
         wizardFlagPayloads: {},
         switchboard: {},
-        hooks: over.hooks,
       },
       input: { installDir: dir, flags: { ci: true } },
       boot: {
@@ -163,8 +159,9 @@ describe('a task failing after the run report was published', () => {
             appHost: 'https://us.posthog.test',
           },
         },
+        ...over.boot,
       },
-      emit: over.emit ?? vi.fn(),
+      emit: vi.fn(),
       interaction: undefined,
       signal,
     } as unknown as SequenceContext);
@@ -446,40 +443,24 @@ describe('a task failing after the run report was published', () => {
     expect(result.outcome).toBe(RunOutcome.Aborted);
   });
 
-  it.each([
-    {
-      name: 'republishes the delivered report with the program appendix',
-      sinkPublishes: true,
-      appendix: '## Connect your data sources',
-      handoffs: ['# Report', '# Report\n\n## Connect your data sources'],
-    },
-    {
-      name: 'publishes the report once when the program adds nothing',
-      sinkPublishes: true,
-      appendix: undefined,
-      handoffs: ['# Report'],
-    },
-    {
-      name: 'publishes no appendix when no report was delivered',
-      sinkPublishes: false,
-      appendix: '## Connect your data sources',
-      handoffs: [],
-    },
-  ])('$name', async ({ sinkPublishes, appendix, handoffs }) => {
-    behaviors.report = (inputs, id) => {
-      if (sinkPublishes) publish(inputs);
+  it('gives the program appendix to the report task only', async () => {
+    const appendixByTask: Record<string, string | undefined> = {};
+    const record: Behavior = (inputs, id) => {
+      appendixByTask[inputs.analyticsProperties.task_type] =
+        inputs.boot.handoffAppendix?.();
       inputs.orchestrator.store.complete(id);
     };
-    const events: AgentProgress[] = [];
+    behaviors.install = record;
+    behaviors.report = record;
 
     const result = await run(undefined, {
-      hooks: { buildReportAppendix: () => appendix },
-      emit: (event) => events.push(event),
+      boot: { handoffAppendix: () => '## Connect your data sources' },
     });
 
     expect(result.outcome).toBe(RunOutcome.Success);
-    expect(
-      events.flatMap((e) => (e.kind === 'handoff' ? [e.text] : [])),
-    ).toEqual(handoffs);
+    expect(appendixByTask).toEqual({
+      install: undefined,
+      report: '## Connect your data sources',
+    });
   });
 });

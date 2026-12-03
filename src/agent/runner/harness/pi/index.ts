@@ -592,6 +592,7 @@ export const piBackend: AgentHarness = {
           emit,
           programId: boot.programId,
           handoffNotebook: boot.handoffNotebook,
+          handoffAppendix: boot.handoffAppendix,
           detectPackageManager: config.detectPackageManager,
           // The host ask bridge — lets interactive programs (self-driving) ask
           // the user through pi. Threaded from the runner, same path as the
