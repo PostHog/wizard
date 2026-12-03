@@ -8,14 +8,17 @@ import {
   DEFAULT_AGENT_MODEL,
   DEFAULT_RUN_EFFORT,
   DEFAULT_RUN_MODEL,
+  HAIKU_MODEL,
   GPT5_6_LUNA_MODEL,
   GPT5_6_SOL_MODEL,
   GPT5_6_TERRA_MODEL,
   Harness,
   Sequence,
+  WIZARD_GATEWAY_ALLOWLIST_FLAG_KEY,
   WIZARD_MODEL_OVERRIDES_FLAG_KEY,
   WIZARD_SELF_DRIVING_USE_PI_HARNESS_FLAG_KEY,
 } from '@shared/constants';
+import { analytics } from '@utils/analytics';
 import {
   DEFAULT_BINDING,
   resolveBinding,
@@ -24,7 +27,9 @@ import {
 } from '@agent/runner/switchboard';
 import {
   parseModelOverrides,
+  readGatewayAllowlist,
   readModelOverrides,
+  reportRejectedOverrides,
   unknownTaskOverrides,
   type ModelOverrides,
 } from '@agent/runner/switchboard/flags';
@@ -39,6 +44,7 @@ vi.mock('@utils/analytics');
 
 const SD = WIZARD_SELF_DRIVING_USE_PI_HARNESS_FLAG_KEY;
 const MO = WIZARD_MODEL_OVERRIDES_FLAG_KEY;
+const GA = WIZARD_GATEWAY_ALLOWLIST_FLAG_KEY;
 const SONNET_5_5 = 'claude-sonnet-5-5';
 const SOL_6_2 = 'openai/gpt-6.2-sol';
 
@@ -104,6 +110,7 @@ describe('the truth table — self-driving × its pi payload flag', () => {
         ...LINEAR_DEFAULT,
         harness: Harness.anthropic,
         model: DEFAULT_AGENT_MODEL,
+        thinkingLevel: 'high', // Sonnet 5's own effort
       },
     },
     {
@@ -153,7 +160,7 @@ describe('wizard-model-overrides payload', () => {
     ).toEqual({ default: { effort: 'low' }, programs: {}, rejected: [] });
   });
 
-  it('drops each bad entry on its own and keeps the rest', () => {
+  it("drops each bad entry, with its scope's model and effort, and keeps the rest", () => {
     const parsed = parseModelOverrides({
       default: { model: 'gpt-6-1-terra', effort: 'medium' },
       programs: {
@@ -163,10 +170,11 @@ describe('wizard-model-overrides payload', () => {
       },
       extra: true,
     });
-    expect(parsed.default).toEqual({ effort: 'medium' });
+    // A scope with a rejected field applies nothing, so its valid sibling field goes too.
+    expect(parsed.default).toEqual({});
     expect(parsed.programs).toEqual({
       'error-tracking': { tasks: {} },
-      metrics: { model: SOL_6_2, tasks: {} },
+      metrics: { tasks: {} },
     });
     expect(parsed.rejected).toEqual([
       { scope: 'default.model', reason: 'unknown model' },
@@ -190,6 +198,32 @@ describe('wizard-model-overrides payload', () => {
       programs: {},
       rejected: [{ scope: 'payload', reason: 'not an object' }],
     });
+  });
+
+  it.each([
+    ['xhigh', 'unsupported effort'],
+    ['off', 'unsupported effort'],
+    ['banana', 'unknown effort'],
+  ])('rejects the effort %s as %s', (effort, reason) => {
+    expect(parseModelOverrides({ default: { effort } })).toEqual({
+      default: {},
+      programs: {},
+      rejected: [{ scope: 'default.effort', reason }],
+    });
+  });
+
+  it("keeps a program entry's tasks when its own fields are rejected", () => {
+    expect(
+      parseModelOverrides({
+        programs: {
+          metrics: {
+            model: SOL_6_2,
+            effort: 'xhigh',
+            tasks: { report: { effort: 'low' } },
+          },
+        },
+      }).programs,
+    ).toEqual({ metrics: { tasks: { report: { effort: 'low' } } } });
   });
 
   it('reads nothing when the flag is off, absent or false', () => {
@@ -236,6 +270,93 @@ describe('wizard-model-overrides payload', () => {
   });
 });
 
+describe('the gateway allowlist', () => {
+  // As PostHog serves it: a JSON string, models in the mint's spelling.
+  const ALLOWLIST = JSON.stringify({
+    models: ['gpt-6.2-sol', 'claude-sonnet-5-5'],
+    efforts: ['none', 'low', 'medium'],
+    programs: ['posthog-integration', 'metrics'],
+  });
+  const read = (payload: unknown) =>
+    readModelOverrides(
+      { [MO]: 'variant-b' },
+      { [MO]: payload, [GA]: ALLOWLIST },
+    );
+
+  it('rejects a model, effort or program the gateway does not admit', () => {
+    const parsed = read({
+      default: { model: 'openai/gpt-7-sol' },
+      programs: {
+        metrics: { effort: 'high' },
+        posthog_integration: { model: SONNET_5_5 },
+      },
+    });
+    expect(parsed.default).toEqual({});
+    expect(parsed.programs).toEqual({ metrics: { tasks: {} } });
+    expect(parsed.rejected).toEqual([
+      { scope: 'default.model', reason: 'not in gateway allowlist' },
+      { scope: 'programs.metrics.effort', reason: 'not in gateway allowlist' },
+      { scope: 'programs.posthog_integration', reason: 'unknown program' },
+    ]);
+  });
+
+  it("matches models in the mint's spelling, with no openai/ prefix", () => {
+    expect(
+      read({ default: { model: SOL_6_2, effort: 'low' } }).default,
+    ).toEqual({ model: SOL_6_2, effort: 'low' });
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['not JSON', '{nope'],
+    [
+      'missing a list',
+      JSON.stringify({ models: ['gpt-6.2-sol'], efforts: [] }),
+    ],
+    [
+      'holding a non-string',
+      JSON.stringify({ models: [1], efforts: [], programs: [] }),
+    ],
+  ])('skips the checks when the allowlist is %s', (_name, allowlist) => {
+    expect(readGatewayAllowlist({ [GA]: allowlist })).toBeUndefined();
+    expect(
+      readModelOverrides(
+        { [MO]: 'variant-b' },
+        { [MO]: { default: { model: 'openai/gpt-7-sol' } }, [GA]: allowlist },
+      ).default,
+    ).toEqual({ model: 'openai/gpt-7-sol' });
+  });
+});
+
+describe('reporting rejected overrides', () => {
+  beforeEach(() => vi.mocked(analytics.wizardCapture).mockClear());
+
+  it('sends one event per run with the count, the reasons and a capped sample', () => {
+    const rejected = Array.from({ length: 12 }, (_, i) => ({
+      scope: i === 0 ? `x${'y'.repeat(100)}` : `k${i}`,
+      reason: i % 2 ? 'unknown key' : 'unknown model',
+    }));
+    reportRejectedOverrides('variant-b', rejected);
+    const calls = vi.mocked(analytics.wizardCapture).mock.calls;
+    expect(calls).toHaveLength(1);
+    const [event, props] = calls[0] as [string, Record<string, unknown>];
+    const sample = props.sample as { scope: string }[];
+    expect(event).toBe('model override rejected');
+    expect(props).toMatchObject({
+      variant: 'variant-b',
+      rejected_count: 12,
+      reasons: { 'unknown key': 6, 'unknown model': 6 },
+    });
+    expect(sample).toHaveLength(10);
+    expect(sample[0].scope).toHaveLength(80);
+  });
+
+  it('sends nothing when nothing was rejected', () => {
+    reportRejectedOverrides('variant-b', []);
+    expect(analytics.wizardCapture).not.toHaveBeenCalled();
+  });
+});
+
 describe('model resolution order', () => {
   const P = 'posthog-integration';
   const overrides = (doc: unknown): ModelOverrides =>
@@ -252,7 +373,6 @@ describe('model resolution order', () => {
     flagProgram: { programs: { [P]: { model: SONNET_5_5 } } },
     binding: { model: GPT5_6_LUNA_MODEL },
     flagDefault: { default: { model: 'openai/gpt-6.1-terra' } },
-    planner: 'claude-sonnet-5',
   };
 
   it.each([
@@ -277,19 +397,6 @@ describe('model resolution order', () => {
       'flag',
     ],
     [
-      'the planner',
-      {
-        ...FULL,
-        flagTask: {},
-        node: {},
-        flagProgram: {},
-        binding: {},
-        flagDefault: {},
-      },
-      'claude-sonnet-5',
-      'planner',
-    ],
-    [
       'the built-in default',
       {
         flagTask: {},
@@ -297,7 +404,6 @@ describe('model resolution order', () => {
         flagProgram: {},
         binding: {},
         flagDefault: {},
-        planner: undefined,
       },
       DEFAULT_RUN_MODEL,
       'builtin',
@@ -319,7 +425,7 @@ describe('model resolution order', () => {
         }),
         P,
         steps.binding,
-        inputs({ node: steps.node, planner: steps.planner }),
+        inputs({ node: steps.node }),
       );
       expect([resolved.model, resolved.modelSource]).toEqual([model, source]);
     },
@@ -339,6 +445,35 @@ describe('model resolution order', () => {
       effortSource: 'dag',
     });
   });
+
+  it.each([
+    ['a Sonnet 5 binding', undefined, { model: DEFAULT_AGENT_MODEL }, 'high'],
+    [
+      'a flag naming Haiku',
+      { default: { model: HAIKU_MODEL } },
+      undefined,
+      'off',
+    ],
+    [
+      'a flag naming 5.6 Luna',
+      { default: { model: GPT5_6_LUNA_MODEL } },
+      undefined,
+      'low',
+    ],
+    [
+      'an unregistered Claude model',
+      { default: { model: 'claude-future-9' } },
+      undefined,
+      DEFAULT_RUN_EFFORT,
+    ],
+  ])(
+    "with no effort set, %s runs at the model's own effort",
+    (_name, flag, binding, effort) => {
+      expect(
+        resolveModel(overrides(flag), P, binding, inputs({ task: undefined })),
+      ).toMatchObject({ effort, effortSource: 'builtin' });
+    },
+  );
 
   it("never lets the flag's default override a coded model or effort", () => {
     const flag = overrides({
@@ -399,6 +534,37 @@ describe('model resolution order', () => {
       effort: 'low',
       effortSource: 'dag',
     });
+  });
+});
+
+// Targeting sends cloud runs to `control`; the code doesn't skip them, so a rollback through `control` reaches cloud.
+describe('cloud runs', () => {
+  it('read wizard-model-overrides like local runs', async () => {
+    vi.resetModules();
+    vi.doMock('@env', async (importOriginal) => ({
+      ...(await importOriginal<object>()),
+      RUN_SURFACE: 'cloud',
+    }));
+    try {
+      const onCloud = await import(
+        '@agent/runner/switchboard/model-resolution'
+      );
+      const ctx: SwitchboardCtx = {
+        program: 'posthog-integration',
+        binding: DEFAULT_BINDING,
+        flags: { [MO]: 'control' },
+        flagPayloads: { [MO]: { default: { model: SOL_6_2 } } },
+      };
+      expect(
+        onCloud.resolveModelFor(ctx, { harness: Harness.pi }),
+      ).toMatchObject({
+        model: SOL_6_2,
+        modelSource: 'flag',
+      });
+    } finally {
+      vi.doUnmock('@env');
+      vi.resetModules();
+    }
   });
 });
 
@@ -516,7 +682,7 @@ describe('isolation — everything on at once', () => {
           sequence: Sequence.orchestrator,
           harness: Harness.anthropic,
           model: DEFAULT_AGENT_MODEL,
-          thinkingLevel: DEFAULT_RUN_EFFORT,
+          thinkingLevel: 'high', // Sonnet 5's own effort
         },
       ],
     ];

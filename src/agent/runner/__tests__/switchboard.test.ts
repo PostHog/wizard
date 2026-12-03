@@ -33,7 +33,6 @@ import {
 } from '@agent/runner/switchboard';
 import {
   modelCapabilities,
-  MINT_ALLOWED_EFFORTS,
   isValidModel,
   requireKnownModel,
   TRIAGE_MODELS,
@@ -97,13 +96,13 @@ describe('switchboard program bindings', () => {
       trace: { ...BINDING_TRACE, effort: 'binding' },
     },
     {
-      name: 'a binding without an effort takes the built-in effort',
+      name: "a binding without an effort takes its model's own",
       ctx: { program: 'bound-program', binding: ORCHESTRATOR_PI, flags: {} },
       binding: {
         sequence: Sequence.orchestrator,
         harness: Harness.pi,
         model: DEFAULT_AGENT_MODEL,
-        thinkingLevel: DEFAULT_RUN_EFFORT,
+        thinkingLevel: 'high', // Sonnet 5's own effort
       },
       trace: BINDING_TRACE,
     },
@@ -118,7 +117,7 @@ describe('switchboard program bindings', () => {
         sequence: Sequence.orchestrator,
         harness: Harness.anthropic,
         model: DEFAULT_AGENT_MODEL,
-        thinkingLevel: DEFAULT_RUN_EFFORT,
+        thinkingLevel: 'high',
       },
       trace: BINDING_TRACE,
     },
@@ -145,7 +144,7 @@ describe('switchboard CLI precedence (dev builds)', () => {
         sequence: Sequence.orchestrator,
         harness: Harness.pi,
         model: DEFAULT_AGENT_MODEL,
-        thinkingLevel: DEFAULT_RUN_EFFORT,
+        thinkingLevel: 'high',
       },
       trace: { ...BINDING_TRACE, harness: 'cli' },
     },
@@ -247,13 +246,21 @@ describe('switchboard composed clamp', () => {
           thinkingLevel: 'high',
         },
       ],
-      [ORCHESTRATOR_PI, { ...DEFAULT_RESOLVED, model: DEFAULT_AGENT_MODEL }],
+      [
+        ORCHESTRATOR_PI,
+        {
+          ...DEFAULT_RESOLVED,
+          model: DEFAULT_AGENT_MODEL,
+          thinkingLevel: 'high',
+        },
+      ],
       [
         ORCHESTRATOR_ANTHROPIC,
         {
           ...DEFAULT_RESOLVED,
           harness: Harness.anthropic,
           model: DEFAULT_AGENT_MODEL,
+          thinkingLevel: 'high',
         },
       ],
     ];
@@ -315,7 +322,7 @@ describe('switchboard modelCapabilities (stage 2: effective effort)', () => {
     for (const m of [GPT5_6_LUNA_MODEL, GPT5_6_TERRA_MODEL, GPT5_6_SOL_MODEL]) {
       expect(modelCapabilities(m).reasoning).toBe(true);
     }
-    // luna stays low (fast); terra and sol run medium, the level the mint pins.
+    // luna stays low (fast); terra and sol run medium.
     expect(modelCapabilities(GPT5_6_LUNA_MODEL).thinkingLevel).toBe('low');
     expect(modelCapabilities(GPT5_6_TERRA_MODEL).thinkingLevel).toBe('medium');
     expect(modelCapabilities(GPT5_6_SOL_MODEL).thinkingLevel).toBe('medium');
@@ -324,18 +331,12 @@ describe('switchboard modelCapabilities (stage 2: effective effort)', () => {
     expect(modelCapabilities(DEFAULT_AGENT_MODEL).thinkingLevel).toBe('high');
   });
 
-  // The mint pins effort per model, so a reasoning model resolving to a level
-  // outside its pin is refused mid-run with no tool calls.
-  it('resolves every model to an effort the mint allows', () => {
+  // A run that sets no effort takes its model's own, so every registered model names one.
+  it('gives every registered model its own effort', () => {
     for (const model of VALID_MODELS) {
-      const { reasoning, thinkingLevel } = modelCapabilities(model);
-      const allowed = MINT_ALLOWED_EFFORTS[model] ?? [];
-      // A reasoning model with no pinned level sends the harness default, which
-      // is never one of the mint's levels; no reasoning at all is its "none".
-      const declared = reasoning ? thinkingLevel ?? 'harness-default' : 'off';
-      expect([model, allowed.includes(declared as never)]).toEqual([
+      expect([model, modelCapabilities(model).thinkingLevel]).not.toEqual([
         model,
-        true,
+        undefined,
       ]);
     }
   });

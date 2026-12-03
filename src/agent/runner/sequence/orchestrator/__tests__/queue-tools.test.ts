@@ -19,12 +19,10 @@ import {
   buildOrchestratorTools,
   checkEnqueueGuards,
   COMPLETE_SHAPE_KEYS,
-  ENQUEUE_MODEL_DESCRIPTION,
   NOT_NEEDED_REASON_ASK,
   type OrchestratorToolsContext,
 } from '@agent/runner/sequence/orchestrator/queue-tools';
 import { PI_COMPLETE_PARAM_KEYS } from '@agent/runner/harness/pi/orchestrator-tools';
-import { isValidModel, VALID_MODELS } from '@agent/runner/switchboard/models';
 
 function tmpDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'queue-tools-test-'));
@@ -72,28 +70,6 @@ describe('checkEnqueueGuards', () => {
   it('allows a valid enqueue', () => {
     const r = checkEnqueueGuards(ctx, { type: 'init', reason: 'x' });
     expect(r).toEqual({ ok: true });
-  });
-
-  it('rejects an enqueue that pins a model the wizard does not accept', () => {
-    const r = checkEnqueueGuards(ctx, {
-      type: 'init',
-      reason: 'x',
-      model: 'openai/gpt-4o',
-    });
-    expect(r).toMatchObject({ ok: false, guard: 'invalid-model' });
-  });
-
-  it('allows an allow-listed model override and an omitted model', () => {
-    expect(
-      checkEnqueueGuards(ctx, {
-        type: 'init',
-        reason: 'x',
-        model: 'openai/gpt-5.6-terra',
-      }),
-    ).toEqual({ ok: true });
-    expect(checkEnqueueGuards(ctx, { type: 'capture', reason: 'x' })).toEqual({
-      ok: true,
-    });
   });
 
   it('refuses to grow the queue past the runaway cap', () => {
@@ -328,21 +304,9 @@ describe('complete_task not-needed reasons', () => {
   });
 });
 
-/**
- * The `invalid-model` guard rejects any model outside the allow-list, so an
- * agent that cannot see the list has to trip the guard to learn it. The
- * description is the only place it can read the list before it picks.
- */
-describe('enqueue_task model description', () => {
-  it('lists exactly the models the guard accepts', () => {
-    const listed = ENQUEUE_MODEL_DESCRIPTION.split('one of: ')[1]
-      .replace(/\.$/, '')
-      .split(', ');
-    expect(listed.every(isValidModel)).toBe(true);
-    expect(listed.sort()).toEqual([...VALID_MODELS].sort());
-  });
-
-  it('is carried by the model field of the MCP schema', () => {
+// A task's model comes from model resolution, so no agent can pick one.
+describe('enqueue_task', () => {
+  it('offers no model field', () => {
     const dir = tmpDir();
     try {
       const schemas: Record<string, z.ZodTypeAny>[] = [];
@@ -353,7 +317,7 @@ describe('enqueue_task model description', () => {
         },
         { store: new QueueStore(dir, 'run-1'), validTypes: VALID },
       );
-      expect(schemas[0].model.description).toBe(ENQUEUE_MODEL_DESCRIPTION);
+      expect(Object.keys(schemas[0])).not.toContain('model');
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

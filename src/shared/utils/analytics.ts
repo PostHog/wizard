@@ -403,6 +403,7 @@ export class Analytics {
       });
       const evaluation = await this.client.evaluateFlags(distinctId, {
         personProperties: this.flagPersonProperties(),
+        flagKeys: [...WIZARD_FLAG_KEYS],
       });
       for (const key of WIZARD_FLAG_KEYS) {
         const value = evaluation.getFlag(key);

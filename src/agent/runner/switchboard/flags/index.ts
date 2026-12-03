@@ -31,9 +31,11 @@ export function resolveFlagRoute(
 
 export {
   parseModelOverrides,
+  readGatewayAllowlist,
   readModelOverrides,
   reportRejectedOverrides,
   unknownTaskOverrides,
+  type GatewayAllowlist,
   type ModelOverrides,
   type OverrideEntry,
   type RejectedOverride,

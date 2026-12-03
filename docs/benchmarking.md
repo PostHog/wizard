@@ -104,7 +104,9 @@ Everything below ships in this repo (`wizard/`) and its workbench
   task (format in
   `wizard/src/agent/runner/switchboard/flags/model-overrides.ts`), for example
   `{"wizard-model-overrides":{"default":{"model":"openai/gpt-6.2-sol"}}}` (an
-  object override is the flag's payload). The baseline is
+  object override is the flag's payload). `default` reaches only the tasks whose
+  prompt and binding set no model, and a run rejects any model or effort that
+  `wizard-gateway-allowlist` doesn't list. The baseline is
   `{"wizard-model-overrides":"false"}` — never an empty override, or live remote
   flags leak into the baseline.
 

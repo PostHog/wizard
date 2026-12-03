@@ -782,12 +782,11 @@ async function executeOrchestrator(
   const seedPrompt = registry.seed;
 
   // A task's model and effort: the flag and its prompt's frontmatter, scope by scope (see `model-resolution.ts`).
-  const modelFor = (type: string, harness: Harness, planner?: string) => {
+  const modelFor = (type: string, harness: Harness) => {
     const prompt = type === 'seed' ? seedPrompt : registry.get(type);
     return resolveModelFor(switchboardCtx, {
       task: type,
       node: prompt && promptModelFor(prompt, harness),
-      planner,
       harness,
     });
   };
@@ -817,7 +816,7 @@ async function executeOrchestrator(
     switchboardCtx.modelOverrides?.variant,
     switchboardCtx.modelOverrides
       ? unknownTaskOverrides(switchboardCtx.modelOverrides, programId, [
-          'seed',
+          ...(seedPrompt ? ['seed'] : []),
           ...registry.graph.map((task) => task.type),
         ])
       : [],
@@ -857,7 +856,7 @@ async function executeOrchestrator(
       // Mirror dispatch so attribution names the model that runs.
       const base = {
         type: task.type,
-        model: modelFor(task.type, pick.harness, task.model).model,
+        model: modelFor(task.type, pick.harness).model,
         attempts: task.attempts,
         // A failed optional task aborts nothing (see drainVerdict).
         optional: task.optional === true,
@@ -1498,7 +1497,7 @@ async function executeOrchestrator(
       // binding's contextMillOverride?.[task.type] for the harness.
       const taskPick = resolveHarness(switchboardCtx, task.type);
       const taskHarness = requireTaskHarness(taskPick);
-      const taskModel = modelFor(task.type, taskPick.harness, task.model);
+      const taskModel = modelFor(task.type, taskPick.harness);
       let taskResult: AgentResult;
       let activeCommand: string | undefined;
       const deadlineAt =

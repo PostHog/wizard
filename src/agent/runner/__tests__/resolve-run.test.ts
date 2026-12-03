@@ -127,11 +127,16 @@ describe('rejected model overrides', () => {
       },
     );
 
-  it('reports each dropped entry once per run', () => {
+  it('reports the dropped entries in one event per run', () => {
     resolveRunConfig(flagged(false));
 
     expect(rejections()).toEqual([
-      { variant: 'variant-b', scope: 'default.model', reason: 'unknown model' },
+      {
+        variant: 'variant-b',
+        rejected_count: 1,
+        reasons: { 'unknown model': 1 },
+        sample: [{ scope: 'default.model', reason: 'unknown model' }],
+      },
     ]);
   });
 

@@ -1,24 +1,11 @@
 /**
  * Flag config schemes — the shapes a PostHog flag set can take to route a
- * program to the pi harness, plus the shared vocabulary and the per-config
- * resolution. Experiment modules in this folder declare *which* flags they
+ * program to the pi harness, and the per-config resolution. Experiment modules in this folder declare *which* flags they
  * use; this module owns *how* a config resolves to a route.
  */
 import { z } from 'zod';
 import { Harness, Sequence } from '@shared/constants';
 import { logToFile } from '@utils/debug';
-import type { EffortLevel } from '../models';
-
-// ── Shared vocabulary ─────────────────────────────────────────────────────
-
-/** Valid effort variants; anything else leaves the model's table default. */
-export const EFFORT_FLAG_VARIANTS = [
-  'minimal',
-  'low',
-  'medium',
-  'high',
-  'xhigh',
-] as const satisfies readonly EffortLevel[];
 
 /** A resolved flag route: the harness and sequence it pins. Models come from `wizard-model-overrides`. */
 export interface FlagRoute {
@@ -43,7 +30,11 @@ export interface HarnessExperiment {
   flags: ConfigFlag;
 }
 
-/** `{harness?, sequence?}` payload shape; other keys, such as a legacy `model` or `effort`, are ignored. */
+/**
+ * `{harness?, sequence?}` payload shape; other keys, such as a legacy `model` or
+ * `effort`, are ignored. Keep a `model` key in the live payload until v3.2.0 is
+ * out of support: it requires one and ignores the whole payload without it.
+ */
 const payloadConfigFlagSchema = z.object({
   harness: z.nativeEnum(Harness).optional(),
   sequence: z.nativeEnum(Sequence).optional(),

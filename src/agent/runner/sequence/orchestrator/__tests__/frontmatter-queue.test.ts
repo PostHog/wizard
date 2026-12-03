@@ -159,6 +159,8 @@ describe('queueing a flow from its frontmatter', () => {
               tasks: {
                 report: { model: 'openai/gpt-6.2-sol' },
                 ghost: { effort: 'low' },
+                // This flow has no planner, so its seed entry names no task either.
+                seed: { effort: 'high' },
               },
             },
           },
@@ -190,8 +192,12 @@ describe('queueing a flow from its frontmatter', () => {
     expect(captured('model override rejected')).toEqual([
       {
         variant: 'variant-b',
-        scope: 'programs.flow.tasks.ghost',
-        reason: 'unknown task',
+        rejected_count: 2,
+        reasons: { 'unknown task': 2 },
+        sample: [
+          { scope: 'programs.flow.tasks.ghost', reason: 'unknown task' },
+          { scope: 'programs.flow.tasks.seed', reason: 'unknown task' },
+        ],
       },
     ]);
   });

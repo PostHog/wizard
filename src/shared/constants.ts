@@ -322,6 +322,8 @@ export const WIZARD_REMARK_EVENT_NAME = 'wizard remark';
 export const WIZARD_RUN_SYNC_FLAG_KEY = 'wizard-run-sync';
 /** Multivariate flag: each variant's JSON payload sets models and efforts for the whole wizard, a program or one task (see `switchboard/flags/model-overrides.ts`). */
 export const WIZARD_MODEL_OVERRIDES_FLAG_KEY = 'wizard-model-overrides';
+/** Boolean flag read by posthog's mint: its payload lists the models, efforts and programs each gateway token admits. The wizard reads it to reject overrides the gateway would refuse. */
+export const WIZARD_GATEWAY_ALLOWLIST_FLAG_KEY = 'wizard-gateway-allowlist';
 /** Boolean flag: on → pi for self-driving. Payload carries `{harness?, sequence?}`; models come from `wizard-model-overrides`. */
 export const WIZARD_SELF_DRIVING_USE_PI_HARNESS_FLAG_KEY =
   'wizard-self-driving-use-pi-harness';
@@ -346,6 +348,7 @@ export const WIZARD_VERSIONED_SDK_SKILLS_FLAG_KEY =
 export const WIZARD_FLAG_KEYS = [
   WIZARD_RUN_SYNC_FLAG_KEY,
   WIZARD_MODEL_OVERRIDES_FLAG_KEY,
+  WIZARD_GATEWAY_ALLOWLIST_FLAG_KEY,
   WIZARD_SELF_DRIVING_USE_PI_HARNESS_FLAG_KEY,
   WIZARD_DEFAULT_AIO_LOGS_FLAG_KEY,
   WIZARD_DEFAULT_MCP_ANALYTICS_FLAG_KEY,

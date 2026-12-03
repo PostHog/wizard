@@ -47,10 +47,8 @@ export interface ModelCapabilities {
  * names a level the gateway allowlist admits.
  */
 export const MODEL_CAPABILITIES: Record<string, ModelCapabilities> = {
-  // The mint takes sonnet 5 at `none` or `high`; high is the only level it
-  // serves once reasoning is on.
   [SONNET_5_MODEL]: { reasoning: true, thinkingLevel: 'high' },
-  // The mint takes haiku with no effort parameter at all, which is `off`.
+  // Haiku runs with no effort parameter at all, which is `off`.
   [HAIKU_MODEL]: { reasoning: true, thinkingLevel: 'off' },
   // The openai 5.6 line; all reasoning models, so they must opt in past the
   // openai-completions default (reasoning off). Luna stays low for cheap,
@@ -60,20 +58,6 @@ export const MODEL_CAPABILITIES: Record<string, ModelCapabilities> = {
   [GPT5_6_TERRA_MODEL]: { reasoning: true, thinkingLevel: 'medium' },
   [GPT5_6_SOL_MODEL]: { reasoning: true, thinkingLevel: 'medium' },
   [GPT6_SOL_MODEL]: { reasoning: true, thinkingLevel: 'medium' },
-};
-
-/**
- * The mint's per-model effort pin, mirrored from posthog
- * `WIZARD_MODEL_ALLOWLIST`. `'off'` is the CLI's spelling of the mint's
- * `"none"` — a call carrying no effort parameter.
- */
-export const MINT_ALLOWED_EFFORTS: Record<string, readonly ThinkingLevel[]> = {
-  [SONNET_5_MODEL]: ['off', 'high'],
-  [HAIKU_MODEL]: ['off'],
-  [GPT5_6_LUNA_MODEL]: ['low'],
-  [GPT5_6_SOL_MODEL]: ['medium'],
-  [GPT5_6_TERRA_MODEL]: ['low', 'medium', 'high'],
-  [GPT6_SOL_MODEL]: ['low', 'medium', 'high'],
 };
 
 // Local model choices; gateway admission also requires allowed models, efforts, and prompt compatibility.

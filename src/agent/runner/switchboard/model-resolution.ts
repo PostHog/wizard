@@ -10,12 +10,12 @@
  *   3. the flag's `programs.<id>` entry
  *   4. the program's binding
  *   5. the flag's `default` entry
- *   6. a planner's `enqueue_task` model (model only)
- *   7. `DEFAULT_RUN_MODEL` and `DEFAULT_RUN_EFFORT`
+ *   6. `DEFAULT_RUN_MODEL` and `DEFAULT_RUN_EFFORT`
  *
- * A linear run has no task, so it starts at step 3. `--model` on dev builds
- * beats every step for the model. A coded model the wizard doesn't accept is
- * skipped, so the next step decides.
+ * When no step sets an effort, the run takes the chosen model's own effort from
+ * `MODEL_CAPABILITIES`, then `DEFAULT_RUN_EFFORT`. A linear run has no task, so
+ * it starts at step 3. `--model` on dev builds beats every step for the model.
+ * A coded model the wizard doesn't accept is skipped, so the next step decides.
  */
 import { IS_PRODUCTION_BUILD } from '@env';
 import {
@@ -25,17 +25,11 @@ import {
   Harness,
 } from '@shared/constants';
 import { readModelOverrides, type ModelOverrides } from './flags';
-import { isValidModel, type ThinkingLevel } from './models';
+import { isValidModel, modelCapabilities, type ThinkingLevel } from './models';
 import type { SwitchboardCtx } from '.';
 
 /** Which step decided a value. */
-export type ValueSource =
-  | 'cli'
-  | 'flag'
-  | 'dag'
-  | 'binding'
-  | 'planner'
-  | 'builtin';
+export type ValueSource = 'cli' | 'flag' | 'dag' | 'binding' | 'builtin';
 
 /** A model, an effort, or both, set in code. */
 export interface CodedChoice {
@@ -48,8 +42,6 @@ export interface ModelInputs {
   task?: string;
   /** The DAG node's own model and effort, for the harness that runs it. */
   node?: CodedChoice;
-  /** A planner's `enqueue_task` model. */
-  planner?: string;
   /** The harness the work runs on. */
   harness: Harness;
 }
@@ -78,30 +70,30 @@ export function resolveModel(
     [forProgram, 'flag'],
     [binding, 'binding'],
     [overrides.default, 'flag'],
-    [inputs.planner ? { model: inputs.planner } : undefined, 'planner'],
-    [{ model: DEFAULT_RUN_MODEL, effort: DEFAULT_RUN_EFFORT }, 'builtin'],
+    [{ model: DEFAULT_RUN_MODEL }, 'builtin'],
   ];
-  const model = steps.find(([c]) => isValidModel(c?.model)) as Step;
-  const effort = steps.find(([c]) => c?.effort !== undefined) as Step;
-  const resolved: ResolvedModel = {
-    model: model[0]?.model as string,
-    modelSource: model[1],
-    effort: effort[0]?.effort as ThinkingLevel,
-    effortSource: effort[1],
-  };
-  if (cliModel)
-    Object.assign(resolved, { model: cliModel, modelSource: 'cli' });
+  const [chosen, modelSource] = steps.find(([c]) =>
+    isValidModel(c?.model),
+  ) as Step;
+  let model = chosen?.model as string;
+  let source = modelSource;
+  if (cliModel) [model, source] = [cliModel, 'cli'];
   // The deprecated Anthropic harness runs Claude models only.
-  if (
-    inputs.harness === Harness.anthropic &&
-    !resolved.model.startsWith('claude-')
-  ) {
-    Object.assign(resolved, {
-      model: DEFAULT_AGENT_MODEL,
-      modelSource: 'builtin',
-    });
+  if (inputs.harness === Harness.anthropic && !model.startsWith('claude-')) {
+    [model, source] = [DEFAULT_AGENT_MODEL, 'builtin'];
   }
-  return resolved;
+  // No step set an effort: the model's own, then the run default.
+  const effortStep: Step = steps.find(([c]) => c?.effort !== undefined) ?? [
+    { effort: modelCapabilities(model).thinkingLevel ?? DEFAULT_RUN_EFFORT },
+    'builtin',
+  ];
+  const [set, effortSource] = effortStep;
+  return {
+    model,
+    modelSource: source,
+    effort: set?.effort as ThinkingLevel,
+    effortSource,
+  };
 }
 
 /** Resolve against a run's switchboard context, parsing its flag once. */
