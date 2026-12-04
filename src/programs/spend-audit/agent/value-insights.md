@@ -3,10 +3,6 @@ type: value-insights
 flow: spend-audit
 label: Create insights for unused events
 optional: true
-model_pi: openai/gpt-5.6-sol
-effort_pi: medium
-model_sdk: claude-sonnet-5
-effort_sdk: medium
 skills: [spend-audit-findings, spend-audit-insights]
 allowedTools: [Read, Glob, Grep, posthog_exec]
 disallowedTools: [Write, Edit, Bash, enqueue_task]

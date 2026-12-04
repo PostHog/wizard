@@ -31,7 +31,12 @@ import {
 } from '@shared/constants';
 import { analytics } from '@utils/analytics';
 import { logToFile } from '@utils/debug';
-import { isThinkingLevel, isValidModel, type EffortLevel } from '../models';
+import {
+  isSendableEffort,
+  isThinkingLevel,
+  isValidModel,
+  type EffortLevel,
+} from '../models';
 
 /** A model, an effort, or both, for one scope. */
 export interface OverrideEntry {
@@ -76,15 +81,9 @@ function coerceJson(raw: unknown): unknown {
 const ID = /^[a-z0-9][a-z0-9_-]*$/;
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
-/** The efforts a flag may set: the levels Pi sends on the wizard's gateway model, which declares no `xhigh`. */
-const FLAG_EFFORTS: readonly EffortLevel[] = [
-  'minimal',
-  'low',
-  'medium',
-  'high',
-];
+/** The efforts a flag may set: any level Pi sends unchanged, except `off`. */
 const isEffort = (v: unknown): v is EffortLevel =>
-  (FLAG_EFFORTS as readonly unknown[]).includes(v);
+  isSendableEffort(v) && v !== 'off';
 
 /** What the gateway admits, from `wizard-gateway-allowlist`; models in the mint's spelling. */
 export interface GatewayAllowlist {

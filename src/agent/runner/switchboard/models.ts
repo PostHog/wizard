@@ -6,6 +6,9 @@ import {
   GPT5_6_SOL_MODEL,
   GPT5_6_TERRA_MODEL,
   GPT6_SOL_MODEL,
+  GPT6_1_TERRA_MODEL,
+  GPT6_2_SOL_MODEL,
+  SONNET_5_5_MODEL,
   HAIKU_TRIAGE_MODEL,
   Harness,
 } from '@shared/constants';
@@ -24,6 +27,11 @@ export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
 /** Whether a value (e.g. remote prompt frontmatter) names a valid effort. */
 export function isThinkingLevel(value: unknown): value is ThinkingLevel {
   return (THINKING_LEVELS as readonly unknown[]).includes(value);
+}
+
+/** Whether Pi sends this effort unchanged: the wizard's gateway model declares no `xhigh`, so Pi lowers it to `high`. */
+export function isSendableEffort(value: unknown): value is ThinkingLevel {
+  return isThinkingLevel(value) && value !== 'xhigh';
 }
 
 /**
@@ -58,6 +66,10 @@ export const MODEL_CAPABILITIES: Record<string, ModelCapabilities> = {
   [GPT5_6_TERRA_MODEL]: { reasoning: true, thinkingLevel: 'medium' },
   [GPT5_6_SOL_MODEL]: { reasoning: true, thinkingLevel: 'medium' },
   [GPT6_SOL_MODEL]: { reasoning: true, thinkingLevel: 'medium' },
+  // The models the first override test compares. Sonnet 5.5 is the default, at high.
+  [GPT6_1_TERRA_MODEL]: { reasoning: true, thinkingLevel: 'medium' },
+  [GPT6_2_SOL_MODEL]: { reasoning: true, thinkingLevel: 'medium' },
+  [SONNET_5_5_MODEL]: { reasoning: true, thinkingLevel: 'high' },
 };
 
 // Local model choices; gateway admission also requires allowed models, efforts, and prompt compatibility.
@@ -70,6 +82,11 @@ const OPENAI_REASONING_FAMILY =
   /^openai\/gpt-(?:[5-9]|[1-9]\d)(?:\.\d+)?(?:-[a-z0-9]+)*$/;
 /** Anthropic models, which Pi reaches through the Messages transport. */
 const CLAUDE_FAMILY = /^claude-[a-z]+(?:-\d+)+$/;
+
+/** Whether the value is a registered model: the only kind a prompt or binding may set. */
+export function isRegisteredModel(model: unknown): model is string {
+  return typeof model === 'string' && VALID_MODELS.has(model);
+}
 
 /** Whether the value names a model the wizard can dispatch on: a registered one, or one of a known family. The gateway still decides admission. */
 export function isValidModel(model: unknown): model is string {

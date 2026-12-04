@@ -30,6 +30,7 @@ import { logToFile } from '@utils/debug';
 import { analytics } from '@utils/analytics';
 import { WIZARD_TOOL_NAMES } from './tools/tools';
 import { runtimeEnv } from '@env';
+import { readPromptFrontmatter } from './prompt-frontmatter';
 
 /**
  * The basics the client injects around every agent-prompt body. The `/agents/`
@@ -430,10 +431,7 @@ function toStringArray(value: unknown): string[] {
 
 /**
  * Parse the leading `---` frontmatter block and the markdown body. The
- * frontmatter is a small, known schema (scalars, inline `[a, b]` arrays and
- * inline `{a: b}` maps), so
- * a tiny parser covers it without a YAML dependency. Inline `# comments` after a
- * value are stripped. `fallbackType` (the menu id) and `fallbackFlow` (the
+ * frontmatter is read by `readPromptFrontmatter`. `fallbackType` (the menu id) and `fallbackFlow` (the
  * menu entry's flow) apply when the frontmatter omits `type:`/`flow:`.
  */
 export function parseAgentPrompt(
@@ -441,39 +439,7 @@ export function parseAgentPrompt(
   fallbackType: string,
   fallbackFlow?: string,
 ): AgentPrompt {
-  const match = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
-  const frontmatter = match ? match[1] : '';
-  const body = (match ? match[2] : text).trim();
-
-  const fields: Record<string, unknown> = {};
-  for (const rawLine of frontmatter.split(/\r?\n/)) {
-    const line = rawLine.replace(/\s+#.*$/, '').trim();
-    if (!line || line.startsWith('#')) continue;
-    const kv = line.match(/^([\w-]+):\s*(.*)$/);
-    if (!kv) continue;
-    const [, key, raw] = kv;
-    if (raw.startsWith('{') && raw.endsWith('}')) {
-      // An inline map reads as its `key:value` pairs.
-      fields[key] = raw
-        .slice(1, -1)
-        .split(',')
-        .map((pair) =>
-          pair
-            .split(':')
-            .map((part) => part.trim().replace(/^['"]|['"]$/g, ''))
-            .join(':'),
-        )
-        .filter((pair) => pair !== '');
-    } else if (raw.startsWith('[') && raw.endsWith(']')) {
-      fields[key] = raw
-        .slice(1, -1)
-        .split(',')
-        .map((s) => s.trim().replace(/^['"]|['"]$/g, ''))
-        .filter(Boolean);
-    } else {
-      fields[key] = raw.replace(/^['"]|['"]$/g, '');
-    }
-  }
+  const { fields, body } = readPromptFrontmatter(text);
 
   const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
   const timeoutSeconds = fields.timeoutSeconds;

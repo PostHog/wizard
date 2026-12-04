@@ -2,10 +2,6 @@
 type: widget
 flow: support
 label: Let posthog-js load the widget
-model_pi: openai/gpt-6.1-terra
-effort_pi: low
-model_sdk: claude-sonnet-5-5
-effort_sdk: medium
 skills: [posthog-best-practices]
 allowedTools: [Read, Edit, Glob, Grep]
 disallowedTools: [Write, Bash, enqueue_task]

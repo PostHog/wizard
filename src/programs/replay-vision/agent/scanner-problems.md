@@ -2,10 +2,6 @@
 type: scanner-problems
 flow: replay-vision
 label: Problems scanner
-model_pi: openai/gpt-5.6-terra
-effort_pi: medium
-model_sdk: claude-sonnet-5
-effort_sdk: medium
 skills: [replay-vision-scanners-core, replay-vision-scanner-problems]
 allowedTools: [Read, Glob, Grep, posthog_exec]
 disallowedTools: [Write, Edit, Bash, enqueue_task]

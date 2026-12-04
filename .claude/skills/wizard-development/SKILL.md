@@ -55,13 +55,18 @@ constant alone is insufficient. Both harnesses implement `run` and `runTask`.
 
 Adding a model or effort is a cross-repository change:
 
-1. Define the Wizard model ID and capabilities in
-   [constants](../../../src/shared/constants.ts) and
-   [models](../../../src/agent/runner/switchboard/models.ts); select it
-   through the switchboard or supported context-mill stage metadata.
-2. Check the PostHog mint's `WIZARD_MODEL_ALLOWLIST` and allowed efforts. The
-   token's policy is enforced by the gateway; a local constant or CLI override
-   cannot authorize a model.
+1. A GPT 5+ or Claude model needs no wizard change: test it on
+   `wizard-model-overrides` (see
+   [model resolution](../../../src/agent/runner/switchboard/model-resolution.ts)).
+   Register it in [constants](../../../src/shared/constants.ts) and
+   [models](../../../src/agent/runner/switchboard/models.ts) to make it
+   `DEFAULT_RUN_MODEL`, give it its own effort, or set it in a prompt or
+   binding. A prompt or binding model is a deliberate exception, listed in
+   `coded-models.test.ts`. A new provider needs a transport.
+2. Add the model to the `wizard-gateway-allowlist` flag's `models`, and any new
+   effort to its `efforts`. The mint pins each token from that flag, and the
+   wizard rejects an override the flag doesn't list. A local constant or CLI
+   override cannot authorize a model.
 3. Check the gateway's provider/catalog support and **required Wizard
    system-prompt policy**, including the security-triage request shape. A model
    not supported by that infrastructure needs a coordinated gateway/mint change

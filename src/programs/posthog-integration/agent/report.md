@@ -3,10 +3,6 @@ type: report
 flow: integration-v2
 label: Write the setup report
 sink: true
-model_pi: openai/gpt-5.6-terra
-effort_pi: low
-model_sdk: claude-sonnet-5
-effort_sdk: high
 skills: [integration-report, integration-notebook, integration-mcp]
 allowedTools: [Read, Glob, Grep, posthog_exec]
 disallowedTools: [enqueue_task]

@@ -68,8 +68,8 @@ function loadPrograms(): Map<string, Task[]> {
           sink: fields.sink === 'true',
           runnerSeeded: fields.runnerSeeded === 'true',
           dependsOn: list(fields.dependsOn),
-          model: (fields.model_pi ?? '').replace(/^.*\//, '') || '—',
-          effort: fields.effort_pi || '—',
+          model: (fields.model_pi ?? '').replace(/^.*\//, '') || 'default',
+          effort: fields.effort_pi || 'default',
         };
       }),
     );

@@ -15,7 +15,9 @@
  * When no step sets an effort, the run takes the chosen model's own effort from
  * `MODEL_CAPABILITIES`, then `DEFAULT_RUN_EFFORT`. A linear run has no task, so
  * it starts at step 3. `--model` on dev builds beats every step for the model.
- * A coded model the wizard doesn't accept is skipped, so the next step decides.
+ * A flag entry may name any GPT 5+ or Claude model; a prompt or binding only a
+ * registered one. A step whose model doesn't qualify is skipped, so the next
+ * step decides.
  */
 import { IS_PRODUCTION_BUILD } from '@env';
 import {
@@ -25,7 +27,12 @@ import {
   Harness,
 } from '@shared/constants';
 import { readModelOverrides, type ModelOverrides } from './flags';
-import { isValidModel, modelCapabilities, type ThinkingLevel } from './models';
+import {
+  isRegisteredModel,
+  isValidModel,
+  modelCapabilities,
+  type ThinkingLevel,
+} from './models';
 import type { SwitchboardCtx } from '.';
 
 /** Which step decided a value. */
@@ -72,8 +79,11 @@ export function resolveModel(
     [overrides.default, 'flag'],
     [{ model: DEFAULT_RUN_MODEL }, 'builtin'],
   ];
-  const [chosen, modelSource] = steps.find(([c]) =>
-    isValidModel(c?.model),
+  // Flag entries test models a release doesn't know; code ships in a release, so it names registered ones.
+  const accepts = (source: ValueSource) =>
+    source === 'flag' ? isValidModel : isRegisteredModel;
+  const [chosen, modelSource] = steps.find(([c, source]) =>
+    accepts(source)(c?.model),
   ) as Step;
   let model = chosen?.model as string;
   let source = modelSource;
