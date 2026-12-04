@@ -2,6 +2,7 @@ import {
   assertWizardCompletionScope,
   extractOAuthCode,
   isAuthorizationTimeout,
+  isPortUnavailableError,
 } from '../oauth';
 import { parseOAuthScopes, getOAuthScopesForProgram } from '@programs';
 import { WIZARD_OAUTH_SCOPES } from '@shared/constants';
@@ -50,6 +51,23 @@ describe('extractOAuthCode', () => {
 
   it('returns null for free-form text with whitespace and no code', () => {
     expect(extractOAuthCode('please paste here')).toBeNull();
+  });
+});
+
+describe('isPortUnavailableError', () => {
+  const errnoError = (code: string) =>
+    Object.assign(new Error(`listen ${code}`), { code });
+
+  it.each(['EADDRINUSE', 'EACCES', 'EPERM'])(
+    'treats %s as unavailable',
+    (code) => {
+      expect(isPortUnavailableError(errnoError(code))).toBe(true);
+    },
+  );
+
+  it('returns false for other listen errors', () => {
+    expect(isPortUnavailableError(errnoError('EINVAL'))).toBe(false);
+    expect(isPortUnavailableError(new Error('boom'))).toBe(false);
   });
 });
 

@@ -9,10 +9,10 @@
 
                         ╭──────────────────────────────────────────────────────────────────────╮
                         │                                                                      │
-                        │                          OAuth ports in use                          │
+                        │                       OAuth ports unavailable                        │
                         │                                                                      │
-                        │   The wizard needs a local port for OAuth. We tried these ports      │
-                        │   which are all in use:                                              │
+                        │   The wizard needs a local port for OAuth. We tried these ports,     │
+                        │   and each one is in use or blocked by the operating system:         │
                         │                                                                      │
                         │     Port 8239                                                        │
                         │     Port 8238                                                        │
@@ -21,11 +21,11 @@
                         │     Port 8236                                                        │
                         │     Port 8235                                                        │
                         │                                                                      │
-                        │   Please free one of these ports and retry.                          │
+                        │   Please free or unblock one of these ports and retry.               │
                         │                                                                      │
                         │   ────────────────────────────────────────────────────────────────   │
                         │                                                                      │
-                        │    Retry after freeing ports?                                        │
+                        │    Retry after freeing or unblocking ports?                          │
                         │                                                                      │
                         │     ▸ Retry [Enter]    Exit [Esc]                                    │
                         │                                                                      │
