@@ -1,16 +1,16 @@
-// Supported legacy SDK fallback; both this adapter and Pi implement run and runTask.
+// Deprecated and unused for now: no program binds this harness and no run falls back to it; dev builds reach it with `--harness anthropic`.
 
 import { Harness } from '@shared/constants';
 import {
   initializeAgent,
   runAgent as executeAgent,
-} from '@agent/agent-interface';
-import { createAioCapture } from '@agent/aio-capture';
+} from '../../../agent-interface';
+import { createAioCapture } from '../../../aio-capture';
 import { getLogFilePath, logToFile } from '@utils/debug';
 import { detectNodePackageManagers } from '@utils/package-manager';
-import { runOptions } from '@agent/runner/shared/bootstrap';
+import { runOptions } from '../../shared/bootstrap';
 import { currentAccessToken } from '@shared/oauth-session';
-import { createEmitLog } from '@agent/runner/shared/progress-collector';
+import { createEmitLog } from '../../shared/progress-collector';
 import type {
   AgentResult,
   AgentHarness,
@@ -32,6 +32,7 @@ export const anthropicBackend: AgentHarness = {
       askBridge,
       middleware,
       model,
+      structured,
     } = inputs;
     const config = runConfig.run;
     const { skillsBaseUrl, credentials, wizardFlags, wizardMetadata } = boot;
@@ -45,7 +46,7 @@ export const anthropicBackend: AgentHarness = {
       runTags: wizardMetadata,
     });
 
-    log.step('Initializing Claude agent...');
+    if (!structured) log.step('Initializing Claude agent...');
     const agent = await initializeAgent(
       {
         workingDirectory: input.installDir,
@@ -57,23 +58,33 @@ export const anthropicBackend: AgentHarness = {
         detectPackageManager:
           config.detectPackageManager ?? detectNodePackageManagers,
         skillsBaseUrl,
+        matchKeys: boot.matchKeys,
         wizardFlags,
         wizardMetadata,
         programId: boot.programId,
+        handoffNotebook: boot.handoffNotebook,
         integrationLabel: config.integrationLabel,
         askBridge,
         getPendingQuestion: askBridge?.getPendingQuestion,
         askMaxQuestions: config.maxQuestions,
+        readOnly: config.readOnly,
         allowedTools: runConfig.allowedTools,
         disallowedTools: runConfig.disallowedTools,
+        posthogTools: runConfig.posthogTools,
         modelOverride: model,
+        outputFormat: structured && {
+          type: 'json_schema',
+          schema: structured.schema,
+        },
         capture,
         emit,
       },
       runOptions(input),
     );
-    log.step(`Verbose logs: ${getLogFilePath()}`);
-    log.success("Agent initialized. Let's get cooking!");
+    if (!structured) {
+      log.step(`Verbose logs: ${getLogFilePath()}`);
+      log.success("Agent initialized. Let's get cooking!");
+    }
     logToFile('[agent-runner] agent initialized');
 
     return executeAgent(
@@ -82,6 +93,7 @@ export const anthropicBackend: AgentHarness = {
       runOptions(input),
       spinner,
       {
+        timeoutMs: structured?.timeoutMs,
         estimatedDurationMinutes: config.estimatedDurationMinutes,
         spinnerMessage: config.spinnerMessage,
         successMessage: config.successMessage,
@@ -90,6 +102,7 @@ export const anthropicBackend: AgentHarness = {
         abortCases: config.abortCases,
         emitStepEvents: config.trackStepProgress ?? false,
         resolveStepKey: config.resolveStepKey,
+        requestRemark: structured ? false : config.requestRemark,
         triageProvider: boot.triageProvider,
       },
       middleware,
@@ -134,12 +147,16 @@ export const anthropicBackend: AgentHarness = {
         posthogApiKey: boot.credentials.accessToken,
         currentPosthogApiKey: () => currentAccessToken(boot.credentials),
         host: boot.credentials.host,
-        detectPackageManager: detectNodePackageManagers,
+        detectPackageManager:
+          config.run?.detectPackageManager ?? detectNodePackageManagers,
         skillsBaseUrl: boot.skillsBaseUrl,
+        matchKeys: boot.matchKeys,
         programId: boot.programId,
+        handoffNotebook: boot.handoffNotebook,
         wizardFlags: boot.wizardFlags,
         wizardMetadata: boot.wizardMetadata,
         integrationLabel: config.programId,
+        posthogTools: config.posthogTools,
         // Only a task allowed to ask carries a bridge, so the Write/Edit pause
         // that rides on a pending question stays inside that task's agent.
         askBridge,
@@ -162,6 +179,7 @@ export const anthropicBackend: AgentHarness = {
         errorMessage,
         requestRemark,
         analyticsProperties,
+        onBashCommand: inputs.onBashCommand,
       },
     );
   },

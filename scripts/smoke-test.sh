@@ -43,7 +43,7 @@ if [ "${WIZARD_BUILD_NODE_ENV:-production}" = "ci" ]; then
   # unknown ones during command parse (--version/--help short-circuit and
   # prove nothing). The run exits fast on the missing api key — all this
   # asserts is that yargs did not reject the environment.
-  ci_probe=$(WIZARD_CI_FLAG_OVERRIDES='{"wizard-orchestrator":true}' node "$DIST_BIN" --ci --install-dir /tmp/wizard-smoke-probe 2>&1) || true
+  ci_probe=$(WIZARD_CI_FLAG_OVERRIDES='{"wizard-default-aio-logs":true}' node "$DIST_BIN" --ci --install-dir /tmp/wizard-smoke-probe 2>&1) || true
   if echo "$ci_probe" | grep -q 'Unknown argument'; then
     echo 'Smoke test failed: CI binary rejects WIZARD_CI_FLAG_OVERRIDES in the environment' >&2
     echo "$ci_probe" | head -3 >&2
@@ -86,7 +86,7 @@ fi
 # not reject the flag, and it must not fall through to the --ci rejection. With
 # no api-key the run exits fast on "Headless mode requires --api-key" — all this
 # asserts is that the flag is recognized and live in the published binary. The
-# flag name is intentionally undocumented; keep it in sync with @lib/headless-mode.
+# flag name is intentionally undocumented; keep it in sync with HEADLESS_FLAG in src/env.ts.
 HEADLESS_FLAG='--headless-DONOTUSE-EXPERIMENTAL'
 hl_output=$(node "$DIST_BIN" "$HEADLESS_FLAG" --install-dir /tmp/wizard-smoke-probe 2>&1) || true
 if echo "$hl_output" | grep -qiE 'unknown argument|not currently supported'; then

@@ -1,4 +1,4 @@
-import { completeSimple } from '@earendil-works/pi-ai';
+import { completeSimple } from '@earendil-works/pi-ai/compat';
 import { createTriageLLMProvider } from '@agent/triage-provider';
 import {
   CallType,
@@ -7,8 +7,10 @@ import {
   Harness,
 } from '@shared/constants';
 import { triageModelFor } from '@agent/runner/switchboard/models';
+import { logToFile } from '@utils/debug';
 
-vi.mock('@earendil-works/pi-ai', () => ({ completeSimple: vi.fn() }));
+vi.mock('@earendil-works/pi-ai/compat', () => ({ completeSimple: vi.fn() }));
+vi.mock('@utils/debug');
 const complete = vi.mocked(completeSimple);
 
 const AUTH = { baseURL: 'https://gw.posthog.test', authToken: 'tok' };
@@ -76,7 +78,7 @@ describe('createTriageLLMProvider', () => {
         ...AUTH,
         teamId: 42,
         wizardMetadata: { run_id: 'r1' },
-        wizardFlags: { 'wizard-orchestrator': 'true' },
+        wizardFlags: { 'wizard-default-aio-logs': 'true' },
       },
       Harness.pi,
     )!;
@@ -88,7 +90,7 @@ describe('createTriageLLMProvider', () => {
       ai_product: 'wizard',
       team_id: 42,
       run_id: 'r1',
-      'wizard_flag_wizard-orchestrator': 'true',
+      'wizard_flag_wizard-default-aio-logs': 'true',
     });
     expect(headers['x-posthog-use-bedrock-fallback']).toBeUndefined();
   });
@@ -144,5 +146,18 @@ describe('createTriageLLMProvider', () => {
     } as never);
     const provider = createTriageLLMProvider(AUTH, Harness.pi);
     await expect(provider('verdict?')).resolves.toBe('false_positive');
+  });
+
+  it('throws on a gateway refusal, so warlock keeps every match real', async () => {
+    // Returned, the refusal would be read as a verdict.
+    complete.mockResolvedValue(reply('[posthog:abort] Out of scope'));
+    const provider = createTriageLLMProvider(AUTH, Harness.pi);
+
+    await expect(provider('verdict?')).rejects.toThrow(
+      'AI gateway refused the triage call',
+    );
+    expect(logToFile).toHaveBeenCalledWith(
+      '[YARA] gateway policy refused the triage call: Out of scope',
+    );
   });
 });

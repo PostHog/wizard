@@ -1,0 +1,582 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import * as os from 'os';
+
+vi.mock(
+  import('@services/warehouse-sources/registry'),
+  async (importOriginal) =>
+    (
+      await import(
+        '@services/warehouse-sources/__tests__/helpers/tool-catalog.no-jest'
+      )
+    ).withFixtureCatalog(await importOriginal()),
+);
+
+import {
+  detectSelfDrivingPrerequisites,
+  config as selfDriving,
+  SELF_DRIVING_ABORT_CASES,
+} from '@programs/self-driving';
+import {
+  detectPostHogPresent,
+  POSTHOG_MANIFESTS,
+  SELF_DRIVING_DETECTED_TOOLS_KEY,
+  getSelfDrivingDetectedTools,
+} from '@programs/self-driving/detect';
+import { getDetectedWarehouseSources } from '@services/warehouse-sources';
+import { SessionStore } from '@services/session';
+import { reportDiscovery, runDiscovery } from '@services/project-discovery';
+import { analytics } from '@utils/analytics';
+import type { DetectedSource } from '@services/warehouse-sources';
+import { PROJECT_MANIFESTS } from '@services/detection';
+import { WIZARD_TOOL_NAMES } from '@agent';
+import { buildSession } from '@services/session';
+import { testRunnerContext } from '@programs/shared/__tests__/runner-context.no-jest';
+import type { Mock } from 'vitest';
+
+function makeTmpDir(): string {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'self-driving-detect-'));
+}
+
+function cleanup(dir: string): void {
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+describe('detectSelfDrivingPrerequisites', () => {
+  let tmpDir: string;
+  let ctx: Record<string, unknown>;
+  let setCtx: Mock;
+
+  beforeEach(() => {
+    tmpDir = makeTmpDir();
+    ctx = {};
+    setCtx = vi.fn((key: string, value: unknown) => {
+      ctx[key] = value;
+    });
+  });
+  afterEach(() => cleanup(tmpDir));
+
+  it('errors when install directory is invalid', async () => {
+    const session = buildSession({ installDir: '/nonexistent/path' });
+    await detectSelfDrivingPrerequisites(session, setCtx);
+
+    expect(ctx.detectError).toEqual(
+      expect.objectContaining({ kind: 'bad-directory' }),
+    );
+  });
+
+  it('proceeds for a valid directory even when the setup report is absent', async () => {
+    // The setup report is no longer a prerequisite — many users never commit
+    // it — so a valid, readable install dir alone clears detection.
+    const session = buildSession({ installDir: tmpDir });
+    await detectSelfDrivingPrerequisites(session, setCtx);
+
+    expect(ctx.detectError).toBeUndefined();
+  });
+
+  /** Kinds stashed for the connected-tools ask after a scan of `tmpDir`. */
+  const detectedKinds = async (
+    deps: Record<string, string>,
+  ): Promise<string[]> => {
+    fs.writeFileSync(
+      path.join(tmpDir, 'package.json'),
+      JSON.stringify({ dependencies: deps }),
+    );
+    const session = buildSession({ installDir: tmpDir });
+    await runDiscovery(selfDriving, {
+      session,
+      setProjects: vi.fn(),
+      setFrameworkContext: (key, value) => {
+        session.frameworkContext[key] = value;
+      },
+    });
+    await detectSelfDrivingPrerequisites(session, setCtx);
+    const tools = ctx[SELF_DRIVING_DETECTED_TOOLS_KEY] as
+      | DetectedSource[]
+      | undefined;
+    return (tools ?? []).map((s) => s.kind);
+  };
+
+  it('stashes tools detected in the codebase for the connected-tools ask', async () => {
+    expect(await detectedKinds({ '@sentry/node': '^7.0.0' })).toContain(
+      'Sentry',
+    );
+  });
+
+  it('keeps only the tools the inbox can connect', async () => {
+    // `pg` and `stripe` are warehouse sources, not connected tools.
+    expect(await detectedKinds({ pg: '^8.0.0', stripe: '^14.0.0' })).toEqual(
+      [],
+    );
+    expect(
+      await detectedKinds({ pg: '^8.0.0', '@sentry/node': '^7.0.0' }),
+    ).toEqual(['Sentry']);
+  });
+
+  it('stashes connected tools locally but tags events only once sharing is granted', async () => {
+    const setTag = vi.spyOn(analytics, 'setTag');
+    fs.writeFileSync(
+      path.join(tmpDir, 'package.json'),
+      JSON.stringify({ dependencies: { '@sentry/node': '^7.0.0' } }),
+    );
+    const store = new SessionStore(buildSession({ installDir: tmpDir }));
+    const ready = store.readyContext();
+    await runDiscovery(selfDriving, ready);
+    await detectSelfDrivingPrerequisites(
+      ready.session,
+      ready.setFrameworkContext,
+    );
+
+    expect(
+      getSelfDrivingDetectedTools(store.session).map((s) => s.kind),
+    ).toEqual(['Sentry']);
+    expect(setTag).not.toHaveBeenCalledWith(
+      'connected_tools_detected',
+      expect.anything(),
+    );
+
+    store.grantSharing();
+    reportDiscovery(store);
+
+    expect(setTag).toHaveBeenCalledWith('connected_tools_detected', 'Sentry');
+    setTag.mockRestore();
+  });
+
+  it('writes nothing when the codebase has no detectable tools', async () => {
+    // Bare dir: valid, but no tools to prioritise, so the key stays unset.
+    const session = buildSession({ installDir: tmpDir });
+    await detectSelfDrivingPrerequisites(session, setCtx);
+
+    expect(ctx.detectError).toBeUndefined();
+    expect(ctx[SELF_DRIVING_DETECTED_TOOLS_KEY]).toBeUndefined();
+  });
+});
+
+describe('the detect step does not leak into the composed integration run', () => {
+  // Through the real store — the leak lived in the plumbing, not in detectConnectedTools.
+  let tmpDir: string;
+
+  beforeEach(() => {
+    tmpDir = makeTmpDir();
+    fs.writeFileSync(
+      path.join(tmpDir, 'package.json'),
+      JSON.stringify({
+        dependencies: { '@sentry/node': '^7.0.0', pg: '^8.0.0' },
+      }),
+    );
+  });
+  afterEach(() => cleanup(tmpDir));
+
+  it('stashes under its own key and leaves the warehouse key untouched', async () => {
+    const store = new SessionStore(buildSession({ installDir: tmpDir }));
+    await runDiscovery(selfDriving, store.readyContext());
+    await selfDriving.onReady?.(store.readyContext());
+
+    // Self-driving sees its tools...
+    expect(
+      getSelfDrivingDetectedTools(store.session).map((s) => s.kind),
+    ).toContain('Sentry');
+    // ...and the integration program, on the session it inherits, sees nothing.
+    expect(getDetectedWarehouseSources(store.session)).toEqual([]);
+    const inherited = {
+      ...store.session,
+      frameworkContext: { ...store.session.frameworkContext },
+    };
+    expect(getDetectedWarehouseSources(inherited)).toEqual([]);
+  });
+});
+
+describe('SELF_DRIVING_ABORT_CASES', () => {
+  const reasons = [
+    'self-driving is not available for this project',
+    'github connection declined',
+    'requires-interactive-mode',
+    'wrong-project',
+    'requirements-incomplete',
+  ];
+
+  it.each(reasons)('matches the "%s" abort reason exactly once', (reason) => {
+    const matched = SELF_DRIVING_ABORT_CASES.filter((c) =>
+      c.match.test(reason),
+    );
+    expect(matched).toHaveLength(1);
+    expect(matched[0].message).toBeTruthy();
+    expect(matched[0].body).toBeTruthy();
+  });
+});
+
+describe('self-driving config', () => {
+  it('keeps wizard_ask enabled — the flow is interview-driven', () => {
+    expect(selfDriving.disallowedTools ?? []).not.toContain(
+      WIZARD_TOOL_NAMES.wizardAsk,
+    );
+  });
+
+  it('gives wizard_ask a 30-min timeout for the browser-handoff steps', async () => {
+    // `run` is resolved per-session so the prompt can carry the integrate flag.
+    const { run } = selfDriving;
+    const resolved =
+      typeof run === 'function'
+        ? await run(buildSession({}), testRunnerContext())
+        : run;
+    expect(resolved?.askTimeoutMs).toBe(30 * 60 * 1000);
+  });
+
+  it('wires the self-driving-setup skill and CLI command', () => {
+    expect(selfDriving.command).toBe('self-driving');
+    expect(selfDriving.skillId).toBe('self-driving-setup');
+    expect(selfDriving.id).toBe('self-driving');
+    expect(selfDriving.requires).toContain('posthog-integration');
+  });
+});
+
+describe('detectPostHogPresent', () => {
+  it('returns true when a manifest declares a PostHog package', () => {
+    const dir = makeTmpDir();
+    try {
+      fs.writeFileSync(
+        path.join(dir, 'package.json'),
+        JSON.stringify({ dependencies: { 'posthog-node': '^4.0.0' } }),
+      );
+      expect(detectPostHogPresent(dir)).toBe(true);
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  it('returns false when no manifest mentions PostHog', () => {
+    const dir = makeTmpDir();
+    try {
+      fs.writeFileSync(
+        path.join(dir, 'package.json'),
+        JSON.stringify({ dependencies: { express: '^4.0.0' } }),
+      );
+      expect(detectPostHogPresent(dir)).toBe(false);
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  it('detects a scoped @posthog/* package as the only PostHog dependency', () => {
+    const dir = makeTmpDir();
+    try {
+      fs.writeFileSync(
+        path.join(dir, 'package.json'),
+        JSON.stringify({ dependencies: { '@posthog/ai': '^8.0.0' } }),
+      );
+      expect(detectPostHogPresent(dir)).toBe(true);
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  it('does not match "posthog" glued inside a larger package name', () => {
+    // Only fires at a dependency boundary, so `posthog` glued inside another
+    // package name isn't a false positive. (A bare word in prose still matches.)
+    const dir = makeTmpDir();
+    try {
+      fs.writeFileSync(
+        path.join(dir, 'requirements.txt'),
+        'myposthogtool==1.0.0\n',
+      );
+      expect(detectPostHogPresent(dir)).toBe(false);
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  it('detects PostHog declared as a dependency across manifest formats', () => {
+    const cases: Array<[string, string]> = [
+      ['package.json', '{"dependencies":{"posthog-node":"^4.0.0"}}'],
+      ['requirements.txt', 'flask==3.0\nposthog==3.7.0\n'],
+      ['Gemfile', "source 'https://rubygems.org'\ngem 'posthog'\n"],
+      ['go.mod', 'module x\nrequire github.com/posthog/posthog-go v1.2.0\n'],
+      ['pubspec.yaml', 'dependencies:\n  posthog: ^4.0.0\n'],
+    ];
+    for (const [name, contents] of cases) {
+      const dir = makeTmpDir();
+      try {
+        fs.writeFileSync(path.join(dir, name), contents);
+        expect(detectPostHogPresent(dir), name).toBe(true);
+      } finally {
+        cleanup(dir);
+      }
+    }
+  });
+
+  it('detects PostHog in a common sub-app dir (monorepo)', () => {
+    const dir = makeTmpDir();
+    try {
+      fs.mkdirSync(path.join(dir, 'frontend'));
+      fs.writeFileSync(
+        path.join(dir, 'frontend', 'package.json'),
+        '{"dependencies":{"posthog-js":"^1.0.0"}}',
+      );
+      expect(detectPostHogPresent(dir)).toBe(true);
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  it('walks monorepo sub-apps but stays bounded (not a full recursive walk)', () => {
+    const dir = makeTmpDir();
+    try {
+      // Depth 2 (services/api) IS scanned — that's the shallow-walk fix.
+      fs.mkdirSync(path.join(dir, 'services', 'api'), { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, 'services', 'api', 'package.json'),
+        '{"dependencies":{"posthog-node":"^4.0.0"}}',
+      );
+      expect(detectPostHogPresent(dir)).toBe(true);
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  it('does not walk past the bounded depth', () => {
+    const dir = makeTmpDir();
+    try {
+      // Depth 3 (services/api/internal) is past WALK_MAX_DEPTH — not scanned.
+      fs.mkdirSync(path.join(dir, 'services', 'api', 'internal'), {
+        recursive: true,
+      });
+      fs.writeFileSync(
+        path.join(dir, 'services', 'api', 'internal', 'package.json'),
+        '{"dependencies":{"posthog-node":"^4.0.0"}}',
+      );
+      expect(detectPostHogPresent(dir)).toBe(false);
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  it('returns false for an empty project', () => {
+    const dir = makeTmpDir();
+    try {
+      expect(detectPostHogPresent(dir)).toBe(false);
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  it('detects PostHog across mobile / native manifest formats', () => {
+    const cases: Array<[string, string]> = [
+      // Apple: SPM, CocoaPods (+ lockfile), XcodeGen spec.
+      [
+        'Package.swift',
+        '.package(url: "https://github.com/PostHog/posthog-ios.git", from: "3.0.0")',
+      ],
+      ['Podfile', "target 'App' do\n  pod 'PostHog'\nend\n"],
+      ['Podfile.lock', 'PODS:\n  - PostHog (3.7.0)\n'],
+      [
+        'project.yml',
+        'name: App\npackages:\n  PostHog:\n    url: https://github.com/PostHog/posthog-ios\n    from: 3.0.0\n',
+      ],
+      // Gradle coordinate (":" boundary) + version catalog.
+      [
+        'build.gradle',
+        "dependencies {\n  implementation 'com.posthog:posthog-android:3.+'\n}\n",
+      ],
+      [
+        'gradle/libs.versions.toml',
+        '[libraries]\nposthog = { module = "com.posthog:posthog-android", version = "3.0" }\n',
+      ],
+      // Maven, Elixir, Rust, legacy Python.
+      [
+        'pom.xml',
+        '<dependency><groupId>com.posthog.java</groupId><artifactId>posthog</artifactId></dependency>',
+      ],
+      ['mix.exs', 'defp deps do\n  [{:posthog, "~> 1.0"}]\nend\n'],
+      ['Cargo.toml', '[dependencies]\nposthog-rs = "0.3"\n'],
+      ['setup.py', 'setup(install_requires=["posthog>=3.0"])\n'],
+    ];
+    for (const [name, contents] of cases) {
+      const dir = makeTmpDir();
+      try {
+        const file = path.join(dir, name);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, contents);
+        expect(detectPostHogPresent(dir), name).toBe(true);
+      } finally {
+        cleanup(dir);
+      }
+    }
+  });
+
+  it('detects PostHog in a .NET project via csproj PackageReference', () => {
+    const dir = makeTmpDir();
+    try {
+      fs.writeFileSync(
+        path.join(dir, 'MyApp.csproj'),
+        '<ItemGroup><PackageReference Include="PostHog" Version="1.0.0" /></ItemGroup>',
+      );
+      expect(detectPostHogPresent(dir)).toBe(true);
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  it('detects PostHog in a plain Xcode project via project.pbxproj', () => {
+    const dir = makeTmpDir();
+    try {
+      fs.mkdirSync(path.join(dir, 'MyApp.xcodeproj'));
+      fs.writeFileSync(
+        path.join(dir, 'MyApp.xcodeproj', 'project.pbxproj'),
+        'repositoryURL = "https://github.com/PostHog/posthog-ios";\n',
+      );
+      expect(detectPostHogPresent(dir)).toBe(true);
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  it('returns false for an Xcode project without PostHog', () => {
+    const dir = makeTmpDir();
+    try {
+      fs.mkdirSync(path.join(dir, 'MyApp.xcodeproj'));
+      fs.writeFileSync(
+        path.join(dir, 'MyApp.xcodeproj', 'project.pbxproj'),
+        'repositoryURL = "https://github.com/apple/swift-argument-parser";\n',
+      );
+      expect(detectPostHogPresent(dir)).toBe(false);
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  it('detects PostHog in an ios/ sub-app dir', () => {
+    const dir = makeTmpDir();
+    try {
+      fs.mkdirSync(path.join(dir, 'ios'));
+      fs.writeFileSync(
+        path.join(dir, 'ios', 'Podfile'),
+        "target 'App' do\n  pod 'PostHog'\nend\n",
+      );
+      expect(detectPostHogPresent(dir)).toBe(true);
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  it('detects PostHog nested in a monorepo sub-app off the named-dir allowlist', () => {
+    // The iOS app lives at apps/mobile — not one of POSTHOG_DIRS. The shallow
+    // walk reaches it; the old hardcoded-dir check would miss it entirely.
+    const dir = makeTmpDir();
+    try {
+      fs.writeFileSync(
+        path.join(dir, 'package.json'),
+        JSON.stringify({ private: true, workspaces: ['apps/*'] }),
+      );
+      const app = path.join(dir, 'apps', 'mobile');
+      fs.mkdirSync(app, { recursive: true });
+      fs.writeFileSync(
+        path.join(app, 'Podfile'),
+        "target 'HogHollow' do\n  pod 'PostHog'\nend\n",
+      );
+      expect(detectPostHogPresent(dir)).toBe(true);
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  it('detects PostHog via a nested .xcodeproj in a monorepo sub-app', () => {
+    const dir = makeTmpDir();
+    try {
+      const app = path.join(dir, 'apps', 'mobile', 'HogHollow.xcodeproj');
+      fs.mkdirSync(app, { recursive: true });
+      fs.writeFileSync(
+        path.join(app, 'project.pbxproj'),
+        'repositoryURL = "https://github.com/PostHog/posthog-ios";\n',
+      );
+      expect(detectPostHogPresent(dir)).toBe(true);
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  it('does NOT false-positive on a vendored posthog inside node_modules', () => {
+    // The walk skips node_modules; a bundled posthog dependency there must not
+    // read as the project having installed PostHog itself.
+    const dir = makeTmpDir();
+    try {
+      fs.writeFileSync(
+        path.join(dir, 'package.json'),
+        JSON.stringify({ dependencies: { express: '^4.0.0' } }),
+      );
+      const vendored = path.join(dir, 'node_modules', 'posthog-js');
+      fs.mkdirSync(vendored, { recursive: true });
+      fs.writeFileSync(
+        path.join(vendored, 'package.json'),
+        JSON.stringify({ name: 'posthog-js', version: '1.0.0' }),
+      );
+      expect(detectPostHogPresent(dir)).toBe(false);
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  it('returns false for a monorepo with no PostHog in any sub-app', () => {
+    const dir = makeTmpDir();
+    try {
+      fs.writeFileSync(
+        path.join(dir, 'package.json'),
+        JSON.stringify({ private: true, workspaces: ['apps/*'] }),
+      );
+      const web = path.join(dir, 'apps', 'web');
+      fs.mkdirSync(web, { recursive: true });
+      fs.writeFileSync(
+        path.join(web, 'package.json'),
+        JSON.stringify({ dependencies: { next: '15.0.0' } }),
+      );
+      expect(detectPostHogPresent(dir)).toBe(false);
+    } finally {
+      cleanup(dir);
+    }
+  });
+});
+
+describe('manifest list sync', () => {
+  it('keeps the shared ecosystem manifests in both detection layers', () => {
+    // POSTHOG_MANIFESTS (deterministic grep) and PROJECT_MANIFESTS (Haiku
+    // root discovery) serve different jobs but must both know each shipped
+    // ecosystem — a drift here caused a real gap during review.
+    const shared = [
+      'package.json',
+      'requirements.txt',
+      'Gemfile',
+      'composer.json',
+      'go.mod',
+      'pubspec.yaml',
+      'Package.swift',
+      'Podfile',
+      'project.yml',
+      'build.gradle',
+      'build.gradle.kts',
+      'gradle/libs.versions.toml',
+      'pom.xml',
+      'mix.exs',
+      'Cargo.toml',
+    ];
+    for (const name of shared) {
+      expect(POSTHOG_MANIFESTS, `deterministic list: ${name}`).toContain(name);
+      expect(PROJECT_MANIFESTS, `haiku list: ${name}`).toContain(name);
+    }
+  });
+});
+
+describe('self-driving project selection', () => {
+  it('applies to any app, so the selection picks the project the integration and the run work in', () => {
+    expect(selfDriving.appliesTo?.({ projectRole: 'app' })).toBe(true);
+    expect(selfDriving.appliesTo?.({ projectRole: 'library' })).toBe(false);
+    expect(selfDriving.appliesTo?.({})).toBe(false);
+  });
+
+  it('runs the composed integration with prep and no directory of its own', () => {
+    expect(selfDriving.runSteps?.['integrate-run']).toMatchObject({
+      runProgramId: 'posthog-integration',
+    });
+    expect(selfDriving.runSteps?.['integrate-run']?.onRunPrep).toBeTypeOf(
+      'function',
+    );
+  });
+});

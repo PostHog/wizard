@@ -1,4 +1,5 @@
 import {
+  buildGatewayModel,
   buildGatewayProvider,
   buildGatewayHeaders,
   isGatewayAuthRejection,
@@ -68,19 +69,56 @@ describe('buildGatewayProvider transport', () => {
   });
 });
 
+describe('buildGatewayModel', () => {
+  it('sends the system prompt as system, not developer, which the gateway accepts on pinned tokens', async () => {
+    const { completeSimple } = await import('@earendil-works/pi-ai/compat');
+    const model = buildGatewayModel({
+      gatewayUrl: 'https://ai-gateway.us.posthog.com',
+      accessToken: 'phe_x',
+      wizardMetadata: {},
+      wizardFlags: {},
+      modelId: 'openai/gpt-5.6-terra',
+    });
+    let payload: { input: { role: string; content: unknown }[] } | undefined;
+
+    // pi builds the real request; throwing from onPayload stops it before any HTTP.
+    await completeSimple(
+      model,
+      {
+        systemPrompt: 'Be terse.',
+        messages: [{ role: 'user', content: 'hi', timestamp: 0 }],
+      },
+      {
+        apiKey: 'phe_x',
+        onPayload: (request) => {
+          payload = request as typeof payload;
+          throw new Error('captured');
+        },
+      },
+    );
+
+    expect(payload?.input.map((item) => item.role)).not.toContain('developer');
+    expect(payload?.input[0]).toMatchObject({
+      role: 'system',
+      content: 'Be terse.',
+    });
+  });
+});
+
 describe('buildGatewayHeaders', () => {
   it('carries one properties blob and no per-key or bedrock headers', () => {
     const headers = buildGatewayHeaders(
       { run_id: 'r1' },
-      { 'wizard-orchestrator': 'test' },
+      { 'wizard-default-aio-logs': 'test' },
       42,
     );
     expect(JSON.parse(headers['X-PostHog-Properties'])).toEqual({
       ai_product: 'wizard',
       team_id: 42,
       run_id: 'r1',
-      'wizard_flag_wizard-orchestrator': 'test',
+      'wizard_flag_wizard-default-aio-logs': 'test',
     });
+    expect(headers['X-PostHog-Session-Id']).toBe('r1');
     expect(headers['x-posthog-use-bedrock-fallback']).toBeUndefined();
     expect(headers['X-POSTHOG-PROPERTY-run_id']).toBeUndefined();
   });

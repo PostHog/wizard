@@ -1,0 +1,30 @@
+{
+  "program": "ai-observability",
+  "summary": "Happy path: confirm intro, push past health issues, let the agent pick + install the provider variant.",
+  "profile": {
+    "setup": "first",
+    "healthCheck": "dismiss",
+    "mcp": "skip",
+    "slack": "skip",
+    "ask": "first"
+  },
+  "variations": [
+    {
+      "name": "default",
+      "summary": "linear / pi / terra-high — parity with main"
+    }
+  ],
+  "path": [
+    { "screen": "ai-observability-intro", "auto": "confirm & continue" },
+    {
+      "screen": "health-check",
+      "auto": "dismiss outage — proceed even if the readiness probe flags an issue"
+    },
+    { "screen": "auth", "auto": "(external) — the runner injects credentials" },
+    {
+      "screen": "run",
+      "auto": "(external) — the agent loads the skill menu, picks the ai-observability-* variant matching the project's LLM SDK (wizard_ask answered with the first option if ambiguous), installs it, and instruments the LLM calls"
+    },
+    { "screen": "outro", "auto": "dismiss" }
+  ]
+}

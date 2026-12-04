@@ -1,6 +1,9 @@
 import axios, { AxiosError } from 'axios';
 import { z } from 'zod';
 import { analytics } from '@utils/analytics';
+import { logToFile } from '@utils/debug';
+import { httpsProxyConfigured } from './http-proxy';
+import { checkCertificateChain, UNTRUSTED_CERT_CODES } from './tls-check';
 import { WIZARD_USER_AGENT } from './constants';
 import type { HostResolution } from './host-resolution';
 
@@ -17,6 +20,9 @@ import type { HostResolution } from './host-resolution';
  * Keep `distinct_id` required — analytics depends on it. Everything
  * else added here is nullish so partial responses don't fail parsing.
  */
+/** A pre-issued gateway token and the gateway it's for. */
+export type GatewayCredential = { token: string; url: string };
+
 /** What a login (or a CI api key) resolves to: the wizard's access to one project. */
 export interface Credentials {
   accessToken: string;
@@ -24,12 +30,12 @@ export interface Credentials {
   refreshToken?: string;
   /** Epoch ms when `accessToken` expires — drives the pre-run refresh. */
   expiresAt?: number;
-  /** Minting OAuth client when it differs from the default login app (provisioning signups). */
-  oauthClientId?: string;
   projectApiKey: string;
   /** Resolved at auth time and immutable thereafter — see {@link HostResolution}. */
   host: HostResolution;
   projectId: number;
+  /** A pre-issued gateway token the run uses instead of minting (dev and test `--ci` runs). */
+  gateway?: GatewayCredential;
   /**
    * Requested OAuth scopes the grant came back without — deselected on the
    * consent screen or clamped by the app's ceiling. Read when a run fails so
@@ -68,7 +74,8 @@ export const ApiUserSchema = z
     role_at_organization: z.string().nullish(),
 
     // Current team + organization (objects from the API, kept typed on
-    // the fields the wizard uses; passthrough preserves the rest).
+    // the fields the wizard uses; passthrough preserves the rest). Null when
+    // the credential can't reach the user's current project or organization.
     team: z
       .object({
         id: z.number(),
@@ -79,7 +86,8 @@ export const ApiUserSchema = z
         name: z.string().nullish(),
         timezone: z.string().nullish(),
       })
-      .passthrough(),
+      .passthrough()
+      .nullish(),
     organization: z
       .object({
         id: z.string().uuid(),
@@ -92,7 +100,8 @@ export const ApiUserSchema = z
         // flip) — treat null as "unknown", not "off".
         is_ai_data_processing_approved: z.boolean().nullish(),
       })
-      .passthrough(),
+      .passthrough()
+      .nullish(),
     organizations: z.array(
       z
         .object({
@@ -157,30 +166,101 @@ export class ApiError extends Error {
     message: string,
     public readonly statusCode?: number,
     public readonly endpoint?: string,
+    /** Set after a TLS check: whether the OS store would verify the host's chain. */
+    public readonly systemStoreTrusts?: boolean,
   ) {
     super(message);
     this.name = 'ApiError';
   }
 }
 
+function isUntrustedCertError(error: unknown): error is AxiosError {
+  return (
+    axios.isAxiosError(error) &&
+    !error.response &&
+    UNTRUSTED_CERT_CODES.has(error.code ?? '')
+  );
+}
+
+const RETRY_DELAYS_MS = [500, 1500];
+
+/** No response (a network error), 5xx, 408 and 429 can heal on a retry; an untrusted certificate or a cancelled request can't. */
+function isTransient(error: unknown): boolean {
+  if (
+    !axios.isAxiosError(error) ||
+    error.code === AxiosError.ERR_CANCELED ||
+    isUntrustedCertError(error)
+  )
+    return false;
+  const status = error.response?.status;
+  // A local server that isn't answering won't start in the next two seconds.
+  if (status === undefined) return !isLocalHost(error);
+  return status >= 500 || status === 408 || status === 429;
+}
+
+/** Runs a login-path request, retrying transient failures with backoff. */
+export async function retryTransient<T>(
+  request: () => Promise<T>,
+  sleep: (ms: number) => Promise<void> = (ms) =>
+    new Promise((resolve) => setTimeout(resolve, ms)),
+): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await request();
+    } catch (error) {
+      const delay = RETRY_DELAYS_MS[attempt];
+      if (delay === undefined || !isTransient(error)) throw error;
+      logToFile(`[api] ${describeAxiosFailure(error)}, retrying in ${delay}ms`);
+      await sleep(delay);
+    }
+  }
+}
+
+function describeAxiosFailure(error: unknown): string {
+  if (!axios.isAxiosError(error)) return String(error);
+  const status = error.response?.status;
+  return `${error.config?.url ?? 'request'} failed: ${
+    status ? `HTTP ${status}` : error.code ?? error.message
+  }`;
+}
+
+/** Why a fetch failed, as exception properties a query can filter on. */
+function failureProperties(
+  error: unknown,
+  apiError: ApiError,
+): Record<string, unknown> {
+  return {
+    status_code: apiError.statusCode,
+    network_code:
+      axios.isAxiosError(error) && !error.response ? error.code : undefined,
+    system_store_trusts: apiError.systemStoreTrusts,
+  };
+}
+
+/** Reads the token's user. Once `signal` aborts, it cancels the request, which ends the retries. */
 export async function fetchUserData(
   accessToken: string,
   baseUrl: string,
+  signal?: AbortSignal,
 ): Promise<ApiUser> {
   try {
-    const response = await axios.get(`${baseUrl}/api/users/@me/`, {
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'User-Agent': WIZARD_USER_AGENT,
-      },
-    });
+    const response = await retryTransient(() =>
+      axios.get(`${baseUrl}/api/users/@me/`, {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'User-Agent': WIZARD_USER_AGENT,
+        },
+        signal,
+      }),
+    );
 
     return ApiUserSchema.parse(response.data);
   } catch (error) {
-    const apiError = handleApiError(error, 'fetch user data');
+    const apiError = await diagnoseApiError(error, 'fetch user data');
     analytics.captureException(apiError, {
       endpoint: '/api/users/@me/',
       baseUrl,
+      ...failureProperties(error, apiError),
     });
     throw apiError;
   }
@@ -235,20 +315,23 @@ export async function fetchProjectData(
   baseUrl: string,
 ): Promise<ApiProject> {
   try {
-    const response = await axios.get(`${baseUrl}/api/projects/${projectId}/`, {
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'User-Agent': WIZARD_USER_AGENT,
-      },
-    });
+    const response = await retryTransient(() =>
+      axios.get(`${baseUrl}/api/projects/${projectId}/`, {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'User-Agent': WIZARD_USER_AGENT,
+        },
+      }),
+    );
 
     return ApiProjectSchema.parse(response.data);
   } catch (error) {
-    const apiError = handleApiError(error, 'fetch project data');
+    const apiError = await diagnoseApiError(error, 'fetch project data');
     analytics.captureException(apiError, {
       endpoint: `/api/projects/${projectId}/`,
       baseUrl,
       projectId,
+      ...failureProperties(error, apiError),
     });
     throw apiError;
   }
@@ -301,6 +384,8 @@ export async function fetchGithubConnected(
   const response = await axios.get(
     `${baseUrl}/api/projects/${projectId}/integrations/`,
     {
+      // The list is paged, so a project with many integrations could push GitHub off page one.
+      params: { kind: 'github' },
       headers: {
         Authorization: `Bearer ${accessToken}`,
         'User-Agent': WIZARD_USER_AGENT,
@@ -313,12 +398,218 @@ export async function fetchGithubConnected(
   return parsed.data.results.some((i) => i.kind === 'github');
 }
 
+/** One `ph-markdown-notebook` node holding the report, the shape the MCP's `notebooks-create-markdown` stores. */
+const markdownNotebookBody = (markdown: string) => ({
+  content: {
+    type: 'doc',
+    content: [
+      {
+        type: 'ph-markdown-notebook',
+        attrs: { nodeId: 'markdown-notebook-v2', markdown },
+      },
+    ],
+  },
+  text_content: markdown,
+});
+
+const NotebookResponseSchema = z.object({ version: z.number() }).passthrough();
+
+const NOTEBOOK_TIMEOUT_MS = 15_000;
+
+const notebookRequest = (accessToken: string, signal?: AbortSignal) => ({
+  headers: {
+    Authorization: `Bearer ${accessToken}`,
+    'User-Agent': WIZARD_USER_AGENT,
+  },
+  timeout: NOTEBOOK_TIMEOUT_MS,
+  signal,
+});
+
+/**
+ * Create a notebook holding `markdown` under a caller-chosen `shortId`.
+ * Requires the `notebook:write` scope. Returns the notebook's version for the
+ * next update; throws on failure — the caller decides how to degrade.
+ */
+export async function createMarkdownNotebook(
+  accessToken: string,
+  projectId: number,
+  baseUrl: string,
+  notebook: { shortId: string; title: string; markdown: string },
+  signal?: AbortSignal,
+): Promise<number> {
+  const response = await axios.post(
+    `${baseUrl}/api/projects/${projectId}/notebooks/`,
+    {
+      title: notebook.title,
+      short_id: notebook.shortId,
+      ...markdownNotebookBody(notebook.markdown),
+    },
+    notebookRequest(accessToken, signal),
+  );
+  return NotebookResponseSchema.parse(response.data).version;
+}
+
+/**
+ * Replace the markdown of a notebook `createMarkdownNotebook` made. `version`
+ * is the one the previous create or update returned. Returns the new version;
+ * throws on failure.
+ */
+export async function updateMarkdownNotebook(
+  accessToken: string,
+  projectId: number,
+  baseUrl: string,
+  notebook: { shortId: string; markdown: string; version: number },
+  signal?: AbortSignal,
+): Promise<number> {
+  const response = await axios.patch(
+    `${baseUrl}/api/projects/${projectId}/notebooks/${notebook.shortId}/`,
+    { ...markdownNotebookBody(notebook.markdown), version: notebook.version },
+    notebookRequest(accessToken, signal),
+  );
+  return NotebookResponseSchema.parse(response.data).version;
+}
+
+/**
+ * Read a notebook's current version and markdown by `shortId`, or null when it
+ * does not exist. Lets a caller whose create or update lost its response find
+ * out whether the write landed.
+ */
+export async function fetchMarkdownNotebook(
+  accessToken: string,
+  projectId: number,
+  baseUrl: string,
+  shortId: string,
+  signal?: AbortSignal,
+): Promise<{ version: number; markdown: string | undefined } | null> {
+  try {
+    const response = await axios.get(
+      `${baseUrl}/api/projects/${projectId}/notebooks/${shortId}/`,
+      notebookRequest(accessToken, signal),
+    );
+    const notebook = NotebookResponseSchema.parse(response.data);
+    const text = (response.data as { text_content?: unknown }).text_content;
+    return {
+      version: notebook.version,
+      markdown: typeof text === 'string' ? text : undefined,
+    };
+  } catch (error) {
+    if (axios.isAxiosError(error) && error.response?.status === 404) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+function hostOf(error: AxiosError): string | undefined {
+  try {
+    return error.config?.url ? new URL(error.config.url).host : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The request's hostname and port, apart, for a raw TLS connection. */
+function checkTarget(
+  error: AxiosError,
+): { hostname: string; port: number } | undefined {
+  try {
+    const url = new URL(error.config?.url ?? '');
+    if (url.protocol !== 'https:') return undefined;
+    return { hostname: url.hostname, port: Number(url.port) || 443 };
+  } catch {
+    return undefined;
+  }
+}
+
+const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** A request to this machine, such as a local PostHog in dev. */
+function isLocalHost(error: AxiosError): boolean {
+  try {
+    return LOCAL_HOSTNAMES.has(new URL(error.config?.url ?? '').hostname);
+  } catch {
+    return false;
+  }
+}
+
+function untrustedCertMessage(
+  host: string,
+  code: string,
+  operation: string,
+): string {
+  return `Couldn't ${operation}: a VPN, proxy or security tool on this network is intercepting HTTPS to ${host} (${code}). Ask your IT team to allow *.posthog.com without HTTPS inspection, then run the wizard again.`;
+}
+
+/**
+ * `handleApiError`, plus a handshake-only TLS check when the chain didn't
+ * verify. The check only diagnoses; the issuer goes to the local log alone,
+ * since it can name the user's company.
+ */
+export async function diagnoseApiError(
+  error: unknown,
+  operation: string,
+  check: typeof checkCertificateChain = checkCertificateChain,
+  proxyConfigured: () => boolean = httpsProxyConfigured,
+): Promise<ApiError> {
+  if (!isUntrustedCertError(error) || isLocalHost(error)) {
+    return handleApiError(error, operation);
+  }
+  const host = hostOf(error);
+  const target = checkTarget(error);
+  // A direct check would bypass the proxy the request went through and see a different chain.
+  const viaProxy = proxyConfigured();
+  if (viaProxy) {
+    logToFile(
+      '[tls] an https proxy is set in the environment; chain check skipped',
+    );
+  }
+  const result =
+    target && !viaProxy ? await check(target.hostname, target.port) : null;
+  if (host && result) {
+    logToFile(
+      `[tls] ${host} chain signed by "${
+        result.issuer ?? 'unknown'
+      }"; trusted by the system store: ${String(result.systemStoreTrusts)}`,
+    );
+  }
+  return new ApiError(
+    untrustedCertMessage(
+      host ?? 'PostHog',
+      error.code ?? 'untrusted certificate',
+      operation,
+    ),
+    undefined,
+    error.config?.url,
+    result?.systemStoreTrusts,
+  );
+}
+
+function unreachableMessage(error: AxiosError, operation: string): string {
+  const host = hostOf(error) ?? 'PostHog';
+  const code = error.code ?? 'no response';
+  if (isLocalHost(error)) {
+    return `Couldn't reach ${host} to ${operation} (${code}). Check that your local server is running.`;
+  }
+  if (UNTRUSTED_CERT_CODES.has(code)) {
+    return untrustedCertMessage(host, code, operation);
+  }
+  return `Couldn't reach ${host} to ${operation} (${code}). A VPN, proxy, firewall or security tool may be blocking it. Allow *.posthog.com, then run the wizard again.`;
+}
+
 export function handleApiError(error: unknown, operation: string): ApiError {
   if (axios.isAxiosError(error)) {
     const axiosError = error as AxiosError<{ detail?: string }>;
     const status = axiosError.response?.status;
     const detail = axiosError.response?.data?.detail;
     const endpoint = axiosError.config?.url;
+
+    if (!axiosError.response) {
+      return new ApiError(
+        unreachableMessage(axiosError, operation),
+        undefined,
+        endpoint,
+      );
+    }
 
     if (status === 401) {
       return new ApiError(
@@ -344,7 +635,8 @@ export function handleApiError(error: unknown, operation: string): ApiError {
       );
     }
 
-    const message = detail || `Failed to ${operation}`;
+    const message =
+      detail || `Failed to ${operation} (HTTP ${axiosError.response.status})`;
     return new ApiError(message, status, endpoint);
   }
 

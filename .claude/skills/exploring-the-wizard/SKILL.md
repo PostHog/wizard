@@ -3,13 +3,13 @@ name: exploring-the-wizard
 description:
   Drive the PostHog wizard headlessly against a throwaway app through wizard-ci
   MCP tools, inspect decisions, and capture the real TUI. Use for detection
-  checks and end-to-end exploration.
+  checks, end-to-end exploration, and recording a TUI clip for a post or doc.
 compatibility:
   Designed for coding agents working on the PostHog wizard codebase with the
   wizard-ci MCP server.
 metadata:
   author: posthog
-  version: '5.0'
+  version: '5.0.1'
 ---
 
 # Exploring the wizard as an agent
@@ -87,11 +87,11 @@ own decisions through the same state and action contract.
    answer them.
 5. Check `runPhase` (`idle`, `running`, `completed`, `error`), background
    status, and the rendered outro. On error, capture the frame and reason before
-   dismissing it. An error outro can wait for dismissal while `integration`
-   still says `running`; a host exit can instead surface as a socket error.
+   dismissing it. `integration` says `failed` once the run's phase is `error`;
+   a host exit can instead surface as a socket error.
 6. After successful agent completion, finish the offered outro and follow-up
-   actions. For the integration flow, `session.skillsComplete` marks the tail's
-   completion. Other programs can have a terminal outro or exit screen.
+   actions. `session.flowComplete` turns true once the flow reaches its exit
+   screen, which ends the run.
 
 | Decision                                 | Action and `params`                                                                          |
 | ---------------------------------------- | -------------------------------------------------------------------------------------------- |
@@ -103,10 +103,10 @@ own decisions through the same state and action contract.
 | Finish outro                             | `dismiss_outro`                                                                              |
 | Record MCP outcome                       | `set_mcp_outcome`, `{ outcome: "skipped" }` or `{ outcome: "installed", clients: [...] }`    |
 | Dismiss suggested prompts / Slack step   | `dismiss` / `dismiss_slack`                                                                  |
-| Record keep-skills choice                | `keep_skills`, `{ kept: true }` or `{ kept: false }`                                         |
 
-MCP and keep-skills actions commit store state; recording an outcome does not
-perform the corresponding installation or cleanup. Report which outcomes were
+The MCP action commits store state; recording an outcome does not perform the
+installation. `runProgram` removes the skills a run installed when the run
+ends, so the app has none left afterwards. Report which outcomes were
 simulated. A completed run also needs a review of the app diff and expected
 integration behavior before calling the integration valid.
 
@@ -115,6 +115,44 @@ frames. Keep the screen path and failure evidence with the snapshots. Do not
 stop a progressing run at an invented turn count: the MCP exposes no turn limit;
 Pi's continuation and tool-call guards are described in its
 [harness README](../../../src/agent/runner/harness/pi/README.md).
+
+## Record a clip
+
+For a launch post or a doc, record the real TUI instead of screen-recording a
+terminal:
+
+```sh
+pnpm wizard-ci-record --program warehouse-source \
+  --app ../wizard-workbench/apps/warehouse/multi-source-next \
+  --until-screen warehouse-intro --out /tmp/clip.cast --html /tmp/clip.html
+```
+
+Without `--drive` it needs no PostHog key and creates no PostHog resources, so
+it reaches only the screens the TUI shows before input: detection and the
+program's intro. `--until-screen` takes a `read_state.currentScreen` id, such
+as the ids in [`src/tui/screen-ids.ts`](../../../src/tui/screen-ids.ts) or a
+program's `screen-ids.ts`. A run that never reaches it exits 1 and names the
+last screen. Open the `--html` page to check the clip; it plays offline.
+
+To record past the first input, add `--drive`. It walks the program's fixed e2e
+profile (`src/programs/<program>/test/e2e.json`) through the real agent run,
+the same walk `tui-snapshots.no-jest.ts` drives, so it creates real PostHog
+resources. It reads `POSTHOG_PERSONAL_API_KEY` (or `POSTHOG_KEY_FILE`),
+`PROJECT_ID` and `WIZARD_CI_GATEWAY_TOKEN_FILE` from the environment, and exits
+2 naming whichever is missing. `--until-screen` is optional here: without it,
+the recording runs until the walk ends. Setting `SNAP_RECORD=1` on
+`tui-snapshots.no-jest.ts` writes the same recording to `SNAP_OUT/run.cast`.
+
+Turn the `.cast` into an MP4 that X and LinkedIn accept with
+[agg](https://docs.asciinema.org/manual/agg/) (`brew install agg`) and ffmpeg.
+Keep `fps=30`: without it ffmpeg drops the GIF's last-frame delay, which cuts
+the hold on the final screen.
+
+```sh
+agg --font-size 28 /tmp/clip.cast /tmp/clip.gif
+ffmpeg -i /tmp/clip.gif -movflags +faststart -pix_fmt yuv420p \
+  -vf "fps=30,scale=trunc(iw/2)*2:trunc(ih/2)*2" -c:v libx264 -crf 18 /tmp/clip.mp4
+```
 
 ## Sweep the workbench
 
@@ -125,9 +163,10 @@ directories such as `vendor`, `venv`, `Pods`, `build`, and `dist`. Verify a
 failed copy before treating null detection as a regression; remove throwaway
 copies after recording their results.
 
-The shared log is `/tmp/posthog-wizard.log`. Record its byte count before a run
+The shared log is `/tmp/posthog-wizard.log` unless the server's environment sets
+`POSTHOG_WIZARD_LOG_FILE`. Record its byte count before a run
 and read from that count plus one afterward. Run sweeps serially so their logs
 remain attributable. `read_state` omits `frameworkContext`; an empty
 `setupQuestions` list alone does not prove a router mode. When necessary,
-inspect the detector under [`src/frameworks/`](../../../src/frameworks/) against
+inspect the detector under [`src/services/frameworks/`](../../../src/services/frameworks/) against
 the same fixture.

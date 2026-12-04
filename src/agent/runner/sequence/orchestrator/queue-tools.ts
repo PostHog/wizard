@@ -8,7 +8,8 @@
  */
 import { z } from 'zod';
 import { analytics } from '@utils/analytics';
-import { isValidModel, VALID_MODELS } from '@agent/runner/switchboard/models';
+import { redactSecrets } from '@shared/mcp-clients/results';
+import { isValidModel, VALID_MODELS } from '../../switchboard/models';
 import {
   isNotNeededReason,
   NotNeededReason,
@@ -96,6 +97,20 @@ export interface OrchestratorToolsContext {
    * in parallel. Absent for the seed, which is not a task.
    */
   currentTaskId?: string;
+}
+
+/**
+ * Whether the task this context is bound to has reported through
+ * `complete_task`. False for the seed, which is not a task.
+ */
+export function taskReported(ctx: OrchestratorToolsContext): boolean {
+  if (!ctx.currentTaskId) return false;
+  const status = ctx.store.get(ctx.currentTaskId)?.status;
+  return (
+    status === TaskStatus.Done ||
+    status === TaskStatus.Failed ||
+    status === TaskStatus.Skipped
+  );
 }
 
 export interface EnqueueArgs {
@@ -344,7 +359,7 @@ export function applyComplete(
   if (args.remark) {
     analytics.wizardCapture('orchestrator remark', {
       task_type: ctx.store.get(id)?.type,
-      remark: args.remark,
+      remark: redactSecrets(args.remark),
     });
   }
   if (args.status === TaskStatus.Failed) {
@@ -415,6 +430,8 @@ export const HANDOFF_FIELDS = {
     'A one-line summary of any conflict you could not cleanly resolve (e.g. a dependency or build conflict). Put full detail in your work; this line is surfaced to the user.',
   reportSection:
     'A finished markdown section about your work for the run report, written only when your task instructions ask for one. The reporting task includes it as its own section instead of rewriting it.',
+  packages:
+    'Packages your edits import that you did not install, one per entry, written the way a later task should install each one — with any exact pin or feature it needs. Leave it out when you need nothing installed.',
 } as const satisfies Record<keyof Required<TaskHandoff>, string>;
 
 const HANDOFF_SHAPE = {
@@ -449,6 +466,11 @@ const HANDOFF_SHAPE = {
     .max(HANDOFF_TEXT_MAX)
     .optional()
     .describe(HANDOFF_FIELDS.reportSection),
+  packages: z
+    .array(z.string().max(1_000))
+    .max(50)
+    .optional()
+    .describe(HANDOFF_FIELDS.packages),
 };
 
 /** Exported so the parity test can compare both harnesses' field sets. */

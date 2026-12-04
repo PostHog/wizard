@@ -1,12 +1,27 @@
 import { defineConfig } from 'tsdown';
 
+// TODO(publish-library): to publish runProgram (with SessionStore) and runAgent,
+// set this to true and add "./programs" and "./agent" to package.json "exports",
+// each pointing at dist/<name>.js with its dist/<name>.d.ts. The two entries import
+// no TUI, CLI or Ink code, and `pnpm typecheck` keeps it that way.
+const PUBLISH_LIBRARY = false;
+const LIBRARY_ENTRIES = {
+  programs: 'src/programs/index.ts',
+  agent: 'src/agent/index.ts',
+};
+
+const NODE_ENV = process.env.WIZARD_BUILD_NODE_ENV || 'production';
+
 export default defineConfig({
-  entry: ['bin.ts'],
+  entry: PUBLISH_LIBRARY ? { bin: 'bin.ts', ...LIBRARY_ENTRIES } : ['bin.ts'],
+  ...(PUBLISH_LIBRARY ? { dts: true } : {}),
   outDir: 'dist',
   format: 'esm',
   platform: 'node',
   target: 'es2022',
   fixedExtension: false,
+  // Programs import their agent prompts (`agent/<type>.md`) as text.
+  loader: { '.md': 'text' },
 
   // Lock environment variables at build time.
   // After build, setting NODE_ENV at runtime has zero effect on the wizard.
@@ -17,7 +32,7 @@ export default defineConfig({
   // the `build:ci` script: `'ci'` flips only IS_PRODUCTION_BUILD to false, while
   // IS_DEV and the `NODE_ENV === 'test'` mock paths stay exactly as in prod.
   env: {
-    NODE_ENV: process.env.WIZARD_BUILD_NODE_ENV || 'production',
+    NODE_ENV,
   },
 
   // Keep npm dependencies external — they're installed at runtime.
@@ -26,6 +41,6 @@ export default defineConfig({
   sourcemap: true,
   clean: true,
 
-  // Path aliases — resolved from tsconfig.json paths automatically.
-  // tsdown/rolldown reads the "paths" field in tsconfig.build.json.
+  // One config for every file: the per-layer tsconfigs map only their own aliases.
+  tsconfig: './tsconfig.base.json',
 });

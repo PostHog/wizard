@@ -8,22 +8,39 @@
  * same store method the Ink screen's keyboard handler would.
  *
  * Discipline mirrors screen-registry.tsx: one entry per screen, kept exhaustive
- * by a test over the ScreenId/Overlay enums. No product knowledge leaks in —
+ * by a test over every screen the TUI mounts. No product knowledge leaks in —
  * actions speak only in store setters and generic params.
  */
 
-import type { WizardStore } from '@ui/tui/store';
-import { ScreenId, Overlay, type ScreenName } from '@ui/tui/router';
-import { McpOutcome, OutroKind } from '@lib/wizard-session';
-import type { AskAnswers } from '@lib/wizard-session';
 import {
-  SOURCE_MAPS_CONTEXT_KEYS,
-  VARIANT_DISPLAY_NAME,
-} from '@lib/programs/error-tracking-upload-source-maps/index';
+  AiObservabilityScreenId,
+  AuditScreenId,
+  ErrorTrackingScreenId,
+  FeatureFlagsScreenId,
+  McpAnalyticsScreenId,
+  McpScreenId,
+  MetricsScreenId,
+  MigrationScreenId,
+  Overlay,
+  PostHogIntegrationScreenId,
+  PosthogDoctorScreenId,
+  RevenueAnalyticsScreenId,
+  ScreenId,
+  SelfDrivingScreenId,
+  SkillScreenId,
+  SourceMapsScreenId,
+  WarehouseDestinationScreenId,
+  WarehouseSourceScreenId,
+  type WizardStore,
+} from '@tui';
+import { McpOutcome } from '@shared/run-state';
+import { OutroKind } from '@shared/outro';
+import type { AskAnswers } from '@agent/types';
+import { CHOSEN_WAREHOUSE_DESTINATION_KEY } from '@programs/warehouse-destination';
 import {
   GITHUB_REQUIRED_BODY,
   GITHUB_REQUIRED_MESSAGE,
-} from '@lib/programs/self-driving/detect';
+} from '@programs/self-driving';
 
 /** One commit action legal on a given screen. */
 export interface DriverAction {
@@ -69,21 +86,16 @@ function requireString(
  *     and the no-dismiss terminal overlays.
  *   - screens of programs the integration e2e profile never enters (doctor).
  */
-export const NO_ACTION_SCREENS: ReadonlySet<ScreenName> = new Set<ScreenName>([
+export const NO_ACTION_SCREENS: ReadonlySet<string> = new Set<string>([
   ScreenId.Auth,
   ScreenId.Run,
   ScreenId.AiOptIn,
   ScreenId.Exit,
   // The agent advances the audit run, the same way it advances `run`.
-  ScreenId.AuditRun,
-  ScreenId.DoctorReport,
-  // The detector + picker are interactive; no headless e2e drives this screen.
-  ScreenId.SelfDrivingIntegrationDetect,
-  ScreenId.SelfDrivingIntegrationCheck,
-  ScreenId.SelfDrivingIntegrationDetect,
-  ScreenId.SelfDrivingHandoff,
-  // The e2e host injects the pick, as it does for self-driving's detect screen.
-  ScreenId.ErrorTrackingDetect,
+  AuditScreenId.Run,
+  PosthogDoctorScreenId.Report,
+  SelfDrivingScreenId.IntegrationCheck,
+  SelfDrivingScreenId.Handoff,
   Overlay.ManagedSettings,
   Overlay.AuthError,
   Overlay.SessionTimeout,
@@ -100,23 +112,43 @@ const confirmSetupAction: DriverAction = {
   apply: (store) => store.completeSetup(),
 };
 
-export const ACTION_REGISTRY: Partial<Record<ScreenName, DriverAction[]>> = {
+export const ACTION_REGISTRY: Partial<Record<string, DriverAction[]>> = {
   // ── Program intros — confirm & continue ───────────────────────────────
-  [ScreenId.Intro]: [confirmSetupAction],
-  [ScreenId.RevenueIntro]: [confirmSetupAction],
-  [ScreenId.SourceMapsIntro]: [confirmSetupAction],
-  [ScreenId.MigrationIntro]: [confirmSetupAction],
-  [ScreenId.AgentSkillIntro]: [confirmSetupAction],
-  [ScreenId.AiObservabilityIntro]: [confirmSetupAction],
-  [ScreenId.MetricsIntro]: [confirmSetupAction],
-  [ScreenId.ErrorTrackingIntro]: [confirmSetupAction],
-  [ScreenId.AuditIntro]: [confirmSetupAction],
-  [ScreenId.DoctorIntro]: [confirmSetupAction],
-  [ScreenId.WarehouseIntro]: [confirmSetupAction],
-  [ScreenId.SelfDrivingIntro]: [confirmSetupAction],
+  [PostHogIntegrationScreenId.Intro]: [confirmSetupAction],
+  [RevenueAnalyticsScreenId.Intro]: [confirmSetupAction],
+  [SourceMapsScreenId.Intro]: [confirmSetupAction],
+  [MigrationScreenId.Intro]: [confirmSetupAction],
+  [SkillScreenId.Intro]: [confirmSetupAction],
+  [AiObservabilityScreenId.Intro]: [confirmSetupAction],
+  [MetricsScreenId.Intro]: [confirmSetupAction],
+  [McpAnalyticsScreenId.Intro]: [confirmSetupAction],
+  [ErrorTrackingScreenId.Intro]: [confirmSetupAction],
+  [FeatureFlagsScreenId.Intro]: [confirmSetupAction],
+  [AuditScreenId.Intro]: [confirmSetupAction],
+  [PosthogDoctorScreenId.Intro]: [confirmSetupAction],
+  [WarehouseSourceScreenId.Intro]: [confirmSetupAction],
+  [SelfDrivingScreenId.Intro]: [confirmSetupAction],
+  [WarehouseDestinationScreenId.Intro]: [
+    {
+      id: 'choose_warehouse',
+      description:
+        'Pick the warehouse to export to and continue, as the intro picker would.',
+      params: {
+        destination:
+          'destination type: BigQuery, Snowflake, Redshift, Databricks, Postgres, S3 or AzureBlob',
+      },
+      apply: (store, params) => {
+        store.setFrameworkContext(
+          CHOSEN_WAREHOUSE_DESTINATION_KEY,
+          requireString('choose_warehouse', params, 'destination'),
+        );
+        store.completeSetup();
+      },
+    },
+  ],
 
   // ── Self-driving integration check ────────────────────────────────────
-  [ScreenId.SelfDrivingIntegrationCheck]: [
+  [SelfDrivingScreenId.IntegrationCheck]: [
     {
       id: 'set_integrate',
       description:
@@ -128,7 +160,7 @@ export const ACTION_REGISTRY: Partial<Record<ScreenName, DriverAction[]>> = {
   ],
 
   // ── Self-driving handoff (after the integration run) ───────────────────
-  [ScreenId.SelfDrivingHandoff]: [
+  [SelfDrivingScreenId.Handoff]: [
     {
       id: 'confirm_self_driving_handoff',
       description:
@@ -137,38 +169,8 @@ export const ACTION_REGISTRY: Partial<Record<ScreenName, DriverAction[]>> = {
     },
   ],
 
-  // ── Source-maps project pick + outro ───────────────────────────────────
-  [ScreenId.SourceMapsDetect]: [
-    {
-      id: 'pick_source_maps_project',
-      description:
-        'Commit the project to wire source-map upload for, as the detect ' +
-        "screen's picker would. The candidate list lives in the screen's " +
-        'agentic report, so the caller supplies the pick.',
-      params: {
-        variant: 'skill variant (e.g. "node", "nextjs")',
-        path: 'project path relative to the repo root ("." = root)',
-      },
-      apply: (store, params) => {
-        const variant = requireString(
-          'pick_source_maps_project',
-          params,
-          'variant',
-        );
-        const path = requireString('pick_source_maps_project', params, 'path');
-        store.setFrameworkContext(
-          SOURCE_MAPS_CONTEXT_KEYS.selectedVariant,
-          variant,
-        );
-        store.setFrameworkContext(
-          SOURCE_MAPS_CONTEXT_KEYS.selectedDisplayName,
-          (VARIANT_DISPLAY_NAME as Record<string, string>)[variant] ?? variant,
-        );
-        store.setFrameworkContext(SOURCE_MAPS_CONTEXT_KEYS.selectedPath, path);
-      },
-    },
-  ],
-  [ScreenId.SourceMapsOutro]: [
+  // ── Source-maps outro ──────────────────────────────────────────────────
+  [SourceMapsScreenId.Outro]: [
     {
       id: 'dismiss_outro',
       description: 'Dismiss the source-maps outro (sets outroDismissed).',
@@ -182,6 +184,32 @@ export const ACTION_REGISTRY: Partial<Record<ScreenName, DriverAction[]>> = {
       id: 'dismiss_outage',
       description: 'Dismiss the blocking outage screen and continue.',
       apply: (store) => store.dismissOutage(),
+    },
+  ],
+
+  // ── Project pick ──────────────────────────────────────────────────────
+  [ScreenId.ProjectPicker]: [
+    {
+      id: 'pick_project',
+      description:
+        'Pick the project the run works in, by its path from the workspace root. ' +
+        'Read read_state for the offered projects.',
+      params: { project: 'project path, such as apps/web' },
+      apply: (store, params) => {
+        const project = requireString('pick_project', params, 'project');
+        const picker = store.projectSelection;
+        if (!picker) {
+          throw new Error('pick_project: the project picker is not open');
+        }
+        if (
+          !picker.selection.projects.some(
+            (p) => p.eligible && p.path === project,
+          )
+        ) {
+          throw new Error(`pick_project: "${project}" is not eligible`);
+        }
+        store.confirmProjectPick(project);
+      },
     },
   ],
 
@@ -209,7 +237,7 @@ export const ACTION_REGISTRY: Partial<Record<ScreenName, DriverAction[]>> = {
       apply: (store) => store.setOutroDismissed(),
     },
   ],
-  [ScreenId.AuditOutro]: [
+  [AuditScreenId.Outro]: [
     {
       id: 'dismiss_outro',
       description:
@@ -251,7 +279,7 @@ export const ACTION_REGISTRY: Partial<Record<ScreenName, DriverAction[]>> = {
       },
     },
   ],
-  [ScreenId.McpAdd]: [
+  [McpScreenId.Add]: [
     {
       id: 'set_mcp_outcome',
       description: 'Complete the standalone MCP-add flow.',
@@ -264,7 +292,7 @@ export const ACTION_REGISTRY: Partial<Record<ScreenName, DriverAction[]>> = {
       },
     },
   ],
-  [ScreenId.McpRemove]: [
+  [McpScreenId.Remove]: [
     {
       id: 'set_mcp_outcome',
       description: 'Complete the standalone MCP-remove flow.',
@@ -277,7 +305,7 @@ export const ACTION_REGISTRY: Partial<Record<ScreenName, DriverAction[]>> = {
       },
     },
   ],
-  [ScreenId.McpSuggestedPrompts]: [
+  [McpScreenId.SuggestedPrompts]: [
     {
       id: 'dismiss',
       description: 'Dismiss the suggested-prompts step.',
@@ -285,8 +313,16 @@ export const ACTION_REGISTRY: Partial<Record<ScreenName, DriverAction[]>> = {
     },
   ],
 
+  [PostHogIntegrationScreenId.EmailProviderOffer]: [
+    {
+      id: 'dismiss_email_provider_offer',
+      description: 'Leave the email provider question.',
+      apply: (store) => store.setEmailProviderOfferDone(),
+    },
+  ],
+
   // ── Slack ─────────────────────────────────────────────────────────────
-  [ScreenId.SelfDrivingGithub]: [
+  [SelfDrivingScreenId.Github]: [
     {
       id: 'set_github_connected',
       description: 'Resolve the GitHub App connection check',
@@ -317,17 +353,6 @@ export const ACTION_REGISTRY: Partial<Record<ScreenName, DriverAction[]>> = {
       params: { connected: 'boolean' },
       apply: (store, params) =>
         store.setSlackConnected(params.connected !== false),
-    },
-  ],
-
-  // ── Keep skills (terminal step of the integration flow) ───────────────
-  [ScreenId.KeepSkills]: [
-    {
-      id: 'keep_skills',
-      description:
-        'Decide whether to keep installed skills; completes the run.',
-      params: { kept: 'boolean (default true)' },
-      apply: (store, params) => store.setSkillsComplete(params.kept !== false),
     },
   ],
 
@@ -397,6 +422,6 @@ export const ACTION_REGISTRY: Partial<Record<ScreenName, DriverAction[]>> = {
 };
 
 /** Actions legal on the given screen — empty array if none. */
-export function actionsForScreen(screen: ScreenName): DriverAction[] {
+export function actionsForScreen(screen: string): DriverAction[] {
   return ACTION_REGISTRY[screen] ?? [];
 }

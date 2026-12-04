@@ -4,10 +4,12 @@
  * It leaves the tool as a `handoff` progress event; the host projects it.
  */
 
-import type { ProgressEmitter } from '@agent/progress';
+import type { ProgressEmitter } from '../progress';
 import { analytics } from '@utils/analytics';
 import { logToFile } from '@utils/debug';
 import { runtimeEnv } from '@env';
+import { syncHandoffNotebook, type NotebookResult } from './handoff-notebook';
+import { NEEDS_ATTENTION_HEADING } from '@utils/needs-attention';
 import { randomBytes } from 'node:crypto';
 import {
   closeSync,
@@ -26,11 +28,25 @@ export const MAX_HANDOFF_TEXT_CHARS = 64 * 1024;
 
 export const PUBLISH_HANDOFF_TOOL_NAME = 'publish_handoff';
 
-/** Shared between the MCP server and the pi facade so the contract can't drift. */
+/**
+ * Shared between the MCP server and the pi facade so the contract can't drift.
+ *
+ * Naming who publishes is the load-bearing part: every task of an orchestrated
+ * run holds this tool, and "call it at the end of the run to deliver the
+ * report" is an instruction all of them can follow — so a run published one
+ * full report per step, each replaced by the next, and a step that read the
+ * call as its own finish skipped `complete_task` and was restarted.
+ */
 export const PUBLISH_HANDOFF_DESCRIPTION =
-  'Publish the handoff document — the full markdown report of what this run did — to the wizard session. ' +
-  'Call it exactly once, at the end of the run, passing the complete report as `content`. ' +
-  'This call is the required way to deliver the report to the user; do not write the report to a file yourself.';
+  'Publish the handoff document — the full markdown report of what the whole run did — to the wizard session. ' +
+  'A run publishes once: call it only when your own instructions ask you to write that report, passing the complete report as `content`, and never write the report to a file yourself. ' +
+  `When anything is left for the user to do, open the report, right under the H1, with a \`> ⚠️ **${NEEDS_ATTENTION_HEADING}**\` block quote, one \`> - \` bullet per item. ` +
+  'It is not how you report your own work — in a run made of several tasks each step finishes with complete_task, and a step that was not asked for the run report leaves this one uncalled, because the section it owns travels in its handoff. ' +
+  'When the result names a PostHog notebook, the wizard already mirrored the report there: never create a notebook yourself.';
+
+/** Appended for a task agent: the reminder lands as it decides it has finished. */
+export const TASK_REPORTING_NOTE =
+  ' Your task is not reported yet. Stop here: your next action must be exactly one complete_task tool call with your structured handoff. Do not send a closing message before you call complete_task.';
 
 export const PUBLISH_HANDOFF_CONTENT_DESCRIPTION =
   'The complete handoff report as markdown, starting with an H1 heading.';
@@ -41,12 +57,13 @@ export interface PublishHandoffResult {
 }
 
 /** Write outcome: success, or failure with an agent-safe reason + log-only detail. */
-type HandoffFileWrite =
+export type HostFileWrite =
   | { ok: true }
   | { ok: false; reason: string; detail: string };
 
 /**
- * Write the handoff report to the host-designated `targetPath`.
+ * Write agent-authored text (the handoff report, the run result) to the
+ * host-designated `targetPath`.
  *
  * The destination comes from the host (`POSTHOG_HANDOFF_OUTPUT_PATH`,
  * process-env only — the agent can neither set nor see it) while the bytes come
@@ -64,10 +81,10 @@ type HandoffFileWrite =
  * `reason` is safe to surface to the agent (it names no path); `detail` carries
  * the specifics for the local log only.
  */
-function writeHandoffFileAtomically(
+export function writeHostFileAtomically(
   targetPath: string,
   text: string,
-): HandoffFileWrite {
+): HostFileWrite {
   if (!path.isAbsolute(targetPath)) {
     return {
       ok: false,
@@ -135,10 +152,29 @@ function writeHandoffFileAtomically(
   }
 }
 
-export function publishHandoff(
+const notebookNote = (notebook: NotebookResult): string => {
+  switch (notebook.outcome) {
+    case 'skipped':
+      return `Notebook not created: ${notebook.description}.`;
+    case 'not_updated':
+      return `Notebook not updated: ${notebook.description}. It still holds the earlier report: ${notebook.url}.`;
+    default:
+      return `Notebook ${notebook.outcome}: ${notebook.url}. Do not create another notebook.`;
+  }
+};
+
+export async function publishHandoff(
   content: string,
   emit: ProgressEmitter | undefined,
-): PublishHandoffResult {
+  opts: {
+    /** Set by both facades when the caller is one task of an orchestrated run. */
+    taskAgent?: boolean;
+    /** Set when the program mirrors the report into a PostHog notebook; without it no notebook is made. */
+    handoffNotebook?: boolean;
+    /** The program publishing, so programs sharing a process keep separate notebooks. */
+    programId?: string;
+  } = {},
+): Promise<PublishHandoffResult> {
   if (content.trim() === '') {
     analytics.wizardCapture('handoff published', {
       handoff_ok: false,
@@ -162,7 +198,7 @@ export function publishHandoff(
     // Fail-open on purpose: a broken host path must never take the
     // user-facing handoff down with it. But the failure is surfaced to the
     // agent and the log instead of vanishing into a telemetry boolean.
-    const write = writeHandoffFileAtomically(handoffOutputPath, text);
+    const write = writeHostFileAtomically(handoffOutputPath, text);
     handoffOutputWritten = write.ok;
     if (!write.ok) {
       handoffOutputError = write.reason;
@@ -172,12 +208,27 @@ export function publishHandoff(
     }
   }
 
+  // The notebook gets the text the security gate already cleared; it never fails the handoff.
+  const notebookRequested = opts.handoffNotebook === true;
+  const notebook = notebookRequested
+    ? await syncHandoffNotebook(text, opts.programId)
+    : undefined;
+  if (notebook?.outcome === 'created' || notebook?.outcome === 'updated') {
+    emit?.({ kind: 'url', which: 'notebook', url: notebook.url });
+  }
+
   // Size and truncation only — never the report itself, which quotes the user's code.
   analytics.wizardCapture('handoff published', {
     handoff_ok: true,
     handoff_chars: text.length,
     handoff_truncated: truncated,
     handoff_output_written: handoffOutputWritten,
+    notebook_requested: notebookRequested,
+    notebook_outcome: notebook?.outcome,
+    notebook_skip_reason:
+      notebook?.outcome === 'skipped' || notebook?.outcome === 'not_updated'
+        ? notebook.reason
+        : undefined,
   });
   const notes: string[] = [];
   if (truncated) notes.push('truncated to the 64 KB limit');
@@ -188,6 +239,8 @@ export function publishHandoff(
     ok: true,
     message: `Handoff published (${text.length} chars${
       notes.length > 0 ? `, ${notes.join('; ')}` : ''
-    }).`,
+    }).${notebook ? ` ${notebookNote(notebook)}` : ''}${
+      opts.taskAgent ? TASK_REPORTING_NOTE : ''
+    }`,
   };
 }

@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import {
+  accountOwnerFromEnv,
   agentRunTools,
   allowsPostHogMcp,
   assembleSeedPrompt,
@@ -32,6 +33,66 @@ function registryOf(prompts: AgentPrompt[]): AgentRegistry {
 }
 
 describe('parseAgentPrompt', () => {
+  it('reads skipWhen as key:value conditions, from a list or an inline map', () => {
+    const list = parseAgentPrompt(
+      '---\ntype: install\nskipWhen: [posthogInstalled:yes]\n---\nbody',
+      'install',
+    );
+    const map = parseAgentPrompt(
+      "---\ntype: ai\nskipWhen: { callsLlmApi: 'no' }  # an absent trait skips nothing\n---\nbody",
+      'ai',
+    );
+    expect(list.skipWhen).toEqual(['posthogInstalled:yes']);
+    expect(map.skipWhen).toEqual(['callsLlmApi:no']);
+    expect(parseAgentPrompt('body', 'review').skipWhen).toEqual([]);
+  });
+
+  it('carries a task budget through resolution and ignores an unbounded or invalid budget', () => {
+    const prompt = parseAgentPrompt(
+      '---\ntimeoutSeconds: 600\n---\nreview',
+      'review',
+    );
+    const dir = tmpDir();
+    try {
+      const store = new QueueStore(dir, 'budget-test');
+      const task = store.enqueue({ type: 'review' });
+      expect(resolveTask(registryOf([prompt]), task, store).timeoutMs).toBe(
+        600_000,
+      );
+      expect(parseAgentPrompt('body', 'review').timeoutMs).toBeUndefined();
+      for (const value of [
+        '0',
+        '-1',
+        'NaN',
+        'Infinity',
+        '0.5',
+        '86401',
+        '[600]',
+        '',
+      ]) {
+        const parsed = parseAgentPrompt(
+          `---\ntimeoutSeconds: ${value}\n---\nbody`,
+          'review',
+        );
+        expect(parsed.timeoutMs).toBeUndefined();
+        expect(parsed.body).toBe('body');
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('uses onTimeout only with a valid budget and falls back to continue', () => {
+    const parse = (frontmatter: string) =>
+      parseAgentPrompt(`---\n${frontmatter}\n---\nbody`, 'review').onTimeout;
+    expect(parse('timeoutSeconds: 600\nonTimeout: fail')).toBe('fail');
+    expect(parse('timeoutSeconds: 600\nonTimeout: continue')).toBe('continue');
+    expect(parse('timeoutSeconds: 600')).toBe('continue');
+    expect(parse('timeoutSeconds: 600\nonTimeout: stop')).toBe('continue');
+    expect(parse('onTimeout: fail')).toBeUndefined();
+    expect(parse('timeoutSeconds: 0\nonTimeout: fail')).toBeUndefined();
+  });
+
   const sample = `---
 type: instrument-events
 model_pi: openai/gpt-5.6-terra     # per-profile model targets
@@ -563,6 +624,46 @@ describe('assembleTaskPrompt', () => {
     expect(assembled).toContain('PostHog Host: https://eu.i.posthog.com');
     expect(assembled).toContain('PostHog app URL');
     expect(assembled).toContain('https://eu.posthog.com');
+  });
+});
+
+describe('account owner in the project context', () => {
+  const owner = { name: 'Sam Example', email: 'sam@example.com' };
+  const base: OrchestratorPromptContext = {
+    projectId: 1,
+    projectApiKey: 'phc_x',
+    host: HostResolution.fromApiHost('https://us.posthog.com'),
+  };
+
+  it('names the account owner when the host passed one, and nobody otherwise', () => {
+    const named = assembleTaskPrompt({ ...base, accountOwner: owner }, 'go');
+    expect(named).toContain('PostHog account owner');
+    expect(named).toContain('Sam Example <sam@example.com>');
+    expect(assembleTaskPrompt(base, 'go')).not.toContain('account owner');
+  });
+
+  it('reads a whole record from the environment, and treats half of one as none', () => {
+    const saved = {
+      name: process.env.POSTHOG_ACCOUNT_OWNER_NAME,
+      email: process.env.POSTHOG_ACCOUNT_OWNER_EMAIL,
+    };
+    try {
+      process.env.POSTHOG_ACCOUNT_OWNER_NAME = ' Sam Example ';
+      process.env.POSTHOG_ACCOUNT_OWNER_EMAIL = 'sam@example.com';
+      expect(accountOwnerFromEnv()).toEqual(owner);
+      delete process.env.POSTHOG_ACCOUNT_OWNER_EMAIL;
+      expect(accountOwnerFromEnv()).toBeUndefined();
+      delete process.env.POSTHOG_ACCOUNT_OWNER_NAME;
+      expect(accountOwnerFromEnv()).toBeUndefined();
+    } finally {
+      for (const [key, value] of [
+        ['POSTHOG_ACCOUNT_OWNER_NAME', saved.name],
+        ['POSTHOG_ACCOUNT_OWNER_EMAIL', saved.email],
+      ] as const) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
   });
 });
 

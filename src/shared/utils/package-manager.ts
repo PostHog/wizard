@@ -2,8 +2,6 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { readFileHead } from './bounded-fs';
 import { withProgress } from './telemetry';
-import { getPackageDotJson, updatePackageDotJson } from './setup-utils';
-import type { PackageJson } from './package-json';
 import { analytics } from './analytics';
 import type { WizardRunOptions } from './types';
 
@@ -18,11 +16,6 @@ export interface PackageManager {
   runScriptCommand: string;
   flags: string;
   detect: (opts: InstallDirOpt) => boolean;
-  addOverride: (
-    pkgName: string,
-    pkgVersion: string,
-    opts: InstallDirOpt,
-  ) => Promise<void>;
 }
 
 function hasLockfile(installDir: string, file: string): boolean {
@@ -40,38 +33,6 @@ function lockfileHeaderContains(
   );
 }
 
-type OverrideSlot = 'npm' | 'yarn' | 'pnpm';
-
-async function writeOverride(
-  slot: OverrideSlot,
-  pkgName: string,
-  pkgVersion: string,
-  { installDir }: InstallDirOpt,
-): Promise<void> {
-  const pkg = await getPackageDotJson({ installDir });
-  let next: PackageJson;
-  if (slot === 'yarn') {
-    next = {
-      ...pkg,
-      resolutions: { ...(pkg.resolutions ?? {}), [pkgName]: pkgVersion },
-    };
-  } else if (slot === 'pnpm') {
-    next = {
-      ...pkg,
-      pnpm: {
-        ...(pkg.pnpm ?? {}),
-        overrides: { ...(pkg.pnpm?.overrides ?? {}), [pkgName]: pkgVersion },
-      },
-    };
-  } else {
-    next = {
-      ...pkg,
-      overrides: { ...(pkg.overrides ?? {}), [pkgName]: pkgVersion },
-    };
-  }
-  await updatePackageDotJson(next, { installDir });
-}
-
 export const BUN: PackageManager = {
   name: 'bun',
   label: 'Bun',
@@ -81,8 +42,6 @@ export const BUN: PackageManager = {
   flags: '',
   detect: ({ installDir }) =>
     hasLockfile(installDir, 'bun.lockb') || hasLockfile(installDir, 'bun.lock'),
-  addOverride: (pkgName, pkgVersion, opts) =>
-    writeOverride('npm', pkgName, pkgVersion, opts),
 };
 
 export const YARN_V1: PackageManager = {
@@ -94,8 +53,6 @@ export const YARN_V1: PackageManager = {
   flags: '--ignore-workspace-root-check',
   detect: ({ installDir }) =>
     lockfileHeaderContains(installDir, 'yarn.lock', 'yarn lockfile v1'),
-  addOverride: (pkgName, pkgVersion, opts) =>
-    writeOverride('yarn', pkgName, pkgVersion, opts),
 };
 
 /** YARN V2/3/4 */
@@ -108,8 +65,6 @@ export const YARN_V2: PackageManager = {
   flags: '',
   detect: ({ installDir }) =>
     lockfileHeaderContains(installDir, 'yarn.lock', '__metadata'),
-  addOverride: (pkgName, pkgVersion, opts) =>
-    writeOverride('yarn', pkgName, pkgVersion, opts),
 };
 
 export const PNPM: PackageManager = {
@@ -120,8 +75,6 @@ export const PNPM: PackageManager = {
   runScriptCommand: 'pnpm',
   flags: '--ignore-workspace-root-check',
   detect: ({ installDir }) => hasLockfile(installDir, 'pnpm-lock.yaml'),
-  addOverride: (pkgName, pkgVersion, opts) =>
-    writeOverride('pnpm', pkgName, pkgVersion, opts),
 };
 
 export const NPM: PackageManager = {
@@ -132,8 +85,6 @@ export const NPM: PackageManager = {
   runScriptCommand: 'npm run',
   flags: '',
   detect: ({ installDir }) => hasLockfile(installDir, 'package-lock.json'),
-  addOverride: (pkgName, pkgVersion, opts) =>
-    writeOverride('npm', pkgName, pkgVersion, opts),
 };
 
 // Expo is selected by upstream config (app.json / app.config.*) rather than
@@ -146,8 +97,6 @@ export const EXPO: PackageManager = {
   runScriptCommand: 'npx expo run',
   flags: '',
   detect: () => false,
-  addOverride: (pkgName, pkgVersion, opts) =>
-    writeOverride('npm', pkgName, pkgVersion, opts),
 };
 
 export const packageManagers: PackageManager[] = [
@@ -208,6 +157,40 @@ function serializeNodePM(pm: PackageManager): DetectedPackageManager {
   };
 }
 
+/** The directories above installDir, up to its repository root. None outside a repository. */
+function ancestorsUpToRepoRoot(installDir: string): string[] {
+  const ancestors: string[] = [];
+  let dir = path.resolve(installDir);
+  while (!fs.existsSync(path.join(dir, '.git'))) {
+    const parent = path.dirname(dir);
+    if (parent === dir) return [];
+    ancestors.push(parent);
+    dir = parent;
+  }
+  return ancestors;
+}
+
+/**
+ * Without a lockfile in installDir: what a pnpm-built node_modules, then a
+ * workspace root's lockfile, say. npm crashes on a pnpm-built node_modules.
+ */
+function inferNodePackageManager(
+  installDir: string,
+): { manager: PackageManager; reason: string } | undefined {
+  if (fs.existsSync(path.join(installDir, 'node_modules', '.modules.yaml'))) {
+    return { manager: PNPM, reason: 'pnpm installed node_modules' };
+  }
+  for (const dir of ancestorsUpToRepoRoot(installDir)) {
+    const manager = packageManagers.find((pm) =>
+      pm.detect({ installDir: dir }),
+    );
+    if (manager) {
+      return { manager, reason: `the workspace lockfile is in ${dir}` };
+    }
+  }
+  return undefined;
+}
+
 /**
  * Detect Node.js package managers via lockfiles.
  * Wraps detectAllPackageManagers() above.
@@ -220,6 +203,15 @@ export function detectNodePackageManagers(
   );
 
   if (detected.length === 0) {
+    const inferred = inferNodePackageManager(installDir);
+    if (inferred) {
+      const primary = serializeNodePM(inferred.manager);
+      return Promise.resolve({
+        detected: [primary],
+        primary,
+        recommendation: `No lockfile here, but ${inferred.reason}. Use ${primary.label} (${primary.installCommand}).`,
+      });
+    }
     return Promise.resolve({
       detected: [],
       primary: null,

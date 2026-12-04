@@ -2,20 +2,20 @@
  * PostHog AI gateway provider spec for pi sessions, shared by the linear run
  * and the orchestrator's per-task runs so both speak to the gateway
  * identically: bearer auth, the wizard properties header, transport shape
- * inferred from the model id. The caller registers the spec on its own
- * (lazily imported, properly typed) pi ModelRegistry.
+ * inferred from the model id. `createGatewayRuntime` registers the spec on a
+ * pi ModelRuntime that holds nothing else.
  */
 
 import {
   buildWizardPropertiesBlob,
   isPastRefresh,
   type GatewayAuth,
-} from '@agent/gateway-session';
+} from '../../../gateway-session';
 import {
   modelCapabilities,
   type ThinkingLevel,
 } from '../../switchboard/models';
-import { AgentErrorType } from '@agent/signals';
+import { AgentErrorType } from '../../../signals';
 
 /** Provider registered on the in-memory registry for this run. */
 export const GATEWAY_PROVIDER = 'posthog-gateway';
@@ -60,6 +60,10 @@ export function buildGatewayHeaders(
       wizardFlags,
       teamId,
     ),
+    // One provider per run: only the issuer can read its encrypted reasoning.
+    ...(wizardMetadata.run_id
+      ? { 'X-PostHog-Session-Id': wizardMetadata.run_id }
+      : {}),
   };
 }
 
@@ -96,6 +100,9 @@ export function buildGatewayModel(inputs: GatewayProviderInputs) {
     // non-reasoning openai models reject `reasoning_effort` (gpt-4o → gateway
     // UnsupportedParamsError → the run no-ops).
     reasoning: modelCapabilities(modelId).reasoning,
+    // The gateway refuses `developer` messages on pinned tokens, so pi sends `system`.
+    // It also sizes a scoped token's hold from max_output_tokens, so omit it, as pi 0.79 did.
+    compat: { supportsDeveloperRole: false, supportsMaxOutputTokens: false },
     input: ['text' as const],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow: 1_000_000,
@@ -214,6 +221,32 @@ export function isGatewayAuthRejection(
       return true;
   }
   return /\b401\b|authentication_error|unauthorized/i.test(errorMessage ?? '');
+}
+
+/** The model runtime a pi session runs on. */
+export type GatewayRuntime =
+  import('@earendil-works/pi-coding-agent').ModelRuntime;
+
+/**
+ * A model runtime holding only the gateway provider. Credentials stay in memory,
+ * and it reads no models.json and refreshes no catalog over the network, so a
+ * run reads nothing of the user's own pi setup.
+ */
+export async function createGatewayRuntime(
+  provider: Record<string, unknown>,
+): Promise<GatewayRuntime> {
+  const [{ ModelRuntime }, { InMemoryCredentialStore }] = await Promise.all([
+    import('@earendil-works/pi-coding-agent'),
+    import('@earendil-works/pi-ai'),
+  ]);
+  const runtime = await ModelRuntime.create({
+    credentials: new InMemoryCredentialStore(),
+    modelsPath: null,
+    allowModelNetwork: false,
+    refreshOnCreate: false,
+  });
+  runtime.registerProvider(GATEWAY_PROVIDER, provider as never);
+  return runtime;
 }
 
 export interface GatewayRemintOptions {

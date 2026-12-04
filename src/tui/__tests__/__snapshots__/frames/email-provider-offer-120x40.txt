@@ -1,0 +1,39 @@
+ PostHog Wizard v0.0.0-test                                                                Feedback: wizard@posthog.com
+
+ Cost (running): $0.00 · no agent turns yet                                                              Ctrl+T to hide
+
+
+ If your app's emails go through PostHog, their deliveries, opens and clicks can show up next to your product
+ analytics, so you can see what your emails lead to. Want to try sending a transactional email through PostHog?
+
+ ▸ Yes, show me how
+   Not now
+   No thanks
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ↑↓ navigate  esc skip  enter select

@@ -5,10 +5,10 @@
  * about (it can't propagate the parent's disallowedTools into subagents).
  *
  * Controls on every child:
- *  - the SAME security extension (canUseTool + YARA, fail-closed) — shared state,
- *    so the child shares the parent's tool-call cap and violation latch;
- *  - a read-only built-in toolset (read/grep/find/ls + allowlisted bash) — no
- *    write/edit, so a subagent can research but never mutate the project;
+ *  - the parent's subagent security gate (canUseTool + YARA, fail-closed, no
+ *    `rm`) — shared state, so the child shares the tool-call cap and latch;
+ *  - a read-only built-in toolset (read/grep/find/ls) plus allowlisted bash —
+ *    no write/edit tools;
  *  - no custom tools — no .env writes, and crucially no `dispatch_agent`, so a
  *    child cannot recurse (depth is hard-capped at 1).
  */
@@ -17,7 +17,9 @@ import { Type } from 'typebox';
 import { defineTool } from '@earendil-works/pi-coding-agent';
 import type { ToolDefinition } from '@earendil-works/pi-coding-agent';
 import { logToFile } from '@utils/debug';
+import { AgentSignals, policyAbortReason } from '../../../signals';
 import { gatewayTerminalFailure } from './gateway';
+import type { SubagentSecurityFactory } from './security';
 
 /**
  * Read-only built-ins a subagent may use. bash is supplied separately as the
@@ -59,12 +61,12 @@ export interface SubagentContext {
   /** Resolved gateway model (same as the parent). */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   model: import('@earendil-works/pi-ai').Model<any>;
-  /** Registry holding the gateway provider. */
-  modelRegistry: import('@earendil-works/pi-coding-agent').ModelRegistry;
+  /** Runtime holding the gateway provider. */
+  modelRuntime: import('@earendil-works/pi-coding-agent').ModelRuntime;
   cwd: string;
   agentDir: string;
-  /** The parent's security extension factory — reused so the fence is inherited. */
-  securityFactory: (pi: unknown) => void;
+  /** The parent's subagent gate: the same fence and shared state, with no rm. */
+  securityFactory: SubagentSecurityFactory;
   /** The parent's env-scrubbed bash, so a subagent's subprocesses are locked down too. */
   bashTool: ToolDefinition;
   /** pi SDK entrypoints, already imported by the backend. */
@@ -101,13 +103,13 @@ export function createDispatchAgentTool(ctx: SubagentContext): ToolDefinition {
         noContextFiles: true,
         noPromptTemplates: true,
         noThemes: true,
-        extensionFactories: [ctx.securityFactory],
+        extensionFactories: [ctx.securityFactory as (pi: unknown) => void],
       });
       await loader.reload();
 
       const { session: child } = await createAgentSession({
         model: ctx.model,
-        modelRegistry: ctx.modelRegistry,
+        modelRuntime: ctx.modelRuntime,
         cwd: ctx.cwd,
         sessionManager: SessionManager.inMemory(ctx.cwd),
         resourceLoader: loader,
@@ -125,17 +127,26 @@ export function createDispatchAgentTool(ctx: SubagentContext): ToolDefinition {
             }[];
           }
         | undefined;
+      // A refusal on any turn ends the child, since a later reply would overwrite it.
+      let refusal: string | undefined;
       const unsub = child.subscribe((e) => {
         if (e.type === 'message_end') {
-          if ((e.message as { role?: string })?.role === 'assistant')
-            finalTurn = e.message as typeof finalTurn;
+          const assistant =
+            (e.message as { role?: string })?.role === 'assistant';
+          if (assistant) finalTurn = e.message as typeof finalTurn;
           const t = extractText(e.message).trim();
           if (t) result = t;
+          const reason = assistant && !refusal && policyAbortReason(t);
+          if (reason) {
+            refusal = `${AgentSignals.POLICY_ABORT} ${reason}`;
+            void child.abort();
+          }
         }
       });
       logToFile(`[pi] subagent dispatch: ${args.description}`);
       try {
         await child.prompt(args.prompt);
+        if (refusal) return text(refusal);
         const failure = gatewayTerminalFailure(finalTurn);
         if (failure) throw new Error(`Subagent failed: ${failure.message}`);
       } finally {

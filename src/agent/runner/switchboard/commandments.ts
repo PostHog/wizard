@@ -4,7 +4,7 @@
  * A run is a resolved (program, sequence, harness, model). Guidance belongs to
  * whichever axis makes it true, declared here beside the tables that resolve
  * them, and assembled once by `assembleCommandments`. A rule that is true for
- * every run stays in `@lib/agent/commandments`; anything narrower lives here so
+ * every run stays in `@agent/commandments`; anything narrower lives here so
  * the call sites never re-derive it.
  *
  * Leaf module by design — it imports the axis enums and the per-axis text, never
@@ -13,30 +13,14 @@
  */
 
 import { Harness, Sequence } from '@shared/constants';
-import { WIZARD_COMMANDMENTS } from '@agent/commandments';
+import { WIZARD_COMMANDMENTS } from '../../commandments';
 import { piRuntimeNotes, type RuntimeCaps } from '../harness/pi/runtime-notes';
+import { LINEAR_COMMANDMENTS } from './linear-commandments';
 
 // ── Sequence axis ───────────────────────────────────────────────────────
 
-/**
- * LINEAR only. One session drives the whole run and holds the Task tools; an
- * orchestrator task session holds none of them and reports through
- * `complete_task`, so naming them there only earns a "no task tool available"
- * remark. True on every harness — both mount the Task tools on linear and
- * neither does for a task session.
- */
-const TASK_LIST_MANAGEMENT = [
-  'Use the Task tools to plan and track the whole run so the user always sees where you are. Create the task list once you understand the work — after you load and skim the skill workflow, not before — in a single tool call, in the order you will run them, with one task per stage covering the whole run through to instrumenting events, creating the dashboard, and writing the setup report. Give each an imperative subject AND an `activeForm` (the present-continuous label the panel shows while it runs, e.g. subject "Install SDK" / activeForm "Installing SDK"). Keep the list current: add a task the moment you discover work it is missing.',
-
-  'Try to keep exactly ONE task `in_progress`. `TaskUpdate` it to `in_progress` right before you start that stage, and to `completed` the instant you finish it — one at a time, never batched at the end. Only mark `completed` when the work is genuinely done; if the build fails, a step is partial, or you hit a blocker, keep it `in_progress` and add a task for the fix.',
-
-  'After you complete a task, take the next one in order (lowest id first — earlier stages set up later ones), mark it `in_progress`, and continue. Driving the list in order top to bottom is how you finish every stage.',
-
-  'Each task subject is SHORT — a few words naming only the stage of work: "Analyze project", "Install SDK", "Initialize PostHog", "Instrument events", "Set env vars", "Verify", "Create dashboard". No file or directory names, no framework/router/package names, no specific event names, and no parenthetical "(...)" detail. The detail belongs in the work and the `activeForm`, not the subject.',
-];
-
 const SEQUENCE_COMMANDMENTS: Record<Sequence, readonly string[]> = {
-  [Sequence.linear]: TASK_LIST_MANAGEMENT,
+  [Sequence.linear]: LINEAR_COMMANDMENTS,
   [Sequence.orchestrator]: [],
 };
 
@@ -75,7 +59,7 @@ const MODEL_COMMANDMENTS: Record<string, readonly string[]> = {};
 // ── Assembly ────────────────────────────────────────────────────────────
 
 export interface CommandmentAxes {
-  /** Program id, as resolved into `PROGRAM_BINDINGS`. */
+  /** The run's program id. */
   program?: string;
   sequence: Sequence;
   harness: Harness;

@@ -12,12 +12,22 @@
  * registry actions (publish/push/deploy), arbitrary-package execution
  * (`npx <anything>` downloads and runs it), and shell injection. Matching is
  * token-exact per manager — keyword prefixes admitted `npm publish` via `pub`.
+ * `rm` is allowed only as a plain delete of named files inside the project
+ * root, and a package manager directory flag only with a folder inside it.
  */
-import { LINTING_TOOLS } from '@agent/safe-tools';
+import fs from 'fs';
+import path from 'path';
+import { LINTING_TOOLS } from './safe-tools';
+import { isEnvFileNameAnyCase } from '@utils/env-scan';
 
 export type BashFenceDecision =
   | { allowed: true }
   | { allowed: false; message: string; analyticsReason: string };
+
+export type BashFenceOptions = {
+  /** Project root. A plain `rm` of files inside it and package manager directory flags naming a folder inside it are allowed; absent, both are denied. */
+  projectRoot?: string;
+};
 
 const NODE_MANAGERS = new Set(['npm', 'pnpm', 'yarn', 'bun']);
 const GRADLE_MANAGERS = new Set(['gradle', 'gradlew', './gradlew']);
@@ -32,6 +42,9 @@ const NODE_SUBCOMMANDS = [
   'uninstall',
   'update',
   'view',
+  'peers',
+  'list',
+  'ls',
 ];
 
 // Build/verify script names: exact or `name:variant` (build:prod). No kebab
@@ -143,8 +156,19 @@ const XCODEBUILD_DENIED_ACTIONS = new Set(['test', 'test-without-building']);
 
 const DANGEROUS_OPERATORS = /[;`$()]/;
 
+// Package manager flags that run a command in another directory.
+const DIRECTORY_FLAGS = new Set(['--dir', '-C', '--prefix', '--cwd']);
+const DIRECTORY_FLAG_ASSIGNMENT = /^--(?:dir|prefix|cwd)=/;
+// Quotes, escapes, globs and home expansion would make the path bash passes differ from the one checked here.
+const DIRECTORY_SHELL_CHARS = /[*?[\]~{}'"\\]/;
+
+// Stricter than DANGEROUS_OPERATORS: a plain `rm` also refuses quotes,
+// escapes, braces, redirects, and any whitespace but a space, so the targets
+// checked here are exactly the words bash passes to rm.
+const RM_SHELL_OPERATORS = /[;&|`$(){}<>'"\\]|[^\S ]/;
+
 const ALLOWED_TOOLS_SUMMARY =
-  'Allowed: npm/pnpm/yarn/bun (install|i|ci|add|remove|uninstall|update|view, run <build/lint/typecheck script>), ' +
+  'Allowed: npm/pnpm/yarn/bun (install|i|ci|add|remove|uninstall|update|view|list|ls, run <build/lint/typecheck script>), ' +
   'npx <lint tool|tsc|expo|pod-install|cap>, pip/pip3/poetry/pipenv/uv/pdm/conda (install/add/remove/...), ' +
   'python/python3 (-m venv <dir>, -m pip <install|...>, -m compileall <files>, -m <lint tool>, manage.py check), ' +
   'any <venv>/bin/pip|python plus <venv>/bin/<lint tool>, ' +
@@ -179,8 +203,52 @@ function isLintingTool(token: string): boolean {
   return LINTING_TOOLS.includes(token) || token === 'tsc';
 }
 
-function nodeDecision(parts: string[], command: string): BashFenceDecision {
+/** The directories a package manager command names with a directory flag. Tool arguments after `exec` or `--` aren't its own. */
+function directoryFlagValues(parts: string[]): string[] {
+  const values: string[] = [];
+  for (let i = 1; i < parts.length; i++) {
+    const t = parts[i];
+    if (t === '--' || t === 'exec') break;
+    if (DIRECTORY_FLAGS.has(t)) {
+      values.push(parts[++i] ?? '');
+    } else if (DIRECTORY_FLAG_ASSIGNMENT.test(t)) {
+      values.push(t.slice(t.indexOf('=') + 1));
+    }
+  }
+  return values;
+}
+
+/** A relative path to the project root or a folder inside it, with symlinks resolved. */
+function isProjectDirectory(
+  target: string,
+  rawRoot: string | undefined,
+): boolean {
+  if (!rawRoot || !target || target.startsWith('-')) return false;
+  if (path.isAbsolute(target) || DIRECTORY_SHELL_CHARS.test(target)) {
+    return false;
+  }
+  if (target.split('/').includes('..')) return false;
+  const root = realPathOf(path.resolve(rawRoot), path);
+  const real = realPathOf(path.resolve(rawRoot, target), path);
+  return real === root || real.startsWith(root + path.sep);
+}
+
+function nodeDecision(
+  parts: string[],
+  command: string,
+  options: BashFenceOptions,
+): BashFenceDecision {
   const bin = parts[0];
+  if (
+    !directoryFlagValues(parts).every((dir) =>
+      isProjectDirectory(dir, options.projectRoot),
+    )
+  ) {
+    return denyCommand(
+      command,
+      `A directory flag needs a relative path inside the project, such as ${bin} --dir <path>.`,
+    );
+  }
   let i = 1;
   if (bin === 'yarn' && parts[i] === 'workspace' && parts[i + 1]) i += 2;
   // Monorepo workspace-scoping flags may precede the subcommand.
@@ -201,6 +269,10 @@ function nodeDecision(parts: string[], command: string): BashFenceDecision {
     ) {
       i += 2;
     } else if (t === '-w' && bin === 'pnpm') {
+      i++;
+    } else if (t && DIRECTORY_FLAGS.has(t) && parts[i + 1]) {
+      i += 2;
+    } else if (t && DIRECTORY_FLAG_ASSIGNMENT.test(t)) {
       i++;
     } else {
       break;
@@ -308,7 +380,10 @@ function xcodebuildDecision(
 }
 
 /** Grammar decision for a single operator-free, pipe-free command. */
-function commandDecision(command: string): BashFenceDecision {
+function commandDecision(
+  command: string,
+  options: BashFenceOptions,
+): BashFenceDecision {
   const parts = command.split(/\s+/).filter(Boolean);
   const raw = parts[0];
   if (!raw) return denyCommand(command, ALLOWED_TOOLS_SUMMARY);
@@ -319,11 +394,19 @@ function commandDecision(command: string): BashFenceDecision {
   // anything else under `<venv>/bin/` stays denied (it would be arbitrary exec).
   const venvTool = raw === bin ? raw.match(VENV_TOOL)?.[1] : undefined;
   if (venvTool && isLintingTool(venvTool)) return { allowed: true };
-  if (NODE_MANAGERS.has(bin)) return nodeDecision(parts, command);
+  if (NODE_MANAGERS.has(bin)) return nodeDecision(parts, command, options);
   if (bin === 'npx') return npxDecision(parts, command);
   if (GRADLE_MANAGERS.has(bin)) return gradleDecision(parts, command);
   if (MAVEN_MANAGERS.has(bin)) return mavenDecision(parts, command);
   if (bin === 'xcodebuild') return xcodebuildDecision(parts, command);
+  if (bin === 'rm') {
+    return denyCommand(
+      command,
+      options.projectRoot
+        ? 'rm may only delete named files inside the project, as a plain rm [-f] <file...> with nothing else on the line: no recursion, globs, quotes, `..`, redirects, pipes, or .env files.'
+        : 'rm is not available in this session.',
+    );
+  }
   if (bin === 'python' || bin === 'python3') {
     // Django's system check.
     if (parts[1] === 'manage.py' && parts[2] === 'check') {
@@ -443,6 +526,64 @@ function commandDecision(command: string): BashFenceDecision {
   );
 }
 
+/** True when a target names a non-env file strictly inside the project root, with no flag, glob, or `..`. */
+function isDeletableProjectFile(
+  target: string,
+  root: string,
+  p: typeof path,
+): boolean {
+  if (target.startsWith('-')) return false; // a flag, not a file
+  if (/[*?[\]~]/.test(target)) return false; // glob / home expansion
+  if (target.split('/').includes('..')) return false; // bash follows a symlink before `..`
+  if (isEnvFileNameAnyCase(p.basename(target))) return false; // secrets
+
+  // Compare real paths, so a symlinked directory on the way can't lead out.
+  const resolved = p.resolve(root, target);
+  const realTarget = p.join(
+    realPathOf(p.dirname(resolved), p),
+    p.basename(resolved),
+  );
+  return realTarget.startsWith(realPathOf(root, p) + p.sep);
+}
+
+/** `target` with its deepest existing ancestor's symlinks resolved; a missing tail stays as written. */
+function realPathOf(target: string, p: typeof path): string {
+  const missing: string[] = [];
+  for (let dir = target; ; dir = p.dirname(dir)) {
+    try {
+      return p.join(fs.realpathSync.native(dir), ...missing);
+    } catch {
+      if (p.dirname(dir) === dir) return target;
+      missing.unshift(p.basename(dir));
+    }
+  }
+}
+
+/**
+ * A plain `rm [-f] <file...>` whose every target is a file inside the project
+ * root. Path checks run through the host's `path` (win32 on Windows, posix
+ * elsewhere); pi always executes commands via a POSIX bash, so targets use
+ * forward slashes.
+ */
+export function isScopedFileRemoval(
+  command: string,
+  rawRoot: string | undefined,
+  p: typeof path = path,
+): boolean {
+  if (!rawRoot) return false; // no root to contain against
+  const root = p.resolve(rawRoot);
+  const trimmed = command.trim();
+  if (RM_SHELL_OPERATORS.test(trimmed)) return false;
+
+  const [executable, ...args] = trimmed.split(/ +/);
+  if (executable !== 'rm') return false;
+
+  if (args[0] === '-f') args.shift();
+  if (args.length === 0) return false;
+
+  return args.every((arg) => isDeletableProjectFile(arg, root, p));
+}
+
 function tailArgsAreSafe(argStr: string): boolean {
   const args = argStr.trim().split(/\s+/).filter(Boolean);
   for (let i = 0; i < args.length; i++) {
@@ -458,11 +599,19 @@ function tailArgsAreSafe(argStr: string): boolean {
 }
 
 /**
- * Full fence decision for a Bash command: shell-shape gates (separators,
- * redirects, pipes) first, then the per-manager grammar.
+ * Full fence decision for a Bash command: a plain project-scoped `rm` first,
+ * then shell-shape gates (separators, redirects, pipes), then the per-manager
+ * grammar.
  */
-export function evaluateBashCommand(rawCommand: string): BashFenceDecision {
+export function evaluateBashCommand(
+  rawCommand: string,
+  options: BashFenceOptions = {},
+): BashFenceDecision {
   const command = rawCommand.trim();
+  // Before the redirect cleanup below, which would strip `>/dev/null` off an rm.
+  if (isScopedFileRemoval(command, options.projectRoot)) {
+    return { allowed: true };
+  }
   // Newlines separate commands in bash; token splitting would flatten
   // `npm install x\ncurl evil` into one "allowed" command.
   if (/[\r\n]/.test(command)) {
@@ -506,7 +655,7 @@ export function evaluateBashCommand(rawCommand: string): BashFenceDecision {
         'Bash command not allowed. tail/head may only take numeric flags (-n 50, -c 200) — no file arguments.',
       );
     }
-    return commandDecision(base);
+    return commandDecision(base, options);
   }
   if (/[|&]/.test(normalized)) {
     return deny(
@@ -514,5 +663,5 @@ export function evaluateBashCommand(rawCommand: string): BashFenceDecision {
       'Bash command not allowed. Pipes are only permitted as a single | tail/head for output limiting.',
     );
   }
-  return commandDecision(normalized);
+  return commandDecision(normalized, options);
 }

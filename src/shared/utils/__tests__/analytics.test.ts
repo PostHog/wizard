@@ -1,14 +1,10 @@
-import { Analytics, groupsFromUser, sessionProperties } from '@utils/analytics';
+import { Analytics, groupsFromUser } from '@utils/analytics';
 import { PostHog } from 'posthog-node';
 import { v4 as uuidv4 } from 'uuid';
 import { ANALYTICS_TEAM_TAG, WIZARD_FLAG_KEYS } from '@shared/constants';
 import { VERSION } from '@shared/version';
 import type { ApiUser } from '@shared/api';
-import {
-  buildSession,
-  DiscoveredFeature,
-  ScanConsent,
-} from '@lib/wizard-session';
+import { ErrorCodes, WizardError } from '@shared/errors';
 
 vi.mock('posthog-node');
 vi.mock('uuid');
@@ -71,6 +67,7 @@ describe('Analytics', () => {
       alias: vi.fn(),
       identify: vi.fn(),
       groupIdentify: vi.fn(),
+      on: vi.fn(),
       shutdown: vi.fn().mockResolvedValue(undefined),
     } as any;
 
@@ -86,10 +83,9 @@ describe('Analytics', () => {
 
       analytics.captureException(error, properties);
 
-      expect(mockPostHogInstance.captureException).toHaveBeenCalledWith(
-        error,
-        'test-uuid',
-        {
+      expect(mockPostHogInstance.captureException).toHaveBeenCalledWith(error, {
+        distinctId: 'test-uuid',
+        properties: {
           team: ANALYTICS_TEAM_TAG,
           $app_name: 'wizard',
           build: 'dev',
@@ -97,6 +93,56 @@ describe('Analytics', () => {
           run_surface: 'local',
           version: VERSION,
           ...properties,
+        },
+      });
+    });
+
+    it('fingerprints a coded error by its code, whatever its stack', () => {
+      const error = new WizardError(
+        'orchestrator drain ended with failed tasks',
+        undefined,
+        ErrorCodes.AgentOrchestratorTasksFailed,
+      );
+
+      analytics.captureException(error);
+
+      expect(mockPostHogInstance.captureException).toHaveBeenCalledWith(error, {
+        distinctId: 'test-uuid',
+        properties: expect.objectContaining({
+          $exception_fingerprint: 'wizard_PHW_AGENT_ORCHESTRATOR_TASKS_FAILED',
+        }),
+      });
+    });
+
+    it('fingerprints a plain error by the error_code it is captured with', () => {
+      analytics.captureException(new Error('x'), {
+        error_code: ErrorCodes.AgentYaraViolation,
+      });
+
+      expect(mockPostHogInstance.captureException).toHaveBeenCalledWith(
+        expect.any(Error),
+        {
+          distinctId: 'test-uuid',
+          properties: expect.objectContaining({
+            $exception_fingerprint: 'wizard_PHW_AGENT_YARA_VIOLATION',
+          }),
+        },
+      );
+    });
+
+    it("keeps a caller's own fingerprint", () => {
+      analytics.captureException(new Error('x'), {
+        error_code: ErrorCodes.AgentYaraViolation,
+        $exception_fingerprint: 'wizard_oauth_invalid_grant',
+      });
+
+      expect(mockPostHogInstance.captureException).toHaveBeenCalledWith(
+        expect.any(Error),
+        {
+          distinctId: 'test-uuid',
+          properties: expect.objectContaining({
+            $exception_fingerprint: 'wizard_oauth_invalid_grant',
+          }),
         },
       );
     });
@@ -108,10 +154,9 @@ describe('Analytics', () => {
       analytics.setTag('testTag', 'testValue');
       analytics.captureException(error, properties);
 
-      expect(mockPostHogInstance.captureException).toHaveBeenCalledWith(
-        error,
-        'test-uuid',
-        {
+      expect(mockPostHogInstance.captureException).toHaveBeenCalledWith(error, {
+        distinctId: 'test-uuid',
+        properties: {
           team: ANALYTICS_TEAM_TAG,
           $app_name: 'wizard',
           build: 'dev',
@@ -121,7 +166,7 @@ describe('Analytics', () => {
           testTag: 'testValue',
           ...properties,
         },
-      );
+      });
     });
 
     it('should capture exception with distinct ID when set', () => {
@@ -131,10 +176,9 @@ describe('Analytics', () => {
       analytics.identifyUser({ distinct_id: distinctId } as unknown as ApiUser);
       analytics.captureException(error);
 
-      expect(mockPostHogInstance.captureException).toHaveBeenCalledWith(
-        error,
+      expect(mockPostHogInstance.captureException).toHaveBeenCalledWith(error, {
         distinctId,
-        {
+        properties: {
           team: ANALYTICS_TEAM_TAG,
           $app_name: 'wizard',
           build: 'dev',
@@ -143,7 +187,7 @@ describe('Analytics', () => {
           version: VERSION,
           $session_id: 'session-uuid',
         },
-      );
+      });
     });
 
     it('should capture exception without properties when not provided', () => {
@@ -151,10 +195,9 @@ describe('Analytics', () => {
 
       analytics.captureException(error);
 
-      expect(mockPostHogInstance.captureException).toHaveBeenCalledWith(
-        error,
-        'test-uuid',
-        {
+      expect(mockPostHogInstance.captureException).toHaveBeenCalledWith(error, {
+        distinctId: 'test-uuid',
+        properties: {
           team: ANALYTICS_TEAM_TAG,
           $app_name: 'wizard',
           build: 'dev',
@@ -162,7 +205,7 @@ describe('Analytics', () => {
           run_surface: 'local',
           version: VERSION,
         },
-      );
+      });
     });
 
     it('should merge tags with provided properties', () => {
@@ -174,10 +217,9 @@ describe('Analytics', () => {
       analytics.setTag('framework_version', '1.0.0');
       analytics.captureException(error, properties);
 
-      expect(mockPostHogInstance.captureException).toHaveBeenCalledWith(
-        error,
-        'test-uuid',
-        {
+      expect(mockPostHogInstance.captureException).toHaveBeenCalledWith(error, {
+        distinctId: 'test-uuid',
+        properties: {
           team: ANALYTICS_TEAM_TAG,
           $app_name: 'wizard',
           build: 'dev',
@@ -189,7 +231,7 @@ describe('Analytics', () => {
           integration: 'nextjs',
           step: 'installation',
         },
-      );
+      });
     });
 
     it('should override tags with properties when keys conflict', () => {
@@ -199,10 +241,9 @@ describe('Analytics', () => {
       analytics.setTag('integration', 'nextjs');
       analytics.captureException(error, properties);
 
-      expect(mockPostHogInstance.captureException).toHaveBeenCalledWith(
-        error,
-        'test-uuid',
-        {
+      expect(mockPostHogInstance.captureException).toHaveBeenCalledWith(error, {
+        distinctId: 'test-uuid',
+        properties: {
           team: ANALYTICS_TEAM_TAG,
           $app_name: 'wizard',
           build: 'dev',
@@ -211,7 +252,7 @@ describe('Analytics', () => {
           version: VERSION,
           integration: 'react',
         },
-      );
+      });
     });
 
     it('should always include team property in exceptions', () => {
@@ -219,10 +260,9 @@ describe('Analytics', () => {
 
       analytics.captureException(error);
 
-      expect(mockPostHogInstance.captureException).toHaveBeenCalledWith(
-        error,
-        'test-uuid',
-        {
+      expect(mockPostHogInstance.captureException).toHaveBeenCalledWith(error, {
+        distinctId: 'test-uuid',
+        properties: {
           team: ANALYTICS_TEAM_TAG,
           $app_name: 'wizard',
           build: 'dev',
@@ -230,7 +270,7 @@ describe('Analytics', () => {
           run_surface: 'local',
           version: VERSION,
         },
-      );
+      });
     });
   });
 
@@ -253,7 +293,7 @@ describe('Analytics', () => {
 
     beforeEach(() => {
       mockFlags({
-        'wizard-orchestrator': true,
+        'wizard-default-aio-logs': true,
         'wizard-orchestrator-override': 'sol-review',
         'unrelated-flag': 'variant-x',
       });
@@ -292,7 +332,7 @@ describe('Analytics', () => {
     it('resolves only wizard flags into the map', async () => {
       const flags = await analytics.getAllFlagsForWizard();
       expect(flags).toEqual({
-        'wizard-orchestrator': 'true',
+        'wizard-default-aio-logs': 'true',
         'wizard-orchestrator-override': 'sol-review',
       });
     });
@@ -304,14 +344,14 @@ describe('Analytics', () => {
         ([arg]) => (arg as any).event === 'wizard: switchboard resolved',
       );
       const props = (call![0] as any).properties;
-      expect(props['$feature/wizard-orchestrator']).toBe(true);
+      expect(props['$feature/wizard-default-aio-logs']).toBe(true);
       expect(props['$feature/wizard-orchestrator-override']).toBe('sol-review');
       expect(props['$feature/unrelated-flag']).toBeUndefined();
     });
 
     it('lists only enabled wizard flags in $active_feature_flags', async () => {
       mockFlags({
-        'wizard-orchestrator': true,
+        'wizard-default-aio-logs': true,
         'wizard-self-driving-use-pi-harness': false,
         'wizard-orchestrator-override': 'sol-review',
         'unrelated-flag': 'variant-x',
@@ -322,26 +362,39 @@ describe('Analytics', () => {
         ([arg]) => (arg as any).event === 'wizard: switchboard resolved',
       );
       expect((call![0] as any).properties.$active_feature_flags).toEqual([
-        'wizard-orchestrator',
+        'wizard-default-aio-logs',
         'wizard-orchestrator-override',
       ]);
     });
 
     it("tags the SDK's exposure event", () => {
-      const beforeSend = MockedPostHog.mock.calls[0][1]!.before_send as (
+      const beforeSend = MockedPostHog.mock.calls[0][1]!.beforeSend as (
         e: any,
       ) => any;
       const sent = beforeSend({
         event: '$feature_flag_called',
-        properties: { $feature_flag: 'wizard-orchestrator' },
+        properties: { $feature_flag: 'wizard-default-aio-logs' },
       });
       expect(sent.properties).toMatchObject({
-        $feature_flag: 'wizard-orchestrator',
+        $feature_flag: 'wizard-default-aio-logs',
         $app_name: 'wizard',
         run_id: 'run-uuid',
         run_surface: 'local',
         build: 'dev',
       });
+    });
+
+    it('stamps the wizard flags on the terminal event', async () => {
+      await analytics.getAllFlagsForWizard();
+      analytics.setTag('program_id', 'posthog-integration');
+      await analytics.shutdown('success');
+      const call = mockPostHogInstance.capture.mock.calls.find(
+        ([arg]) => (arg as any).event === 'setup wizard finished',
+      );
+      const props = (call?.[0] as any).properties;
+      expect(props['$feature/wizard-default-aio-logs']).toBe(true);
+      expect(props['$feature/unrelated-flag']).toBeUndefined();
+      expect(props.status).toBe('success');
     });
 
     it('carries no $feature props before the fetch', () => {
@@ -361,7 +414,8 @@ describe('Analytics', () => {
       analytics.captureException(new Error('e'));
 
       expect(
-        (mockPostHogInstance.captureException as Mock).mock.calls.at(-1)?.[2],
+        (mockPostHogInstance.captureException as Mock).mock.calls.at(-1)?.[1]
+          ?.properties,
       ).toMatchObject({ build: 'dev' });
     });
 
@@ -372,7 +426,8 @@ describe('Analytics', () => {
       prodAnalytics.captureException(new Error('e'));
 
       expect(
-        (mockPostHogInstance.captureException as Mock).mock.calls.at(-1)?.[2],
+        (mockPostHogInstance.captureException as Mock).mock.calls.at(-1)?.[1]
+          ?.properties,
       ).toMatchObject({ build: 'prod' });
     });
   });
@@ -382,7 +437,8 @@ describe('Analytics', () => {
       analytics.captureException(new Error('e'));
 
       expect(
-        (mockPostHogInstance.captureException as Mock).mock.calls.at(-1)?.[2],
+        (mockPostHogInstance.captureException as Mock).mock.calls.at(-1)?.[1]
+          ?.properties,
       ).toMatchObject({ run_surface: 'local' });
     });
 
@@ -393,7 +449,8 @@ describe('Analytics', () => {
         cloud.captureException(new Error('e'));
 
         expect(
-          (mockPostHogInstance.captureException as Mock).mock.calls.at(-1)?.[2],
+          (mockPostHogInstance.captureException as Mock).mock.calls.at(-1)?.[1]
+            ?.properties,
         ).toMatchObject({ run_surface: 'cloud' });
       } finally {
         envState.runSurface = 'local';
@@ -426,7 +483,8 @@ describe('Analytics', () => {
         (mockPostHogInstance.capture as Mock).mock.calls.at(-1)?.[0].properties,
       ).toMatchObject({ task_run_id: 'task-run-uuid', task_id: 'task-uuid' });
       expect(
-        (mockPostHogInstance.captureException as Mock).mock.calls.at(-1)?.[2],
+        (mockPostHogInstance.captureException as Mock).mock.calls.at(-1)?.[1]
+          ?.properties,
       ).toMatchObject({ task_run_id: 'task-run-uuid', task_id: 'task-uuid' });
     });
   });
@@ -483,7 +541,7 @@ describe('Analytics', () => {
       // Pre-login: run_id is present, $session_id is not.
       analytics.captureException(error);
       const beforeLogin = (mockPostHogInstance.captureException as Mock).mock
-        .calls[0][2];
+        .calls[0][1].properties;
       expect(beforeLogin).toMatchObject({ run_id: 'run-uuid' });
       expect(beforeLogin).not.toHaveProperty('$session_id');
 
@@ -491,7 +549,8 @@ describe('Analytics', () => {
       analytics.identifyUser({ distinct_id: 'user-123' } as unknown as ApiUser);
       analytics.captureException(error);
       expect(
-        (mockPostHogInstance.captureException as Mock).mock.calls[1][2],
+        (mockPostHogInstance.captureException as Mock).mock.calls[1][1]
+          .properties,
       ).toMatchObject({ run_id: 'run-uuid', $session_id: 'session-uuid' });
     });
 
@@ -507,16 +566,17 @@ describe('Analytics', () => {
     });
   });
 
-  describe('exception repair (before_send)', () => {
+  describe('exception repair (beforeSend)', () => {
     type TestEvent = Record<string, unknown> & {
       distinctId?: string;
       properties?: Record<string, unknown>;
+      options?: Record<string, unknown>;
     };
     type BeforeSendFn = (event: TestEvent | null) => TestEvent | null;
 
     const getBeforeSend = (): BeforeSendFn =>
-      (MockedPostHog.mock.calls[0][1] as { before_send: BeforeSendFn })
-        .before_send;
+      (MockedPostHog.mock.calls[0][1] as { beforeSend: BeforeSendFn })
+        .beforeSend;
 
     it('reattaches identity and tags to autocaptured exceptions', () => {
       analytics.setTag('command', 'slack');
@@ -525,6 +585,9 @@ describe('Analytics', () => {
       const result = beforeSend({
         event: '$exception',
         distinctId: 'random-uuidv7',
+        options: {
+          process_person_profile: false,
+        },
         properties: {
           $exception_list: [{ type: 'Error' }],
           $process_person_profile: false,
@@ -532,6 +595,7 @@ describe('Analytics', () => {
       });
 
       expect(result?.distinctId).toBe('test-uuid');
+      expect(result?.options).toEqual({});
       expect(result?.properties).toEqual({
         $app_name: 'wizard',
         build: 'dev',
@@ -584,22 +648,22 @@ describe('Analytics', () => {
     });
   });
 
-  describe('groups (before_send injection)', () => {
+  describe('groups (beforeSend injection)', () => {
     type TestEvent = Record<string, unknown> & {
-      groups?: Record<string, string>;
+      properties?: Record<string, unknown>;
     };
     type BeforeSendFn = (event: TestEvent | null) => TestEvent | null;
 
     const getBeforeSend = (): BeforeSendFn =>
-      (MockedPostHog.mock.calls[0][1] as { before_send: BeforeSendFn })
-        .before_send;
+      (MockedPostHog.mock.calls[0][1] as { beforeSend: BeforeSendFn })
+        .beforeSend;
 
     it('does not attach groups before setGroups is called', () => {
       const beforeSend = getBeforeSend();
       const event = { event: 'x', distinctId: 'd', properties: {} };
 
       expect(beforeSend(event)).toBe(event);
-      expect(event).not.toHaveProperty('groups');
+      expect(event.properties).not.toHaveProperty('$groups');
     });
 
     it('injects the active group map into every event', () => {
@@ -616,7 +680,7 @@ describe('Analytics', () => {
         properties: {},
       });
 
-      expect(result?.groups).toEqual({
+      expect(result?.properties?.$groups).toEqual({
         instance: 'https://us.posthog.com',
         organization: 'org-1',
         project: 'team-uuid',
@@ -630,11 +694,10 @@ describe('Analytics', () => {
       const result = beforeSend({
         event: 'x',
         distinctId: 'd',
-        properties: {},
-        groups: { project: 'override' },
+        properties: { $groups: { project: 'override' } },
       });
 
-      expect(result?.groups).toEqual({
+      expect(result?.properties?.$groups).toEqual({
         instance: 'https://us.posthog.com',
         project: 'override',
       });
@@ -645,33 +708,6 @@ describe('Analytics', () => {
       const beforeSend = getBeforeSend();
 
       expect(beforeSend(null)).toBeNull();
-    });
-  });
-
-  describe('sessionProperties', () => {
-    it('includes the posthog_sdk_detected verdict once sharing is granted', () => {
-      const session = buildSession({});
-      session.scanConsent = ScanConsent.Granted;
-      expect(sessionProperties(session).posthog_sdk_detected).toBe(false);
-
-      session.posthogSdkDetected = true;
-      expect(sessionProperties(session).posthog_sdk_detected).toBe(true);
-    });
-
-    // It is a package.json scan result, so it waits on the same consent.
-    it('omits the verdict while consent is undecided or declined', () => {
-      const session = buildSession({});
-      session.posthogSdkDetected = true;
-
-      expect(session.scanConsent).toBe(ScanConsent.Undecided);
-      expect(sessionProperties(session)).not.toHaveProperty(
-        'posthog_sdk_detected',
-      );
-
-      session.scanConsent = ScanConsent.Declined;
-      expect(sessionProperties(session)).not.toHaveProperty(
-        'posthog_sdk_detected',
-      );
     });
   });
 
@@ -752,10 +788,9 @@ describe('Analytics', () => {
         step: 'wizard-execution',
       });
 
-      expect(mockPostHogInstance.captureException).toHaveBeenCalledWith(
-        error,
-        'test-uuid',
-        {
+      expect(mockPostHogInstance.captureException).toHaveBeenCalledWith(error, {
+        distinctId: 'test-uuid',
+        properties: {
           team: ANALYTICS_TEAM_TAG,
           $app_name: 'wizard',
           build: 'dev',
@@ -768,7 +803,7 @@ describe('Analytics', () => {
           arguments: JSON.stringify({ installDir: '/test' }),
           step: 'wizard-execution',
         },
-      );
+      });
     });
 
     it('attributes exceptions to the identified user', () => {
@@ -779,10 +814,9 @@ describe('Analytics', () => {
       analytics.setTag('integration', 'svelte');
       analytics.captureException(error);
 
-      expect(mockPostHogInstance.captureException).toHaveBeenCalledWith(
-        error,
+      expect(mockPostHogInstance.captureException).toHaveBeenCalledWith(error, {
         distinctId,
-        {
+        properties: {
           team: ANALYTICS_TEAM_TAG,
           $app_name: 'wizard',
           build: 'dev',
@@ -792,93 +826,7 @@ describe('Analytics', () => {
           $session_id: 'session-uuid',
           integration: 'svelte',
         },
-      );
-    });
-  });
-});
-
-describe('sessionProperties', () => {
-  it('includes discovered_features once consent is granted', () => {
-    const session = buildSession({ installDir: '/tmp/app' });
-    session.discoveredFeatures = [DiscoveredFeature.Stripe];
-    session.scanConsent = ScanConsent.Granted;
-
-    const properties = sessionProperties(session);
-
-    expect(properties.discovered_features).toEqual([DiscoveredFeature.Stripe]);
-  });
-
-  it('omits discovered_features entirely when the user declined sharing', () => {
-    const session = buildSession({ installDir: '/tmp/app' });
-    session.discoveredFeatures = [DiscoveredFeature.Stripe];
-    session.scanConsent = ScanConsent.Declined;
-
-    const properties = sessionProperties(session);
-
-    expect(properties).not.toHaveProperty('discovered_features');
-  });
-
-  it('omits discovered_features on a --signup run before the user answers', () => {
-    // --signup renders the full TUI, so these events fire while the intro
-    // screen is still on screen. Granting on the flag would put scan results
-    // on every one of them, including for a user who then declines.
-    const session = buildSession({ installDir: '/tmp/app', signup: true });
-    session.discoveredFeatures = [DiscoveredFeature.Stripe];
-
-    const properties = sessionProperties(session);
-
-    expect(properties).not.toHaveProperty('discovered_features');
-  });
-
-  it('omits discovered_features while consent is still undecided', () => {
-    const session = buildSession({ installDir: '/tmp/app' });
-    session.discoveredFeatures = [DiscoveredFeature.Stripe];
-    session.scanConsent = ScanConsent.Undecided;
-
-    const properties = sessionProperties(session);
-
-    // Undecided reads the same as declined: a path that reports before the
-    // user has been asked must send nothing, not everything.
-    expect(properties).not.toHaveProperty('discovered_features');
-  });
-
-  it('sends scan_consent in every state, so an absent list is explainable', () => {
-    for (const consent of [
-      ScanConsent.Undecided,
-      ScanConsent.Granted,
-      ScanConsent.Declined,
-    ]) {
-      const session = buildSession({ installDir: '/tmp/app' });
-      session.scanConsent = consent;
-
-      expect(sessionProperties(session).scan_consent).toBe(consent);
-    }
-  });
-
-  it('never sends an empty array in place of the omitted key', () => {
-    const session = buildSession({ installDir: '/tmp/app' });
-    session.discoveredFeatures = [];
-    session.scanConsent = ScanConsent.Declined;
-
-    const properties = sessionProperties(session);
-
-    // Absent, not []. An empty array would misread as "we looked and found
-    // nothing" instead of "we didn't report what we found".
-    expect('discovered_features' in properties).toBe(false);
-  });
-
-  it('leaves every other property untouched by a decline', () => {
-    const session = buildSession({ installDir: '/tmp/app' });
-    session.scanConsent = ScanConsent.Declined;
-    session.integration = null;
-
-    const properties = sessionProperties(session);
-
-    expect(properties).toMatchObject({
-      integration: null,
-      detected_framework: null,
-      typescript: false,
-      run_phase: session.runPhase,
+      });
     });
   });
 });

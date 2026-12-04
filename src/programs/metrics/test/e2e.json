@@ -1,0 +1,30 @@
+{
+  "program": "metrics",
+  "summary": "Happy path: confirm intro, push past health issues, let the agent pick + install the platform variant and instrument the service.",
+  "profile": {
+    "setup": "first",
+    "healthCheck": "dismiss",
+    "mcp": "skip",
+    "slack": "skip",
+    "ask": "first"
+  },
+  "variations": [
+    {
+      "name": "default",
+      "summary": "orchestrator / pi — the program's pinned binding; stage models from the flow frontmatter"
+    }
+  ],
+  "path": [
+    { "screen": "metrics-intro", "auto": "confirm & continue" },
+    {
+      "screen": "health-check",
+      "auto": "dismiss outage — proceed even if the readiness probe flags an issue"
+    },
+    { "screen": "auth", "auto": "(external) — the runner injects credentials" },
+    {
+      "screen": "run",
+      "auto": "(external) — the agent loads the skill menu, picks the metrics-* variant matching the project's platform (wizard_ask answered with the first option if ambiguous), installs it, and instruments the service's choke points"
+    },
+    { "screen": "outro", "auto": "dismiss" }
+  ]
+}

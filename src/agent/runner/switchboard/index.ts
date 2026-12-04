@@ -1,15 +1,8 @@
 // Resolves routing; model additions also require mint allowlists and gateway prompt/transport support.
 
-import {
-  DEFAULT_AGENT_MODEL,
-  GPT5_6_SOL_MODEL,
-  GPT5_6_TERRA_MODEL,
-  Harness,
-  Sequence,
-} from '@shared/constants';
-import type { ProgramId } from '@lib/programs/program-registry';
+import { GPT5_6_SOL_MODEL, Harness, Sequence } from '@shared/constants';
 import { resolveHarness } from './harness';
-import type { EffortLevel } from './models';
+import { triageModelFor, type EffortLevel } from './models';
 import { resolveSequence } from './sequence';
 
 // ── Shared machinery ────────────────────────────────────────────────────
@@ -18,18 +11,14 @@ import { resolveSequence } from './sequence';
 export interface SwitchboardTrace {
   harness?: 'cli' | 'flag' | 'binding';
   model?: 'cli' | 'flag' | 'binding';
-  sequence?:
-    | 'cli'
-    | 'composed'
-    | 'runtask-clamp'
-    | 'payload'
-    | 'flag'
-    | 'binding';
+  sequence?: 'cli' | 'composed' | 'runtask-clamp' | 'payload' | 'binding';
 }
 
 /** Everything a resolver middleware may branch on. Built once per run. */
 export interface SwitchboardCtx {
-  program: ProgramId;
+  program: string;
+  /** The program's own binding: the base every override and flag lands on. */
+  binding: ProgramBinding;
   /** Composed sub-run (a dependency inside a parent program). Structurally linear — no override can orchestrate it. */
   composed?: boolean;
   flags: Record<string, string>;
@@ -56,7 +45,7 @@ export type Middleware<D> = (ctx: SwitchboardCtx, next: () => D) => D;
  *
  * **Earlier in the array = higher precedence.** Index 0 runs first and can
  * short-circuit the rest; index 1 only runs if index 0 deferred. So
- * `[cliSequenceMw, orchestratorFeatureFlagMw]` means CLI takes precedence over the
+ * `[cliSequenceMw, flagRouteSequenceMw]` means CLI takes precedence over the
  * flag, not the other way around.
  *
  * `fallback` runs at the end — reached only when every middleware deferred.
@@ -102,67 +91,12 @@ export interface ProgramBinding {
   contextMillOverride?: Record<string, Partial<HarnessPick>>;
 }
 
-// Legacy fallback; new programs should explicitly choose Pi and prefer orchestration.
+// The route of a program that declares no binding; new programs should bind Pi explicitly and prefer orchestration.
 export const DEFAULT_BINDING: ProgramBinding = {
   sequence: Sequence.linear,
   harness: Harness.pi,
   model: GPT5_6_SOL_MODEL,
   thinkingLevel: 'medium',
-};
-
-/**
- * Per-program routing. Kept in lockstep with `PROGRAM_REGISTRY` by the
- * switchboard test. Anything absent falls back to `DEFAULT_BINDING`.
- */
-export const PROGRAM_BINDINGS: Partial<Record<ProgramId, ProgramBinding>> = {
-  'posthog-integration': DEFAULT_BINDING,
-  'revenue-analytics-setup': DEFAULT_BINDING,
-  'warehouse-source': DEFAULT_BINDING,
-  'error-tracking-upload-source-maps': {
-    sequence: Sequence.linear,
-    harness: Harness.pi,
-    model: GPT5_6_SOL_MODEL,
-    thinkingLevel: 'medium',
-  },
-  audit: DEFAULT_BINDING,
-  'events-audit': DEFAULT_BINDING,
-  'posthog-doctor': DEFAULT_BINDING,
-  'web-analytics-doctor': DEFAULT_BINDING,
-  migration: DEFAULT_BINDING,
-  'self-driving': DEFAULT_BINDING,
-  'agent-skill': DEFAULT_BINDING,
-  'mcp-add': DEFAULT_BINDING,
-  'mcp-remove': DEFAULT_BINDING,
-  'mcp-tutorial': DEFAULT_BINDING,
-  'mcp-analytics': DEFAULT_BINDING,
-  // Orchestrator on pi. The binding routes only; every stage's model and
-  // effort are pinned context-mill side in the flow's frontmatter
-  // (`model_pi`/`effort_pi`: terra seed, sol tasks, luna report).
-  metrics: {
-    sequence: Sequence.orchestrator,
-    harness: Harness.pi,
-    model: DEFAULT_AGENT_MODEL,
-  },
-  'replay-vision': {
-    sequence: Sequence.orchestrator,
-    harness: Harness.anthropic,
-    model: DEFAULT_AGENT_MODEL,
-  },
-  // Orchestrator on pi, like metrics. The binding routes only; every stage's
-  // model and effort are pinned context-mill side in the flow's frontmatter
-  // (`model_pi`/`effort_pi`: terra seed, install and init, sol tasks, luna report).
-  'error-tracking': {
-    sequence: Sequence.orchestrator,
-    harness: Harness.pi,
-    model: DEFAULT_AGENT_MODEL,
-  },
-  'ai-observability': {
-    sequence: Sequence.linear,
-    harness: Harness.pi,
-    model: GPT5_6_TERRA_MODEL,
-    thinkingLevel: 'high',
-  },
-  slack: DEFAULT_BINDING,
 };
 
 // ── Unified resolver ────────────────────────────────────────────────────
@@ -178,6 +112,12 @@ export function resolveBinding(
   return { sequence, harness, model, thinkingLevel };
 }
 
+/** A scan's binding: linear, on the triage model of the harness the run resolves to. */
+export function resolveScanBinding(ctx: SwitchboardCtx): ProgramBinding {
+  const { harness } = resolveBinding(ctx);
+  return { sequence: Sequence.linear, harness, model: triageModelFor(harness) };
+}
+
 // ── Unified re-export surface ───────────────────────────────────────────
 export { HARNESS_OPTIONS, getHarness, resolveHarness } from './harness';
 export {
@@ -186,8 +126,4 @@ export {
   resolveSequence,
   type SequenceRunner,
 } from './sequence';
-export {
-  isOrchestratorEnabled,
-  areSeededTasksEnabled,
-  resolveStageOverrides,
-} from './flags';
+export { resolveStageOverrides } from './flags';

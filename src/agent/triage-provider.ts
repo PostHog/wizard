@@ -7,14 +7,9 @@
 
 import { Harness } from '@shared/constants';
 import { logToFile } from '@utils/debug';
-import {
-  buildGatewayModel,
-  gatewayApiFor,
-} from '@agent/runner/harness/pi/gateway';
-import {
-  modelCapabilities,
-  triageModelFor,
-} from '@agent/runner/switchboard/models';
+import { buildGatewayModel, gatewayApiFor } from './runner/harness/pi/gateway';
+import { modelCapabilities, triageModelFor } from './runner/switchboard/models';
+import { policyAbortReason } from './signals';
 import type { LLMProvider } from '@posthog/warlock';
 
 const TRIAGE_MAX_TOKENS = 16_384;
@@ -60,10 +55,10 @@ export function createTriageLLMProvider(
   return async (prompt: string): Promise<string> => {
     // Lazy: pi-ai is a 5MB ESM tree, and this module is in the static graph of
     // every command. Same constraint as the pi harness's SDK imports.
-    const { completeSimple } = await import('@earendil-works/pi-ai');
+    const { completeSimple } = await import('@earendil-works/pi-ai/compat');
     const current = await resolveAuth();
     const authToken = current.authToken;
-    const model = buildGatewayModel({
+    const gatewayModel = buildGatewayModel({
       gatewayUrl: current.baseURL,
       accessToken: authToken,
       teamId: current.teamId,
@@ -71,6 +66,11 @@ export function createTriageLLMProvider(
       wizardFlags: current.wizardFlags ?? {},
       modelId,
     });
+    // Triage sets its own small cap, so keep sending it on the OpenAI path.
+    const model = {
+      ...gatewayModel,
+      compat: { ...gatewayModel.compat, supportsMaxOutputTokens: true },
+    };
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), TRIAGE_TIMEOUT_MS);
     try {
@@ -103,6 +103,12 @@ export function createTriageLLMProvider(
             message.errorMessage ?? 'unknown'
           } — every flagged match will be acted on`,
         );
+      }
+      // A refusal is not a verdict, so throw to keep every match in the batch real.
+      const refusal = policyAbortReason(text);
+      if (refusal) {
+        logToFile(`[YARA] gateway policy refused the triage call: ${refusal}`);
+        throw new Error('AI gateway refused the triage call');
       }
       return text;
     } finally {

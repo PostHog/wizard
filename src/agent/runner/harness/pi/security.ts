@@ -2,8 +2,9 @@
  * Fail-closed security for the pi backend (#525). pi has no built-in
  * permission layer, so we attach an extension that intercepts every tool call
  * — built-in (bash/read/edit/write/grep) AND custom — through pi's `tool_call`
- * hook and reuses the EXACT anthropic policy: `wizardCanUseTool` (the bash
- * allowlist + .env fencing) plus the YARA pre-scan. A `tool_result` hook
+ * hook and reuses the shared tool policy: `wizardCanUseTool` (the bash fence,
+ * whose one `rm` rule is project-scoped, + .env fencing) plus the YARA
+ * pre-scan. A `tool_result` hook
  * post-scans output. Both fail closed: a scanner error blocks, and a critical
  * post-scan violation latches so every subsequent tool call is blocked and the
  * run terminates as a YARA violation.
@@ -13,14 +14,20 @@
  * harness. pi handlers are async (pi's ExtensionHandler accepts promises), so
  * the WASM scan awaits inline.
  *
- * This is the one fence. Subagents run their own pi session with the SAME
- * extension installed (see subagent.ts), so a child cannot escape it.
+ * This is the one fence. Subagents run their own pi session with its subagent
+ * gate installed (see subagent.ts): the same fence and state, with no `rm`.
  */
 
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import type { LLMProvider, ScanMatch } from '@posthog/warlock';
-import { wizardCanUseTool } from '@agent/agent-interface';
+import { wizardCanUseTool } from '../../../agent-interface';
+import { POSTHOG_MCP_TOOL } from '../../../agent-prompt-loader';
+import {
+  posthogExecBlockReason,
+  posthogToolNotAllowed,
+} from '../../../posthog-tool-policy';
 import {
   createRepeatBlockTracker,
   isWizardDocumentationPath,
@@ -28,12 +35,13 @@ import {
   repeatBlockReason,
   scanAndTriage,
   type RepeatBlockTracker,
-} from '@agent/yara-hooks';
+} from '../../../yara-hooks';
 import {
   publishBlockingMatch,
+  flattenJsonForScan,
   scanVerdict,
   type ScanContext,
-} from '@agent/yara-policy';
+} from '../../../yara-policy';
 import { logToFile } from '@utils/debug';
 import { analytics } from '@utils/analytics';
 
@@ -94,8 +102,19 @@ export function observeTransportLeak(tool: string, content: string): void {
   }
 }
 
+export const READ_ONLY_PI_TOOLS: ReadonlySet<string> = new Set([
+  'read',
+  'grep',
+  'find',
+  'ls',
+]);
+
 export interface ToolGateContext {
+  signal?: AbortSignal;
+  readOnly?: boolean;
   disallowedTools?: readonly string[];
+  /** When set, the agent may `call` only these PostHog MCP tools. */
+  posthogTools?: readonly string[];
   /** True while a wizard_ask overlay is open (interactive); blocks Write/Edit. */
   getWizardAskPending?: () => boolean;
   /** Scan-triage classifier, resolved once in bootstrap. Absent → every flagged match is acted on. */
@@ -121,6 +140,35 @@ export interface GateDecision {
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
+// The pi-mcp-adapter proxy tool, registered when `posthog_exec` fails to resolve; it can call any MCP tool.
+const MCP_PROXY_TOOL = 'mcp';
+
+/** Why a PostHog MCP call is refused under the program's allowlist, or undefined. */
+function posthogToolBlock(
+  toolName: string,
+  input: Record<string, unknown>,
+  allowed: readonly string[] | undefined,
+): string | undefined {
+  if (!allowed) return undefined;
+  if (toolName === POSTHOG_MCP_TOOL)
+    return posthogExecBlockReason(input, allowed);
+  if (toolName === MCP_PROXY_TOOL || toolName.startsWith('posthog_'))
+    return posthogToolNotAllowed(toolName);
+  return undefined;
+}
+
+/** A pi tool path as pi opens it: its `resolveToCwd` strips a leading `@` and decodes `file://`. */
+function piToolPath(v: unknown): string {
+  const raw = str(v);
+  const p = raw.startsWith('@') ? raw.slice(1) : raw;
+  if (!p.startsWith('file://')) return p;
+  try {
+    return fileURLToPath(p);
+  } catch {
+    return p; // pi fails to open it too
+  }
+}
+
 // Shell metacharacters that chain, substitute, or redirect. A command carrying
 // any of these is more than one action, so we never treat it as a plain `rm`.
 const SHELL_OPERATORS = /[;&|`$(){}<>\n'"\\]/;
@@ -135,8 +183,11 @@ function isDeletableProjectFile(
   if (/[*?[\]~]/.test(target)) return false; // glob / home expansion
   if (p.basename(target).startsWith('.env')) return false; // secrets
 
-  const resolved = p.resolve(root, target);
-  return resolved !== root && resolved.startsWith(root + p.sep);
+  const canonicalRoot = p.resolve(root);
+  const resolved = p.resolve(canonicalRoot, target);
+  return (
+    resolved !== canonicalRoot && resolved.startsWith(canonicalRoot + p.sep)
+  );
 }
 
 /**
@@ -207,7 +258,7 @@ async function overwriteShrinkBlock(
   input: Record<string, unknown>,
   workingDirectory: string | undefined,
 ): Promise<string | undefined> {
-  const target = str(input.path);
+  const target = piToolPath(input.path);
   if (!workingDirectory || !target) return undefined;
   let existing: string;
   try {
@@ -234,13 +285,16 @@ function toClaudePolicyCall(
     case 'bash':
       return { name: 'Bash', input: { command: str(input.command) } };
     case 'read':
-      return { name: 'Read', input: { file_path: input.path } };
+      return { name: 'Read', input: { file_path: piToolPath(input.path) } };
     case 'write':
-      return { name: 'Write', input: { file_path: input.path } };
+      return { name: 'Write', input: { file_path: piToolPath(input.path) } };
     case 'edit':
-      return { name: 'Edit', input: { file_path: input.path } };
+      return { name: 'Edit', input: { file_path: piToolPath(input.path) } };
     case 'grep':
-      return { name: 'Grep', input: { path: input.path } };
+      return {
+        name: 'Grep',
+        input: { path: piToolPath(input.path), glob: input.glob },
+      };
     default:
       // Custom tools (load_skill_menu, set_env_values, dispatch_agent, …) +
       // find/ls: no path/command, policy allows (their own handlers are fenced).
@@ -328,6 +382,16 @@ async function preExecutionYaraBlock(
       phase = 'PreToolUse';
       tool = 'publish_handoff';
       break;
+    case 'publish_program_result':
+      // The result's evidence strings quote the user's data (hosts, event names),
+      // so it clears the same critical-only bar as the handoff before the host
+      // file is written.
+      content = flattenJsonForScan(input.result);
+      ctx = 'output';
+      triage = llmProvider;
+      phase = 'PreToolUse';
+      tool = 'publish_program_result';
+      break;
     default:
       return undefined;
   }
@@ -335,12 +399,12 @@ async function preExecutionYaraBlock(
   if (ctx === 'output') observeTransportLeak(tool, content);
 
   let matches = await scanAndTriage(content, ctx, triage);
-  if (ctx === 'output' && isWizardDocumentationPath(str(input.path))) {
+  if (ctx === 'output' && isWizardDocumentationPath(piToolPath(input.path))) {
     matches = matches.filter((m) => m.metadata.category !== 'posthog_pii');
   }
-  // Any match blocks — except publish_handoff, critical only.
+  // Any match blocks — except the publish tools, critical only.
   const blocking =
-    toolName === 'publish_handoff'
+    toolName === 'publish_handoff' || toolName === 'publish_program_result'
       ? publishBlockingMatch(matches)
       : matches[0] ?? null;
 
@@ -368,19 +432,21 @@ export async function evaluateToolCall(
   llmProvider?: LLMProvider,
 ): Promise<GateDecision> {
   try {
+    if (ctx.readOnly && !READ_ONLY_PI_TOOLS.has(toolName)) {
+      return {
+        block: true,
+        reason: `Tool ${toolName} is disabled for read-only runs.`,
+      };
+    }
+    const posthogReason = posthogToolBlock(toolName, input, ctx.posthogTools);
+    if (posthogReason) return { block: true, reason: posthogReason };
     const policy = toClaudePolicyCall(toolName, input);
     const decision = wizardCanUseTool(policy.name, policy.input, {
       disallowedTools: ctx.disallowedTools,
       wizardAskPending: ctx.getWizardAskPending?.() ?? false,
+      workingDirectory: ctx.workingDirectory,
     });
-    // The allowlist is a pi-only restriction; the anthropic arm runs bash
-    // unrestricted and leans on the shared YARA scan. Let a plain `rm` of
-    // project files through to that same scan so pi matches that behavior.
-    const allowedLikeAnthropic =
-      toolName === 'bash' &&
-      isScopedFileRemoval(str(input.command), ctx.workingDirectory);
-
-    if (decision.behavior === 'deny' && !allowedLikeAnthropic) {
+    if (decision.behavior === 'deny') {
       return { block: true, reason: decision.message };
     }
 
@@ -425,13 +491,26 @@ export interface SecurityState {
   toolCalls: number;
 }
 
+/** Options for {@link createSecurityExtension}. The root is required, so no run loses the rm allowance or the shrink guard by omission. */
+export type SecurityExtensionOptions = ToolGateContext & {
+  workingDirectory: string;
+};
+
+declare const subagentGate: unique symbol;
+
+/** A gate with no project root, so it never allows rm. Only `subagentFactory` makes one, so a subagent can't be handed the parent's. */
+export type SubagentSecurityFactory = ((pi: PiExtensionApiLike) => void) & {
+  readonly [subagentGate]: true;
+};
+
 /**
  * Build the pi security extension + the shared state the backend inspects.
- * Install the returned factory via `extensionFactories`; pass the same factory
- * into every subagent session so the fence is inherited.
+ * Install `factory` via `extensionFactories`. Give subagent sessions
+ * `subagentFactory`: the same fence and state, with no project root, so no rm.
  */
-export function createSecurityExtension(ctx: ToolGateContext = {}): {
+export function createSecurityExtension(ctx: SecurityExtensionOptions): {
   factory: (pi: PiExtensionApiLike) => void;
+  subagentFactory: SubagentSecurityFactory;
   state: SecurityState;
 } {
   const state: SecurityState = {
@@ -451,8 +530,14 @@ export function createSecurityExtension(ctx: ToolGateContext = {}): {
     repeatTracker: ctx.repeatTracker ?? createRepeatBlockTracker(),
   };
 
-  const factory = (pi: PiExtensionApiLike): void => {
+  const install = (pi: PiExtensionApiLike, gate: ToolGateContext): void => {
     pi.on('tool_call', async (event) => {
+      if (gate.signal?.aborted) {
+        return {
+          block: true,
+          reason: 'Run cancelled; no further tools may execute.',
+        };
+      }
       // A latched post-scan violation blocks everything that follows.
       if (state.criticalViolation) {
         return {
@@ -470,15 +555,25 @@ export function createSecurityExtension(ctx: ToolGateContext = {}): {
       const decision = await evaluateToolCall(
         event.toolName,
         event.input ?? {},
-        gateCtx,
+        gate,
         llmProvider,
       );
+      // Latch first: a cancellation during this scan must not hide what it found.
+      if (decision.block && decision.terminate) state.criticalViolation = true;
+      if (gate.signal?.aborted) {
+        return {
+          block: true,
+          reason: 'Run cancelled; no further tools may execute.',
+        };
+      }
       if (decision.block) {
         state.blockedCount += 1;
-        if (decision.terminate) state.criticalViolation = true;
         logToFile(`[pi-security] BLOCK ${event.toolName}: ${decision.reason}`);
         return { block: true, reason: decision.reason };
       }
+      // Keep .env files out of directory greps; a glob that selects one is refused above.
+      if (event.toolName === 'grep' && event.input && !event.input.glob)
+        event.input.glob = '!.env*';
       return {};
     });
 
@@ -522,7 +617,16 @@ export function createSecurityExtension(ctx: ToolGateContext = {}): {
     });
   };
 
-  return { factory, state };
+  const subagentCtx: ToolGateContext = {
+    ...gateCtx,
+    workingDirectory: undefined,
+  };
+  return {
+    factory: (pi) => install(pi, gateCtx),
+    subagentFactory: ((pi: PiExtensionApiLike) =>
+      install(pi, subagentCtx)) as SubagentSecurityFactory,
+    state,
+  };
 }
 
 /**

@@ -3,7 +3,7 @@
  * "which env keys does this project define, and in which file".
  *
  * Two surfaces read env keys and they must agree:
- *  - the warehouse-source detector (`@lib/warehouse-sources/detect`), which
+ *  - the warehouse-source detector (`@services/warehouse-sources/detect`), which
  *    turns key names into detected sources, and
  *  - the `check_env_keys` wizard tool, which answers the agent's
  *    "is this key already set?" question.
@@ -18,6 +18,7 @@
  */
 
 import path from 'path';
+import { minimatch } from 'minimatch';
 import { walkProjectFiles, safeReadFile } from './bounded-fs';
 
 /**
@@ -34,6 +35,140 @@ export function isEnvFileName(name: string): boolean {
   return name.startsWith('.env');
 }
 
+/** Committed template names; see {@link isTemplateEnvFileName}. */
+export const TEMPLATE_ENV_FILE_NAMES: readonly string[] = [
+  '.env.example',
+  '.env.sample',
+  '.env.template',
+  '.env.dist',
+];
+
+/** {@link isEnvFileName} for access guards: APFS and NTFS open `.ENV` as `.env`. */
+export function isEnvFileNameAnyCase(name: string): boolean {
+  return isEnvFileName(name.toLowerCase());
+}
+
+/** Stage words that follow `.env.` in real projects; used only to test globs that start with a wildcard. */
+const ENV_STAGE_WORDS = [
+  'local',
+  'development',
+  'dev',
+  'production',
+  'prod',
+  'staging',
+  'stage',
+  'test',
+  'testing',
+  'ci',
+  'preview',
+  'qa',
+  'uat',
+  'sandbox',
+  'example',
+  'sample',
+  'template',
+  'dist',
+];
+
+const ENV_NAME_CANDIDATES = [
+  '.env',
+  '.envrc',
+  ...ENV_STAGE_WORDS.flatMap((stage) => [
+    `.env.${stage}`,
+    `.env.${stage}.local`,
+    `.env.local.${stage}`,
+  ]),
+];
+
+const GLOB_SPECIAL_CHARS = /[*?[\\(!+@]/;
+
+/** Project-relative POSIX paths of the `.env*` files under `rootDir`, same bounded walk as the key scan. */
+export function listProjectEnvFiles(rootDir: string): string[] {
+  const files: string[] = [];
+  walkProjectFiles(
+    rootDir,
+    (name, fullPath) => {
+      if (isEnvFileName(name))
+        files.push(toRelativePosixPath(rootDir, fullPath));
+    },
+    ENV_SCAN_MAX_DEPTH,
+  );
+  return files;
+}
+
+const GLOB_MATCH_OPTIONS = { dot: true, nocase: true };
+
+/** Whether `alternative` selects `relativePath` the way ripgrep reads a glob: by basename, or by path from the search root. */
+function globMatchesFile(alternative: string, relativePath: string): boolean {
+  const basename = path.posix.basename(relativePath);
+  return (
+    minimatch(basename, alternative, GLOB_MATCH_OPTIONS) ||
+    minimatch(relativePath, alternative, GLOB_MATCH_OPTIONS) ||
+    minimatch(relativePath, `**/${alternative}`, GLOB_MATCH_OPTIONS)
+  );
+}
+
+/**
+ * True when one brace-free glob can select a file whose name starts with `.env`.
+ * `existingEnvFiles` is read only for a leading-wildcard name, and only once.
+ */
+function globAlternativeCanSelectEnvFile(
+  glob: string,
+  existingEnvFiles: () => readonly string[],
+): boolean {
+  const segments = glob.split('/').filter((segment) => segment !== '');
+  const last = segments[segments.length - 1];
+  if (last === undefined) return false;
+
+  const special = last.search(GLOB_SPECIAL_CHARS);
+  const literalPrefix = (
+    special === -1 ? last : last.slice(0, special)
+  ).toLowerCase();
+  if (special === -1 || literalPrefix !== '') {
+    // The name is fixed up to its first wildcard, so the prefix decides:
+    // `.env.prod*` and `.e*` can reach an env file, `app*` and `.git*` cannot.
+    return literalPrefix.startsWith('.env') || '.env'.startsWith(literalPrefix);
+  }
+  // A leading wildcard (`*`, `?env`, `*.production`) can match any suffix.
+  // Decide against the env files that exist, so `*.foo` is denied when
+  // `.env.foo` is there. The usual names stay denied even when absent, so a
+  // file the walk cannot reach (deep, hidden directory, created later) is
+  // still covered. `*.ts` passes both.
+  if (
+    ENV_NAME_CANDIDATES.some((name) =>
+      minimatch(name, last, GLOB_MATCH_OPTIONS),
+    )
+  ) {
+    return true;
+  }
+  return existingEnvFiles().some((file) => globMatchesFile(glob, file));
+}
+
+/**
+ * True when a ripgrep `--glob` can select a `.env*` file. Such a glob overrides
+ * `.gitignore`, and ripgrep's `*` matches dotfiles. The glob's last segment is
+ * what names the file, so that segment decides. A leading `!` only excludes
+ * files from the search, so it never selects one.
+ *
+ * `searchRoot` is the directory the Grep searches (its `path` argument, or the
+ * project root); a leading-wildcard glob is checked against the env files under
+ * it. Without one, only the usual env names are checked.
+ */
+export function globCanSelectEnvFile(
+  glob: string,
+  searchRoot?: string,
+): boolean {
+  if (glob.startsWith('!')) return false;
+  let listed: readonly string[] | undefined;
+  const existingEnvFiles = () =>
+    (listed ??= searchRoot ? listProjectEnvFiles(searchRoot) : []);
+  return minimatch
+    .braceExpand(glob)
+    .some((alternative) =>
+      globAlternativeCanSelectEnvFile(alternative, existingEnvFiles),
+    );
+}
+
 /**
  * Committed template files: `.env.example` and its conventional siblings. They
  * document the keys a project expects and hold placeholders, not credentials,
@@ -47,7 +182,28 @@ export function isEnvFileName(name: string): boolean {
  * key, not a project that has it.
  */
 export function isTemplateEnvFileName(name: string): boolean {
-  return /^\.env\.(example|sample|template|dist)$/.test(name);
+  return TEMPLATE_ENV_FILE_NAMES.includes(name);
+}
+
+/** Whether an odd run of backslashes ends just before `index`, which escapes the character there. */
+function isEscaped(text: string, index: number): boolean {
+  let backslashes = 0;
+  for (let i = index - 1; i >= 0 && text[i] === '\\'; i -= 1) {
+    backslashes += 1;
+  }
+  return backslashes % 2 === 1;
+}
+
+/** The index of the first `quote` in `text` at or after `from` that closes a value, or -1. A backslash escapes only inside double quotes, as dotenv reads it. */
+function closingQuoteIndex(text: string, quote: string, from: number): number {
+  for (
+    let i = text.indexOf(quote, from);
+    i !== -1;
+    i = text.indexOf(quote, i + 1)
+  ) {
+    if (quote !== '"' || !isEscaped(text, i)) return i;
+  }
+  return -1;
 }
 
 /**
@@ -55,15 +211,35 @@ export function isTemplateEnvFileName(name: string): boolean {
  * discarded — the right-hand side of `=` is never captured.
  *
  * Handles the `export KEY=value` form, skips comments and blank lines, and
- * tolerates whitespace around the key.
+ * tolerates whitespace around the key. A quoted value can run over several
+ * lines, as a private key does. None of those lines is a key, even one that
+ * looks like `name=`, so no part of a value is ever returned as a name.
  */
 export function parseEnvKeyNames(content: string): string[] {
   const keys: string[] = [];
-  for (const line of content.split('\n')) {
-    const trimmed = line.trim();
+  const lines = content.split('\n');
+  // Quote characters no later line holds, so each is searched for once.
+  const absent = new Set<string>();
+  for (let i = 0; i < lines.length; i += 1) {
+    const trimmed = lines[i].trim();
     if (!trimmed || trimmed.startsWith('#')) continue;
-    const match = trimmed.match(/^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/);
-    if (match) keys.push(match[1]);
+    const match = trimmed.match(
+      /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/,
+    );
+    if (!match) continue;
+    keys.push(match[1]);
+    const value = match[2];
+    const quote = value[0];
+    if (quote !== '"' && quote !== "'" && quote !== '`') continue;
+    if (closingQuoteIndex(value, quote, 1) !== -1 || absent.has(quote))
+      continue;
+    // The value runs to the line that closes its quote. With no such line it is one line, as dotenv reads it.
+    let end = -1;
+    for (let j = i + 1; j < lines.length && end === -1; j += 1) {
+      if (closingQuoteIndex(lines[j], quote, 0) !== -1) end = j;
+    }
+    if (end === -1) absent.add(quote);
+    else i = end;
   }
   return keys;
 }
@@ -125,10 +301,7 @@ const UNSAFE_PATH_CHARS =
  * untouched, so the agent can still open the file the signal names.
  */
 export function sanitizeReportedPath(relativePath: string): string {
-  const flattened = relativePath.replace(
-    UNSAFE_PATH_CHARS,
-    UNSAFE_PATH_REPLACEMENT,
-  );
+  const flattened = replaceUnsafeChars(relativePath);
   const capped =
     flattened.length > MAX_REPORTED_PATH_LENGTH
       ? flattened.slice(0, MAX_REPORTED_PATH_LENGTH) + TRUNCATION_MARKER
@@ -137,6 +310,16 @@ export function sanitizeReportedPath(relativePath: string): string {
   // conventional path instead, so the signal survives and the agent still has
   // somewhere to look. Dropping the signal would be the worse outcome.
   return UNUSABLE_PATH.test(capped) ? FALLBACK_ENV_PATH : capped;
+}
+
+/** Repository-controlled text with each character that must not reach a prompt or a terminal replaced. Its length is kept. */
+export function replaceUnsafeChars(text: string): string {
+  return text.replace(UNSAFE_PATH_CHARS, UNSAFE_PATH_REPLACEMENT);
+}
+
+/** Whether a path holds none of the characters {@link sanitizeReportedPath} replaces. Its length is not checked. */
+export function hasOnlyPromptSafeChars(relativePath: string): boolean {
+  return relativePath.search(UNSAFE_PATH_CHARS) === -1;
 }
 
 /**

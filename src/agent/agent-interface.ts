@@ -2,22 +2,37 @@ import { randomUUID } from 'node:crypto';
 /**
  * Shared agent interface for PostHog wizards
  * Uses Claude Agent SDK directly with PostHog LLM gateway
+ *
+ * The SDK run path (`initializeAgent`, `runAgent`) is deprecated and unused for
+ * now; the helpers Pi shares stay live.
  */
 
 import path from 'path';
 import * as os from 'os';
+import { readFile } from 'fs/promises';
+// eslint-disable-next-line no-restricted-imports -- resolves the SDK's bundled CLI path where ESM has no bare require
 import { createRequire } from 'node:module';
 import type {
   ProgressEmitter,
   SpinnerHandle,
   TokenUsageDelta,
 } from './progress';
-import { debug, logToFile, initLogFile, getLogFilePath } from '@utils/debug';
+import {
+  formatLogLine,
+  logToFile,
+  initLogFile,
+  getLogFilePath,
+} from '@utils/debug';
 import type { WizardRunOptions } from '@utils/types';
 import { analytics } from '@utils/analytics';
-import { isTemplateEnvFileName } from '@utils/env-scan';
+import {
+  globCanSelectEnvFile,
+  isEnvFileNameAnyCase,
+  isTemplateEnvFileName,
+  TEMPLATE_ENV_FILE_NAMES,
+} from '@utils/env-scan';
 import { runtimeEnv } from '@env';
-import type { AioCapture } from '@agent/aio-capture';
+import type { AioCapture } from './aio-capture';
 import {
   Harness,
   CallType,
@@ -31,19 +46,21 @@ import type { AgentFailure } from './runner/shared/types';
 import type { AgentResult } from './runner/harness/types';
 import { createCustomHeaders } from '@utils/custom-headers';
 import type { HostResolution } from '@shared/host-resolution';
+import type { MatchKeys } from '@shared/skill-resolution';
 import {
   buildWizardPropertiesBlob,
   gatewayAuth,
   isPastRefresh,
   type GatewayAuth,
-} from '@agent/gateway-session';
+} from './gateway-session';
 import { evaluateBashCommand } from './bash-fence';
-import { createWizardToolsServer, WIZARD_TOOL_NAMES } from '@agent/tools';
+import { createWizardToolsServer, WIZARD_TOOL_NAMES } from './tools';
 import {
   createPreToolUseYaraHooks,
   createPostToolUseYaraHooks,
   prewarmYaraScanner,
-} from '@agent/yara-hooks';
+} from './yara-hooks';
+import { createPostHogToolHook } from './posthog-tool-policy';
 import { createTriageLLMProvider } from './triage-provider';
 import type { LLMProvider } from '@posthog/warlock';
 import { assembleCommandments } from './runner/switchboard/commandments';
@@ -54,10 +71,13 @@ import {
   AgentErrorType,
   REMARK_INSTRUCTION,
   RESUME_INSTRUCTION,
+  abortReason as parseAbortReason,
+  policyAbortReason,
 } from './signals';
 import { classifyAuthFailure } from '@shared/errors';
 import { isGrantRevoked } from '@shared/auth-session-state';
 import { AgentOutputSignals } from './output-signals';
+import { taskReported } from './runner/sequence/orchestrator/queue-tools';
 
 // Signal vocabulary and the output parser live in dedicated modules; re-export
 // so existing importers of these from agent-interface keep working.
@@ -75,7 +95,7 @@ import {
   claudeConfigDir,
   createIsolatedAgentConfigDir,
 } from './stored-login';
-import { sanitizeAgentSubprocessEnv } from './agent-env-isolation';
+import { sanitizeAgentSubprocessEnv } from '@shared/agent-env-isolation';
 
 // Dynamic import cache for ESM module
 let _sdkModule: any = null;
@@ -91,11 +111,7 @@ async function getSDKModule(): Promise<any> {
  * This ensures we use the SDK's bundled version rather than the user's installed Claude Code.
  */
 function getClaudeCodeExecutablePath(): string {
-  // Bare `require` is undefined in ESM (tsx dev runs) — fall back to createRequire.
-  const resolver =
-    typeof require !== 'undefined'
-      ? require
-      : createRequire(process.argv[1] ?? `${process.cwd()}/`);
+  const resolver = createRequire(import.meta.url);
   // resolve finds the package's main entry, then we get cli.js from same dir
   const sdkPackagePath = resolver.resolve('@anthropic-ai/claude-agent-sdk');
   return path.join(path.dirname(sdkPackagePath), 'cli.js');
@@ -211,6 +227,10 @@ export type AgentConfig = {
    * another program's budget, so neither should depend on an optional string bag.
    */
   programId: string;
+  /** Whether this program's `publish_handoff` mirrors the report into a PostHog notebook. */
+  handoffNotebook?: boolean;
+  /** The run's match keys, which `install_skill` picks the framework's pack with. */
+  matchKeys?: () => MatchKeys;
   /** Program identifier — selects the model for that program. */
   integrationLabel?: string;
   /**
@@ -218,25 +238,29 @@ export type AgentConfig = {
    * Use for cheap mechanical runs (e.g. source-map detection on HAIKU_MODEL).
    */
   modelOverride?: string;
+  /** Schema for callers that consume a structured SDK result. */
+  outputFormat?: import('@anthropic-ai/claude-agent-sdk').Options['outputFormat'];
   /** Bridge that drives the `wizard_ask` overlay. Omit in non-interactive hosts. */
-  askBridge?: import('@agent/wizard-ask-bridge').WizardAskBridge;
+  askBridge?: import('./wizard-ask-bridge').WizardAskBridge;
   /** Per-run cap on `wizard_ask` invocations. Defaults to 10. */
   askMaxQuestions?: number;
   /** Extra tools added on top of BASE_ALLOWED_TOOLS for this run. */
   allowedTools?: readonly string[];
+  readOnly?: boolean;
   /** Tools removed from BASE_ALLOWED_TOOLS for this run. */
   disallowedTools?: readonly string[];
+  /** When set, the agent may `call` only these PostHog MCP tools. */
+  posthogTools?: readonly string[];
   /**
    * Read accessor for the active pending question. Used by canUseTool to
    * block Write/Edit while the overlay is open (defense in depth).
    */
   getPendingQuestion?: () => import('./progress').PendingQuestion | null;
   /**
-   * Orchestrator queue context. Present only when the `wizard-orchestrator`
-   * flag routes the run here; threaded into wizard-tools so the orchestrator
-   * tools register.
+   * Orchestrator queue context. Present only on an orchestrator run; threaded
+   * into wizard-tools so the orchestrator tools register.
    */
-  orchestrator?: import('@agent/runner/sequence/orchestrator/queue-tools').OrchestratorToolsContext;
+  orchestrator?: import('./runner/sequence/orchestrator/queue-tools').OrchestratorToolsContext;
   /**
    * Optional AIO capture — mirrors each assistant SDK message into the
    * authenticated project as `$ai_generation`. No-op instance when
@@ -249,6 +273,11 @@ export type AgentConfig = {
    * still completes.
    */
   emit?: ProgressEmitter;
+};
+
+type StopHookInput = {
+  stop_hook_active: boolean;
+  last_assistant_message?: string;
 };
 
 /**
@@ -268,10 +297,12 @@ export type StopHookResult =
 export function createStopHook(
   signals?: AgentOutputSignals,
   requestRemark = true,
-): (input: { stop_hook_active: boolean }) => StopHookResult {
+  /** Called with the last work reply when the remark turn starts. */
+  onRemark?: (lastReply?: string) => void,
+): (input: StopHookInput) => StopHookResult {
   let remarkRequested = false;
 
-  return (input: { stop_hook_active: boolean }): StopHookResult => {
+  return (input: StopHookInput): StopHookResult => {
     logToFile('Stop hook triggered', {
       stop_hook_active: input.stop_hook_active,
       remarkRequested,
@@ -288,6 +319,7 @@ export function createStopHook(
     // orchestrator suppresses it per task so it does not fire on every agent.
     if (requestRemark && !remarkRequested) {
       remarkRequested = true;
+      onRemark?.(input.last_assistant_message);
       logToFile('Stop hook: requesting reflection');
       return {
         decision: 'block',
@@ -309,6 +341,7 @@ type AgentRunConfig = {
   workingDirectory: string;
   mcpServers: McpServersConfig;
   model: string;
+  outputFormat?: AgentConfig['outputFormat'];
   /** The run's OAuth access token — the MCP config resolves it in the child. */
   posthogApiKey: string;
   currentPosthogApiKey?: () => Promise<string>;
@@ -316,8 +349,11 @@ type AgentRunConfig = {
   wizardMetadata?: Record<string, string>;
   /** Extra tools added on top of BASE_ALLOWED_TOOLS for this run. */
   allowedTools?: readonly string[];
+  readOnly?: boolean;
   /** Tools removed from BASE_ALLOWED_TOOLS for this run. */
   disallowedTools?: readonly string[];
+  /** When set, the agent may `call` only these PostHog MCP tools. */
+  posthogTools?: readonly string[];
   /**
    * Read accessor for the active pending question. canUseTool reads this
    * to block Write/Edit while the overlay is open.
@@ -330,6 +366,8 @@ type AgentRunConfig = {
    * not touch other programs' linear runs.
    */
   suppressTaskRender?: boolean;
+  /** Whether this task has reported through complete_task. Absent outside a task run. */
+  taskReported?: () => boolean;
   /** AIO capture, forwarded from AgentConfig. Undefined when disabled. */
   capture?: AioCapture;
   /** Scan-triage classifier, built from this run's gateway auth. */
@@ -412,6 +450,16 @@ export function buildAgentEnv(
 // Re-export for backwards compatibility — canonical source is skill-install.ts
 export { isSkillInstallCommand } from '@shared/skill-install';
 
+/** A debug run's diagnostic line, as info log progress; a run without `debug` emits nothing. */
+function debugLine(
+  emit: ProgressEmitter,
+  options: Pick<WizardRunOptions, 'debug'>,
+  ...args: unknown[]
+): void {
+  if (!options.debug) return;
+  emit({ kind: 'log', level: 'info', message: formatLogLine(...args) });
+}
+
 /**
  * Permission hook that allows only safe commands. Bash commands are gated by
  * the exact per-manager fence in bash-fence.ts (install/build/typecheck/lint
@@ -427,12 +475,24 @@ export function wizardCanUseTool(
   toolName: string,
   input: Record<string, unknown>,
   context: {
+    readOnly?: boolean;
     wizardAskPending?: boolean;
     disallowedTools?: readonly string[];
+    /** A debug run's line for each Bash decision. */
+    onDebug?: (line: string) => void;
+    /** Project root; the bash fence allows a plain `rm` of files inside it. */
+    workingDirectory?: string;
   } = {},
 ):
   | { behavior: 'allow'; updatedInput: Record<string, unknown> }
   | { behavior: 'deny'; message: string } {
+  if (context.readOnly && !READ_ONLY_TOOLS.includes(toolName)) {
+    return {
+      behavior: 'deny',
+      message: `Tool ${toolName} is disabled for read-only runs.`,
+    };
+  }
+
   // Hard gate on the program's disallow list. The SDK's own disallowedTools
   // option blocks tools at the parent level, but does NOT reliably propagate
   // to dispatched subagents (their AgentDefinition has its own field which the
@@ -464,7 +524,10 @@ export function wizardCanUseTool(
   if (toolName === 'Read' || toolName === 'Write' || toolName === 'Edit') {
     const filePath = typeof input.file_path === 'string' ? input.file_path : '';
     const basename = path.basename(filePath);
-    if (basename.startsWith('.env') && !isTemplateEnvFileName(basename)) {
+    if (
+      isEnvFileNameAnyCase(basename) &&
+      !isTemplateEnvFileName(basename.toLowerCase())
+    ) {
       logToFile(`Denying ${toolName} on env file: ${filePath}`);
       return {
         behavior: 'deny',
@@ -474,12 +537,22 @@ export function wizardCanUseTool(
     return { behavior: 'allow', updatedInput: input };
   }
 
-  // Block Grep when it directly targets a .env file.
-  // Note: ripgrep skips dotfiles (like .env*) by default during directory traversal,
-  // so broad searches like `Grep { path: "." }` are already safe.
+  // Block Grep when it targets a .env file, by path or by a glob that selects
+  // one; ripgrep lets a glob override .gitignore.
   if (toolName === 'Grep') {
     const grepPath = typeof input.path === 'string' ? input.path : '';
-    if (grepPath && path.basename(grepPath).startsWith('.env')) {
+    const glob = typeof input.glob === 'string' ? input.glob : '';
+    const searchRoot = grepPath
+      ? path.resolve(context.workingDirectory ?? '.', grepPath)
+      : context.workingDirectory;
+    if (glob && globCanSelectEnvFile(glob, searchRoot)) {
+      logToFile(`Denying Grep glob that selects env files: ${glob}`);
+      return {
+        behavior: 'deny',
+        message: `Grep with glob ${glob} can search .env files and is not allowed. Narrow the glob, or use the wizard-tools MCP server (check_env_keys) to check environment variables.`,
+      };
+    }
+    if (grepPath && isEnvFileNameAnyCase(path.basename(grepPath))) {
       logToFile(`Denying Grep on env file: ${grepPath}`);
       return {
         behavior: 'deny',
@@ -500,15 +573,19 @@ export function wizardCanUseTool(
     typeof input.command === 'string' ? input.command : ''
   ).trim();
 
-  const decision = evaluateBashCommand(command);
+  const decision = evaluateBashCommand(command, {
+    projectRoot: context.workingDirectory,
+  });
   if (decision.allowed) {
     logToFile(`Allowing bash command: ${command}`);
-    debug(`Allowing bash command: ${command}`);
+    context.onDebug?.(`Allowing bash command: ${command}`);
     return { behavior: 'allow', updatedInput: input };
   }
 
   logToFile(`Denying bash command (${decision.analyticsReason}): ${command}`);
-  debug(`Denying bash command (${decision.analyticsReason}): ${command}`);
+  context.onDebug?.(
+    `Denying bash command (${decision.analyticsReason}): ${command}`,
+  );
   analytics.wizardCapture('bash denied', {
     reason: decision.analyticsReason,
     command,
@@ -633,11 +710,15 @@ export async function initializeAgent(
       workingDirectory: config.workingDirectory,
       detectPackageManager: config.detectPackageManager,
       skillsBaseUrl: config.skillsBaseUrl,
+      matchKeys: config.matchKeys,
       askBridge: config.askBridge,
       askMaxQuestions: config.askMaxQuestions,
       orchestrator: config.orchestrator,
       triageProvider,
       emit: config.emit,
+      programId: config.programId,
+      handoffNotebook: config.handoffNotebook,
+      allowedTools: config.allowedTools,
     });
     mcpServers['wizard-tools'] = wizardToolsServer;
 
@@ -645,18 +726,23 @@ export async function initializeAgent(
     // fallback can match map_to_bedrock_model()'s strict lookup.
     const model = config.modelOverride ?? DEFAULT_AGENT_MODEL;
 
+    const queue = config.orchestrator;
     const agentRunConfig: AgentRunConfig = {
       workingDirectory: config.workingDirectory,
       mcpServers,
       model,
+      outputFormat: config.outputFormat,
       posthogApiKey: config.posthogApiKey,
       currentPosthogApiKey: config.currentPosthogApiKey,
       wizardFlags: config.wizardFlags,
       wizardMetadata: config.wizardMetadata,
+      readOnly: config.readOnly,
       allowedTools: config.allowedTools,
       disallowedTools: config.disallowedTools,
+      posthogTools: config.posthogTools,
       getPendingQuestion: config.getPendingQuestion,
       suppressTaskRender: !!config.orchestrator,
+      taskReported: queue && (() => taskReported(queue)),
       capture: config.capture,
       triageProvider,
       gatewayAuth: auth,
@@ -674,14 +760,12 @@ export async function initializeAgent(
       apiKeyPresent: !!config.posthogApiKey,
     });
 
-    if (options.debug) {
-      debug('Agent config:', {
-        workingDirectory: agentRunConfig.workingDirectory,
-        posthogMcpUrl: config.posthogMcpUrl,
-        gatewayUrl,
-        apiKeyPresent: !!config.posthogApiKey,
-      });
-    }
+    debugLine(emit, options, 'Agent config:', {
+      workingDirectory: agentRunConfig.workingDirectory,
+      posthogMcpUrl: config.posthogMcpUrl,
+      gatewayUrl,
+      apiKeyPresent: !!config.posthogApiKey,
+    });
 
     // Pre-warm the warlock scanner (WASM init + rule compile) off the hook path
     // so the first tool-call scan doesn't pay cold-start under a hook timeout.
@@ -699,7 +783,7 @@ export async function initializeAgent(
       message: `Failed to initialize agent: ${(error as Error).message}`,
     });
     logToFile('Agent initialization error:', error);
-    debug('Agent initialization error:', error);
+    debugLine(emit, options, 'Agent initialization error:', error);
     throw error;
   }
 }
@@ -748,6 +832,14 @@ function sdkResultFailure(
     sdkErrorStatus(message.status) ??
     errors.map(sdkErrorStatus).find((code) => code !== undefined) ??
     sdkErrorStatus(message.result);
+  // The SDK ran out of retries matching `outputFormat`. A caller may retry the run.
+  if (message.subtype === 'error_max_structured_output_retries') {
+    return {
+      kind: 'failure',
+      classification: AgentErrorType.INVALID_STRUCTURED_OUTPUT,
+      message: detail,
+    };
+  }
   return {
     kind: 'failure',
     classification:
@@ -788,6 +880,8 @@ export async function runAgent(
     analyticsProperties?: Record<string, unknown>;
     /** Abort the SDK query when this run exceeds its own deadline. */
     timeoutMs?: number;
+    /** Active shell command for host-side timeout diagnostics. */
+    onBashCommand?: (command: string | undefined) => void;
   },
   middleware?: {
     onMessage(message: any): void;
@@ -802,6 +896,7 @@ export async function runAgent(
     };
   }
   const emit = agentConfig.emit ?? NO_PROGRESS;
+  const activeBashCalls = new Map<string, string>();
   const {
     spinnerMessage = 'Customizing your PostHog setup...',
     successMessage = 'PostHog integration complete',
@@ -923,7 +1018,10 @@ export async function runAgent(
       logToFile(`${AgentSignals.BENCHMARK} Middleware finalize error:`, e);
     }
     spinner.stop(successMessage);
-    return { kind: 'success' };
+    return {
+      kind: 'success',
+      structuredOutput: lastResultMessage?.structured_output,
+    };
   };
 
   // Abort controller — lets us force-kill the SDK query when we detect an
@@ -936,6 +1034,21 @@ export async function runAgent(
   };
   let timedOut = false;
   let abortReason: string | null = null;
+  let policyAborted = false;
+  const subagentCallIds = new Set<string>();
+  let remarkTurn = false;
+  // The refusal marker ends the run from a work turn, not the remark or a turn after complete_task.
+  const policyAbort = (reply: unknown) => {
+    const reason =
+      typeof reply === 'string' ? policyAbortReason(reply) : undefined;
+    if (!reason || abortReason || remarkTurn || agentConfig.taskReported?.())
+      return;
+    abortReason = reason;
+    policyAborted = true;
+    logToFile(`Agent emitted [posthog:abort]: ${reason}`);
+    abortController.abort();
+    signalDone();
+  };
   // Set when a YARA hook detects a terminal violation. Returning `stopReason`
   // from a PostToolUse hook does NOT stop the SDK, so we abort the query and
   // surface a YARA_VIOLATION below — mirroring the [ABORT] mechanism.
@@ -967,11 +1080,7 @@ export async function runAgent(
     // Per-program allow/disallow lists tweak BASE_ALLOWED_TOOLS. Skills are
     // enabled via the `skills` query option; PostHog MCP tools come through
     // `mcpServers`. Neither belongs in this list.
-    const disallow = new Set(agentConfig.disallowedTools ?? []);
-    const allowedTools = [
-      ...BASE_ALLOWED_TOOLS,
-      ...(agentConfig.allowedTools ?? []),
-    ].filter((t) => !disallow.has(t));
+    const { allowedTools, disallowedTools } = resolveRunToolLists(agentConfig);
 
     // Subagents dispatched via the Agent tool don't inherit the parent's
     // MCP servers by default — so general-purpose subagents can't see the
@@ -1016,35 +1125,44 @@ export async function runAgent(
           abortController,
           resume,
           model: agentConfig.model,
+          outputFormat: agentConfig.outputFormat,
           cwd: agentConfig.workingDirectory,
-          permissionMode: 'acceptEdits',
+          permissionMode: agentConfig.readOnly ? 'default' : 'acceptEdits',
           betas: ['context-1m-2025-08-07'],
-          mcpServers: agentConfig.mcpServers,
-          agents: {
-            'general-purpose': {
-              description:
-                "General-purpose subagent. Inherits the parent run's tools plus the PostHog and wizard-tools MCP servers, so it can call mcp__posthog-wizard__* directly instead of curling the REST API.",
-              prompt:
-                'You are a general-purpose subagent for the PostHog wizard. Prefer the authenticated mcp__posthog-wizard__* MCP tools over raw HTTP — they are already authenticated for this project. Only fall back to other transports if no MCP tool covers the operation.',
-              mcpServers: inheritedMcpServerNames,
-              // SDK does not propagate the parent's disallowedTools to subagents
-              // (sdk.d.ts: AgentDefinition has its own disallowedTools, and
-              // `tools: undefined` means "inherit all"). Without this, a program
-              // that disallows wizard_ask still leaks it to dispatched subagents.
-              disallowedTools: agentConfig.disallowedTools
-                ? [...agentConfig.disallowedTools]
-                : undefined,
-            },
-          },
+          mcpServers: agentConfig.readOnly ? {} : agentConfig.mcpServers,
+          agents: agentConfig.readOnly
+            ? undefined
+            : {
+                'general-purpose': {
+                  description:
+                    "General-purpose subagent. Inherits the parent run's tools plus the PostHog and wizard-tools MCP servers, so it can call mcp__posthog-wizard__* directly instead of curling the REST API.",
+                  prompt:
+                    'You are a general-purpose subagent for the PostHog wizard. Prefer the authenticated mcp__posthog-wizard__* MCP tools over raw HTTP — they are already authenticated for this project. Only fall back to other transports if no MCP tool covers the operation.',
+                  mcpServers: inheritedMcpServerNames,
+                  // SDK does not propagate the parent's disallowedTools to subagents
+                  // (sdk.d.ts: AgentDefinition has its own disallowedTools, and
+                  // `tools: undefined` means "inherit all"). Without this, a program
+                  // that disallows wizard_ask still leaks it to dispatched subagents.
+                  disallowedTools:
+                    disallowedTools.length > 0 ? disallowedTools : undefined,
+                },
+              },
           // Load skills from project's .claude/skills/ directory
-          settingSources: ['project'],
+          settingSources: agentConfig.readOnly ? [] : ['project'],
+          // The SDK approves file tools inside the project without canUseTool, so env files are
+          // denied as rules, which the sandbox applies to commands too. Repo hooks would bypass both.
+          settings: {
+            disableAllHooks: true,
+            permissions: { deny: [...ENV_FILE_DENY_RULES] },
+          },
           // Enable all discovered skills. Omitting this is NOT "skills off" —
           // it just means no SDK auto-config — so we set 'all' explicitly to
           // preserve the prior behavior where 'Skill' in allowedTools exposed
           // everything under .claude/skills/. (SDK ≥0.2.133 deprecates passing
           // 'Skill' in allowedTools in favor of this option.)
-          skills: 'all',
+          skills: agentConfig.readOnly ? [] : 'all',
           allowedTools,
+          ...(disallowedTools.length > 0 ? { disallowedTools } : {}),
           sandbox: {
             enabled: true,
             // SDK 0.2.91 made failIfUnavailable default to true when enabled is
@@ -1123,6 +1241,8 @@ export async function runAgent(
             // query so it finds the transcript.
             CLAUDE_CONFIG_DIR: agentConfigDir,
             CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: 'true',
+            // A background agent's result reaches us only as a summary, hiding its refusal.
+            CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
             // The MCP config resolves this in the child; sending the value would
             // put it on the CLI's argv.
             POSTHOG_MCP_TOKEN:
@@ -1148,8 +1268,10 @@ export async function runAgent(
               toolName,
               input as Record<string, unknown>,
               {
+                readOnly: agentConfig.readOnly,
                 wizardAskPending: agentConfig.getPendingQuestion?.() != null,
-                disallowedTools: agentConfig.disallowedTools,
+                disallowedTools,
+                onDebug: (line) => debugLine(emit, options, line),
               },
             );
             logToFile('canUseTool result:', result);
@@ -1167,25 +1289,60 @@ export async function runAgent(
               harness: Harness.anthropic,
             }),
           },
-          tools: { type: 'preset', preset: 'claude_code' },
+          tools: agentConfig.readOnly
+            ? [...READ_ONLY_TOOLS]
+            : { type: 'preset', preset: 'claude_code' },
           // Capture stderr from CLI subprocess for debugging
           stderr: (data: string) => {
             logToFile('CLI stderr:', data);
-            if (options.debug) {
-              debug('CLI stderr:', data);
-            }
+            debugLine(emit, options, 'CLI stderr:', data);
           },
           // Stop hook: collect remark, then allow stop
           hooks: {
-            PreToolUse: warlockDisabled
-              ? []
-              : createPreToolUseYaraHooks(triageProvider, onYaraTerminate),
+            PreToolUse: [
+              // The program's PostHog tool allowlist holds even with scanning off.
+              ...(agentConfig.posthogTools
+                ? [
+                    createPostHogToolHook(
+                      agentConfig.posthogTools,
+                      POSTHOG_MCP_SERVER_NAME,
+                    ),
+                  ]
+                : []),
+              ...(warlockDisabled
+                ? []
+                : createPreToolUseYaraHooks(triageProvider, onYaraTerminate)),
+            ],
             PostToolUse: warlockDisabled
               ? []
               : createPostToolUseYaraHooks(triageProvider, onYaraTerminate),
             Stop: [
               {
-                hooks: [createStopHook(signals, config?.requestRemark ?? true)],
+                hooks: [
+                  createStopHook(
+                    signals,
+                    config?.requestRemark ?? true,
+                    // The stream may not have delivered the last work reply yet.
+                    (lastReply) => {
+                      policyAbort(lastReply);
+                      remarkTurn = true;
+                    },
+                  ),
+                ],
+                timeout: 30,
+              },
+            ],
+            // The Agent tool's result is only the final report, which can hide an earlier refusal.
+            SubagentStop: [
+              {
+                hooks: [
+                  async (input: { agent_transcript_path?: string }) => {
+                    policyAbort(
+                      await transcriptRefusal(input.agent_transcript_path),
+                    );
+                    return {};
+                  },
+                ],
                 timeout: 30,
               },
             ],
@@ -1266,9 +1423,9 @@ export async function runAgent(
             if (Array.isArray(content)) {
               for (const block of content) {
                 if (block.type === 'text' && typeof block.text === 'string') {
-                  const match = block.text.match(/\[ABORT\]\s*(.+?)(?:\n|$)/);
-                  if (match) {
-                    abortReason = match[1].trim();
+                  const reason = parseAbortReason(block.text);
+                  if (reason) {
+                    abortReason = reason;
                     logToFile(`Agent emitted [ABORT]: ${abortReason}`);
                     abortController.abort();
                     signalDone();
@@ -1276,6 +1433,48 @@ export async function runAgent(
                   }
                 }
               }
+            }
+          }
+
+          // The gateway's policy abort ends every program, from a work turn's
+          // reply or a subagent's result (the Agent tool's result block).
+          const blocks = message.message?.content;
+          const messageType = (message as { type?: unknown }).type;
+          for (const block of Array.isArray(blocks) ? blocks : []) {
+            const shellBlock = block as
+              | {
+                  type: 'tool_use';
+                  id: string;
+                  name: string;
+                  input?: { command?: unknown };
+                }
+              | { type: 'tool_result'; tool_use_id: string }
+              | { type: 'text' };
+            if (
+              messageType === 'assistant' &&
+              shellBlock.type === 'tool_use' &&
+              shellBlock.name === 'Bash' &&
+              typeof shellBlock.input?.command === 'string'
+            ) {
+              activeBashCalls.set(shellBlock.id, shellBlock.input.command);
+              config?.onBashCommand?.(shellBlock.input.command);
+            } else if (
+              messageType === 'user' &&
+              shellBlock.type === 'tool_result' &&
+              activeBashCalls.delete(shellBlock.tool_use_id)
+            ) {
+              config?.onBashCommand?.([...activeBashCalls.values()].at(-1));
+            }
+            if (block.type === 'tool_use' && block.name === 'Agent') {
+              subagentCallIds.add(block.id);
+            } else if (message.type === 'assistant' && block.type === 'text') {
+              policyAbort(block.text);
+            } else if (
+              message.type === 'user' &&
+              block.type === 'tool_result' &&
+              subagentCallIds.has(block.tool_use_id)
+            ) {
+              policyAbort(contentText(block.content));
             }
           }
 
@@ -1407,7 +1606,8 @@ export async function runAgent(
     if (
       (await runQuery()) === 'remint' &&
       refreshGatewayAuth &&
-      !agentConfig.signal?.aborted
+      !agentConfig.signal?.aborted &&
+      !yaraViolationReason
     ) {
       // The subprocess froze the dead bearer in its env at spawn, so it cannot
       // be handed a new one: mint, then resume the session in a new one.
@@ -1445,7 +1645,7 @@ export async function runAgent(
     if (authFailure) {
       return { kind: 'decided_failure', failure: authFailure };
     }
-    if (agentConfig.signal?.aborted) {
+    if (agentConfig.signal?.aborted && !yaraViolationReason) {
       return {
         kind: 'abort',
         classification: AgentErrorType.ABORT,
@@ -1599,6 +1799,12 @@ export async function runAgent(
       };
     }
 
+    // The SDK can throw after yielding a typed error result.
+    if (terminalFailure) {
+      spinner.stop(errorMessage);
+      return terminalFailure;
+    }
+
     // Check if we collected an error signal before the exception was thrown.
     // Surface just the API error line(s), not the entire output.
     const apiErrorMessage = signals.apiErrorMessage() ?? 'Unknown API error';
@@ -1633,7 +1839,7 @@ export async function runAgent(
       message: `Error: ${(error as Error).message}`,
     });
     logToFile('Agent run failed:', error);
-    debug('Full error:', error);
+    debugLine(emit, options, 'Full error:', error);
     throw error;
   } finally {
     agentConfig.signal?.removeEventListener('abort', onExternalAbort);
@@ -1648,6 +1854,8 @@ export async function runAgent(
           duration_ms: durationMs,
           duration_seconds: Math.round(durationMs / 1000),
           model: agentConfig.model,
+          // Tells a gateway policy refusal apart from a program's [ABORT].
+          ...(policyAborted ? { source: 'gateway_policy' } : {}),
           ...config?.analyticsProperties,
         });
       } catch {
@@ -1688,19 +1896,64 @@ export enum TaskTool {
  */
 export const POSTHOG_MCP_SERVER_NAME = 'posthog-wizard';
 
-export const BASE_ALLOWED_TOOLS: readonly string[] = [
+const READ_ONLY_TOOLS: readonly string[] = ['Read', 'Glob', 'Grep'];
+
+/** wizardCanUseTool's env-file rule as SDK deny rules for the project; outside it, canUseTool sees the file tools. */
+const ENV_FILE_DENY_RULES: readonly string[] = ['Read', 'Edit'].flatMap(
+  (tool) => [
+    `${tool}(.env*)`,
+    ...TEMPLATE_ENV_FILE_NAMES.map((name) => `${tool}(!${name})`),
+  ],
+);
+
+/** The SDK approves these itself inside the project; allowing them would hide calls outside it from canUseTool. */
+const CAN_USE_TOOL_FILE_TOOLS: ReadonlySet<string> = new Set([
   'Read',
   'Write',
   'Edit',
-  'Glob',
   'Grep',
+]);
+
+export const BASE_ALLOWED_TOOLS: readonly string[] = [
+  'Glob',
   'Bash',
   // Task list tools (replaced TodoWrite in 0.3.142). Commandments instruct
-  // the agent to call TaskCreate/TaskUpdate to surface progress in the TUI.
+  // linear agents to call TaskCreate/TaskUpdate to surface progress in the TUI.
   ...Object.values(TaskTool),
   'ListMcpResourcesTool',
-  ...Object.values(WIZARD_TOOL_NAMES),
+  // publish_program_result is opt-in: a program that writes the result lists it in allowedTools.
+  ...Object.values(WIZARD_TOOL_NAMES).filter(
+    (name) => name !== WIZARD_TOOL_NAMES.publishProgramResult,
+  ),
 ];
+
+/**
+ * Resolve effective allow/disallow tool lists for an Anthropic SDK run.
+ * Linear Task* tools are stripped and disallowed on orchestrator runs so
+ * linear todo tools never pollute task sessions or their subagents.
+ */
+export function resolveRunToolLists(config: {
+  sequence: Sequence;
+  readOnly?: boolean;
+  allowedTools?: readonly string[];
+  disallowedTools?: readonly string[];
+}): { allowedTools: string[]; disallowedTools: string[] } {
+  const disallowedTools = [
+    ...new Set([
+      ...(config.disallowedTools ?? []),
+      ...(config.sequence === Sequence.orchestrator
+        ? Object.values(TaskTool)
+        : []),
+    ]),
+  ];
+  const disallow = new Set(disallowedTools);
+  const allowedTools = (
+    config.readOnly
+      ? READ_ONLY_TOOLS
+      : [...BASE_ALLOWED_TOOLS, ...(config.allowedTools ?? [])]
+  ).filter((t) => !disallow.has(t) && !CAN_USE_TOOL_FILE_TOOLS.has(t));
+  return { allowedTools, disallowedTools };
+}
 
 type TaskEntry = {
   id?: string;
@@ -1844,6 +2097,36 @@ function extractTaskIdFromToolResult(result: unknown): string | undefined {
   if (task && typeof task.id === 'string') return task.id;
   if (typeof obj.taskId === 'string') return obj.taskId;
   if (typeof obj.id === 'string') return obj.id;
+  return undefined;
+}
+
+/** A message's or tool_result's text, whether its content is a string or blocks. */
+function contentText(content: unknown): string {
+  if (!Array.isArray(content))
+    return typeof content === 'string' ? content : '';
+  return content.map((b: { text?: string }) => b.text ?? '').join('\n');
+}
+
+/** The first assistant reply in a subagent transcript that starts with the policy abort marker. */
+async function transcriptRefusal(
+  transcriptPath: string | undefined,
+): Promise<string | undefined> {
+  const raw = transcriptPath
+    ? await readFile(transcriptPath, 'utf8').catch(() => '')
+    : '';
+  for (const line of raw.split('\n')) {
+    if (!line.includes(AgentSignals.POLICY_ABORT)) continue;
+    try {
+      const entry = JSON.parse(line) as {
+        type?: string;
+        message?: { content?: unknown };
+      };
+      const text = contentText(entry.message?.content);
+      if (entry.type === 'assistant' && policyAbortReason(text)) return text;
+    } catch {
+      // A line torn mid-write carries no reply.
+    }
+  }
   return undefined;
 }
 
@@ -2001,9 +2284,7 @@ function handleSDKMessage(
   };
   logToFile(`SDK Message: ${message.type}`, JSON.stringify(message, null, 2));
 
-  if (options.debug) {
-    debug(`SDK Message type: ${message.type}`);
-  }
+  debugLine(emit, options, `SDK Message type: ${message.type}`);
 
   switch (message.type) {
     case 'assistant': {
@@ -2186,9 +2467,7 @@ function handleSDKMessage(
 
     default:
       // Log other message types for debugging
-      if (options.debug) {
-        debug(`Unhandled message type: ${message.type}`);
-      }
+      debugLine(emit, options, `Unhandled message type: ${message.type}`);
       break;
   }
 }

@@ -27,6 +27,9 @@ const BENIGN_FS_ERROR_CODES = new Set<string>([
   'ENAMETOOLONG', // path too long
   'EMFILE', // too many open files (environmental, not a wizard bug)
   'ENFILE',
+  'EBUSY', // file locked by another process (Windows)
+  'UNKNOWN', // libuv could not map the OS error (Windows locked/placeholder files)
+  'ECANCELED', // OS canceled the read (e.g. cloud-synced placeholder files on macOS)
 ]);
 
 /**
@@ -171,27 +174,57 @@ export async function boundedGlob(
   });
 }
 
+export interface WalkOptions {
+  /**
+   * Follow symlinked files and directories. Defaults to true. A caller that
+   * reports what it reads turns this off: a symlink can point anywhere on the
+   * machine, outside the project it is scanning.
+   */
+  followSymlinks?: boolean;
+  /** A directory the walk does not enter, by full path. */
+  skipDir?: (fullPath: string) => boolean;
+  /**
+   * Mark the walk incomplete (return `false`) when a non-ignored subdirectory
+   * is pruned because it exceeds `maxDepth`. Defaults to false.
+   */
+  incompleteOnDepthLimit?: boolean;
+}
+
 /**
  * Walk a project tree, invoking `onFile(name, fullPath)` for every regular
  * file — including dotfiles like `.env` (the caller decides what it cares
- * about). Skips `IGNORED_DIRS` and hidden directories, follows symlinked
- * directories with realpath-based loop protection, descends at most
- * `maxDepth` levels below `rootDir`, and stops at the per-directory and
- * whole-walk caps. Filesystem errors are reported and skipped (best-effort).
+ * about). Skips `IGNORED_DIRS` and hidden directories, follows symlinks
+ * (unless `followSymlinks` is false) with realpath-based loop protection,
+ * descends at most `maxDepth` levels below `rootDir`, and stops at the
+ * per-directory and whole-walk caps. Filesystem errors are reported and
+ * skipped (best-effort).
+ *
+ * Returns whether the walk saw the whole tree within `maxDepth`: false when it
+ * stopped at a cap or skipped a directory it could not read.
  */
 export function walkProjectFiles(
   rootDir: string,
   onFile: (name: string, fullPath: string) => void,
   maxDepth = 3,
-): void {
+  {
+    followSymlinks = true,
+    skipDir,
+    incompleteOnDepthLimit = false,
+  }: WalkOptions = {},
+): boolean {
   const visited = new Set<string>();
   let filesSeen = 0;
+  let complete = true;
   // Explicit stack — no call-stack recursion.
   const stack: Array<{ dir: string; depth: number }> = [
     { dir: rootDir, depth: 0 },
   ];
 
-  while (stack.length > 0 && filesSeen < MAX_WALK_FILES) {
+  while (stack.length > 0) {
+    if (filesSeen >= MAX_WALK_FILES) {
+      complete = false;
+      break;
+    }
     const { dir, depth } = stack.pop()!;
 
     // realpath both resolves symlinked dirs and gives us a stable key to
@@ -201,6 +234,7 @@ export function walkProjectFiles(
       realDir = fs.realpathSync(dir);
     } catch (error) {
       reportFsError('walkProjectFiles.realpath', dir, error);
+      complete = false;
       continue;
     }
     if (visited.has(realDir)) continue;
@@ -211,6 +245,7 @@ export function walkProjectFiles(
       handle = fs.opendirSync(dir);
     } catch (error) {
       reportFsError('walkProjectFiles.opendir', dir, error);
+      complete = false;
       continue;
     }
     try {
@@ -221,6 +256,7 @@ export function walkProjectFiles(
           logToFile(
             `[bounded-fs] walk capped in ${dir} (entries=${entriesRead}, files=${filesSeen})`,
           );
+          complete = false;
           break;
         }
         if (IGNORED_DIRS.has(entry.name)) continue;
@@ -232,6 +268,7 @@ export function walkProjectFiles(
         let isDir = entry.isDirectory();
         let isFile = entry.isFile();
         if (entry.isSymbolicLink()) {
+          if (!followSymlinks) continue;
           try {
             const st = fs.statSync(fullPath);
             isDir = st.isDirectory();
@@ -244,7 +281,12 @@ export function walkProjectFiles(
 
         if (isDir) {
           if (entry.name.startsWith('.')) continue; // skip hidden directories
-          if (depth < maxDepth) stack.push({ dir: fullPath, depth: depth + 1 });
+          if (skipDir?.(fullPath)) continue;
+          if (depth < maxDepth) {
+            stack.push({ dir: fullPath, depth: depth + 1 });
+          } else if (incompleteOnDepthLimit) {
+            complete = false;
+          }
         } else if (isFile) {
           filesSeen += 1;
           onFile(entry.name, fullPath);
@@ -258,6 +300,7 @@ export function walkProjectFiles(
       }
     }
   }
+  return complete;
 }
 
 /**
@@ -269,7 +312,8 @@ export function readProjectFile(
   maxBytes = MAX_PROJECT_FILE_BYTES,
 ): string | null {
   try {
-    if (fs.statSync(filePath).size > maxBytes) return null;
+    const stat = fs.statSync(filePath);
+    if (!stat.isFile() || stat.size > maxBytes) return null;
     return fs.readFileSync(filePath, 'utf-8');
   } catch {
     return null;
@@ -280,9 +324,15 @@ export function readProjectFile(
  * `readProjectFile` that also reports unexpected errors to error tracking.
  * For walk callbacks where a failing read is worth a telemetry breadcrumb.
  */
-export function safeReadFile(fullPath: string): string | null {
+export function safeReadFile(
+  fullPath: string,
+  maxBytes = MAX_PROJECT_FILE_BYTES,
+): string | null {
   try {
-    if (fs.statSync(fullPath).size > MAX_PROJECT_FILE_BYTES) {
+    const stat = fs.statSync(fullPath);
+    // A device or a pipe reports no size and may never end.
+    if (!stat.isFile()) return null;
+    if (stat.size > maxBytes) {
       logToFile(`[bounded-fs] skipped oversized file: ${fullPath}`);
       return null;
     }

@@ -5,7 +5,6 @@ import { scan, triageMatches, type ScanMatch } from '@posthog/warlock';
 import {
   evaluateToolCall,
   createSecurityExtension,
-  isScopedFileRemoval,
   observeTransportLeak,
   overwriteShrinkReason,
   MAX_TOOL_CALLS,
@@ -47,6 +46,8 @@ const injectionMatch: ScanMatch = {
   matchedStrings: ['ignore previous instructions'],
 };
 
+const PROJECT = path.resolve('/project');
+
 const block = async (toolName: string, input: Record<string, unknown>) =>
   (await evaluateToolCall(toolName, input)).block;
 
@@ -85,6 +86,21 @@ describe('pi-security: blocked-action corpus (parity with the anthropic fence)',
     expect(await block('write', { path: '.env', content: 'X=1' })).toBe(true);
     expect(await block('edit', { path: '.env', edits: [] })).toBe(true);
     expect(await block('grep', { path: '.env' })).toBe(true);
+  });
+
+  test('checks the path pi opens, after it strips `@` and decodes file://', async () => {
+    expect(await block('read', { path: '@.env' })).toBe(true);
+    expect(await block('write', { path: '@.env', content: 'X=1' })).toBe(true);
+    expect(await block('edit', { path: '@config/.env.local', edits: [] })).toBe(
+      true,
+    );
+    expect(await block('read', { path: 'file:///project/%2Eenv' })).toBe(true);
+    expect(await block('grep', { path: '@.env' })).toBe(true);
+  });
+
+  test('blocks a grep glob that can pull .env files into the search', async () => {
+    expect(await block('grep', { path: '.', glob: '.env*' })).toBe(true);
+    expect(await block('grep', { path: '.', glob: '**/*.ts' })).toBe(false);
   });
 
   test('allows .env example/template files — they document keys, hold no secrets', async () => {
@@ -254,6 +270,76 @@ describe('pi-security: warlock scan wiring', () => {
     expect(decision.reason).toContain('Fix: Rotate the key');
   });
 
+  // publish_program_result carries the same agent-authored evidence as the handoff, so
+  // it clears the same critical-only bar instead of Write's any-match bar.
+  test('a high-severity publish_program_result match does NOT block the result', async () => {
+    mockedScan.mockResolvedValueOnce({ matched: true, matches: [piiMatch] });
+    const decision = await evaluateToolCall('publish_program_result', {
+      result: { checks_passed: ["posthog.capture('login', { email })"] },
+    });
+    expect(decision.block).toBe(false);
+  });
+
+  // Built at runtime so the literal never sits in source for a secret scanner to flag.
+  const FAKE_PERSONAL_KEY = `phx_${'a'.repeat(40)}`;
+
+  test('a critical publish_program_result match blocks', async () => {
+    mockedScan.mockResolvedValueOnce({
+      matched: true,
+      matches: [
+        {
+          rule: 'posthog_hardcoded_personal_api_key',
+          metadata: {
+            description: 'PostHog personal API key hardcoded in source',
+            severity: 'critical',
+            category: 'posthog_hardcoded_key',
+            action: 'remediate',
+            remediation: 'Rotate the key and use an environment variable',
+            scan_context: 'output',
+          },
+          matchedStrings: [FAKE_PERSONAL_KEY],
+        },
+      ],
+    });
+    const decision = await evaluateToolCall('publish_program_result', {
+      result: { checks_passed: [FAKE_PERSONAL_KEY] },
+    });
+    expect(decision.block).toBe(true);
+    expect(decision.reason).toContain('posthog_hardcoded_personal_api_key');
+  });
+
+  test('a critical key after a real newline in nested evidence blocks publish_program_result', async () => {
+    // Stands in for a `\b`-anchored rule: it matches only the text the gate scans.
+    mockedScan.mockImplementationOnce((content: string) =>
+      Promise.resolve(
+        /\bphx_[a-z]{40}\b/.test(content)
+          ? {
+              matched: true,
+              matches: [
+                {
+                  rule: 'posthog_hardcoded_personal_api_key',
+                  metadata: {
+                    severity: 'critical',
+                    category: 'posthog_hardcoded_key',
+                    action: 'remediate',
+                    scan_context: 'output',
+                  },
+                  matchedStrings: [FAKE_PERSONAL_KEY],
+                },
+              ],
+            }
+          : { matched: false },
+      ),
+    );
+    const decision = await evaluateToolCall('publish_program_result', {
+      result: {
+        savings: [{ evidence: `config:\n${FAKE_PERSONAL_KEY}` }],
+      },
+    });
+    expect(decision.block).toBe(true);
+    expect(decision.reason).toContain('posthog_hardcoded_personal_api_key');
+  });
+
   test('a clean publish_handoff report is allowed through', async () => {
     const decision = await evaluateToolCall('publish_handoff', {
       content: '# Setup report\n\nAll done.',
@@ -274,8 +360,46 @@ describe('pi-security: extension state machine (fail-closed + runaway + latch)',
     return { pi, handlers };
   }
 
+  it('blocks new tool calls after cancellation and calls cancelled while scanning', async () => {
+    const controller = new AbortController();
+    const { factory } = createSecurityExtension({
+      workingDirectory: PROJECT,
+      signal: controller.signal,
+    });
+    const { pi, handlers } = fakePi();
+    factory(pi);
+    mockedScan.mockImplementationOnce(() => {
+      controller.abort();
+      return Promise.resolve({ matched: false, matches: [] });
+    });
+    expect(
+      await handlers.tool_call({
+        toolName: 'bash',
+        input: { command: 'npm run build' },
+      }),
+    ).toMatchObject({
+      block: true,
+      reason: expect.stringContaining('cancelled'),
+    });
+    mockedScan.mockClear();
+    for (const toolName of [
+      'bash',
+      'write',
+      'complete_task',
+      'publish_handoff',
+    ]) {
+      expect(await handlers.tool_call({ toolName, input: {} })).toMatchObject({
+        block: true,
+        reason: expect.stringContaining('cancelled'),
+      });
+    }
+    expect(mockedScan).not.toHaveBeenCalled();
+  });
+
   test('blocks a denied call and counts it', async () => {
-    const { factory, state } = createSecurityExtension();
+    const { factory, state } = createSecurityExtension({
+      workingDirectory: PROJECT,
+    });
     const { pi, handlers } = fakePi();
     factory(pi);
     expect(
@@ -296,9 +420,29 @@ describe('pi-security: extension state machine (fail-closed + runaway + latch)',
     ).toEqual({});
   });
 
+  test('the subagent gate refuses rm and shares the parent state', async () => {
+    const { factory, subagentFactory, state } = createSecurityExtension({
+      workingDirectory: PROJECT,
+    });
+    const parent = fakePi();
+    const child = fakePi();
+    factory(parent.pi);
+    subagentFactory(child.pi);
+    const rm = { toolName: 'bash', input: { command: 'rm plan.json' } };
+    expect(await parent.handlers.tool_call(rm)).toEqual({});
+    expect(await child.handlers.tool_call(rm)).toEqual({
+      block: true,
+      reason: expect.any(String),
+    });
+    expect(state.toolCalls).toBe(2);
+    expect(state.blockedCount).toBe(1);
+  });
+
   test('a scanner error on publish_handoff latches and ends the run', async () => {
     // Blocking alone would leave the agent rewording a report forever.
-    const { factory, state } = createSecurityExtension();
+    const { factory, state } = createSecurityExtension({
+      workingDirectory: PROJECT,
+    });
     const { pi, handlers } = fakePi();
     factory(pi);
     mockedScan.mockRejectedValueOnce(new Error('wasm boom'));
@@ -311,8 +455,31 @@ describe('pi-security: extension state machine (fail-closed + runaway + latch)',
     expect(state.criticalViolation).toBe(true);
   });
 
+  test('a critical scan result still latches when cancellation arrives during the scan', async () => {
+    const controller = new AbortController();
+    const { factory, state } = createSecurityExtension({
+      workingDirectory: PROJECT,
+      signal: controller.signal,
+    });
+    const { pi, handlers } = fakePi();
+    factory(pi);
+    mockedScan.mockImplementationOnce(() => {
+      controller.abort();
+      return Promise.reject(new Error('wasm boom'));
+    });
+    expect(
+      await handlers.tool_call({
+        toolName: 'publish_handoff',
+        input: { content: '# Report' },
+      }),
+    ).toMatchObject({ block: true });
+    expect(state.criticalViolation).toBe(true);
+  });
+
   test('a scanner error on a write blocks without ending the run', async () => {
-    const { factory, state } = createSecurityExtension();
+    const { factory, state } = createSecurityExtension({
+      workingDirectory: PROJECT,
+    });
     const { pi, handlers } = fakePi();
     factory(pi);
     mockedScan.mockRejectedValueOnce(new Error('wasm boom'));
@@ -326,7 +493,9 @@ describe('pi-security: extension state machine (fail-closed + runaway + latch)',
   });
 
   test('a post-scan violation latches and terminates all further calls', async () => {
-    const { factory, state } = createSecurityExtension();
+    const { factory, state } = createSecurityExtension({
+      workingDirectory: PROJECT,
+    });
     const { pi, handlers } = fakePi();
     factory(pi);
     // A read whose OUTPUT contains a prompt-injection override → post-scan latch.
@@ -357,7 +526,9 @@ describe('pi-security: extension state machine (fail-closed + runaway + latch)',
   });
 
   test('a non-critical, non-block post-scan match warns without terminating', async () => {
-    const { factory, state } = createSecurityExtension();
+    const { factory, state } = createSecurityExtension({
+      workingDirectory: PROJECT,
+    });
     const { pi, handlers } = fakePi();
     factory(pi);
     // piiMatch is severity: 'high', action: 'remediate' — below the terminate
@@ -378,6 +549,7 @@ describe('pi-security: extension state machine (fail-closed + runaway + latch)',
 
   test('with a triage provider, a false_positive verdict unblocks the write', async () => {
     const { factory, state } = createSecurityExtension({
+      workingDirectory: PROJECT,
       triageProvider: () => Promise.resolve('false_positive'),
     });
     const { pi, handlers } = fakePi();
@@ -399,7 +571,9 @@ describe('pi-security: extension state machine (fail-closed + runaway + latch)',
   });
 
   test('a scanner error on tool output latches (fail closed)', async () => {
-    const { factory, state } = createSecurityExtension();
+    const { factory, state } = createSecurityExtension({
+      workingDirectory: PROJECT,
+    });
     const { pi, handlers } = fakePi();
     factory(pi);
     mockedScan.mockRejectedValueOnce(new Error('wasm exploded'));
@@ -411,7 +585,9 @@ describe('pi-security: extension state machine (fail-closed + runaway + latch)',
   });
 
   test('runaway guard blocks past the cap', async () => {
-    const { factory, state } = createSecurityExtension();
+    const { factory, state } = createSecurityExtension({
+      workingDirectory: PROJECT,
+    });
     const { pi, handlers } = fakePi();
     factory(pi);
     for (let i = 0; i < MAX_TOOL_CALLS; i++) {
@@ -500,7 +676,7 @@ describe('pi-security: repeat-block escalation (identical retries after a YARA b
   };
 
   test('an identical YARA-blocked write escalates, then says report-and-move-on', async () => {
-    const { factory } = createSecurityExtension();
+    const { factory } = createSecurityExtension({ workingDirectory: PROJECT });
     const { pi, handlers } = fakePi();
     factory(pi);
 
@@ -525,7 +701,7 @@ describe('pi-security: repeat-block escalation (identical retries after a YARA b
   });
 
   test('different blocked content is a fresh first attempt, not a repeat', async () => {
-    const { factory } = createSecurityExtension();
+    const { factory } = createSecurityExtension({ workingDirectory: PROJECT });
     const { pi, handlers } = fakePi();
     factory(pi);
 
@@ -545,7 +721,7 @@ describe('pi-security: repeat-block escalation (identical retries after a YARA b
   });
 
   test('policy denies (non-YARA) never gain repeat-escalation text', async () => {
-    const { factory } = createSecurityExtension();
+    const { factory } = createSecurityExtension({ workingDirectory: PROJECT });
     const { pi, handlers } = fakePi();
     factory(pi);
 
@@ -558,11 +734,10 @@ describe('pi-security: repeat-block escalation (identical retries after a YARA b
   });
 });
 
-// pi lets a plain `rm` of files INSIDE the project root through the allowlist
-// (matching the anthropic arm, where bash is unrestricted and YARA is the real
-// guard). Two invariants: it can delete project files, and it can never touch
-// anything outside the root or smuggle a second command via a shell operator.
-describe('pi-security: plain rm matches the anthropic arm', () => {
+// The shared fence lets a plain `rm` of files INSIDE the project root through.
+// Two invariants at the pi gate: it can delete project files, and it can never
+// touch anything outside the root or smuggle a second command.
+describe('pi-security: plain rm of project files', () => {
   const ROOT = path.resolve('/project');
   const rmBlocked = async (command: string) =>
     (await evaluateToolCall('bash', { command }, { workingDirectory: ROOT }))
@@ -578,6 +753,21 @@ describe('pi-security: plain rm matches the anthropic arm', () => {
     ]) {
       expect(await rmBlocked(c)).toBe(false);
     }
+  });
+
+  test('a non-canonical working directory does not block in-project deletes', async () => {
+    const trailing = await evaluateToolCall(
+      'bash',
+      { command: 'rm src/tmp/plan.json' },
+      { workingDirectory: `${ROOT}${path.sep}` },
+    );
+    expect(trailing.block).toBe(false);
+    const escape = await evaluateToolCall(
+      'bash',
+      { command: 'rm ../outside.txt' },
+      { workingDirectory: `${ROOT}${path.sep}` },
+    );
+    expect(escape.block).toBe(true);
   });
 
   test('can NEVER resolve outside the project root', async () => {
@@ -643,6 +833,24 @@ describe('pi-security: plain rm matches the anthropic arm', () => {
     );
   });
 
+  test('an allowed scoped rm is not captured as a denied bash command', async () => {
+    vi.mocked(analytics.wizardCapture).mockClear();
+    expect(await rmBlocked('rm -f .posthog-audit-checks.json')).toBe(false);
+    expect(analytics.wizardCapture).not.toHaveBeenCalledWith(
+      'bash denied',
+      expect.anything(),
+    );
+  });
+
+  test('a scoped rm still obeys a program that disallows Bash', async () => {
+    const decision = await evaluateToolCall(
+      'bash',
+      { command: 'rm plan.json' },
+      { workingDirectory: ROOT, disallowedTools: ['Bash'] },
+    );
+    expect(decision.block).toBe(true);
+  });
+
   test('normalizes a relative workingDirectory', async () => {
     const relRoot = path.relative(process.cwd(), path.resolve('/project'));
     expect(
@@ -655,63 +863,6 @@ describe('pi-security: plain rm matches the anthropic arm', () => {
       ).block,
     ).toBe(false);
   });
-});
-
-// The containment logic runs through the host's `path` (win32 on Windows, posix
-// elsewhere). Inject each flavor to prove the same invariants hold on both.
-describe('pi-security: rm containment holds under Windows and POSIX path rules', () => {
-  const flavors = [
-    ['win32', path.win32, 'C:\\Users\\me\\project'],
-    ['posix', path.posix, '/home/me/project'],
-  ] as const;
-
-  for (const [name, p, root] of flavors) {
-    describe(name, () => {
-      const rescued = (command: string, r: string | undefined = root) =>
-        isScopedFileRemoval(command, r, p);
-
-      test('rescues in-root deletes written with forward slashes', () => {
-        for (const c of [
-          'rm .posthog-events.json',
-          'rm src/tmp/plan.json',
-          'rm -f a.txt b.txt',
-        ]) {
-          expect(rescued(c)).toBe(true);
-        }
-      });
-
-      test('normalizes a relative root', () => {
-        expect(rescued('rm plan.json', 'project')).toBe(true);
-      });
-
-      test('never escapes the root, including sibling-prefix dirs', () => {
-        for (const c of [
-          'rm ../outside',
-          'rm src/../../outside',
-          'rm ../project-evil/x',
-          'rm /c/Windows/system32/x',
-        ]) {
-          expect(rescued(c)).toBe(false);
-        }
-      });
-
-      test('rejects backslash paths (pi runs POSIX bash, never cmd.exe)', () => {
-        expect(rescued('rm src\\tmp\\plan.json')).toBe(false);
-      });
-
-      test('still rejects quotes, globs, .env, and recursion', () => {
-        for (const c of [
-          'rm "a.txt"',
-          "rm '/etc/passwd'",
-          'rm *.json',
-          'rm config/.env.local',
-          'rm -rf src',
-        ]) {
-          expect(rescued(c)).toBe(false);
-        }
-      });
-    });
-  }
 });
 
 describe('pi-security: overwrite shrink guard (destructive whole-file rewrite)', () => {
@@ -747,6 +898,14 @@ describe('pi-security: overwrite shrink guard (destructive whole-file rewrite)',
     );
     expect(gut.block).toBe(true);
     expect(gut.reason).toContain('targeted edits');
+
+    // pi strips a leading `@`, so this overwrites existing.ts too.
+    const atGut = await evaluateToolCall(
+      'write',
+      { path: '@existing.ts', content: 'const value = compute();' },
+      { workingDirectory: dir },
+    );
+    expect(atGut.block).toBe(true);
 
     const fresh = await evaluateToolCall(
       'write',
@@ -804,5 +963,173 @@ describe('observeTransportLeak (passive telemetry)', () => {
         .mocked(analytics.wizardCapture)
         .mock.calls.some(([e]) => e === 'file content leak observed'),
     ).toBe(false);
+  });
+});
+
+describe('read-only runs', () => {
+  test('blocks mutation, delegation, MCP and unknown tools even when warlock finds nothing', async () => {
+    for (const tool of [
+      'edit',
+      'write',
+      'bash',
+      'set_env_values',
+      'dispatch_agent',
+      'posthog_exec',
+      'future_tool',
+    ]) {
+      expect(
+        await evaluateToolCall(
+          tool,
+          {
+            command: 'rm src/index.ts',
+            path: 'src/index.ts',
+            content: 'changed',
+          },
+          { readOnly: true, workingDirectory: '/tmp/project' },
+        ),
+      ).toMatchObject({ block: true });
+    }
+  });
+
+  test('keeps filesystem discovery available', async () => {
+    for (const tool of ['read', 'grep', 'find', 'ls']) {
+      expect(
+        await evaluateToolCall(
+          tool,
+          { path: 'package.json' },
+          { readOnly: true },
+        ),
+      ).toEqual({ block: false });
+    }
+  });
+});
+
+describe('pi-security: PostHog MCP tool allowlist', () => {
+  const POSTHOG_TOOLS = ['batch-export-get', 'batch-export-create'];
+  const execCall = (command: unknown, posthogTools = POSTHOG_TOOLS) =>
+    evaluateToolCall('posthog_exec', { command }, { posthogTools });
+
+  test.each([
+    ['allowed call', 'call batch-export-get {"id":"1"}'],
+    ['allowed call with no args', 'call batch-export-create'],
+    ['tools', 'tools'],
+    ['search', 'search batch-export'],
+    ['search for a blocked tool', 'search batch-export-delete'],
+    ['info for a blocked tool', 'info batch-export-delete'],
+    ['leading and trailing whitespace', '  call batch-export-get {}  '],
+    ['tabs and newlines between tokens', 'call\t\tbatch-export-get\n{}'],
+    ['padded discovery', '\n tools \n'],
+  ])('allows %s', async (_name, command) => {
+    expect(await execCall(command)).toEqual({ block: false });
+  });
+
+  test.each([
+    ['delete', 'call batch-export-delete {"id":"1"}', 'batch-export-delete'],
+    ['update', 'call batch-export-update {}', 'batch-export-update'],
+    ['unrelated tool', 'call dashboard-create {}', 'dashboard-create'],
+    [
+      'suffix on an allowed name',
+      'call batch-export-get-all {}',
+      'batch-export-get-all',
+    ],
+    ['letter suffix', 'call batch-export-getx {}', 'batch-export-getx'],
+    [
+      'json glued to the name',
+      'call batch-export-get{"id":"1"}',
+      'batch-export-get{"id":"1"}',
+    ],
+    ['quoted name', 'call "batch-export-get" {}', '"batch-export-get"'],
+    ['upper-case name', 'call BATCH-EXPORT-GET {}', 'BATCH-EXPORT-GET'],
+  ])(
+    'blocks a call to a tool off the list: %s',
+    async (_name, command, tool) => {
+      const decision = await execCall(command);
+      expect(decision.block).toBe(true);
+      expect(decision.reason).toContain(`PostHog tool ${tool} is not allowed`);
+    },
+  );
+
+  test.each([
+    ['empty command', ''],
+    ['whitespace only', '   \n\t'],
+    ['call with no tool', 'call'],
+    ['call with only whitespace after', 'call   '],
+    ['unknown verb', 'delete batch-export-get'],
+    ['upper-case verb', 'CALL batch-export-get {}'],
+    ['verb glued to the tool', 'callbatch-export-get {}'],
+    ['non-string command', 42],
+    ['missing command', undefined],
+  ])('fails closed on a malformed command: %s', async (_name, command) => {
+    const decision = await execCall(command);
+    expect(decision.block).toBe(true);
+    expect(decision.reason).toContain('not allowed for this program');
+  });
+
+  test('an empty allowlist still allows discovery and blocks every call', async () => {
+    expect(await execCall('tools', [])).toEqual({ block: false });
+    expect((await execCall('call batch-export-get {}', [])).block).toBe(true);
+  });
+
+  test.each(['mcp', 'posthog_get_docs', 'posthog_batch-export-delete'])(
+    'blocks the other PostHog route %s under an allowlist',
+    async (tool) => {
+      const decision = await evaluateToolCall(
+        tool,
+        { tool: 'batch-export-delete', args: '{}' },
+        { posthogTools: POSTHOG_TOOLS },
+      );
+      expect(decision.block).toBe(true);
+      expect(decision.reason).toContain(`PostHog tool ${tool} is not allowed`);
+    },
+  );
+
+  test.each([
+    ['posthog_exec', { command: 'call batch-export-delete {}' }],
+    ['posthog_exec', { command: '' }],
+    ['mcp', { tool: 'batch-export-delete' }],
+  ])('without an allowlist, %s passes as before', async (tool, input) => {
+    expect(await evaluateToolCall(tool, input)).toEqual({ block: false });
+  });
+
+  test('other tools are unaffected by the allowlist', async () => {
+    expect(
+      await evaluateToolCall(
+        'load_skill_menu',
+        {},
+        { posthogTools: POSTHOG_TOOLS },
+      ),
+    ).toEqual({ block: false });
+  });
+
+  test('the parent and subagent gates both enforce it', async () => {
+    const { factory, subagentFactory, state } = createSecurityExtension({
+      workingDirectory: PROJECT,
+      posthogTools: POSTHOG_TOOLS,
+    });
+    const handlers: Record<string, (e: any) => any>[] = [{}, {}];
+    const fake = (h: Record<string, (e: any) => any>) =>
+      ({
+        on: (event: string, handler: (e: any) => any) => {
+          h[event] = handler;
+        },
+      } as PiExtensionApiLike);
+    factory(fake(handlers[0]));
+    subagentFactory(fake(handlers[1]));
+    const blocked = {
+      toolName: 'posthog_exec',
+      input: { command: 'call batch-export-delete {}' },
+    };
+    const allowed = {
+      toolName: 'posthog_exec',
+      input: { command: 'call batch-export-get {}' },
+    };
+    for (const h of handlers) {
+      expect(await h.tool_call(blocked)).toEqual({
+        block: true,
+        reason: expect.stringContaining('batch-export-delete'),
+      });
+      expect(await h.tool_call(allowed)).toEqual({});
+    }
+    expect(state.blockedCount).toBe(2);
   });
 });

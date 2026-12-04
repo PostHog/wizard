@@ -39,6 +39,7 @@ import { isSkillInstallCommand } from '@shared/skill-install';
 import {
   highestSeverityMatch,
   publishBlockingMatch,
+  flattenJsonForScan,
   scanVerdict,
 } from './yara-policy';
 import type { ScanAction, ScanContext } from './yara-policy';
@@ -667,6 +668,41 @@ async function scanForContext(
   return flagged;
 }
 
+/** Categories whose matches are dropped from content sent to a model outside an agent run. */
+const REDACTED_CATEGORIES: ReadonlySet<string> = new Set([
+  'hardcoded_secret',
+  'posthog_hardcoded_key',
+  'posthog_pii',
+]);
+
+/**
+ * Replace every line that holds a secret or PII match with `[redacted]`. A
+ * whole line goes, since a match's string can be length-capped. Rejects when
+ * the scanner can't load, so callers fail closed.
+ */
+export async function redactSecretLines(
+  content: string,
+): Promise<{ text: string; redactedLines: number }> {
+  const warlock = await getWarlock();
+  const flagged: string[] = [];
+  for (const chunk of chunkContent(content)) {
+    const result = await warlock.scan(chunk);
+    if (!result.matched) continue;
+    for (const match of result.matches) {
+      if (!REDACTED_CATEGORIES.has(String(match.metadata.category))) continue;
+      flagged.push(...match.matchedStrings.filter(Boolean));
+    }
+  }
+  if (flagged.length === 0) return { text: content, redactedLines: 0 };
+  let redactedLines = 0;
+  const lines = content.split('\n').map((line) => {
+    if (!flagged.some((s) => line.includes(s))) return line;
+    redactedLines += 1;
+    return '[redacted]';
+  });
+  return { text: lines.join('\n'), redactedLines };
+}
+
 /** The overlap between chunks can surface the same rule twice; count it once. */
 function dedupeByRule(matches: ScanMatch[]): ScanMatch[] {
   const seen = new Set<string>();
@@ -707,6 +743,14 @@ export async function scanAndTriage(
 ): Promise<ScanMatch[]> {
   const flagged = await scanForContext(content, ctx);
   return triageFlagged(flagged, ctx, llmProvider);
+}
+
+/**
+ * Whether the scanner flags repository text bound for a prompt, under the rules
+ * tool results get. No triage, since it runs before any agent has a provider.
+ */
+export async function isFlaggedInput(content: string): Promise<boolean> {
+  return (await scanForContext(content, 'input')).length > 0;
 }
 
 // ─── PreToolUse Hooks ────────────────────────────────────────────
@@ -788,19 +832,25 @@ export function createPreToolUseYaraHooks(
             // The wizard's publish_handoff MCP tool, fully qualified by the
             // SDK (e.g. mcp__wizard-tools__publish_handoff). Matched by
             // suffix so a server rename can't silently reopen the gap — the
-            // exact FQN lives in WIZARD_TOOL_NAMES (wizard-tools/tools.ts),
-            // which this module can't import without a cycle (tools.ts
-            // imports scanInstalledSkill from here).
+            // exact FQN lives in WIZARD_TOOL_NAMES (wizard-tools/tools.ts).
             if (
               typeof toolName !== 'string' ||
-              !toolName.endsWith('__publish_handoff')
+              !(
+                toolName.endsWith('__publish_handoff') ||
+                toolName.endsWith('__publish_program_result')
+              )
             ) {
               return {};
             }
 
+            // publish_program_result carries an object; its evidence strings quote the
+            // user's data, so its text clears the same bar.
             const toolInput = input.tool_input as Record<string, unknown>;
-            const content =
-              typeof toolInput?.content === 'string' ? toolInput.content : '';
+            const content = toolName.endsWith('__publish_program_result')
+              ? flattenJsonForScan(toolInput?.result)
+              : typeof toolInput?.content === 'string'
+              ? toolInput.content
+              : '';
 
             if (!content) return {};
 
@@ -1112,6 +1162,24 @@ export async function scanInstalledSkill(
 ): Promise<string | null> {
   recordScan();
   const matches = await scanSkillFiles(absoluteSkillDir, '.', llmProvider);
+  return installScanVerdict(matches, absoluteSkillDir);
+}
+
+/** Scan one file of an installed skill, on `scanInstalledSkill`'s verdict; throws when the file cannot be read, so an unread file never passes. */
+export async function scanInstalledSkillFile(
+  absoluteFile: string,
+  llmProvider: LLMProvider | undefined,
+): Promise<string | null> {
+  recordScan();
+  const matches = await scanTextFiles([absoluteFile], llmProvider, 'throw');
+  return installScanVerdict(matches, absoluteFile);
+}
+
+/** The reason an installed skill is refused, or null to keep it: terminal on a critical match only, as every scan surface is. */
+function installScanVerdict(
+  matches: ScanMatch[],
+  scanned: string,
+): string | null {
   const verdict = scanVerdict(matches);
   if (!verdict) return null;
   recordMatch(
@@ -1124,13 +1192,13 @@ export async function scanInstalledSkill(
     logToFile(
       `[YARA] ${verdict.match.rule} (${
         verdict.match.metadata.severity ?? 'unknown'
-      }) in ${absoluteSkillDir} — non-terminal, keeping the skill`,
+      }) in ${scanned} — non-terminal, keeping the skill`,
     );
     return null;
   }
   return `Poisoned skill detected: ${verdict.match.rule} (${
     verdict.match.metadata.severity ?? 'unknown'
-  }) in ${absoluteSkillDir}`;
+  }) in ${scanned}`;
 }
 
 /**
@@ -1164,7 +1232,15 @@ async function scanSkillFiles(
   logToFile(
     `[YARA] Scanning ${files.length} files in skill directory: ${skillDir}`,
   );
+  return scanTextFiles(files, llmProvider, 'skip');
+}
 
+/** Scan the given files for prompt injection and triage what they flag; an unreadable file is skipped, or thrown on when the caller cannot do without it. */
+async function scanTextFiles(
+  files: string[],
+  llmProvider: LLMProvider | undefined,
+  unreadable: 'skip' | 'throw',
+): Promise<ScanMatch[]> {
   // Pass 1 (sequential): read and scan ONE file at a time through the
   // chunk-aware path. Oversized files are scanned up to the cap and logged —
   // never silently skipped. Flagged chunks keep a reference to the exact
@@ -1183,6 +1259,7 @@ async function scanSkillFiles(
       }
     } catch (err) {
       logToFile(`[YARA] Could not read skill file ${filePath}:`, err);
+      if (unreadable === 'throw') throw err;
       continue;
     }
     if (content) {

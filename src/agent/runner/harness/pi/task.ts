@@ -22,28 +22,33 @@ import {
   Harness,
   Sequence,
   WIZARD_REMARK_EVENT_NAME,
-  WIZARD_USER_AGENT,
+  wizardUserAgentForProgram,
 } from '@shared/constants';
 import {
   allowsPostHogMcp,
   queueTools,
   renderToolInventory,
-} from '@agent/agent-prompt-loader';
-import { AgentErrorType } from '@agent/agent-interface';
-import { REMARK_INSTRUCTION } from '@agent/signals';
-import { AgentOutputSignals } from '@agent/output-signals';
-import { TaskStatus } from '../../sequence/orchestrator/queue';
-import type { OrchestratorToolsContext } from '../../sequence/orchestrator/queue-tools';
+} from '../../../agent-prompt-loader';
+import { AgentErrorType } from '../../../agent-interface';
+import { REMARK_INSTRUCTION, policyAbortReason } from '../../../signals';
+import { AgentOutputSignals } from '../../../output-signals';
+import {
+  taskReported,
+  type OrchestratorToolsContext,
+} from '../../sequence/orchestrator/queue-tools';
 import type { AgentResult, TaskRunInputs } from '../types';
-import { gatewayAuth, type GatewayAuth } from '@agent/gateway-session';
+import { gatewayAuth, type GatewayAuth } from '../../../gateway-session';
 import { currentAccessToken } from '@shared/oauth-session';
 import {
   buildGatewayProvider,
   GATEWAY_PROVIDER,
   withGatewayRemint,
+  createGatewayRuntime,
 } from './gateway';
-import { runErrorType } from './completion';
+import { createStreamStallWatcher } from './stream-stall';
+import { runErrorType, setupSignalFailure } from './completion';
 import { bindPiCancellation } from './cancellation';
+import type { SecurityState } from './security';
 import { classifyRunFailure, ErrorCodes } from '@shared/errors';
 import { assembleCommandments } from '../../switchboard/commandments';
 import {
@@ -51,9 +56,10 @@ import {
   buildScrubbedEnv,
   extractText,
   lastStatusLine,
+  withBashTimeout,
   withMode,
 } from './index';
-import { createAioCapture } from '@agent/aio-capture';
+import { createAioCapture } from '../../../aio-capture';
 
 /** wizard tool vocabulary → the pi tool definitions it unlocks. */
 const CODING_TOOL_MAP: Record<string, readonly string[]> = {
@@ -117,6 +123,8 @@ const OPT_IN_WIZARD_TOOLS = [
   'audit_seed_checks',
   'audit_add_checks',
   'audit_resolve_checks',
+  // The one task that writes the run's machine-readable result (spend audit).
+  'publish_program_result',
 ];
 
 export function allowedPiWizardTools(
@@ -157,13 +165,12 @@ function isSettled(ctx: OrchestratorToolsContext): boolean {
     // The seed's job is a seeded queue, not a complete_task call.
     return ctx.store.list().length > 0;
   }
-  const task = ctx.store.get(ctx.currentTaskId);
-  return (
-    !!task &&
-    (task.status === TaskStatus.Done ||
-      task.status === TaskStatus.Failed ||
-      task.status === TaskStatus.Skipped)
-  );
+  return taskReported(ctx);
+}
+
+/** Whether a failed tool call's detail is pi's bash timeout, which has no flag of its own. */
+export function isBashTimeout(toolName: string, detail: string): boolean {
+  return toolName === 'bash' && detail.includes('Command timed out after');
 }
 
 export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
@@ -222,9 +229,14 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
   // Not `reason`: the linear sequence emits this same event with a `reason`
   // holding the agent's free-text [ABORT] string, and one property cannot be
   // both a closed enum and unbounded prose without making either unreadable.
-  const captureAborted = (failureMode: AgentErrorType) =>
+  // `source` tells a gateway policy refusal apart from a program's [ABORT].
+  const captureAborted = (
+    failureMode: AgentErrorType,
+    source?: 'gateway_policy',
+  ) =>
     analytics.wizardCapture('agent aborted', {
       failure_mode: failureMode,
+      ...(source && { source }),
       ...runDurations(),
       model: modelId,
       ...analyticsProperties,
@@ -233,14 +245,24 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
   let mcpCleanup: (() => void) | undefined;
   let aioFailed = true;
   let cancellation: ReturnType<typeof bindPiCancellation> | undefined;
+  let streamStall: ReturnType<typeof createStreamStallWatcher> | undefined;
+  let securityState: SecurityState | undefined;
+  let abortReason: string | undefined;
+  let remarkTurn = false;
+  const securityStop = (blockedCount: number): AgentResult => {
+    spinner.stop('Security violation detected');
+    logToFile(
+      `[pi-task] terminated: YARA violation (blocked ${blockedCount} call(s))`,
+    );
+    captureAborted(AgentErrorType.YARA_VIOLATION);
+    return { kind: 'failure', classification: AgentErrorType.YARA_VIOLATION };
+  };
   try {
     const sdk = await import('@earendil-works/pi-coding-agent');
     const {
       createAgentSession,
       DefaultResourceLoader,
       SessionManager,
-      AuthStorage,
-      ModelRegistry,
       getAgentDir,
       createLsToolDefinition,
       createFindToolDefinition,
@@ -270,10 +292,9 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
       // back to the model table.
       effort,
     });
-    const { provider, caps } = buildGatewayProvider(providerInputs(auth));
-    const registry = ModelRegistry.inMemory(AuthStorage.create());
-    registry.registerProvider(GATEWAY_PROVIDER, provider as never);
-    const model = registry.find(GATEWAY_PROVIDER, modelId);
+    const { provider, caps, api } = buildGatewayProvider(providerInputs(auth));
+    const registry = await createGatewayRuntime(provider);
+    const model = registry.getModel(GATEWAY_PROVIDER, modelId);
     if (!model) {
       return {
         kind: 'failure',
@@ -293,11 +314,15 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
     // list layered in (both the wizard-vocabulary and pi-short names).
     const { createSecurityExtension } = await import('./security');
     const security = createSecurityExtension({
+      signal: inputs.signal,
       disallowedTools: fenceDisallowList(disallowedTools),
+      posthogTools: config.posthogTools,
       triageProvider: boot.triageProvider,
       getWizardAskPending: () => askState.pending,
+      workingDirectory: input.installDir,
     });
-    const { prewarmYaraScanner } = await import('@agent/yara-hooks');
+    securityState = security.state;
+    const { prewarmYaraScanner } = await import('../../../yara-hooks');
     void prewarmYaraScanner();
 
     // PostHog MCP, for the tasks whose prompt requests it. Tasks that never
@@ -312,7 +337,10 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
         const mcp = await setupPostHogMcp({
           mcpUrl: boot.credentials.host.mcpUrl,
           accessToken: await currentAccessToken(boot.credentials),
-          userAgent: WIZARD_USER_AGENT,
+          // Same `program:` marker as the linear run, so a task's MCP writes are
+          // attributed to the program that queued it. `anthropic/index.ts` uses
+          // `programId` as the label on the task path too.
+          userAgent: wizardUserAgentForProgram(config.programId),
         });
         extensionFactories.push(mcp.extensionFactory);
         mcpCleanup = mcp.cleanup;
@@ -366,9 +394,12 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
       write: () => withMode(createWriteToolDefinition(dir), 'sequential'),
       bash: () =>
         withMode(
-          createBashToolDefinition(dir, {
-            spawnHook: (ctx) => ({ ...ctx, env: buildScrubbedEnv() }),
-          }),
+          withBashTimeout(
+            createBashToolDefinition(dir, {
+              spawnHook: (ctx) => ({ ...ctx, env: buildScrubbedEnv() }),
+            }),
+            inputs.deadlineAt,
+          ),
           'sequential',
         ),
       ls: () => withMode(createLsToolDefinition(dir), 'parallel'),
@@ -381,14 +412,21 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
 
     // Wizard env + package-manager tools are always on — their handlers are
     // fenced, and init/build tasks depend on them. publish_handoff rides
-    // along (it only emits) so the report task can publish the handoff.
+    // along (it only emits) so the report task can publish the handoff; every
+    // other task is told, on the call, that it still owes a complete_task.
     const { createWizardPiTools } = await import('./tools');
     const wizardToolNames = allowedPiWizardTools(allowedTools);
     const wizardTools = createWizardPiTools({
       workingDirectory: dir,
       skillsBaseUrl: boot.skillsBaseUrl,
       triageProvider: boot.triageProvider,
+      detectPackageManager: config.run.detectPackageManager,
+      matchKeys: boot.matchKeys,
       emit,
+      taskAgent: orchestrator.currentTaskId !== undefined,
+      programId: boot.programId,
+      handoffNotebook: boot.handoffNotebook,
+      allowedTools,
       // Present only for a task allowed to ask; without it wizard_ask errors
       // instead of hanging on a prompt nobody will ever see.
       askBridge,
@@ -406,7 +444,7 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
     const customTools = [...codingToolDefs, ...wizardTools, ...queueTools];
     const { session: agentSession } = await createAgentSession({
       model,
-      modelRegistry: registry,
+      modelRuntime: registry,
       thinkingLevel: caps.thinkingLevel,
       cwd: dir,
       sessionManager: SessionManager.inMemory(dir),
@@ -445,10 +483,19 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
     logToFile(`[pi-task] tools passed to model: ${toolNames.join(', ')}`);
     const taskPrompt = `${prompt}\n\n${renderToolInventory(toolNames)}`;
 
+    streamStall = createStreamStallWatcher({
+      sequence: Sequence.orchestrator,
+      model: modelId,
+      effort: caps.thinkingLevel,
+      api,
+      tag: 'pi-task',
+      analyticsProperties,
+    });
     const unsubscribe = agentSession.subscribe((event) => {
       // Mirror the turn into AIO. No-op when --capture-aio is off. Runs
       // before the role guard so the module's own filter is authoritative.
       capture.captureFromPiMessageEndEvent(event);
+      streamStall?.onEvent(event);
 
       switch (event.type) {
         case 'message_end': {
@@ -459,6 +506,10 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
           assistantTurns += 1;
           turns.noteAssistantTurn(event.message);
           const assistant = extractText(event.message).trim();
+          // The refusal marker ends the run from a work turn, not the remark or a turn after complete_task.
+          if (!remarkTurn && !taskReported(orchestrator))
+            abortReason ??= policyAbortReason(assistant);
+          if (abortReason) cancellation?.abort();
           if (assistant) {
             logToFile(`[pi-task] assistant: ${assistant.slice(0, 1000)}`);
             applyOutroMarkers(assistant, emit);
@@ -472,18 +523,42 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
           break;
         }
         case 'tool_execution_start': {
+          if (event.toolName === 'bash') {
+            const command = (event.args as { command?: unknown } | undefined)
+              ?.command;
+            inputs.onBashCommand?.(
+              typeof command === 'string' ? command : undefined,
+            );
+          }
           const args = JSON.stringify(event.args ?? {}).slice(0, 200);
           logToFile(`[pi-task] → ${event.toolName} ${args}`);
           break;
         }
         case 'tool_execution_end': {
+          if (event.toolName === 'bash') inputs.onBashCommand?.(undefined);
+          const detail = !event.isError
+            ? ''
+            : typeof event.result === 'string'
+            ? event.result
+            : JSON.stringify(event.result ?? '');
           if (event.isError) {
-            const detail =
-              typeof event.result === 'string'
-                ? event.result
-                : JSON.stringify(event.result ?? '');
             logToFile(`[pi-task] ✗ ${event.toolName}: ${detail.slice(0, 300)}`);
           }
+          analytics.wizardCapture('agent tool call completed', {
+            ...analyticsProperties,
+            tool_name: event.toolName,
+            duration_ms: event.durationMs,
+            is_error: event.isError,
+            timed_out: isBashTimeout(event.toolName, detail),
+          });
+          break;
+        }
+        case 'auto_retry_start': {
+          logToFile(
+            `[pi-task] model request retry ${event.attempt}/${
+              event.maxAttempts
+            } in ${event.delayMs}ms: ${event.errorMessage.slice(0, 200)}`,
+          );
           break;
         }
         default:
@@ -516,6 +591,8 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
         !security.state.criticalViolation &&
         !inputs.signal?.aborted &&
         !terminal &&
+        !abortReason &&
+        !setupSignalFailure(signals) &&
         !isSettled(orchestrator)
       ) {
         nudges += 1;
@@ -532,8 +609,11 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
         requestRemark &&
         !security.state.criticalViolation &&
         !terminal &&
+        !abortReason &&
+        !setupSignalFailure(signals) &&
         !inputs.signal?.aborted
       ) {
+        remarkTurn = true;
         try {
           await agentSession.prompt(REMARK_INSTRUCTION);
         } catch (err) {
@@ -549,17 +629,26 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
     }
 
     if (inputs.signal?.aborted) {
-      return {
-        kind: 'abort',
-        classification: AgentErrorType.ABORT,
-        message: 'Agent run cancelled',
-      };
+      // Abort waits for idle, so a scan still in flight latches before this reads it.
+      await cancellation?.settle();
+      if (!security.state.criticalViolation) {
+        return {
+          kind: 'abort',
+          classification: AgentErrorType.ABORT,
+          message: 'Agent run cancelled',
+        };
+      }
     }
 
+    if (abortReason)
+      terminal = { classification: AgentErrorType.ABORT, message: abortReason };
     if (terminal && !security.state.criticalViolation) {
       if (errorMessage || spinnerMessage)
         spinner.stop(errorMessage ?? 'Task failed');
-      captureAborted(terminal.classification);
+      captureAborted(
+        terminal.classification,
+        abortReason ? 'gateway_policy' : undefined,
+      );
       if (terminal.status === 401) {
         return {
           kind: 'decided_failure',
@@ -584,12 +673,15 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
     }
 
     if (security.state.criticalViolation) {
-      spinner.stop('Security violation detected');
-      logToFile(
-        `[pi-task] terminated: YARA violation (blocked ${security.state.blockedCount} call(s))`,
-      );
-      captureAborted(AgentErrorType.YARA_VIOLATION);
-      return { kind: 'failure', classification: AgentErrorType.YARA_VIOLATION };
+      return securityStop(security.state.blockedCount);
+    }
+
+    const setupFailure = setupSignalFailure(signals);
+    if (setupFailure) {
+      spinner.stop('Agent could not access setup instructions');
+      logToFile(`[pi-task] setup failed: ${setupFailure}`);
+      captureAborted(setupFailure);
+      return { kind: 'failure', classification: setupFailure };
     }
 
     const remark = signals.remark();
@@ -624,6 +716,10 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
     return { kind: 'success' };
   } catch (err) {
     if (inputs.signal?.aborted) {
+      await cancellation?.settle();
+      if (securityState?.criticalViolation) {
+        return securityStop(securityState.blockedCount);
+      }
       return {
         kind: 'abort',
         classification: AgentErrorType.ABORT,
@@ -632,6 +728,7 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
     }
     const message = err instanceof Error ? err.message : String(err);
     logToFile(`[pi-task] run error: ${message}`);
+    streamStall?.noteTransportError(message);
     if (errorMessage || spinnerMessage) {
       spinner.stop(errorMessage ?? 'Task failed');
     }
@@ -653,6 +750,7 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
     };
   } finally {
     await cancellation?.settle();
+    streamStall?.dispose({ cancelled: Boolean(inputs.signal?.aborted) });
     try {
       mcpCleanup?.();
     } catch {

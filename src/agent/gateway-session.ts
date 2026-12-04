@@ -6,16 +6,15 @@
  * unattributed money to hide an outage.
  */
 
-import { readFileSync } from 'node:fs';
 import { logToFile } from '@utils/debug';
 import { analytics } from '@utils/analytics';
 import { ErrorCodes, WizardError } from '@shared/errors';
+import type { GatewayCredential } from '@shared/api';
 import type { HostResolution } from '@shared/host-resolution';
 import { oauthLoginKey } from '@shared/oauth-session';
 import { checkLlmGatewayHealth } from '@shared/health-checks/endpoints';
 import { ServiceHealthStatus } from '@shared/health-checks/types';
-import { IS_PRODUCTION_BUILD, runtimeEnv } from '@env';
-import type { CloudRegion } from '@utils/types';
+import { IS_PRODUCTION_BUILD } from '@env';
 
 export interface GatewayAuth {
   /** Base URL for model calls (no `/v1`; transports append their route). */
@@ -33,18 +32,18 @@ export interface GatewayAuth {
 }
 
 interface CachedAuth {
-  key: string;
   auth: GatewayAuth;
   /** Re-resolve once past this instant. */
   staleAtMs: number;
 }
 
-let cached: CachedAuth | null = null;
+/** One entry per host, login and program, so a run that mints for two programs keeps both tokens. */
+const cached = new Map<string, CachedAuth>();
 /**
  * Shared so concurrent callers mint once. The orchestrator starts every runnable
  * task at once, and each would otherwise take its own token and its own cap.
  */
-let inFlight: { key: string; promise: Promise<GatewayAuth> } | null = null;
+const inFlight = new Map<string, Promise<GatewayAuth>>();
 let ciAuth: GatewayAuth | null = null;
 
 // Snapshot CI supplies a gateway bearer without minting or re-minting.
@@ -73,25 +72,16 @@ export function configureGatewayCredentialsForCI(
   };
 }
 
-// TODO(B2): CI credential loading belongs to the headless provider, not the
-// agent. Leaves with the rest of this module once RunInput carries resolved
-// inference auth.
-export function configureGatewayFromCIEnvironment(
+/** Use this run's pre-issued gateway token, or mint when it has none; the keyed mint cache stays. */
+export function useRunGatewayCredential(
+  gateway: GatewayCredential | undefined,
   projectId: number,
-  region: CloudRegion,
 ): void {
-  if (IS_PRODUCTION_BUILD)
-    throw new Error('CI gateway auth requires a non-production build');
-  const path = runtimeEnv('WIZARD_CI_GATEWAY_TOKEN_FILE');
-  if (!path) throw new Error('WIZARD_CI_GATEWAY_TOKEN_FILE is required for CI');
-  const token = readFileSync(path, 'utf8');
-  delete process.env.WIZARD_CI_GATEWAY_TOKEN_FILE;
-  configureGatewayCredentialsForCI(
-    token,
-    projectId,
-    runtimeEnv('WIZARD_CI_GATEWAY_URL') ||
-      `https://ai-gateway.${region}.posthog.com`,
-  );
+  if (gateway) {
+    configureGatewayCredentialsForCI(gateway.token, projectId, gateway.url);
+    return;
+  }
+  ciAuth = null;
 }
 
 /**
@@ -122,16 +112,16 @@ export async function gatewayAuth(
   const key = `${host.apiHost}\n${oauthLoginKey(accessToken)}\n${
     program ?? ''
   }`;
-  if (cached && cached.key === key && Date.now() < cached.staleAtMs) {
-    return cached.auth;
-  }
-  if (inFlight && inFlight.key === key) return inFlight.promise;
+  const held = cached.get(key);
+  if (held && Date.now() < held.staleAtMs) return held.auth;
+  const minting = inFlight.get(key);
+  if (minting) return minting;
   const promise = resolveGatewayAuth(host, accessToken, key, program);
-  inFlight = { key, promise };
+  inFlight.set(key, promise);
   try {
     return await promise;
   } finally {
-    if (inFlight?.promise === promise) inFlight = null;
+    if (inFlight.get(key) === promise) inFlight.delete(key);
   }
 }
 
@@ -184,14 +174,14 @@ async function resolveGatewayAuth(
     teamId: minted.teamId,
     refreshAtMs: staleAtMs,
   };
-  cached = { key, auth, staleAtMs };
+  cached.set(key, { auth, staleAtMs });
   return auth;
 }
 
 /** Test hook: drop the cached auth so the next call re-resolves. */
 export function resetGatewaySession(): void {
-  cached = null;
-  inFlight = null;
+  cached.clear();
+  inFlight.clear();
   ciAuth = null;
 }
 
