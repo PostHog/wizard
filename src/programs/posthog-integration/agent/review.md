@@ -68,8 +68,10 @@ workspace package that imports it, not the repository root. A package outside an
 takes a directory flag with a relative path, for its install and its checks: `pnpm --dir <path> add`,
 `npm --prefix <path> install`, or `yarn --cwd <path> add`. `cd` isn't available. After your last install, run
 the project's install once more without changing the lockfile (`pnpm install
---frozen-lockfile` or its equivalent): if it fails on a package this run added, that package
-does not fit. Judge a minimum by the version that installs, not the low end of a declared
+--frozen-lockfile`, `npm ci --dry-run` on npm, or its equivalent): if it fails on a package this run added, that package
+does not fit. On npm, never run a plain `npm ci` for this check: it deletes `node_modules`, and in a
+workspace package it reinstalls only that package, removing the rest of the workspace's dependencies.
+Judge a minimum by the version that installs, not the low end of a declared
 range: `^1.12.0` that resolves to 1.32.2 meets a 1.26.0 minimum, so install before you decide, and ask
 the package manager which version resolved. When a package, or a dependency like
 `rmcp`, still resolves below a handoff's minimum because of the project's pin, cap or lockfile, do not raise it: revert that task's
