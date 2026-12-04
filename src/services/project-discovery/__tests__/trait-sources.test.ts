@@ -78,6 +78,18 @@ beforeEach(() => {
 afterEach(() => fs.rmSync(repo, { recursive: true, force: true }));
 
 describe('static detection in each project', () => {
+  it('says which walked projects have a server hook that sees every request', async () => {
+    write('package.json', pkg({ express: '^4.0.0' }));
+    write('pnpm-workspace.yaml', 'packages:\n  - apps/*\n');
+    write('apps/edge/package.json', pkg({ wrangler: '^3.0.0' }));
+    const store = new SessionStore(buildSession({ installDir: repo }));
+    await runDiscovery({ id: 'posthog-integration' }, store.readyContext());
+
+    // The run project's scan found no hook; another project shows one by its packages.
+    expect(getTraits(store.session).serverHttpHook).toBe('no');
+    expect(getTraits(store.session, 'apps/edge').serverHttpHook).toBe('yes');
+  });
+
   it('reads every project, not only the run project', async () => {
     const { session } = await discoveredMonorepo();
     expect(getTraits(session, 'apps/web')).toEqual({

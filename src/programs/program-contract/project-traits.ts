@@ -10,6 +10,8 @@ export type Traits = {
   frameworkVariant?: string;
   /** `yes` when an LLM SDK is a dependency. Its absence proves nothing, so static detection never says `no`. */
   callsLlmApi?: 'yes' | 'no';
+  /** `yes` when one server hook sees every request: a Cloudflare Workers project or root middleware. */
+  serverHttpHook?: 'yes' | 'no';
   /** Paths the MCP scan suggests as servers, relative to the project. */
   mcpServers?: readonly string[];
   /** The kinds of data source detection found. */
