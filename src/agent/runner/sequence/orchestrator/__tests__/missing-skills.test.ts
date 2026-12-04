@@ -22,7 +22,6 @@ vi.mock('../../../switchboard', async () => {
   const { VALID_MODELS } = await import('../../../switchboard/models');
   return {
     resolveHarness: () => ({ harness: 'pi', model: [...VALID_MODELS][0] }),
-    resolveStageOverrides: () => ({}),
     getHarness: () => ({ runTask: (inputs: unknown) => harnessRun(inputs) }),
   };
 });
@@ -104,7 +103,11 @@ describe('a skill the menu cannot supply', () => {
         programId: 'flow',
         wizardFlags: {},
         wizardFlagPayloads: {},
-        switchboard: {},
+        switchboard: {
+          program: 'flow',
+          binding: { sequence: 'orchestrator', harness: 'pi' },
+          flags: {},
+        } as never,
         agentPrompts: () => Promise.resolve(prompts),
         matchKeys: () => (integration ? { framework: [integration] } : {}),
       },

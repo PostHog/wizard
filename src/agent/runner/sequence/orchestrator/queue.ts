@@ -107,7 +107,6 @@ export interface QueuedTask {
    */
   dependsOn: string[];
   inputs: Record<string, unknown>;
-  model?: string;
   attempts: number;
   maxAttempts: number;
   /** The structured handoff the task reported on completion. */
@@ -161,7 +160,6 @@ export interface EnqueueInput {
   label?: string;
   inputs?: Record<string, unknown>;
   dependsOn?: string[];
-  model?: string;
   maxAttempts?: number;
   enqueuedBy?: string;
   optional?: boolean;
@@ -297,7 +295,6 @@ export class QueueStore {
       status: TaskStatus.Pending,
       dependsOn: input.dependsOn ?? [],
       inputs: input.inputs ?? {},
-      model: input.model,
       attempts: 0,
       maxAttempts: input.maxAttempts ?? DEFAULT_MAX_ATTEMPTS,
       enqueuedBy: input.enqueuedBy ?? 'orchestrator',
