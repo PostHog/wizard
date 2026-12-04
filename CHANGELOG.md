@@ -1,5 +1,28 @@
 # Changelog
 
+## [3.3.0](https://github.com/PostHog/wizard/compare/v3.2.0...v3.3.0) (2026-12-04)
+
+
+### Features
+
+* **programs:** run every program on Sonnet 5.5 at high by default ([#1644](https://github.com/PostHog/wizard/issues/1644)) ([0fbe829](https://github.com/PostHog/wizard/commit/0fbe829e60bca6676120a70d62573cc1483a6959))
+* **switchboard:** set models and efforts through one override flag ([#1643](https://github.com/PostHog/wizard/issues/1643)) ([2235893](https://github.com/PostHog/wizard/commit/2235893271beee8af4933ea04bfe27cd4024e739))
+* update `mcp add` and `mcp remove` commands to support GitHub Copilot CLI ([#319](https://github.com/PostHog/wizard/issues/319)) ([2693b5b](https://github.com/PostHog/wizard/commit/2693b5b1c1ac240ef58e5307b2f741d2e44feb56))
+* **warehouse:** record the picked option intent on wizard_ask answered ([#1544](https://github.com/PostHog/wizard/issues/1544)) ([05d70cb](https://github.com/PostHog/wizard/commit/05d70cbd7eb9e07aec5aa5cc3f42bbffe574bf3e))
+
+
+### Bug Fixes
+
+* **email-offer:** lead the email question with what the user gets ([#1639](https://github.com/PostHog/wizard/issues/1639)) ([5692eef](https://github.com/PostHog/wizard/commit/5692eef4c36370f08a76d0af316bf8b7a7eaec71))
+* **oauth:** try backup callback ports when the OS blocks a port ([#1364](https://github.com/PostHog/wizard/issues/1364)) ([2da06b5](https://github.com/PostHog/wizard/commit/2da06b52dc2f3a1d106df935df59cc340592276c))
+* **posthog-integration:** skip the warehouse task without its scopes ([#1556](https://github.com/PostHog/wizard/issues/1556)) ([85236e9](https://github.com/PostHog/wizard/commit/85236e985e95cb62f9177800ff7da8a50e8c348f))
+* **skills:** retry a locked skill folder rename on Windows ([#1646](https://github.com/PostHog/wizard/issues/1646)) ([294919c](https://github.com/PostHog/wizard/commit/294919cc3fa5625b6da6b866bd1d7c2cdf060c5f))
+
+
+### Performance Improvements
+
+* pre-install the AI observability skill and keep Task tools to linear runs ([#1617](https://github.com/PostHog/wizard/issues/1617)) ([7b7e50d](https://github.com/PostHog/wizard/commit/7b7e50d657122624d382bb3d36aced5fb5eb3fca))
+
 ## [3.2.0](https://github.com/PostHog/wizard/compare/v3.1.0...v3.2.0) (2026-12-02)
 
 
