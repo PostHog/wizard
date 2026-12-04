@@ -125,8 +125,8 @@ function isLocked(err: unknown): boolean {
   return LOCKED_CODES.has((err as NodeJS.ErrnoException)?.code ?? '');
 }
 
-/** Move a folder to an absent `to`, retrying a locked rename and then copying when the lock stays. */
-async function moveDir(
+/** Rename a folder, retrying while it is locked, and throw the last error when the lock stays. */
+async function renameWithRetry(
   from: string,
   to: string,
   sleepImpl: (ms: number) => Promise<unknown> = sleep,
@@ -136,15 +136,24 @@ async function moveDir(
       fs.renameSync(from, to);
       return;
     } catch (err) {
-      if (!isLocked(err)) throw err;
-      if (attempt === MOVE_BACKOFF_MS.length) {
-        logToFile(
-          `moveDir: rename stays locked, copying instead: ${String(err)}`,
-        );
-        break;
-      }
+      if (!isLocked(err) || attempt === MOVE_BACKOFF_MS.length) throw err;
       await sleepImpl(MOVE_BACKOFF_MS[attempt]);
     }
+  }
+}
+
+/** Move a folder to an absent `to`, retrying a locked rename and then copying when the lock stays. */
+async function moveDir(
+  from: string,
+  to: string,
+  sleepImpl: (ms: number) => Promise<unknown> = sleep,
+): Promise<void> {
+  try {
+    await renameWithRetry(from, to, sleepImpl);
+    return;
+  } catch (err) {
+    if (!isLocked(err)) throw err;
+    logToFile(`moveDir: rename stays locked, copying instead: ${String(err)}`);
   }
   // A non-recursive mkdir refuses anything already at `to`, a link included.
   fs.mkdirSync(to);
@@ -324,13 +333,14 @@ export async function downloadSkill(
         parentDir,
         `.${skillEntry.id}.bak-${process.pid}-${Date.now()}`,
       );
-      await moveDir(skillDir, backupDir);
+      // Never copy the installed folder: deleting a locked one would leave a partial skill.
+      await renameWithRetry(skillDir, backupDir);
       try {
         await moveDir(stagingDir, skillDir);
         stagingDir = undefined;
       } catch (swapErr) {
         try {
-          await moveDir(backupDir, skillDir);
+          await renameWithRetry(backupDir, skillDir);
         } catch {
           // Best-effort restore of previous folder.
         }

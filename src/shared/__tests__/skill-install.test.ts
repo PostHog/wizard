@@ -719,6 +719,38 @@ describe('downloadSkill and a locked rename', () => {
     expect(fs.readdirSync(skillsDir)).toEqual(['dummy']);
     expect(fs.existsSync(path.join(skillsDir, 'dummy', 'SKILL.md'))).toBe(true);
   });
+
+  it('keeps an earlier install intact when its folder stays locked', async () => {
+    expect(await downloadSkill(entry, installDir, options)).toEqual({
+      success: true,
+    });
+    const skillsDir = path.join(installDir, '.claude', 'skills');
+    const skillDir = path.join(skillsDir, 'dummy');
+    const lockErr = () =>
+      Object.assign(new Error('EPERM: operation not permitted'), {
+        code: 'EPERM',
+      });
+    const realRename = nodeFs.renameSync.bind(nodeFs);
+    const realRm = nodeFs.rmSync.bind(nodeFs);
+    vi.spyOn(nodeFs, 'renameSync').mockImplementation((from, to) => {
+      if (from === skillDir) throw lockErr();
+      realRename(from, to);
+    });
+    vi.spyOn(nodeFs, 'rmSync').mockImplementation((target, opts) => {
+      if (target === skillDir) throw lockErr();
+      realRm(target, opts);
+    });
+
+    const result = await downloadSkill(entry, installDir, options);
+
+    expect(result).toMatchObject({ success: false });
+    expect(result.error).toMatch(/EPERM/);
+    expect(fs.readdirSync(skillsDir)).toEqual(['dummy']);
+    expect(fs.readFileSync(path.join(skillDir, 'SKILL.md'), 'utf8')).toBe(
+      '# skill',
+    );
+    expect(fs.existsSync(path.join(skillDir, '.posthog-wizard'))).toBe(true);
+  }, 10_000);
 });
 
 describe('downloadWithRetry', () => {
