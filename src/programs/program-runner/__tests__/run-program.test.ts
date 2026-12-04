@@ -408,6 +408,15 @@ describe('runProgram', () => {
     },
   );
 
+  it("hands the program's denied PostHog tools for this session to the agent", async () => {
+    const deniedPosthogTools = () => ['batch-export-delete'];
+    await runProgram(
+      'metrics',
+      input({ config: { run, deniedPosthogTools }, credentials }),
+    );
+    expect(agentConfig().deniedPosthogTools).toEqual(['batch-export-delete']);
+  });
+
   it('routes a program that declares no binding with the default one', async () => {
     await runProgram('not-registered', input({ credentials }));
     expect(agentConfig().routing.binding).toEqual(DEFAULT_BINDING);

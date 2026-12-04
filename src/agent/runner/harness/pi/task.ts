@@ -317,6 +317,7 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
       signal: inputs.signal,
       disallowedTools: fenceDisallowList(disallowedTools),
       posthogTools: config.posthogTools,
+      deniedPosthogTools: config.deniedPosthogTools,
       triageProvider: boot.triageProvider,
       getWizardAskPending: () => askState.pending,
       workingDirectory: input.installDir,

@@ -332,6 +332,9 @@ export const WIZARD_DECISIONS_DETECTION_FLAG_KEY = 'wizard-decisions-detection';
 /** Boolean flag: true lets the warehouse-destination program run. */
 export const WIZARD_WAREHOUSE_DESTINATIONS_FLAG_KEY =
   'wizard-warehouse-destinations';
+/** Boolean flag: ONLY an explicit 'true' offers to describe the imported tables from the project's code. Read before login, so it sees no person or organization. */
+export const WIZARD_WAREHOUSE_CATALOG_HINTS_FLAG_KEY =
+  'wizard-warehouse-catalog-hints';
 /** Boolean flag: ONLY an explicit 'true' asks the email provider question after a successful interactive install. */
 export const WIZARD_EMAIL_PROVIDER_OFFER_FLAG_KEY =
   'wizard-email-provider-offer';
@@ -348,6 +351,7 @@ export const WIZARD_FLAG_KEYS = [
   WIZARD_DEFAULT_MCP_ANALYTICS_FLAG_KEY,
   WIZARD_DECISIONS_DETECTION_FLAG_KEY,
   WIZARD_WAREHOUSE_DESTINATIONS_FLAG_KEY,
+  WIZARD_WAREHOUSE_CATALOG_HINTS_FLAG_KEY,
   WIZARD_EMAIL_PROVIDER_OFFER_FLAG_KEY,
   WIZARD_VERSIONED_SDK_SKILLS_FLAG_KEY,
 ] as const;

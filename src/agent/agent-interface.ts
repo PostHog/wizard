@@ -251,6 +251,8 @@ export type AgentConfig = {
   disallowedTools?: readonly string[];
   /** When set, the agent may `call` only these PostHog MCP tools. */
   posthogTools?: readonly string[];
+  /** PostHog MCP tools the agent may never `call`. Use it when the program has no `posthogTools` list. */
+  deniedPosthogTools?: readonly string[];
   /**
    * Read accessor for the active pending question. Used by canUseTool to
    * block Write/Edit while the overlay is open (defense in depth).
@@ -354,6 +356,8 @@ type AgentRunConfig = {
   disallowedTools?: readonly string[];
   /** When set, the agent may `call` only these PostHog MCP tools. */
   posthogTools?: readonly string[];
+  /** PostHog MCP tools the agent may never `call`. Use it when the program has no `posthogTools` list. */
+  deniedPosthogTools?: readonly string[];
   /**
    * Read accessor for the active pending question. canUseTool reads this
    * to block Write/Edit while the overlay is open.
@@ -740,6 +744,7 @@ export async function initializeAgent(
       allowedTools: config.allowedTools,
       disallowedTools: config.disallowedTools,
       posthogTools: config.posthogTools,
+      deniedPosthogTools: config.deniedPosthogTools,
       getPendingQuestion: config.getPendingQuestion,
       suppressTaskRender: !!config.orchestrator,
       taskReported: queue && (() => taskReported(queue)),
@@ -1301,10 +1306,14 @@ export async function runAgent(
           hooks: {
             PreToolUse: [
               // The program's PostHog tool allowlist holds even with scanning off.
-              ...(agentConfig.posthogTools
+              ...(agentConfig.posthogTools ||
+              agentConfig.deniedPosthogTools?.length
                 ? [
                     createPostHogToolHook(
-                      agentConfig.posthogTools,
+                      {
+                        allowed: agentConfig.posthogTools,
+                        denied: agentConfig.deniedPosthogTools,
+                      },
                       POSTHOG_MCP_SERVER_NAME,
                     ),
                   ]

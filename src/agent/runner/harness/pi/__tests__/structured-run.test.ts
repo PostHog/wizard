@@ -847,12 +847,16 @@ it("installs the program's PostHog tool allowlist in the security gate", async (
   state.text = '{"repoType":"single","projects":[]}';
   const inputs = runInputs(vi.fn());
   inputs.config.posthogTools = ['batch-export-get'];
+  inputs.config.deniedPosthogTools = ['batch-export-delete'];
   vi.mocked(createSecurityExtension).mockClear();
 
   await piBackend.run(inputs);
 
   expect(createSecurityExtension).toHaveBeenCalledWith(
-    expect.objectContaining({ posthogTools: ['batch-export-get'] }),
+    expect.objectContaining({
+      posthogTools: ['batch-export-get'],
+      deniedPosthogTools: ['batch-export-delete'],
+    }),
   );
 });
 

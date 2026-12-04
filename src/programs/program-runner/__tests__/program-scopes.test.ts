@@ -3,6 +3,8 @@
  * source creation 403s without the external-data-source pair, on a consent
  * the user already granted.
  */
+import { CATALOG_HINTS_CHOICE_KEY } from '@programs/warehouse-source';
+import { buildSession } from '@services/session';
 import { getOAuthScopesForProgram } from '../program-registry';
 
 describe('posthog-integration scopes', () => {
@@ -18,6 +20,26 @@ describe('posthog-integration scopes', () => {
       'integration:read',
     );
   });
+});
+
+/** The MCP server hides the catalog hints and join tools from a token without these scopes. */
+describe('warehouse-source scopes', () => {
+  const extra = ['warehouse_table:write', 'data_catalog:write'];
+
+  it.each<[string, Record<string, unknown>, string[]]>([
+    ['the user chose to', { [CATALOG_HINTS_CHOICE_KEY]: 'describe' }, extra],
+    ['the user declined', { [CATALOG_HINTS_CHOICE_KEY]: 'skip' }, []],
+    ['nobody was asked', {}, []],
+  ])(
+    'asks for the description and join scopes only when %s',
+    (_name, frameworkContext, expected) => {
+      const session = buildSession({});
+      Object.assign(session.frameworkContext, frameworkContext);
+      const scopes = getOAuthScopesForProgram('warehouse-source', session);
+      expect(scopes.filter((scope) => extra.includes(scope))).toEqual(expected);
+      expect(scopes).toContain('external_data_source:write');
+    },
+  );
 });
 
 /**

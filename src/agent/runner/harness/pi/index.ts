@@ -462,6 +462,7 @@ export const piBackend: AgentHarness = {
         readOnly: config.readOnly,
         disallowedTools: runConfig.disallowedTools,
         posthogTools: runConfig.posthogTools,
+        deniedPosthogTools: runConfig.deniedPosthogTools,
         getWizardAskPending: () => askState.pending,
         triageProvider: boot.triageProvider,
         // Where pi's bash runs; the rm allowance is confined to this tree.
@@ -488,6 +489,8 @@ export const piBackend: AgentHarness = {
       // not the intent — a hardcoded `true` told the agent to call a tool the
       // failed handshake never registered. `task.ts` has always done this.
       let posthogMcp = false;
+      // Set with the parent's MCP, so a subagent's PostHog calls go to the same server as the same program.
+      let subagentPosthog: { mcpUrl: string; userAgent: string } | undefined;
       if (!config.readOnly) {
         try {
           const { setupPostHogMcp, fetchInstructions } = await import('./mcp');
@@ -513,6 +516,10 @@ export const piBackend: AgentHarness = {
           mcpCleanup = mcp.cleanup;
           mcpInstructions = await instructionsPromise;
           posthogMcp = true;
+          subagentPosthog = {
+            mcpUrl: boot.credentials.host.mcpUrl,
+            userAgent: mcpUserAgent,
+          };
         } catch (err) {
           try {
             mcpCleanup?.();
@@ -565,6 +572,18 @@ export const piBackend: AgentHarness = {
       const { createWizardPiTools } = await import('./tools');
       const { createWizardPiTaskTools } = await import('./tasks');
       const { createDispatchAgentTool } = await import('./subagent');
+      const { createSubagentPosthogTool } = await import('./subagent-posthog');
+      const subagentPosthogTools = runConfig.subagentPosthogTools ?? [];
+      const subagentExtraTools =
+        subagentPosthog && subagentPosthogTools.length > 0
+          ? [
+              createSubagentPosthogTool({
+                ...subagentPosthog,
+                accessToken: () => currentAccessToken(boot.credentials),
+                allowed: subagentPosthogTools,
+              }),
+            ]
+          : [];
       // Created once so the run loop can read the store for the completion guard.
       const wizardTaskTools = createWizardPiTaskTools((tasks) =>
         emit({ kind: 'tasks', tasks }),
@@ -631,6 +650,7 @@ export const piBackend: AgentHarness = {
           agentDir: getAgentDir(),
           securityFactory: security.subagentFactory,
           bashTool: scrubbedBash,
+          extraTools: subagentExtraTools,
           sdk: { createAgentSession, DefaultResourceLoader, SessionManager },
         }),
       ].filter((tool) => !config.readOnly || READ_ONLY_PI_TOOLS.has(tool.name));

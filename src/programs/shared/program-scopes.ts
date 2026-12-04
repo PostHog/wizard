@@ -18,3 +18,17 @@ export const WAREHOUSE_SOURCE_SCOPE_ADDITIONS = [
   'external_data_source:read',
   'external_data_source:write',
 ] as const;
+
+/**
+ * Asked only when the user chose to describe their tables from the code.
+ * `wizard warehouse` then sends catalog hints with
+ * `external-data-sources-catalog-hints-create`, which also needs the public
+ * `warehouse_table:write`, because PostHog applies the hints as table
+ * descriptions. It sends the joins it finds with
+ * `data-catalog-join-candidates-create`, which needs `data_catalog:write`.
+ * The default integration flow sends neither, so it asks for neither scope.
+ */
+export const CATALOG_HINTS_SCOPE_ADDITIONS = [
+  'warehouse_table:write',
+  'data_catalog:write',
+] as const;

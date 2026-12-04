@@ -2,19 +2,32 @@ import type { ProgramConfig } from '@programs/program-contract';
 import type { ProgramRun } from '@programs/program-contract';
 import type { ProgramSession } from '@programs/program-contract';
 import { LONGER_ASK_TIMEOUT_MS } from '@shared/ask-policy';
-import { WAREHOUSE_SOURCE_SCOPE_ADDITIONS } from '../shared/program-scopes';
+import {
+  CATALOG_HINTS_SCOPE_ADDITIONS,
+  WAREHOUSE_SOURCE_SCOPE_ADDITIONS,
+} from '../shared/program-scopes';
 import {
   detectWarehousePrerequisites,
   WAREHOUSE_ABORT_CASES,
 } from './detect.js';
 import { getDetectedWarehouseSources } from '@services/warehouse-sources';
+import {
+  CATALOG_HINTS_TOOL,
+  JOIN_CANDIDATES_TOOL,
+  catalogHintsSection,
+  wantsCatalogHints,
+} from './catalog-hints.js';
+
+function buildPrompt(session: ProgramSession): string {
+  return [sourcesPrompt(session), catalogHintsSection(session)].join('\n\n');
+}
 
 /**
  * Inject the detected sources (and their creation mode) into the prompt so the
  * skill knows what to set up. The *how* — in-CLI creation vs deep-link, field
  * collection, validation — lives in the skill, not here.
  */
-function buildPrompt(session: ProgramSession): string {
+function sourcesPrompt(session: ProgramSession): string {
   const sources = getDetectedWarehouseSources(session);
   if (sources.length === 0) {
     return 'Set up a data warehouse source for this project.';
@@ -51,10 +64,22 @@ export const config: ProgramConfig = {
   onReady: (ctx) =>
     detectWarehousePrerequisites(ctx.session, ctx.setFrameworkContext),
   oauthScopeAdditions: WAREHOUSE_SOURCE_SCOPE_ADDITIONS,
+  optionalScopeAdditions: (session) =>
+    wantsCatalogHints(session) ? CATALOG_HINTS_SCOPE_ADDITIONS : [],
   // No health-check screen in the TUI flow; the run skips the readiness check.
   healthCheck: false,
   reportFile: 'posthog-warehouse-report.md',
   allowedTools: ['Agent'],
+  // A key can hold the scopes of a step that the user did not choose.
+  deniedPosthogTools: (session) =>
+    wantsCatalogHints(session)
+      ? []
+      : [CATALOG_HINTS_TOOL, JOIN_CANDIDATES_TOOL],
+  // Subagents send the catalog hints of the tables they read. The parent drops most items when it has to copy them.
+  subagentPosthogTools: (session) =>
+    wantsCatalogHints(session)
+      ? [CATALOG_HINTS_TOOL, JOIN_CANDIDATES_TOOL]
+      : [],
   run: (session: ProgramSession): Promise<ProgramRun> =>
     Promise.resolve({
       skillId: 'data-warehouse-source-setup',
@@ -80,6 +105,13 @@ export {
   WAREHOUSE_ABORT_CASES,
   type WarehouseDetectError,
 } from './detect.js';
+export {
+  CATALOG_HINTS_CHOICE_KEY,
+  CATALOG_HINTS_KEY,
+  getCatalogHints,
+  type CatalogHints,
+  type CatalogHintsChoice,
+} from './catalog-hints.js';
 export {
   getDetectedWarehouseSources,
   DETECTED_WAREHOUSE_SOURCES_KEY,

@@ -89,6 +89,7 @@ async function traceFlow(
     session.frameworkConfig = FRAMEWORK_REGISTRY[integration];
   }
   store.session = session;
+  store.setDetectionComplete();
 
   const driver = new WizardCiDriver(store);
 
