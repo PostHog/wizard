@@ -66,10 +66,10 @@ export const MODEL_CAPABILITIES: Record<string, ModelCapabilities> = {
   [GPT5_6_TERRA_MODEL]: { reasoning: true, thinkingLevel: 'medium' },
   [GPT5_6_SOL_MODEL]: { reasoning: true, thinkingLevel: 'medium' },
   [GPT6_SOL_MODEL]: { reasoning: true, thinkingLevel: 'medium' },
-  // The models the first override test compares, at the default effort.
+  // The models the first override test compares. Sonnet 5.5 is the default, at high.
   [GPT6_1_TERRA_MODEL]: { reasoning: true, thinkingLevel: 'medium' },
   [GPT6_2_SOL_MODEL]: { reasoning: true, thinkingLevel: 'medium' },
-  [SONNET_5_5_MODEL]: { reasoning: true, thinkingLevel: 'medium' },
+  [SONNET_5_5_MODEL]: { reasoning: true, thinkingLevel: 'high' },
 };
 
 // Local model choices; gateway admission also requires allowed models, efforts, and prompt compatibility.

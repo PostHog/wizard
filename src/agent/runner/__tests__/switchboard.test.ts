@@ -152,7 +152,11 @@ describe('switchboard CLI precedence (dev builds)', () => {
         cliHarness: Harness.pi,
         cliModel: 'openai/gpt-5',
       },
-      binding: { ...DEFAULT_RESOLVED, model: 'openai/gpt-5' },
+      binding: {
+        ...DEFAULT_RESOLVED,
+        model: 'openai/gpt-5',
+        thinkingLevel: 'medium',
+      },
       trace: { ...BUILTIN_TRACE, harness: 'cli', model: 'cli' },
     },
     {
@@ -162,7 +166,11 @@ describe('switchboard CLI precedence (dev builds)', () => {
         flags: {},
         cliModel: 'openai/gpt-5',
       },
-      binding: { ...DEFAULT_RESOLVED, model: 'openai/gpt-5' },
+      binding: {
+        ...DEFAULT_RESOLVED,
+        model: 'openai/gpt-5',
+        thinkingLevel: 'medium',
+      },
       trace: { ...BUILTIN_TRACE, model: 'cli' },
     },
   ]);

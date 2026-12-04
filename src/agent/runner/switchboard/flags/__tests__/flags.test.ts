@@ -601,7 +601,8 @@ describe('the truth table — wizard-model-overrides on linear runs', () => {
         program: 'audit',
         ...flag({ default: { model: SOL_6_2 } }),
       },
-      binding: { ...LINEAR_DEFAULT, model: SOL_6_2 },
+      // The new model takes its own effort, not the default's.
+      binding: { ...LINEAR_DEFAULT, model: SOL_6_2, thinkingLevel: 'medium' },
       trace: {
         harness: 'binding',
         sequence: 'binding',
@@ -629,7 +630,11 @@ describe('the truth table — wizard-model-overrides on linear runs', () => {
         binding: TERRA_HIGH,
         ...flag({ programs: { 'ai-observability': { effort: 'medium' } } }),
       },
-      binding: { ...LINEAR_DEFAULT, model: GPT5_6_TERRA_MODEL },
+      binding: {
+        ...LINEAR_DEFAULT,
+        model: GPT5_6_TERRA_MODEL,
+        thinkingLevel: 'medium',
+      },
     },
     {
       name: 'an entry for another program changes nothing',
