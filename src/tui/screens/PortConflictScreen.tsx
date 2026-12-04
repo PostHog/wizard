@@ -27,11 +27,11 @@ export const PortConflictScreen = ({ store }: PortConflictScreenProps) => {
   return (
     <ModalOverlay
       borderColor="#DC9300"
-      title="OAuth ports in use"
+      title="OAuth ports unavailable"
       width={72}
       footer={
         <ConfirmationInput
-          message="Retry after freeing ports?"
+          message="Retry after freeing or unblocking ports?"
           confirmLabel="Retry [Enter]"
           cancelLabel="Exit [Esc]"
           onConfirm={() => store.resolvePortConflict()}

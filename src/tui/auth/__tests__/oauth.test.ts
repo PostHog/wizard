@@ -65,7 +65,7 @@ describe('isPortUnavailableError', () => {
     },
   );
 
-  it('rethrows other listen errors', () => {
+  it('returns false for other listen errors', () => {
     expect(isPortUnavailableError(errnoError('EINVAL'))).toBe(false);
     expect(isPortUnavailableError(new Error('boom'))).toBe(false);
   });
