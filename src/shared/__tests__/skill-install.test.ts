@@ -5,6 +5,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { zipSync } from 'fflate';
 import { analytics } from '@utils/analytics';
+import * as debug from '@utils/debug';
 import {
   __test,
   downloadSkill,
@@ -14,6 +15,12 @@ import {
 
 function makeTmpDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'wizard-tools-'));
+}
+
+const originalPlatform = process.platform;
+
+function mockPlatform(platform: NodeJS.Platform): void {
+  Object.defineProperty(process, 'platform', { value: platform });
 }
 
 function cleanup(dir: string): void {
@@ -594,6 +601,7 @@ describe('downloadSkill and symlinks', () => {
 
 describe('moveDir and a locked rename', () => {
   let dir: string;
+  const checkParent = vi.fn();
   const noSleep = vi.fn(() => Promise.resolve());
 
   beforeEach(() => {
@@ -604,6 +612,7 @@ describe('moveDir and a locked rename', () => {
     fs.writeFileSync(path.join(dir, 'from', 'references', 'a.md'), 'a');
   });
   afterEach(() => {
+    mockPlatform(originalPlatform);
     vi.restoreAllMocks();
     cleanup(dir);
   });
@@ -616,6 +625,7 @@ describe('moveDir and a locked rename', () => {
       await __test.moveDir(
         path.join(dir, 'from'),
         path.join(dir, 'to'),
+        checkParent,
         noSleep,
       );
 
@@ -628,12 +638,18 @@ describe('moveDir and a locked rename', () => {
     },
   );
 
-  it('copies and removes the folder when the rename stays locked', async () => {
+  it('copies and removes the folder when the rename stays locked on Windows', async () => {
+    mockPlatform('win32');
     const rename = lockRename(6);
 
-    await __test.moveDir(path.join(dir, 'from'), path.join(dir, 'to'), noSleep);
+    await __test.moveDir(
+      path.join(dir, 'from'),
+      path.join(dir, 'to'),
+      checkParent,
+      noSleep,
+    );
 
-    expect(rename).toHaveBeenCalledTimes(6);
+    expect(rename).toHaveBeenCalledTimes(7);
     expect(fs.readFileSync(path.join(dir, 'to', 'SKILL.md'), 'utf8')).toBe(
       '# skill',
     );
@@ -643,14 +659,37 @@ describe('moveDir and a locked rename', () => {
     expect(fs.existsSync(path.join(dir, 'from'))).toBe(false);
   });
 
-  it('does not copy over something already at the target', async () => {
-    lockRename(6);
+  it('keeps the staged source if a non-Windows rename stays locked', async () => {
+    mockPlatform('linux');
+    const rename = lockRename(6);
+
+    await expect(
+      __test.moveDir(
+        path.join(dir, 'from'),
+        path.join(dir, 'to'),
+        checkParent,
+        noSleep,
+      ),
+    ).rejects.toThrow(/EPERM/);
+
+    expect(rename).toHaveBeenCalledTimes(6);
+    expect(fs.readdirSync(dir)).toEqual(['from']);
+  });
+
+  it('does not replace something already at the target', async () => {
+    const rename = lockRename(6);
     fs.mkdirSync(path.join(dir, 'to'));
     fs.writeFileSync(path.join(dir, 'to', 'SKILL.md'), 'mine');
 
     await expect(
-      __test.moveDir(path.join(dir, 'from'), path.join(dir, 'to'), noSleep),
+      __test.moveDir(
+        path.join(dir, 'from'),
+        path.join(dir, 'to'),
+        checkParent,
+        noSleep,
+      ),
     ).rejects.toThrow(/EEXIST/);
+    expect(rename).not.toHaveBeenCalled();
 
     expect(fs.readFileSync(path.join(dir, 'to', 'SKILL.md'), 'utf8')).toBe(
       'mine',
@@ -660,7 +699,12 @@ describe('moveDir and a locked rename', () => {
 
   it('fails at once on an error that is not a lock', async () => {
     await expect(
-      __test.moveDir(path.join(dir, 'missing'), path.join(dir, 'to'), noSleep),
+      __test.moveDir(
+        path.join(dir, 'missing'),
+        path.join(dir, 'to'),
+        checkParent,
+        noSleep,
+      ),
     ).rejects.toThrow(/ENOENT/);
 
     expect(noSleep).not.toHaveBeenCalled();
@@ -686,9 +730,44 @@ describe('downloadSkill and a locked rename', () => {
     );
   });
   afterEach(() => {
+    mockPlatform(originalPlatform);
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     cleanup(installDir);
+  });
+
+  it.skipIf(originalPlatform === 'win32')(
+    'publishes an owner-only directory with a group-writable umask',
+    async () => {
+      const previousUmask = process.umask(0o002);
+      try {
+        expect(await downloadSkill(entry, installDir, options)).toEqual({
+          success: true,
+        });
+        const skillDir = path.join(installDir, '.claude', 'skills', entry.id);
+        expect(fs.statSync(skillDir).mode & 0o777).toBe(0o700);
+      } finally {
+        process.umask(previousUmask);
+      }
+    },
+  );
+
+  it('cleans rejected staging when the live path has become occupied', async () => {
+    const skillsDir = path.join(installDir, '.claude', 'skills');
+    const skillDir = path.join(skillsDir, entry.id);
+    const result = await downloadSkill(entry, installDir, {
+      scan: () => {
+        fs.writeFileSync(skillDir, 'keep this file');
+        return Promise.resolve('skill rejected by scanner');
+      },
+    });
+
+    expect(result).toEqual({
+      success: false,
+      error: 'skill rejected by scanner',
+    });
+    expect(fs.readdirSync(skillsDir)).toEqual([entry.id]);
+    expect(fs.readFileSync(skillDir, 'utf8')).toBe('keep this file');
   });
 
   it('installs when the staged folder is locked for a moment', async () => {
@@ -751,6 +830,130 @@ describe('downloadSkill and a locked rename', () => {
     );
     expect(fs.existsSync(path.join(skillDir, '.posthog-wizard'))).toBe(true);
   }, 10_000);
+
+  it.each([
+    { rollback: 'restored', expected: 'restores the previous skill' },
+    {
+      rollback: 'retained',
+      expected: 'retains the backup through run cleanup',
+    },
+    {
+      rollback: 'disposable',
+      expected: 'omits recovery for a disposable cache',
+    },
+  ])(
+    '$expected when the copy and its cleanup fail',
+    async ({ rollback }) => {
+      mockPlatform('win32');
+      const disposable = rollback === 'disposable';
+      const cacheRoot = '.posthog-wizard-cache';
+      const skillsRoot = disposable
+        ? path.join(cacheRoot, 'skills')
+        : undefined;
+      const installOptions = { ...options, skillsRoot, disposable };
+      expect(await downloadSkill(entry, installDir, installOptions)).toEqual({
+        success: true,
+      });
+      const before = listSkillFolders(installDir);
+      const skillsDir = path.join(installDir, skillsRoot ?? '.claude/skills');
+      const skillDir = path.join(skillsDir, entry.id);
+      fs.writeFileSync(path.join(skillDir, 'SKILL.md'), '# previous skill');
+
+      const realRename = nodeFs.renameSync.bind(nodeFs);
+      vi.spyOn(nodeFs, 'renameSync').mockImplementation((from, to) => {
+        if (path.basename(String(from)) === 'staged') {
+          throw Object.assign(new Error('staged folder locked'), {
+            code: 'EPERM',
+          });
+        }
+        if (
+          rollback !== 'restored' &&
+          path.basename(String(from)) === 'backup'
+        ) {
+          throw Object.assign(new Error(`restore failed for ${String(from)}`), {
+            code: 'EIO',
+          });
+        }
+        realRename(from, to);
+      });
+      let copyDir: string | undefined;
+      const realCopy = nodeFs.cpSync.bind(nodeFs);
+      const copy = vi
+        .spyOn(nodeFs, 'cpSync')
+        .mockImplementation((from, to, opts) => {
+          copyDir = path.dirname(String(to));
+          realCopy(from, to, opts);
+          throw Object.assign(new Error('copy failed after writing a file'), {
+            code: 'ENOSPC',
+          });
+        });
+      const realRm = nodeFs.rmSync.bind(nodeFs);
+      const remove = vi
+        .spyOn(nodeFs, 'rmSync')
+        .mockImplementation((dir, opts) => {
+          if (dir === copyDir) throw new Error('copy cleanup failed');
+          realRm(dir, opts);
+        });
+
+      const captured = vi
+        .spyOn(analytics, 'wizardCapture')
+        .mockReturnValue(undefined);
+      const logs = vi.spyOn(debug, 'logToFile').mockReturnValue(undefined);
+      const result = await downloadSkill(entry, installDir, installOptions);
+      expect(result.success).toBe(false);
+      expect(copy).toHaveBeenCalledTimes(1);
+      if (!copyDir) throw new Error('Fallback copy was never attempted');
+      expect(copyDir).not.toBe(skillDir);
+      expect(remove).toHaveBeenCalledWith(copyDir, expect.anything());
+      expect(fs.readdirSync(copyDir)).toHaveLength(1);
+
+      if (rollback === 'restored') {
+        removeRunSkills(installDir, before);
+        expect(result.error).toContain('copy failed after writing a file');
+        expect(fs.readFileSync(path.join(skillDir, 'SKILL.md'), 'utf8')).toBe(
+          '# previous skill',
+        );
+        expect(fs.existsSync(path.join(skillDir, '.posthog-wizard'))).toBe(
+          true,
+        );
+        return;
+      }
+
+      const recoveryPath = path.join(path.dirname(copyDir), 'backup');
+      const realRecoveryPath = fs.realpathSync(recoveryPath);
+      expect(fs.existsSync(skillDir)).toBe(false);
+      expect(result.error).not.toContain(realRecoveryPath);
+      expect(captured).toHaveBeenCalledWith(
+        'skill install failed',
+        expect.objectContaining({
+          error: result.error,
+          swap_error_code: 'ENOSPC',
+          rollback_error_code: 'EIO',
+        }),
+      );
+      const recoveryLog = `downloadSkill: backup location: ${realRecoveryPath}`;
+      if (disposable) {
+        expect(result.error).toContain('previous cache entry');
+        expect(logs).not.toHaveBeenCalledWith(recoveryLog);
+        fs.rmSync(path.join(installDir, cacheRoot), {
+          recursive: true,
+          force: true,
+        });
+        expect(fs.existsSync(recoveryPath)).toBe(false);
+      } else {
+        expect(result.error).toContain('See the Wizard log');
+        expect(logs).toHaveBeenCalledWith(recoveryLog);
+        removeRunSkills(installDir, before);
+        expect(
+          fs.readFileSync(path.join(recoveryPath, 'SKILL.md'), 'utf8'),
+        ).toBe('# previous skill');
+        expect(fs.existsSync(path.join(recoveryPath, '.posthog-wizard'))).toBe(
+          true,
+        );
+      }
+    },
+    10_000,
+  );
 });
 
 describe('downloadWithRetry', () => {

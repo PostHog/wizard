@@ -121,17 +121,54 @@ const LOCKED_CODES = new Set(['EPERM', 'EACCES', 'EBUSY']);
 /** Waits between rename attempts, as graceful-fs does on Windows. */
 const MOVE_BACKOFF_MS = [100, 200, 400, 800, 1600];
 
-function isLocked(err: unknown): boolean {
-  return LOCKED_CODES.has((err as NodeJS.ErrnoException)?.code ?? '');
+function errnoCode(err: unknown): string | undefined {
+  const code = (err as NodeJS.ErrnoException)?.code;
+  return typeof code === 'string' && /^E[A-Z0-9_]+$/.test(code)
+    ? code
+    : undefined;
 }
 
-/** Rename a folder, retrying while it is locked, and throw the last error when the lock stays. */
+function isLocked(err: unknown): boolean {
+  return LOCKED_CODES.has(errnoCode(err) ?? '');
+}
+
+function checkDirectory(
+  dir: string,
+  checkParent: () => void,
+  expected = fs.lstatSync(dir, { bigint: true }),
+): () => void {
+  return () => {
+    checkParent();
+    const current = fs.lstatSync(dir, { bigint: true, throwIfNoEntry: false });
+    if (
+      !current?.isDirectory() ||
+      current.dev !== expected.dev ||
+      current.ino !== expected.ino
+    ) {
+      throw new Error(`directory changed during skill install: ${dir}`);
+    }
+  };
+}
+
+function removeWorkingDir(dir: string, check: () => void): void {
+  try {
+    check();
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+  } catch (err) {
+    logToFile(`downloadSkill: could not remove ${dir}: ${String(err)}`);
+  }
+}
+
+/** Rename to an absent folder, checking both paths again after each wait. */
 async function renameWithRetry(
   from: string,
   to: string,
+  checkSource: () => void,
   sleepImpl: (ms: number) => Promise<unknown> = sleep,
 ): Promise<void> {
   for (let attempt = 0; ; attempt++) {
+    checkSource();
+    assertAbsent(to);
     try {
       fs.renameSync(from, to);
       return;
@@ -142,38 +179,46 @@ async function renameWithRetry(
   }
 }
 
-/** Move a folder to an absent `to`, retrying a locked rename and then copying when the lock stays. */
+function assertAbsent(dir: string): void {
+  if (fs.lstatSync(dir, { throwIfNoEntry: false })) {
+    throw new Error(`EEXIST: destination already exists: ${dir}`);
+  }
+}
+
+/** Publish a staged skill, copying into fresh staging when its rename stays locked. */
 async function moveDir(
   from: string,
   to: string,
+  checkParent: () => void,
   sleepImpl: (ms: number) => Promise<unknown> = sleep,
 ): Promise<void> {
+  const checkSource = checkDirectory(from, checkParent);
   try {
-    await renameWithRetry(from, to, sleepImpl);
+    await renameWithRetry(from, to, checkSource, sleepImpl);
     return;
   } catch (err) {
-    if (!isLocked(err)) throw err;
+    // Windows refuses to replace an existing directory during rename.
+    if (process.platform !== 'win32' || !isLocked(err)) throw err;
     logToFile(`moveDir: rename stays locked, copying instead: ${String(err)}`);
   }
-  // A non-recursive mkdir refuses anything already at `to`, a link included.
-  fs.mkdirSync(to);
+  checkSource();
+  assertAbsent(to);
+  const copyDir = fs.mkdtempSync(`${from}.copy-`);
+  const checkCopy = checkDirectory(copyDir, checkParent);
   try {
     for (const name of fs.readdirSync(from)) {
-      fs.cpSync(path.join(from, name), path.join(to, name), {
+      fs.cpSync(path.join(from, name), path.join(copyDir, name), {
         recursive: true,
         errorOnExist: true,
         force: false,
       });
     }
+    await renameWithRetry(copyDir, to, checkCopy, sleepImpl);
   } catch (err) {
-    fs.rmSync(to, { recursive: true, force: true, maxRetries: 3 });
+    removeWorkingDir(copyDir, checkCopy);
     throw err;
   }
-  try {
-    fs.rmSync(from, { recursive: true, force: true, maxRetries: 3 });
-  } catch (err) {
-    logToFile(`moveDir: could not remove ${from}: ${String(err)}`);
-  }
+  removeWorkingDir(from, checkSource);
 }
 
 /** The file the wizard drops in every skill folder it installs. */
@@ -188,32 +233,21 @@ export interface SkillInstallOptions {
   skillsRoot?: string;
   /** True when the caller owns `skillsRoot` and may replace an existing folder lacking `WIZARD_MARKER`. */
   ownsSkillsRoot?: boolean;
+  /** True when the caller tears down the whole install root and recovery is temporary. */
+  disposable?: boolean;
   scan: SkillScanner;
 }
 
-/**
- * Resolve the target skill folder inside `absInstallDir`.
- * - Custom `skillsRoot`: refuses any link from `absInstallDir` down.
- * - Default `.claude/skills`: allows `.claude` or `.claude/skills` links whose
- *   canonical target stays strictly inside `absInstallDir` (matching `listSkillFolders`),
- *   and still refuses a symlinked `<id>` folder.
- */
-function resolveSkillTarget(
+/** Resolve the parent independently of the live skill so a conflict cannot block staging cleanup. */
+function resolveSkillParent(
   absInstallDir: string,
   skillsRoot: string | undefined,
-  skillId: string,
-): { boundary: string; parentDir: string; skillDir: string } {
+): string {
   if (skillsRoot !== undefined) {
     if (path.isAbsolute(skillsRoot)) {
       throw new Error(`path escapes destination: ${skillsRoot}`);
     }
-    const skillDir = path.resolve(absInstallDir, skillsRoot, skillId);
-    plainTarget(absInstallDir, skillDir, 'folder');
-    return {
-      boundary: absInstallDir,
-      parentDir: path.dirname(skillDir),
-      skillDir,
-    };
+    return plainTarget(absInstallDir, skillsRoot, 'folder');
   }
   const realRoot = fs.realpathSync(absInstallDir);
   const claudeDir = path.join(absInstallDir, '.claude');
@@ -229,9 +263,7 @@ function resolveSkillTarget(
       throw new Error(`path passes through a link: ${dir}`);
     }
   }
-  const skillDir = path.join(skillsDir, skillId);
-  plainTarget(skillsDir, skillDir, 'folder');
-  return { boundary: skillsDir, parentDir: skillsDir, skillDir };
+  return skillsDir;
 }
 
 function assertReplaceableSkillDir(
@@ -260,7 +292,12 @@ function assertReplaceableSkillDir(
 export async function downloadSkill(
   skillEntry: SkillEntry,
   installDir: string,
-  { skillsRoot, ownsSkillsRoot = false, scan }: SkillInstallOptions,
+  {
+    skillsRoot,
+    ownsSkillsRoot = false,
+    disposable = false,
+    scan,
+  }: SkillInstallOptions,
 ): Promise<{ success: boolean; error?: string }> {
   // The id comes from the menu and names the folder written to, so it is one plain name.
   if (!PLAIN_NAME.test(skillEntry.id)) {
@@ -275,32 +312,63 @@ export async function downloadSkill(
     return { success: false, error };
   }
   const absInstallDir = path.resolve(installDir);
-  let target: { boundary: string; parentDir: string; skillDir: string };
+  let parentDir: string;
+  const validateDestination = (parent: string) => {
+    const destination = plainTarget(parent, skillEntry.id, 'folder');
+    assertReplaceableSkillDir(destination, ownsSkillsRoot);
+  };
   try {
-    target = resolveSkillTarget(absInstallDir, skillsRoot, skillEntry.id);
-    assertReplaceableSkillDir(target.skillDir, ownsSkillsRoot);
-  } catch (err: any) {
-    logToFile(`downloadSkill: refusing unsafe path: ${err.message}`);
+    parentDir = resolveSkillParent(absInstallDir, skillsRoot);
+    validateDestination(parentDir);
+  } catch (err) {
+    const error = err instanceof Error ? err.message : String(err);
+    logToFile(`downloadSkill: refusing unsafe path: ${error}`);
     analytics.wizardCapture('skill install failed', {
       skill_id: skillEntry.id,
       step: 'download',
       platform: process.platform,
-      error: String(err.message).slice(0, 500),
+      error: error.slice(0, 500),
     });
-    return { success: false, error: err.message };
+    return { success: false, error };
   }
-  const { boundary, parentDir, skillDir } = target;
+  const skillDir = path.join(parentDir, skillEntry.id);
   let step: 'download' | 'extract' | 'scan' = 'download';
-  let stagingDir: string | undefined;
+  let cleanStaging: (() => void) | undefined;
+  let closeWorkspace: (() => void) | undefined;
+  let rollbackCodes:
+    | { swap_error_code?: string; rollback_error_code?: string }
+    | undefined;
 
   try {
     const data = await downloadWithRetry(skillEntry.downloadUrl);
     step = 'extract';
-    resolveSkillTarget(absInstallDir, skillsRoot, skillEntry.id);
-    assertReplaceableSkillDir(skillDir, ownsSkillsRoot);
+    resolveSkillParent(absInstallDir, skillsRoot);
+    validateDestination(parentDir);
     fs.mkdirSync(parentDir, { recursive: true });
-    // Stage into a fresh sibling dir so failed extracts or scans never leave unscanned files in skillDir.
-    stagingDir = fs.mkdtempSync(path.join(parentDir, `.${skillEntry.id}.tmp-`));
+    const realParent = fs.realpathSync(parentDir);
+    const checkParent = checkDirectory(realParent, () => {
+      resolveSkillParent(absInstallDir, skillsRoot);
+      if (fs.realpathSync(parentDir) !== realParent) {
+        throw new Error(`directory changed during skill install: ${parentDir}`);
+      }
+    });
+    // The run sweep sees the unmarked workspace rather than its staging and backup folders.
+    const workspace = fs.mkdtempSync(
+      path.join(parentDir, `.${skillEntry.id}.tmp-`),
+    );
+    const checkWorkspace = checkDirectory(workspace, checkParent);
+    closeWorkspace = () => {
+      try {
+        checkWorkspace();
+        fs.rmdirSync(workspace);
+      } catch {
+        // A recovery backup or locked staging files can still be here.
+      }
+    };
+    const stagingDir = path.join(workspace, 'staged');
+    fs.mkdirSync(stagingDir, { mode: 0o700 });
+    const checkStaging = checkDirectory(stagingDir, checkWorkspace);
+    cleanStaging = () => removeWorkingDir(stagingDir, checkStaging);
     const fileCount = extractZipArchive(data, stagingDir);
     writeFileNoFollow(plainTarget(stagingDir, WIZARD_MARKER, 'file'), '');
 
@@ -314,8 +382,6 @@ export async function downloadSkill(
     step = 'scan';
     const poisonReason = await scan(stagingDir);
     if (poisonReason) {
-      fs.rmSync(stagingDir, { recursive: true, force: true });
-      stagingDir = undefined;
       logToFile(`downloadSkill: ${poisonReason}`);
       analytics.wizardCapture('skill install failed', {
         skill_id: skillEntry.id,
@@ -326,37 +392,61 @@ export async function downloadSkill(
       return { success: false, error: poisonReason };
     }
 
-    plainTarget(boundary, skillDir, 'folder');
-    assertReplaceableSkillDir(skillDir, ownsSkillsRoot);
-    if (fs.lstatSync(skillDir, { throwIfNoEntry: false })) {
-      const backupDir = path.join(
-        parentDir,
-        `.${skillEntry.id}.bak-${process.pid}-${Date.now()}`,
+    checkStaging();
+    validateDestination(parentDir);
+    const installed = fs.lstatSync(skillDir, {
+      bigint: true,
+      throwIfNoEntry: false,
+    });
+    if (installed) {
+      const backupDir = path.join(workspace, 'backup');
+      const checkInstalled = checkDirectory(
+        skillDir,
+        checkWorkspace,
+        installed,
       );
-      // Never copy the installed folder: deleting a locked one would leave a partial skill.
-      await renameWithRetry(skillDir, backupDir);
+      const checkBackup = checkDirectory(backupDir, checkWorkspace, installed);
+      await renameWithRetry(skillDir, backupDir, () => {
+        checkInstalled();
+        assertReplaceableSkillDir(skillDir, ownsSkillsRoot);
+      });
       try {
-        await moveDir(stagingDir, skillDir);
-        stagingDir = undefined;
+        checkStaging();
+        await moveDir(stagingDir, skillDir, checkWorkspace);
       } catch (swapErr) {
         try {
-          await renameWithRetry(backupDir, skillDir);
-        } catch {
-          // Best-effort restore of previous folder.
+          await renameWithRetry(backupDir, skillDir, checkBackup);
+        } catch (restoreErr) {
+          rollbackCodes = {
+            swap_error_code: errnoCode(swapErr),
+            rollback_error_code: errnoCode(restoreErr),
+          };
+          logToFile(
+            `downloadSkill: publishing failed: ${String(
+              swapErr,
+            )}; restoring failed: ${String(restoreErr)}`,
+          );
+          if (disposable) {
+            throw new Error(
+              'Could not publish the skill or restore the previous cache entry.',
+            );
+          }
+          const recoveryPath = path.join(
+            realParent,
+            path.relative(parentDir, backupDir),
+          );
+          logToFile(`downloadSkill: backup location: ${recoveryPath}`);
+          throw new Error(
+            'Could not publish the skill or restore the previous install. See the Wizard log for the backup location.',
+          );
         }
         throw swapErr;
       }
-      try {
-        fs.rmSync(backupDir, { recursive: true, force: true, maxRetries: 3 });
-      } catch (err) {
-        // The new skill is in place; a locked backup only leaves a hidden folder.
-        logToFile(
-          `downloadSkill: could not remove ${backupDir}: ${String(err)}`,
-        );
-      }
+      cleanStaging = undefined;
+      removeWorkingDir(backupDir, checkBackup);
     } else {
-      await moveDir(stagingDir, skillDir);
-      stagingDir = undefined;
+      await moveDir(stagingDir, skillDir, checkWorkspace);
+      cleanStaging = undefined;
     }
 
     logToFile(
@@ -368,23 +458,21 @@ export async function downloadSkill(
       platform: process.platform,
     });
     return { success: true };
-  } catch (err: any) {
-    logToFile(`downloadSkill: error: ${err.message}`);
-    if (stagingDir) {
-      try {
-        fs.rmSync(stagingDir, { recursive: true, force: true });
-      } catch {
-        // The install has failed either way.
-      }
-    }
+  } catch (err) {
+    const error = err instanceof Error ? err.message : String(err);
+    logToFile(`downloadSkill: error: ${error}`);
     // A skill-less run still reports success — keep the failure visible.
     analytics.wizardCapture('skill install failed', {
       skill_id: skillEntry.id,
       step,
       platform: process.platform,
-      error: String(err.message).slice(0, 500),
+      error: error.slice(0, 500),
+      ...rollbackCodes,
     });
-    return { success: false, error: err.message };
+    return { success: false, error };
+  } finally {
+    cleanStaging?.();
+    closeWorkspace?.();
   }
 }
 
