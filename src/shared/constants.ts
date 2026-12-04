@@ -338,6 +338,8 @@ export const WIZARD_EMAIL_PROVIDER_OFFER_FLAG_KEY =
 /** Boolean flag: ONLY an explicit 'true' reads declared PostHog SDK majors as traits and loads the matching SDK skill. */
 export const WIZARD_VERSIONED_SDK_SKILLS_FLAG_KEY =
   'wizard-versioned-sdk-skills';
+/** Launch flag: ONLY an explicit 'true' includes the web analytics step in integration runs — absent or fetch-failed means exclude. */
+export const WIZARD_WEB_ANALYTICS_SETUP_FLAG_KEY = 'wizard-web-analytics-setup';
 // Reading a flag enters this run into that flag's experiment, so a closed set — not a
 // `wizard-` prefix anyone can name into — decides what a run evaluates. Test-pinned exhaustive.
 export const WIZARD_FLAG_KEYS = [
@@ -350,6 +352,7 @@ export const WIZARD_FLAG_KEYS = [
   WIZARD_WAREHOUSE_DESTINATIONS_FLAG_KEY,
   WIZARD_EMAIL_PROVIDER_OFFER_FLAG_KEY,
   WIZARD_VERSIONED_SDK_SKILLS_FLAG_KEY,
+  WIZARD_WEB_ANALYTICS_SETUP_FLAG_KEY,
 ] as const;
 /** User-Agent for wizard HTTP requests and MCP server identification. */
 export const WIZARD_USER_AGENT = `posthog/wizard; version: ${VERSION}`;

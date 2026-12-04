@@ -12,6 +12,19 @@ describe('posthog-integration scopes', () => {
     expect(scopes).toContain('external_data_source:write');
   });
 
+  it('covers the web analytics conversion goal action', () => {
+    const scopes = getOAuthScopesForProgram('posthog-integration');
+    expect(scopes).toContain('action:read');
+    expect(scopes).toContain('action:write');
+  });
+
+  // project:write can delete the project, so the run never asks for it.
+  it('never asks for project:write', () => {
+    expect(getOAuthScopesForProgram('posthog-integration')).not.toContain(
+      'project:write',
+    );
+  });
+
   // The Slack step left the integration flow, and nothing else in the run reads integrations.
   it('no longer asks for integration:read', () => {
     expect(getOAuthScopesForProgram('posthog-integration')).not.toContain(
