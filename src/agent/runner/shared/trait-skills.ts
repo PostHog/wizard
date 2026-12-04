@@ -1,5 +1,6 @@
 /** Shared installer for non-framework trait skills (e.g. declared SDK majors) across sequences. */
 
+import * as fs from 'fs';
 import * as path from 'path';
 import type { LLMProvider } from '@posthog/warlock';
 import { downloadSkill } from '@shared/skill-install';
@@ -26,6 +27,19 @@ export function hasNonFrameworkMatchKeys(keys: MatchKeys): boolean {
   );
 }
 
+/** The `references/<variant>/api-notes.md` files an installed skill ships, relative to `installDir`. */
+function apiNotesOf(installDir: string, skillDir: string): string[] {
+  const referencesDir = path.join(skillDir, 'references');
+  const absolute = path.join(installDir, referencesDir);
+  if (!fs.statSync(absolute, { throwIfNoEntry: false })?.isDirectory()) {
+    return [];
+  }
+  return fs
+    .readdirSync(absolute)
+    .map((variant) => path.join(referencesDir, variant, 'api-notes.md'))
+    .filter((notes) => fs.existsSync(path.join(installDir, notes)));
+}
+
 /** Resolve and download every matching trait skill into `.claude/skills/`, failing open if unavailable. */
 export async function installTraitSkills({
   entries,
@@ -41,9 +55,10 @@ export async function installTraitSkills({
   triageProvider: LLMProvider | undefined;
   reportTelemetry?: boolean;
   signal?: AbortSignal;
-}): Promise<{ paths: string[]; aborted: boolean }> {
+}): Promise<{ paths: string[]; apiNotesPaths: string[]; aborted: boolean }> {
   const paths: string[] = [];
-  if (signal?.aborted) return { paths, aborted: true };
+  const apiNotesPaths: string[] = [];
+  if (signal?.aborted) return { paths, apiNotesPaths, aborted: true };
 
   const matched = resolveTraitSkills(entries, matchKeys);
   const resolvedIds: string[] = [];
@@ -51,11 +66,11 @@ export async function installTraitSkills({
   const failedIds: string[] = [];
 
   for (const skill of matched) {
-    if (signal?.aborted) return { paths, aborted: true };
+    if (signal?.aborted) return { paths, apiNotesPaths, aborted: true };
     const installed = await downloadSkill(skill, installDir, {
       scan: (dir) => scanInstalledSkill(dir, triageProvider),
     });
-    if (signal?.aborted) return { paths, aborted: true };
+    if (signal?.aborted) return { paths, apiNotesPaths, aborted: true };
     if (!installed.success) {
       failedIds.push(skill.id);
       logToFile(
@@ -69,8 +84,10 @@ export async function installTraitSkills({
     if (!skill.tags?.includes(DEFAULT_SKILL_TAG)) {
       nonDefaultIds.push(skill.id);
     }
-    const skillPath = path.join('.claude', 'skills', skill.id, 'SKILL.md');
+    const skillDir = path.join('.claude', 'skills', skill.id);
+    const skillPath = path.join(skillDir, 'SKILL.md');
     paths.push(skillPath);
+    apiNotesPaths.push(...apiNotesOf(installDir, skillDir));
     logToFile(`[sdk-skills] installed ${skill.id} at ${skillPath}`);
   }
 
@@ -91,5 +108,5 @@ export async function installTraitSkills({
       unmatched_sdks: unmatchedSdks,
     });
   }
-  return { paths, aborted: false };
+  return { paths, apiNotesPaths, aborted: false };
 }

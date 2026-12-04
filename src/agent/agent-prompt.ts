@@ -23,6 +23,8 @@ export interface PromptContext {
   skillPath?: string;
   /** The SKILL.md of each trait skill installed for the declared SDK major. */
   sdkSkillPaths?: readonly string[];
+  /** The `api-notes.md` each of those SDK skills ships under `references/`. */
+  sdkApiNotesPaths?: readonly string[];
   /** Detected facts about the project, one line each. */
   facts?: readonly string[];
   /**
@@ -87,7 +89,7 @@ export function assemblePrompt(
     parts.push(skillPrompt(ctx.skillPath, runDef.reportFile));
   }
 
-  const sdkNote = sdkSkillReference(ctx.sdkSkillPaths);
+  const sdkNote = sdkSkillReference(ctx.sdkSkillPaths, ctx.sdkApiNotesPaths);
   if (sdkNote) {
     parts.push(sdkNote);
   }

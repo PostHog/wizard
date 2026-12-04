@@ -55,7 +55,19 @@ const entry = (id: string, rest: Partial<SkillEntry> = {}): SkillEntry => ({
 
 const sdkZip = zipSync({
   'SKILL.md': new TextEncoder().encode('# PostHog Node 5.x\nKeep 5.x.\n'),
+  'references/v5/api-notes.md': new TextEncoder().encode(
+    '# posthog-node 5.x API notes\n',
+  ),
 });
+
+const apiNotesPath = path.join(
+  '.claude',
+  'skills',
+  'sdk-posthog-node-v5',
+  'references',
+  'v5',
+  'api-notes.md',
+);
 
 type TaskInputs = {
   prompt?: string;
@@ -78,7 +90,7 @@ function harnessRun(raw: unknown) {
   return Promise.resolve({ kind: 'success' as const });
 }
 
-function mockMenuAndZip() {
+function mockMenuAndZip(zip: Uint8Array = sdkZip) {
   const menu = {
     categories: {
       skills: [
@@ -115,7 +127,7 @@ function mockMenuAndZip() {
           }),
         );
       }
-      return Promise.resolve(new Response(sdkZip, { status: 200 }));
+      return Promise.resolve(new Response(zip, { status: 200 }));
     }),
   );
   return Object.values(menu.categories).flat();
@@ -150,7 +162,7 @@ describe('installTraitSkills', () => {
       reportTelemetry: true,
     });
 
-    expect(result).toEqual({ paths: [], aborted: false });
+    expect(result).toEqual({ paths: [], apiNotesPaths: [], aborted: false });
     expect(seenProviders).toEqual([provider]);
     expect(analytics.setTag).not.toHaveBeenCalledWith(
       'sdk_skills',
@@ -221,6 +233,45 @@ describe('installTraitSkills', () => {
     );
   });
 
+  it('returns the api-notes.md each installed skill ships under references/', async () => {
+    const entries = mockMenuAndZip();
+
+    const result = await installTraitSkills({
+      entries,
+      matchKeys: { posthogSdks: ['posthog-node@5'] },
+      installDir: dir,
+      triageProvider: undefined,
+    });
+
+    expect(result.apiNotesPaths).toEqual([apiNotesPath]);
+    expect(fs.existsSync(path.join(dir, apiNotesPath))).toBe(true);
+  });
+
+  it.each([
+    ['no references folder', {}],
+    [
+      'a variant folder with other references',
+      { 'references/v5/migration.md': new TextEncoder().encode('# 4 to 5\n') },
+    ],
+  ])('returns no api-notes path when the skill ships %s', async (_, extra) => {
+    const entries = mockMenuAndZip(
+      zipSync({
+        'SKILL.md': new TextEncoder().encode('# PostHog Node 5.x\n'),
+        ...extra,
+      }),
+    );
+
+    const result = await installTraitSkills({
+      entries,
+      matchKeys: { posthogSdks: ['posthog-node@5'] },
+      installDir: dir,
+      triageProvider: undefined,
+    });
+
+    expect(result.paths).toHaveLength(1);
+    expect(result.apiNotesPaths).toEqual([]);
+  });
+
   it('returns aborted when signal is already aborted', async () => {
     const entries = mockMenuAndZip();
     const ac = new AbortController();
@@ -233,7 +284,7 @@ describe('installTraitSkills', () => {
       triageProvider: undefined,
       signal: ac.signal,
     });
-    expect(aborted).toEqual({ paths: [], aborted: true });
+    expect(aborted).toEqual({ paths: [], apiNotesPaths: [], aborted: true });
   });
 });
 
@@ -303,6 +354,7 @@ describe('runOrchestrator with trait SDK skills', () => {
     expect(seenTaskPrompt).toContain(
       path.join('.claude', 'skills', 'sdk-posthog-node-v5', 'SKILL.md'),
     );
+    expect(seenTaskPrompt).toContain(apiNotesPath);
     expect(analytics.setTag).toHaveBeenCalledWith(
       'sdk_skills',
       'sdk-posthog-node-v5',
