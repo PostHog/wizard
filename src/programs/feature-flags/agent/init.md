@@ -15,11 +15,14 @@ dependsOn: []
 ## Goal
 
 Make sure PostHog is initialized on each side in your `sides` input. An
-existing init counts only when the env variable it reads is defined: check it
-with `check_env_keys`. When a side's init is complete, leave it alone and
-say so. Otherwise create or finish it following your skill, including the
-env wiring and `.env.example`. A template-script frontend gets the PostHog
-snippet in its base template.
+existing init counts only when the env variable it reads is defined (a bare
+`@posthog/next` `<PostHogProvider>` on the frontend or bare `createPostHog()`
+on the backend without `projectToken` resolves
+`NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`, falling back to `NEXT_PUBLIC_POSTHOG_KEY`,
+implicitly): check it with `check_env_keys`. When a side's init is complete,
+leave it alone and say so. Otherwise create or finish it following your skill,
+including the env wiring and `.env.example`. A template-script frontend gets
+the PostHog snippet in its base template.
 
 Initialize each SDK so a flag can be evaluated, and stop. Do not evaluate any
 flag; the evaluate task owns that.

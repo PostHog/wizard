@@ -31,7 +31,9 @@ server-owned; `"enabled"` and `"already_enabled"` are both success.
   created while replay is off sit idle until recording is on, then start
   working with no re-setup. Continue with the client half.
 
-Client half, web apps only: check the `posthog.init(...)` options.
+Client half, web apps only: check the `posthog.init(...)` options (or framework
+provider client options, such as `@posthog/next`'s `PostHogProvider`
+`clientOptions`).
 `disable_session_recording: true` cancels the server flip — remove it (or set
 it `false`). If nothing overrides recording, leave the init alone. This is the
 only code edit this task may make: never restructure the init, never add new

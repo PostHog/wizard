@@ -23,8 +23,9 @@ billing setting itself.
 First settle two facts, mechanically:
 
 1. **Is this repository the one that sends the data?** Grep for the PostHog
-   SDK (`posthog.init`, `new PostHog(`, `Posthog(`, `posthog-js`,
-   `posthog-node`, `posthog-python`, and the mobile SDK names) and for the
+   SDK (`posthog.init`, `new PostHog(`, `Posthog(`, `PostHogProvider`,
+   `createPostHog`, `posthog-js`, `posthog-node`, `@posthog/next`,
+   `posthog-python`, and the mobile SDK names) and for the
    project's public token from your project context. Code checks only make
    sense when the SDK is here. A repository without the SDK still gets the
    data-side audit; the report says the code side was skipped.

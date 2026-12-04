@@ -22,7 +22,7 @@ shareable PostHog notebook. Do not write a report file.
 Cover, in this order:
 
 - **Support in PostHog**: enabled, already enabled, or not enabled and why.
-- **Code changes**: whether the run installed or initialized `posthog-js`,
+- **Code changes**: whether the run installed or initialized PostHog,
   removed `disable_conversations`, wired an existing link to
   `posthog.conversations.open()`, or added identification. Name each file.
   When nothing changed, say so.

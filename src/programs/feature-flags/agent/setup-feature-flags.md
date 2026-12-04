@@ -38,10 +38,16 @@ has only a frontend.
 
 **2. Is PostHog already integrated on each of those sides?** Look for the
 PostHog SDK for that side in the dependency manifests (or, for template
-scripts, the PostHog snippet) and an init call in the source. An init counts
-only when the key it reads is defined in the repo's committed env template or
-build config. When you cannot tell, treat it as missing: the init task
-re-checks and leaves a complete init alone.
+scripts, the PostHog snippet) and initialization in the source. A unified
+framework PostHog SDK (such as `@posthog/next`) satisfies both `backend` and
+`frontend` in the manifest, and initialization may be a framework provider or
+factory (`<PostHogProvider>`, `createPostHog()`) rather than
+`posthog.init(...)` or `new PostHog(...)`. An init counts only when the key it
+reads is defined in the repo's committed env template or build config (a bare
+`@posthog/next` `<PostHogProvider>` or `createPostHog()` without `projectToken`
+resolves `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`, falling back to
+`NEXT_PUBLIC_POSTHOG_KEY`, implicitly). When you cannot tell, treat it as
+missing: the init task re-checks and leaves a complete init alone.
 
 Then seed the graph. Give every task the same input: `sides`, the list of
 sides you found (`["backend", "frontend"]`, `["backend"]`, or
