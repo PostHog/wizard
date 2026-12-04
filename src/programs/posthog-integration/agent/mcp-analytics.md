@@ -79,7 +79,6 @@ features, the env variable names (never values), the shutdown or flush change,
 and a tool that is safe to call to produce a `$mcp_tool_call`. Say plainly
 whether the server now records every tool call, so `capture` knows which events
 to skip. Name any other servers the paths pointed to, so the report can point
-the user to `wizard mcp-analytics` for them. For a Ruby or Rust server, say the
-SDK is experimental and not officially supported. Describe delivery as
+the user to `wizard mcp-analytics` for them. Describe delivery as
 unverified unless this run observed it, and do not write
 `posthog-mcp-analytics-report.md` or any other report.
