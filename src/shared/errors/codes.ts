@@ -22,6 +22,8 @@ export const ErrorCodes = {
   AuthAccessDenied: 'PHW_AUTH_ACCESS_DENIED',
   EnvLocalServicesDown: 'PHW_ENV_LOCAL_SERVICES_DOWN',
   EnvServiceOutage: 'PHW_ENV_SERVICE_OUTAGE',
+  EnvDiskFull: 'PHW_ENV_DISK_FULL',
+  EnvFileAccessDenied: 'PHW_ENV_FILE_ACCESS_DENIED',
   DetectBadDirectory: 'PHW_DETECT_BAD_DIRECTORY',
   /** No longer emitted: a run with no supported framework ends with `DetectNothingToSetUp`. Kept because released codes stay in the catalog. */
   DetectNoFramework: 'PHW_DETECT_NO_FRAMEWORK',
