@@ -213,7 +213,7 @@ describe('the email provider offer after install', () => {
       PostHogIntegrationScreenId.EmailProviderOffer,
     );
     expect(app.lastFrame()?.replace(/\s+/g, ' ')).toContain(
-      "PostHog can send this app's transactional emails directly from code, with delivery and engagement events next to your product analytics. Want to try it?",
+      "If your app's emails go through PostHog, their deliveries, opens and clicks can show up next to your product analytics, so you can see what your emails lead to. Want to try sending a transactional email through PostHog?",
     );
     expect(app.lastFrame()).toContain('Yes, show me how');
     expect(app.lastFrame()).toContain('Not now');
@@ -332,7 +332,7 @@ describe('the email provider offer after install', () => {
     await delay();
 
     expect(await offerEvents()).toEqual([SHOWN]);
-    expect(app.lastFrame()).toContain('Want to try it?');
+    expect(app.lastFrame()).toContain('Want to try sending');
 
     pause(1000);
     app.stdin.write(ENTER);
@@ -365,7 +365,7 @@ describe('the email provider offer after install', () => {
     }
 
     expect(await offerEvents()).toEqual([SHOWN]);
-    expect(app.lastFrame()).toContain('Want to try it?');
+    expect(app.lastFrame()).toContain('Want to try sending');
 
     pause();
     app.stdin.write(ENTER);
