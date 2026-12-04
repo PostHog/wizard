@@ -2,6 +2,7 @@
 
 import path from 'path';
 import fs from 'fs';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { unzipSync } from 'fflate';
 import { logToFile } from '@utils/debug';
 import { analytics } from '@utils/analytics';
@@ -120,10 +121,6 @@ const LOCKED_CODES = new Set(['EPERM', 'EACCES', 'EBUSY']);
 /** Waits between rename attempts, as graceful-fs does on Windows. */
 const MOVE_BACKOFF_MS = [100, 200, 400, 800, 1600];
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 function isLocked(err: unknown): boolean {
   return LOCKED_CODES.has((err as NodeJS.ErrnoException)?.code ?? '');
 }
@@ -132,7 +129,7 @@ function isLocked(err: unknown): boolean {
 async function moveDir(
   from: string,
   to: string,
-  sleepImpl: (ms: number) => Promise<void> = sleep,
+  sleepImpl: (ms: number) => Promise<unknown> = sleep,
 ): Promise<void> {
   for (let attempt = 0; ; attempt++) {
     try {

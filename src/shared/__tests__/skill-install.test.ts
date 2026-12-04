@@ -20,6 +20,20 @@ function cleanup(dir: string): void {
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
+/** Make the next `times` renames fail with a Windows lock code, then rename for real. */
+function lockRename(times: number, code = 'EPERM') {
+  const realRename = nodeFs.renameSync.bind(nodeFs);
+  const rename = vi.spyOn(nodeFs, 'renameSync');
+  for (let i = 0; i < times; i++) {
+    rename.mockImplementationOnce(() => {
+      throw Object.assign(new Error(`${code}: operation not permitted`), {
+        code,
+      });
+    });
+  }
+  return rename.mockImplementation(realRename);
+}
+
 describe('extractZipArchive', () => {
   let dest: string;
 
@@ -581,10 +595,6 @@ describe('downloadSkill and symlinks', () => {
 describe('moveDir and a locked rename', () => {
   let dir: string;
   const noSleep = vi.fn(() => Promise.resolve());
-  const locked = (code: string) =>
-    Object.assign(new Error(`${code}: operation not permitted, rename`), {
-      code,
-    });
 
   beforeEach(() => {
     dir = makeTmpDir();
@@ -601,16 +611,7 @@ describe('moveDir and a locked rename', () => {
   it.each(['EPERM', 'EACCES', 'EBUSY'])(
     'retries a rename that fails with %s until the lock clears',
     async (code) => {
-      const realRename = nodeFs.renameSync.bind(nodeFs);
-      const rename = vi
-        .spyOn(nodeFs, 'renameSync')
-        .mockImplementationOnce(() => {
-          throw locked(code);
-        })
-        .mockImplementationOnce(() => {
-          throw locked(code);
-        })
-        .mockImplementation(realRename);
+      const rename = lockRename(2, code);
 
       await __test.moveDir(
         path.join(dir, 'from'),
@@ -628,9 +629,7 @@ describe('moveDir and a locked rename', () => {
   );
 
   it('copies and removes the folder when the rename stays locked', async () => {
-    const rename = vi.spyOn(nodeFs, 'renameSync').mockImplementation(() => {
-      throw locked('EPERM');
-    });
+    const rename = lockRename(6);
 
     await __test.moveDir(path.join(dir, 'from'), path.join(dir, 'to'), noSleep);
 
@@ -645,9 +644,7 @@ describe('moveDir and a locked rename', () => {
   });
 
   it('does not copy over something already at the target', async () => {
-    vi.spyOn(nodeFs, 'renameSync').mockImplementation(() => {
-      throw locked('EPERM');
-    });
+    lockRename(6);
     fs.mkdirSync(path.join(dir, 'to'));
     fs.writeFileSync(path.join(dir, 'to', 'SKILL.md'), 'mine');
 
@@ -680,17 +677,6 @@ describe('downloadSkill and a locked rename', () => {
     downloadUrl: 'http://x.test/a.zip',
   };
   const options = { scan: () => Promise.resolve(null) };
-  const lockOnce = () => {
-    const realRename = nodeFs.renameSync.bind(nodeFs);
-    return vi
-      .spyOn(nodeFs, 'renameSync')
-      .mockImplementationOnce(() => {
-        throw Object.assign(new Error('EPERM: operation not permitted'), {
-          code: 'EPERM',
-        });
-      })
-      .mockImplementation(realRename);
-  };
 
   beforeEach(() => {
     installDir = makeTmpDir();
@@ -706,7 +692,7 @@ describe('downloadSkill and a locked rename', () => {
   });
 
   it('installs when the staged folder is locked for a moment', async () => {
-    const rename = lockOnce();
+    const rename = lockRename(1);
 
     expect(await downloadSkill(entry, installDir, options)).toEqual({
       success: true,
@@ -722,7 +708,7 @@ describe('downloadSkill and a locked rename', () => {
     expect(await downloadSkill(entry, installDir, options)).toEqual({
       success: true,
     });
-    const rename = lockOnce();
+    const rename = lockRename(1);
 
     expect(await downloadSkill(entry, installDir, options)).toEqual({
       success: true,
