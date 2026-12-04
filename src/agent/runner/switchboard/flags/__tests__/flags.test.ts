@@ -502,6 +502,18 @@ describe('model resolution order', () => {
     ).toMatchObject({ model: DEFAULT_RUN_MODEL, modelSource: 'builtin' });
   });
 
+  it('reports minimal on a Claude model as the low Pi sends, and keeps it on GPT', () => {
+    const minimal = (model: string) =>
+      resolveModel(
+        overrides({ default: { model, effort: 'minimal' } }),
+        P,
+        undefined,
+        inputs(),
+      ).effort;
+    expect(minimal(SONNET_5_5)).toBe('low');
+    expect(minimal(SOL_6_2)).toBe('minimal');
+  });
+
   it('lets --model beat every step for the model only', () => {
     expect(
       resolveModel(

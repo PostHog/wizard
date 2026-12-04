@@ -9,7 +9,11 @@ import type {
   ResolvedRunConfig,
   RunConfig,
 } from '../shared/types';
-import { readModelOverrides, reportRejectedOverrides } from './flags';
+import {
+  readModelOverrides,
+  reportRejectedOverrides,
+  unknownTaskOverrides,
+} from './flags';
 import { resolveBinding, resolveScanBinding, type SwitchboardCtx } from '.';
 
 /** Resolve the run's binding from its routing, and build its trace tags. */
@@ -39,10 +43,16 @@ export function resolveRunConfig(config: RunConfig): ResolvedRunConfig {
     captureSwitchboardDecision(switchboard, binding);
     // A composed sub-run reads the same payload as its parent.
     if (!config.composed) {
-      reportRejectedOverrides(
-        switchboard.modelOverrides?.variant,
-        switchboard.modelOverrides?.rejected ?? [],
-      );
+      const overrides = switchboard.modelOverrides;
+      // A linear run has no tasks, so its task entries can never apply; the orchestrator reports its own.
+      const linearTasks =
+        overrides && binding.sequence !== Sequence.orchestrator
+          ? unknownTaskOverrides(overrides, config.programId, [])
+          : [];
+      reportRejectedOverrides(overrides?.variant, [
+        ...(overrides?.rejected ?? []),
+        ...linearTasks,
+      ]);
     }
   }
   const wizardMetadata = {

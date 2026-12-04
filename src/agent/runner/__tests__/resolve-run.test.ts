@@ -148,6 +148,41 @@ describe('rejected model overrides', () => {
     ]);
   });
 
+  it('reports the task entries of a linear run, which has no tasks to apply them to', () => {
+    resolveRunConfig(
+      config(
+        { sequence: Sequence.linear, harness: Harness.pi },
+        {
+          wizardFlags: { [WIZARD_MODEL_OVERRIDES_FLAG_KEY]: 'variant-b' },
+          wizardFlagPayloads: {
+            [WIZARD_MODEL_OVERRIDES_FLAG_KEY]: {
+              programs: {
+                'posthog-integration': {
+                  tasks: { install: { model: 'openai/gpt-6.2-sol' } },
+                },
+              },
+            },
+            [WIZARD_GATEWAY_ALLOWLIST_FLAG_KEY]: ALLOWLIST,
+          },
+        },
+      ),
+    );
+
+    expect(rejections()).toEqual([
+      {
+        variant: 'variant-b',
+        rejected_count: 1,
+        reasons: { 'unknown task': 1 },
+        sample: [
+          {
+            scope: 'programs.posthog-integration.tasks.install',
+            reason: 'unknown task',
+          },
+        ],
+      },
+    ]);
+  });
+
   it('leaves the report to the parent of a composed sub-run', () => {
     resolveRunConfig(flagged(true));
 

@@ -88,12 +88,12 @@ export function resolveModel(
     'builtin',
   ];
   const [set, effortSource] = effortStep;
-  return {
-    model,
-    modelSource: source,
-    effort: set?.effort as ThinkingLevel,
-    effortSource,
-  };
+  // Claude's adaptive thinking has no `minimal`, and Pi sends `low`: report what is sent.
+  const effort =
+    set?.effort === 'minimal' && model.startsWith('claude-')
+      ? 'low'
+      : (set?.effort as ThinkingLevel);
+  return { model, modelSource: source, effort, effortSource };
 }
 
 /** Resolve against a run's switchboard context, parsing its flag once. */

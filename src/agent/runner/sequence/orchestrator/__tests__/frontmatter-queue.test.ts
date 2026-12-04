@@ -194,6 +194,13 @@ describe('queueing a flow from its frontmatter', () => {
       task_effort_sources: { install: 'flag', capture: 'dag', report: 'flag' },
       model_overrides_variant: 'variant-b',
     });
+    // The task events name the model each task ran on, not the harness pick's.
+    expect(
+      captured('orchestrator task started').map((props) => [
+        (props as { type: string }).type,
+        (props as { model: string }).model,
+      ]),
+    ).toEqual(Object.entries(models).map(([type, m]) => [type, m.model]));
     expect(captured('model override rejected')).toEqual([
       {
         variant: 'variant-b',

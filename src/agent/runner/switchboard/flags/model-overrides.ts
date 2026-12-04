@@ -15,7 +15,9 @@
  *   }
  *
  * Programs are keyed by program ID, and tasks by the `type` in their prompt's
- * frontmatter. Models are gateway ids, accepted by family (`isValidModel`).
+ * frontmatter; a planner is keyed `seed`, whatever its prompt's `type`. A task
+ * entry for a program that runs linear is reported, since it has no tasks.
+ * Models are gateway ids, accepted by family (`isValidModel`).
  * A program, model or effort `wizard-gateway-allowlist` doesn't list is
  * rejected too, so an arm can't name something the gateway refuses; when that
  * flag can't be read, the whole payload is set aside. A bad entry is dropped on its own and reported, and a
