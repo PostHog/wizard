@@ -594,6 +594,7 @@ describe('downloadSkill and symlinks', () => {
 
 describe('moveDir and a locked rename', () => {
   let dir: string;
+  const checkParent = vi.fn();
   const noSleep = vi.fn(() => Promise.resolve());
 
   beforeEach(() => {
@@ -616,6 +617,7 @@ describe('moveDir and a locked rename', () => {
       await __test.moveDir(
         path.join(dir, 'from'),
         path.join(dir, 'to'),
+        checkParent,
         noSleep,
       );
 
@@ -631,9 +633,14 @@ describe('moveDir and a locked rename', () => {
   it('copies and removes the folder when the rename stays locked', async () => {
     const rename = lockRename(6);
 
-    await __test.moveDir(path.join(dir, 'from'), path.join(dir, 'to'), noSleep);
+    await __test.moveDir(
+      path.join(dir, 'from'),
+      path.join(dir, 'to'),
+      checkParent,
+      noSleep,
+    );
 
-    expect(rename).toHaveBeenCalledTimes(6);
+    expect(rename).toHaveBeenCalledTimes(7);
     expect(fs.readFileSync(path.join(dir, 'to', 'SKILL.md'), 'utf8')).toBe(
       '# skill',
     );
@@ -643,14 +650,20 @@ describe('moveDir and a locked rename', () => {
     expect(fs.existsSync(path.join(dir, 'from'))).toBe(false);
   });
 
-  it('does not copy over something already at the target', async () => {
-    lockRename(6);
+  it('does not replace something already at the target', async () => {
+    const rename = lockRename(6);
     fs.mkdirSync(path.join(dir, 'to'));
     fs.writeFileSync(path.join(dir, 'to', 'SKILL.md'), 'mine');
 
     await expect(
-      __test.moveDir(path.join(dir, 'from'), path.join(dir, 'to'), noSleep),
+      __test.moveDir(
+        path.join(dir, 'from'),
+        path.join(dir, 'to'),
+        checkParent,
+        noSleep,
+      ),
     ).rejects.toThrow(/EEXIST/);
+    expect(rename).not.toHaveBeenCalled();
 
     expect(fs.readFileSync(path.join(dir, 'to', 'SKILL.md'), 'utf8')).toBe(
       'mine',
@@ -660,7 +673,12 @@ describe('moveDir and a locked rename', () => {
 
   it('fails at once on an error that is not a lock', async () => {
     await expect(
-      __test.moveDir(path.join(dir, 'missing'), path.join(dir, 'to'), noSleep),
+      __test.moveDir(
+        path.join(dir, 'missing'),
+        path.join(dir, 'to'),
+        checkParent,
+        noSleep,
+      ),
     ).rejects.toThrow(/ENOENT/);
 
     expect(noSleep).not.toHaveBeenCalled();
@@ -751,6 +769,82 @@ describe('downloadSkill and a locked rename', () => {
     );
     expect(fs.existsSync(path.join(skillDir, '.posthog-wizard'))).toBe(true);
   }, 10_000);
+
+  it.each([
+    { rollbackFails: false, expected: 'restores the previous skill' },
+    { rollbackFails: true, expected: 'retains the backup through run cleanup' },
+  ])(
+    '$expected when the copy and its cleanup fail',
+    async ({ rollbackFails }) => {
+      expect(await downloadSkill(entry, installDir, options)).toEqual({
+        success: true,
+      });
+      const before = listSkillFolders(installDir);
+      const skillsDir = path.join(installDir, '.claude', 'skills');
+      const skillDir = path.join(skillsDir, entry.id);
+      fs.writeFileSync(path.join(skillDir, 'SKILL.md'), '# previous skill');
+
+      const realRename = nodeFs.renameSync.bind(nodeFs);
+      vi.spyOn(nodeFs, 'renameSync').mockImplementation((from, to) => {
+        if (path.basename(String(from)) === 'staged') {
+          throw Object.assign(new Error('staged folder locked'), {
+            code: 'EPERM',
+          });
+        }
+        if (rollbackFails && path.basename(String(from)) === 'backup') {
+          throw new Error('restore failed');
+        }
+        realRename(from, to);
+      });
+      let copyDir: string | undefined;
+      const realCopy = nodeFs.cpSync.bind(nodeFs);
+      const copy = vi
+        .spyOn(nodeFs, 'cpSync')
+        .mockImplementation((from, to, opts) => {
+          copyDir = path.dirname(String(to));
+          realCopy(from, to, opts);
+          throw new Error('copy failed after writing a file');
+        });
+      const realRm = nodeFs.rmSync.bind(nodeFs);
+      const remove = vi
+        .spyOn(nodeFs, 'rmSync')
+        .mockImplementation((dir, opts) => {
+          if (dir === copyDir) throw new Error('copy cleanup failed');
+          realRm(dir, opts);
+        });
+
+      const result = await downloadSkill(entry, installDir, options);
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('copy failed after writing a file');
+      expect(copy).toHaveBeenCalledTimes(1);
+      if (!copyDir) throw new Error('Fallback copy was never attempted');
+      expect(copyDir).not.toBe(skillDir);
+      expect(remove).toHaveBeenCalledWith(copyDir, expect.anything());
+      expect(fs.readdirSync(copyDir)).toHaveLength(1);
+
+      removeRunSkills(installDir, before);
+      if (rollbackFails) {
+        expect(fs.existsSync(skillDir)).toBe(false);
+        const recoveryPath = path.join(path.dirname(copyDir), 'backup');
+        expect(result.error).toContain('restore failed');
+        expect(result.error).toContain(fs.realpathSync(recoveryPath));
+        expect(
+          fs.readFileSync(path.join(recoveryPath, 'SKILL.md'), 'utf8'),
+        ).toBe('# previous skill');
+        expect(fs.existsSync(path.join(recoveryPath, '.posthog-wizard'))).toBe(
+          true,
+        );
+      } else {
+        expect(fs.readFileSync(path.join(skillDir, 'SKILL.md'), 'utf8')).toBe(
+          '# previous skill',
+        );
+        expect(fs.existsSync(path.join(skillDir, '.posthog-wizard'))).toBe(
+          true,
+        );
+      }
+    },
+    10_000,
+  );
 });
 
 describe('downloadWithRetry', () => {
