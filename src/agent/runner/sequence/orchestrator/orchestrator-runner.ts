@@ -941,6 +941,7 @@ async function executeOrchestrator(
       boot.skillsBaseUrl,
       {
         skillsRoot: path.join(QUEUE_DIR_NAME, 'reference'),
+        disposable: true,
         scan: (dir) => scanInstalledSkill(dir, boot.triageProvider),
       },
     );
@@ -1405,6 +1406,7 @@ async function executeOrchestrator(
     install: (skillId, dir) =>
       installSkillById(skillId, dir, boot.skillsBaseUrl, {
         skillsRoot: 'skill',
+        disposable: true,
         scan: (scanned) => scanInstalledSkill(scanned, boot.triageProvider),
       }),
     scanFile: (file) => scanInstalledSkillFile(file, boot.triageProvider),
@@ -1468,6 +1470,7 @@ async function executeOrchestrator(
           boot.skillsBaseUrl,
           {
             skillsRoot: taskSkillsRoot,
+            disposable: true,
             scan: (dir) => scanInstalledSkill(dir, boot.triageProvider),
           },
         );

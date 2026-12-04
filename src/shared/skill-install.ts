@@ -121,8 +121,15 @@ const LOCKED_CODES = new Set(['EPERM', 'EACCES', 'EBUSY']);
 /** Waits between rename attempts, as graceful-fs does on Windows. */
 const MOVE_BACKOFF_MS = [100, 200, 400, 800, 1600];
 
+function errnoCode(err: unknown): string | undefined {
+  const code = (err as NodeJS.ErrnoException)?.code;
+  return typeof code === 'string' && /^E[A-Z0-9_]+$/.test(code)
+    ? code
+    : undefined;
+}
+
 function isLocked(err: unknown): boolean {
-  return LOCKED_CODES.has((err as NodeJS.ErrnoException)?.code ?? '');
+  return LOCKED_CODES.has(errnoCode(err) ?? '');
 }
 
 function checkDirectory(
@@ -190,7 +197,8 @@ async function moveDir(
     await renameWithRetry(from, to, checkSource, sleepImpl);
     return;
   } catch (err) {
-    if (!isLocked(err)) throw err;
+    // Windows refuses to replace an existing directory during rename.
+    if (process.platform !== 'win32' || !isLocked(err)) throw err;
     logToFile(`moveDir: rename stays locked, copying instead: ${String(err)}`);
   }
   checkSource();
@@ -225,31 +233,21 @@ export interface SkillInstallOptions {
   skillsRoot?: string;
   /** True when the caller owns `skillsRoot` and may replace an existing folder lacking `WIZARD_MARKER`. */
   ownsSkillsRoot?: boolean;
+  /** True when the caller tears down the whole install root and recovery is temporary. */
+  disposable?: boolean;
   scan: SkillScanner;
 }
 
-/**
- * Resolve the target skill folder inside `absInstallDir`.
- * - Custom `skillsRoot`: refuses any link from `absInstallDir` down.
- * - Default `.claude/skills`: allows `.claude` or `.claude/skills` links whose
- *   canonical target stays strictly inside `absInstallDir` (matching `listSkillFolders`),
- *   and still refuses a symlinked `<id>` folder.
- */
-function resolveSkillTarget(
+/** Resolve the parent independently of the live skill so a conflict cannot block staging cleanup. */
+function resolveSkillParent(
   absInstallDir: string,
   skillsRoot: string | undefined,
-  skillId: string,
-): { parentDir: string; skillDir: string } {
+): string {
   if (skillsRoot !== undefined) {
     if (path.isAbsolute(skillsRoot)) {
       throw new Error(`path escapes destination: ${skillsRoot}`);
     }
-    const skillDir = path.resolve(absInstallDir, skillsRoot, skillId);
-    plainTarget(absInstallDir, skillDir, 'folder');
-    return {
-      parentDir: path.dirname(skillDir),
-      skillDir,
-    };
+    return plainTarget(absInstallDir, skillsRoot, 'folder');
   }
   const realRoot = fs.realpathSync(absInstallDir);
   const claudeDir = path.join(absInstallDir, '.claude');
@@ -265,9 +263,7 @@ function resolveSkillTarget(
       throw new Error(`path passes through a link: ${dir}`);
     }
   }
-  const skillDir = path.join(skillsDir, skillId);
-  plainTarget(skillsDir, skillDir, 'folder');
-  return { parentDir: skillsDir, skillDir };
+  return skillsDir;
 }
 
 function assertReplaceableSkillDir(
@@ -296,7 +292,12 @@ function assertReplaceableSkillDir(
 export async function downloadSkill(
   skillEntry: SkillEntry,
   installDir: string,
-  { skillsRoot, ownsSkillsRoot = false, scan }: SkillInstallOptions,
+  {
+    skillsRoot,
+    ownsSkillsRoot = false,
+    disposable = false,
+    scan,
+  }: SkillInstallOptions,
 ): Promise<{ success: boolean; error?: string }> {
   // The id comes from the menu and names the folder written to, so it is one plain name.
   if (!PLAIN_NAME.test(skillEntry.id)) {
@@ -311,10 +312,14 @@ export async function downloadSkill(
     return { success: false, error };
   }
   const absInstallDir = path.resolve(installDir);
-  let target: { parentDir: string; skillDir: string };
+  let parentDir: string;
+  const validateDestination = (parent: string) => {
+    const destination = plainTarget(parent, skillEntry.id, 'folder');
+    assertReplaceableSkillDir(destination, ownsSkillsRoot);
+  };
   try {
-    target = resolveSkillTarget(absInstallDir, skillsRoot, skillEntry.id);
-    assertReplaceableSkillDir(target.skillDir, ownsSkillsRoot);
+    parentDir = resolveSkillParent(absInstallDir, skillsRoot);
+    validateDestination(parentDir);
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err);
     logToFile(`downloadSkill: refusing unsafe path: ${error}`);
@@ -326,20 +331,23 @@ export async function downloadSkill(
     });
     return { success: false, error };
   }
-  const { parentDir, skillDir } = target;
+  const skillDir = path.join(parentDir, skillEntry.id);
   let step: 'download' | 'extract' | 'scan' = 'download';
   let cleanStaging: (() => void) | undefined;
   let closeWorkspace: (() => void) | undefined;
+  let rollbackCodes:
+    | { swap_error_code?: string; rollback_error_code?: string }
+    | undefined;
 
   try {
     const data = await downloadWithRetry(skillEntry.downloadUrl);
     step = 'extract';
-    resolveSkillTarget(absInstallDir, skillsRoot, skillEntry.id);
-    assertReplaceableSkillDir(skillDir, ownsSkillsRoot);
+    resolveSkillParent(absInstallDir, skillsRoot);
+    validateDestination(parentDir);
     fs.mkdirSync(parentDir, { recursive: true });
     const realParent = fs.realpathSync(parentDir);
     const checkParent = checkDirectory(realParent, () => {
-      resolveSkillTarget(absInstallDir, skillsRoot, skillEntry.id);
+      resolveSkillParent(absInstallDir, skillsRoot);
       if (fs.realpathSync(parentDir) !== realParent) {
         throw new Error(`directory changed during skill install: ${parentDir}`);
       }
@@ -358,7 +366,7 @@ export async function downloadSkill(
       }
     };
     const stagingDir = path.join(workspace, 'staged');
-    fs.mkdirSync(stagingDir);
+    fs.mkdirSync(stagingDir, { mode: 0o700 });
     const checkStaging = checkDirectory(stagingDir, checkWorkspace);
     cleanStaging = () => removeWorkingDir(stagingDir, checkStaging);
     const fileCount = extractZipArchive(data, stagingDir);
@@ -385,7 +393,7 @@ export async function downloadSkill(
     }
 
     checkStaging();
-    assertReplaceableSkillDir(skillDir, ownsSkillsRoot);
+    validateDestination(parentDir);
     const installed = fs.lstatSync(skillDir, {
       bigint: true,
       throwIfNoEntry: false,
@@ -409,14 +417,27 @@ export async function downloadSkill(
         try {
           await renameWithRetry(backupDir, skillDir, checkBackup);
         } catch (restoreErr) {
+          rollbackCodes = {
+            swap_error_code: errnoCode(swapErr),
+            rollback_error_code: errnoCode(restoreErr),
+          };
+          logToFile(
+            `downloadSkill: publishing failed: ${String(
+              swapErr,
+            )}; restoring failed: ${String(restoreErr)}`,
+          );
+          if (disposable) {
+            throw new Error(
+              'Could not publish the skill or restore the previous cache entry.',
+            );
+          }
           const recoveryPath = path.join(
             realParent,
             path.relative(parentDir, backupDir),
           );
+          logToFile(`downloadSkill: backup location: ${recoveryPath}`);
           throw new Error(
-            `${String(swapErr)}. Could not restore the previous skill: ${String(
-              restoreErr,
-            )}. Backup location: ${recoveryPath}`,
+            'Could not publish the skill or restore the previous install. See the Wizard log for the backup location.',
           );
         }
         throw swapErr;
@@ -446,6 +467,7 @@ export async function downloadSkill(
       step,
       platform: process.platform,
       error: error.slice(0, 500),
+      ...rollbackCodes,
     });
     return { success: false, error };
   } finally {
