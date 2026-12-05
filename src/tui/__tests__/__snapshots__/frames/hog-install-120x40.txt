@@ -1,0 +1,39 @@
+ PostHog Wizard v0.0.0-test                                                                Feedback: wizard@posthog.com
+
+ Cost (running): $0.00 · no agent turns yet                                                              Ctrl+T to hide
+
+
+ Install hog, the PostHog command line? Coding agents use it for PostHog work in this project, and AGENTS.md points
+ them to it.
+
+ This runs:
+ pnpm add -D hog
+
+ ▸ Install hog
+   Not now
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ↑↓ navigate  esc skip  enter select

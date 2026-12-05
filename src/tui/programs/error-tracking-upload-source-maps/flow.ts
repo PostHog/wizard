@@ -3,12 +3,14 @@
  *
  * Flow: a static intro → login → the shared project picker, when the repo
  * offers several projects → agent run → outro. The run's prep classifies the
- * picked project after login, because that scan needs credentials.
+ * picked project after login, because that scan needs credentials. After a
+ * successful run, the hog install offer.
  */
 
 import type { FlowStep } from '@tui/flow';
 import { RunPhase } from '@shared/run-state';
 import { PROJECT_SELECTION_STEP } from '@tui/programs/shared/project-selection-step';
+import { HOG_INSTALL_STEP } from '@tui/programs/shared/hog-install-step';
 
 export const ERROR_TRACKING_UPLOAD_SOURCE_MAPS_FLOW: FlowStep[] = [
   {
@@ -38,4 +40,5 @@ export const ERROR_TRACKING_UPLOAD_SOURCE_MAPS_FLOW: FlowStep[] = [
     screenId: 'source-maps-outro',
     isComplete: (tui) => tui.outroDismissed,
   },
+  HOG_INSTALL_STEP,
 ];

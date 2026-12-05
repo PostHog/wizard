@@ -403,6 +403,10 @@ export class WizardStore implements TuiView {
     return this.$tui.get().emailSetup;
   }
 
+  get hogInstallDone(): TuiState['hogInstallDone'] {
+    return this.$tui.get().hogInstallDone;
+  }
+
   get integrate(): TuiState['integrate'] {
     return this.$tui.get().integrate;
   }
@@ -953,6 +957,10 @@ export class WizardStore implements TuiView {
 
   setEmailSetup(setup: NonNullable<TuiState['emailSetup']>): void {
     this._write({ emailSetup: setup });
+  }
+
+  setHogInstallDone(): void {
+    this._write({ hogInstallDone: true });
   }
 
   setOutroData(data: OutroData): void {
