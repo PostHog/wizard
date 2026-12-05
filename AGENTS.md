@@ -302,8 +302,9 @@ it; see
   file operations.
 - Only `bin.ts` and the CLI's exit seam (`src/cli/runners/signals.ts`) end
   the process, because another program can run the Wizard inside its own
-  process through `run(args)` in `main.ts`. End a run with `endWith(code)` or
-  by returning; lint rejects `process.exit` anywhere else. A command handler
+  process through `run(args)` in `main.ts`. End a run with `endWith(code)`,
+  which throws so nothing after it runs, or by returning; lint rejects
+  `process.exit` anywhere else. A command handler
   returns its async work (`return dispatchFamily(...)`) so the run waits for
   it. A promise the handler drops lets the run resolve 0 before the work ends.
 - Feedback / issues: wizard@posthog.com or
