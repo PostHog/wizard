@@ -244,6 +244,7 @@ export const config: ProgramConfig = {
   decisions: ['is_mcp_server'],
   ...skillProgram,
   sdkFeature: 'mcpAnalytics',
+  recordsHogProject: true,
   // Before setup, suggest server apps so a monorepo root doesn't instrument a shared helper.
   onReady: async (ctx) => {
     try {

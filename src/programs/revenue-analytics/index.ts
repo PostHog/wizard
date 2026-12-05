@@ -23,6 +23,7 @@ export const config: ProgramConfig = {
   command: 'revenue-analytics',
   description: 'Set up PostHog for Revenue Analytics',
   id: 'revenue-analytics-setup',
+  recordsHogProject: true,
   skillId: 'revenue-analytics-setup',
   onReady: (ctx) =>
     detectRevenuePrerequisites(ctx.session, ctx.setFrameworkContext),
