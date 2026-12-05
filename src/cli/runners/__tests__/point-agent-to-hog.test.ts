@@ -26,8 +26,13 @@ afterEach(() => {
 describe('pointAgentToHog', () => {
   it.each([
     ['an agent forced by HOG_AGENT', { HOG_AGENT: '1' }, undefined, 1],
-    // A dev build only stops an agent that HOG_AGENT names.
-    ['an agent marker in a dev build', { CLAUDECODE: '1' }, undefined, 0],
+    // Outside a published build, only an agent that HOG_AGENT names is stopped.
+    [
+      'an agent marker outside a published build',
+      { CLAUDECODE: '1' },
+      undefined,
+      0,
+    ],
     [
       'an agent under a launcher, which already chose the Wizard',
       { HOG_AGENT: '1' },

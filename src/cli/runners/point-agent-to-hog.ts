@@ -1,4 +1,4 @@
-import { IS_DEV } from '@shared/constants';
+import { IS_PRODUCTION_BUILD } from '@env';
 import { consoleLog } from '@shared/console-log';
 import { detectCodingAgent } from '@shared/coding-agent';
 import { ErrorCodes, emitWizardError } from '@shared/errors';
@@ -11,14 +11,15 @@ import { endWith } from './signals';
  *
  * A launcher such as hog already decided a person is at the keyboard, so the
  * check is skipped then, which also keeps the two tools from sending someone
- * back and forth. A dev build skips it unless HOG_AGENT forces it, because
- * Wizard developers often run their build from a coding agent.
+ * back and forth. Only a published build checks the markers, because Wizard
+ * developers often run their checkout from a coding agent; HOG_AGENT forces
+ * the check in any build.
  */
 export function pointAgentToHog(): void {
   if (getLauncher()) return;
 
   const { agent, reason, forced } = detectCodingAgent();
-  if (agent === undefined || (IS_DEV && !forced)) return;
+  if (agent === undefined || (!IS_PRODUCTION_BUILD && !forced)) return;
 
   consoleLog.intro('PostHog Wizard');
   consoleLog.log.error(
@@ -29,7 +30,8 @@ export function pointAgentToHog(): void {
   );
   emitWizardError({
     code: ErrorCodes.CliAgentUseHog,
-    message: `A coding agent (${agent}) started an interactive setup.`,
+    // Fixed text: `agent` can be the raw AI_AGENT value, which the caller chose.
+    message: 'A coding agent started an interactive setup.',
   });
   endWith(1);
 }
