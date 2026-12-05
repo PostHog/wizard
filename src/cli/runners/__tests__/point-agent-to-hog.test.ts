@@ -1,47 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AGENT_ENV_KEYS } from '@shared/coding-agent';
 import { setLauncher } from '@shared/launcher';
+import { drainedWrite } from '../../__tests__/helpers/drained-write.no-jest';
 import { collectEnd } from '../signals';
 import { pointAgentToHog } from '../point-agent-to-hog';
-
-// The tests may themselves run under a coding agent, so every marker starts empty.
-const AGENT_ENV = [
-  'HOG_AGENT',
-  'AI_AGENT',
-  'CLAUDECODE',
-  'CLAUDE_CODE',
-  'CODEX_SANDBOX',
-  'CODEX_CI',
-  'CODEX_THREAD_ID',
-  'CURSOR_AGENT',
-  'GEMINI_CLI',
-  'CLINE_ACTIVE',
-  'OPENCODE',
-  'OPENCODE_CLIENT',
-  'AUGMENT_AGENT',
-  'ANTIGRAVITY_AGENT',
-  'COPILOT_MODEL',
-  'COPILOT_ALLOW_ALL',
-];
 
 let printed: string[];
 
 beforeEach(() => {
-  for (const key of AGENT_ENV) vi.stubEnv(key, '');
+  // The tests may themselves run under a coding agent, so every marker starts empty.
+  for (const key of AGENT_ENV_KEYS) vi.stubEnv(key, '');
   printed = [];
   vi.spyOn(console, 'log').mockImplementation((line: string) => {
     printed.push(line);
   });
-  vi.spyOn(process.stderr, 'write').mockImplementation(((
-    chunk: string,
-    ...rest: unknown[]
-  ) => {
-    printed.push(String(chunk));
-    const callback = rest.find((arg) => typeof arg === 'function') as
-      | (() => void)
-      | undefined;
-    callback?.();
-    return true;
-  }) as typeof process.stderr.write);
+  vi.spyOn(process.stderr, 'write').mockImplementation(drainedWrite(printed));
 });
 
 afterEach(() => {
@@ -66,13 +39,14 @@ describe('pointAgentToHog', () => {
     for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
     setLauncher(launcher);
 
-    let stopped = false;
+    let reachedNext = false;
     const result = await collectEnd(() => {
-      stopped = pointAgentToHog();
+      pointAgentToHog();
+      reachedNext = true;
     });
 
     expect(result).toBe(code);
-    expect(stopped).toBe(code === 1);
+    expect(reachedNext).toBe(code === 0);
     expect(printed.join('\n').includes('npx hog setup')).toBe(code === 1);
   });
 });

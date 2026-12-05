@@ -28,41 +28,7 @@ import { supportCommand } from './commands/support';
 
 export { exitWith } from './runners/signals';
 
-/**
- * Register every command, run the one `args` names, and resolve the code the
- * run ends with. Nothing here exits the process: `main.ts` applies the code.
- */
-export function runCli(args: readonly string[]): Promise<number> {
-  setCommandLine(args);
-  const launcher = getLauncher();
-  if (launcher) {
-    analytics.setTag('launcher', launcher.name);
-    analytics.setTag('launcher_run_id', launcher.runId);
-  }
-  return collectEnd(() => buildCli(args, launcher?.command).init());
-}
-
-function buildCli(args: readonly string[], scriptName?: string): Wizard {
-  return Wizard.for(args, scriptName).use(...COMMANDS);
-}
-
-/** A top-level command, for a launcher that checks a name before it runs the Wizard. */
-export interface CommandSummary {
-  name: string;
-  aliases: string[];
-  description: string;
-}
-
-/** Every top-level command `runCli` accepts, in help order. The default command is left out. Runs nothing. */
-export function listCommands(): CommandSummary[] {
-  return COMMANDS.flatMap((cmd) => {
-    const [name, ...aliases] = commandKeys(cmd.name);
-    return name === '$0'
-      ? []
-      : [{ name, aliases, description: cmd.description }];
-  });
-}
-
+/** Every top-level command, in help order. */
 const COMMANDS: readonly Command[] = [
   basicIntegrationCommand,
   mcpCommand,
@@ -85,3 +51,38 @@ const COMMANDS: readonly Command[] = [
   supportCommand,
   skillCommand,
 ];
+
+/** A top-level command, for a launcher that checks a name before it runs the Wizard. */
+export interface CommandSummary {
+  name: string;
+  aliases: string[];
+  description: string;
+}
+
+/**
+ * Register every command, run the one `args` names, and resolve the code the
+ * run ends with. Nothing here exits the process: `main.ts` applies the code.
+ */
+export function runCli(args: readonly string[]): Promise<number> {
+  setCommandLine(args);
+  const launcher = getLauncher();
+  if (launcher) {
+    analytics.setTag('launcher', launcher.name);
+    analytics.setTag('launcher_run_id', launcher.runId);
+  }
+  return collectEnd(() =>
+    Wizard.for(args)
+      .use(...COMMANDS)
+      .init(),
+  );
+}
+
+/** Every command `runCli` accepts, except the default one. Runs nothing. */
+export function listCommands(): CommandSummary[] {
+  return COMMANDS.flatMap((cmd) => {
+    const [name, ...aliases] = commandKeys(cmd.name);
+    return name === '$0'
+      ? []
+      : [{ name, aliases, description: cmd.description }];
+  });
+}

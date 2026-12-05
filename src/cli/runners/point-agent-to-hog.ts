@@ -7,18 +7,18 @@ import { endWith } from './signals';
 
 /**
  * Ends the run with 1 and points the agent to `hog setup` when a coding agent
- * starts an interactive setup. Returns whether it did.
+ * starts an interactive setup.
  *
  * A launcher such as hog already decided a person is at the keyboard, so the
  * check is skipped then, which also keeps the two tools from sending someone
  * back and forth. A dev build skips it unless HOG_AGENT forces it, because
  * Wizard developers often run their build from a coding agent.
  */
-export function pointAgentToHog(): boolean {
-  if (getLauncher()) return false;
+export function pointAgentToHog(): void {
+  if (getLauncher()) return;
 
   const { agent, reason, forced } = detectCodingAgent();
-  if (agent === undefined || (IS_DEV && !forced)) return false;
+  if (agent === undefined || (IS_DEV && !forced)) return;
 
   consoleLog.intro('PostHog Wizard');
   consoleLog.log.error(
@@ -32,5 +32,4 @@ export function pointAgentToHog(): boolean {
     message: `A coding agent (${agent}) started an interactive setup.`,
   });
   endWith(1);
-  return true;
 }

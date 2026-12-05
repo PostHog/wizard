@@ -41,9 +41,13 @@ jobs:
         run: bun scripts/hog-archive/build.no-jest.mjs --smoke
       - name: Compile the stand-in for hog for each target
         run: |
+          pids=()
           for target in linux-x64 linux-arm64 darwin-arm64 windows-x64; do
-            bun build --compile --target="bun-$target" scripts/hog-archive/launcher.no-jest.mjs --outfile "hog-archive/launcher-$target"
+            bun build --compile --target="bun-$target" scripts/hog-archive/launcher.no-jest.mjs --outfile "hog-archive/launcher-$target" &
+            pids+=($!)
           done
+          # A bare `wait` returns 0 when a compile fails, so wait on each one.
+          for pid in "${pids[@]}"; do wait "$pid"; done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: hog-archive

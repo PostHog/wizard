@@ -31,6 +31,13 @@ const AGENT_ENV_MARKERS: ReadonlyArray<
   ['COPILOT_ALLOW_ALL', 'github-copilot'],
 ];
 
+/** Every variable `detectCodingAgent` reads, for a test that has to start from none. */
+export const AGENT_ENV_KEYS: readonly MarkerKey[] = [
+  'HOG_AGENT',
+  'AI_AGENT',
+  ...AGENT_ENV_MARKERS.map(([envVar]) => envVar),
+];
+
 const TRUE_VALUES = new Set(['1', 'true', 'yes']);
 const FALSE_VALUES = new Set(['0', 'false', 'no']);
 

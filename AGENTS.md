@@ -187,8 +187,8 @@ confuse it with the top-level `wizard skill` command.
 
 ### Where the surface is defined (source of truth)
 
-- **Registration:** `runCli` in [`src/cli/index.ts`](src/cli/index.ts) — the
-  `.use()` chain wires each command, and [`main.ts`](main.ts) calls it once the
+- **Registration:** `COMMANDS` in [`src/cli/index.ts`](src/cli/index.ts)
+  lists each command; `runCli` wires them, and [`main.ts`](main.ts) calls it once the
   Node check in [`bin.ts`](bin.ts) passes. Each command has its own file or
   folder in `src/cli/commands/`.
 - **Command shape:**
@@ -302,8 +302,9 @@ it; see
   file operations.
 - Only `bin.ts` and the CLI's exit seam (`src/cli/runners/signals.ts`) end
   the process, because another program can run the Wizard inside its own
-  process through `run(args)` in `main.ts`. End a run with `endWith(code)` or
-  by returning; lint rejects `process.exit` anywhere else. A command handler
+  process through `run(args)` in `main.ts`. End a run with `endWith(code)`,
+  which throws so nothing after it runs, or by returning; lint rejects
+  `process.exit` anywhere else. A command handler
   returns its async work (`return dispatchFamily(...)`) so the run waits for
   it. A promise the handler drops lets the run resolve 0 before the work ends.
 - Text that tells a person to run the Wizard builds the command with

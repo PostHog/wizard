@@ -9,10 +9,10 @@ ends with the code the host resolves. A run ends through `withSignals`,
 `exitWith` or `endWith` in [`runners/signals.ts`](runners/signals.ts), the only
 module besides `bin.ts`'s Node check that calls `process.exit`; lint enforces
 it. `runCli(args)` runs a command line under `collectEnd`, which resolves the
-code instead of exiting, so a program can run the Wizard in its own process. A
-handler returns its async work rather than dropping it, so that run waits for
-it. It never
-runs a program itself: each host calls `runProgram`. A tool's command calls the
+code instead of exiting, so a program can run the Wizard in its own process.
+`endWith` throws `RunEnded` after it settles the code, so nothing after it runs.
+A handler returns its async work rather than dropping it, so that run waits for
+it. The CLI never runs a program itself: each host calls `runProgram`. A tool's command calls the
 tool's runner the same way: `runTuiTool` from `@tui` for its screens, or a
 console runner from `@tools`; see [`src/tools`](../tools/README.md). It is the
 only layer that imports both the TUI and the headless layer, and it loads each
@@ -26,11 +26,10 @@ TUI run never loads headless.
 old Node. `main.ts` exports `run(args)`, the Wizard as a library: it sets up
 the process, restores Claude settings backups an interrupted run left behind,
 and resolves the code `runCli(args)` resolves. `bin.ts` exits with that code.
-`runCli` runs
-`Wizard.use(basicIntegrationCommand).use(mcpCommand)…init()`. Each command has
-its own file or folder in [`commands/`](commands), and `runCli` in
-[`index.ts`](index.ts) lists them by hand: a new command needs its file and a
-`.use(...)` line there. A program config with a top-level `command` gets a
+`runCli` runs `Wizard.for(args).use(...COMMANDS).init()`. Each command has its
+own file or folder in [`commands/`](commands), and `COMMANDS` in
+[`index.ts`](index.ts) lists them by hand: a new command needs its file and an
+entry there, which also puts it in `listCommands()` and the archive's manifest. A program config with a top-level `command` gets a
 one-line command file that builds it with `nativeCommandFactory`, such as
 [`revenue.ts`](commands/revenue.ts). `main.ts` imports the CLI only through its
 entry, `@cli` ([`index.ts`](index.ts)), which exports only `runCli` and

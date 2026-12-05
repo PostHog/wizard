@@ -46,9 +46,9 @@ export function runWizard(
       '--discovery-only needs a non-interactive run: pass it with --api-key and --install-dir in headless or CI mode.';
     process.stderr.write(`${message}\n`);
     emitWizardError({ code: ErrorCodes.CliBadArgs, message });
-    return endWith(1);
+    endWith(1);
   }
-  if (pointAgentToHog()) return;
+  pointAgentToHog();
   withSignals(async (signal) => {
     // Loaded here, not at startup: a headless run never loads the TUI.
     const { runTui } = await import('@tui');

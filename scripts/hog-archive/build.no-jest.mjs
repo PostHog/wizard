@@ -23,7 +23,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join, relative, sep } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { zipSync } from 'fflate';
 
@@ -105,38 +105,29 @@ cpSync(join(warlock, 'dist', 'scanner', 'rules'), join(layout, 'rules'), {
   recursive: true,
 });
 
-const yara = findPackage('@virustotal/yara-x', warlock);
-const yaraOut = join(layout, 'node_modules', '@virustotal', 'yara-x');
-mkdirSync(join(yaraOut, 'pkg'), { recursive: true });
-cpSync(join(yara, 'package.json'), join(yaraOut, 'package.json'));
-cpSync(
-  join(yara, 'pkg', 'yara_x_js_bg.wasm'),
-  join(yaraOut, 'pkg', 'yara_x_js_bg.wasm'),
-);
-
-const quickjs = findPackage(
-  'quickjs-wasi',
-  findPackage('@earendil-works/pi-codemode', root),
-);
-const quickjsOut = join(layout, 'node_modules', 'quickjs-wasi');
-mkdirSync(quickjsOut, { recursive: true });
-for (const file of ['package.json', 'quickjs.wasm']) {
-  cpSync(join(quickjs, file), join(quickjsOut, file));
-}
-
-function collect(dir, files) {
-  for (const name of readdirSync(dir)) {
-    const path = join(dir, name);
-    if (statSync(path).isDirectory()) {
-      collect(path, files);
-    } else {
-      files[relative(layout, path).split(sep).join('/')] = readFileSync(path);
-    }
+/** Copy `files` and the package.json of the package `name`, as `from` resolves it, into the layout. */
+function vendor(name, from, files) {
+  const source = findPackage(name, from);
+  const target = join(layout, 'node_modules', name);
+  for (const file of ['package.json', ...files]) {
+    mkdirSync(dirname(join(target, file)), { recursive: true });
+    cpSync(join(source, file), join(target, file));
   }
-  return files;
 }
 
-const archive = zipSync(collect(layout, {}), { level: 9 });
+vendor('@virustotal/yara-x', warlock, ['pkg/yara_x_js_bg.wasm']);
+vendor('quickjs-wasi', findPackage('@earendil-works/pi-codemode', root), [
+  'quickjs.wasm',
+]);
+
+const files = {};
+for (const path of readdirSync(layout, { recursive: true })) {
+  const full = join(layout, path);
+  if (statSync(full).isFile()) {
+    files[path.split(sep).join('/')] = readFileSync(full);
+  }
+}
+const archive = zipSync(files, { level: 9 });
 writeFileSync(join(out, ARCHIVE), archive);
 
 // The list comes from the bundle itself, so it names exactly what the archive runs.

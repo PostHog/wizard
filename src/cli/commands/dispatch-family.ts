@@ -29,7 +29,7 @@ async function exitDispatchError(
   properties: Record<string, unknown>,
   message: string,
   code = 1,
-): Promise<void> {
+): Promise<never> {
   analytics.wizardCapture('cli dispatch error', { reason, ...properties });
   try {
     await analytics.flush();
