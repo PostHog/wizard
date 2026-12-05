@@ -13,7 +13,11 @@ interface Ending {
 
 const EXIT_PROCESS: Ending = {
   end: (code) => void flushThenExit(code),
-  track: () => undefined,
+  // The run already ended, and the process exits with its code.
+  track: (work) =>
+    void work.catch((error: unknown) => {
+      if (!(error instanceof RunEnded)) throw error;
+    }),
 };
 
 let ending: Ending = EXIT_PROCESS;
@@ -36,6 +40,7 @@ export function exitWith(run: () => Promise<number>): void {
   owner.track(
     run()
       .catch((error: unknown) => {
+        if (error instanceof RunEnded) return error.code;
         emitWizardError({
           code: ErrorCodes.InternalUnhandled,
           message: error instanceof Error ? error.message : String(error),
@@ -46,18 +51,21 @@ export function exitWith(run: () => Promise<number>): void {
   );
 }
 
-/**
- * End with `code` now, where the CLI would have called `process.exit`. The code
- * after the call still runs, so the caller returns right after it.
- */
-export function endWith(code: number): void {
-  ending.end(code);
+/** Thrown by `endWith` so nothing after it runs. `collectEnd` and `exitWith` catch it. */
+export class RunEnded extends Error {
+  constructor(readonly code: number) {
+    super(`The run ended with ${code}.`);
+    this.name = 'RunEnded';
+  }
 }
 
-/**
- * Count `work` as part of the run, so `collectEnd` waits for it. A command
- * whose handler starts async work before it reaches `exitWith` passes it here.
- */
+/** End the run with `code` now, where the CLI would have called `process.exit`. */
+export function endWith(code: number): never {
+  ending.end(code);
+  throw new RunEnded(code);
+}
+
+/** Count `work` as part of the run, so `collectEnd` waits for it. `toCommandModule` passes each handler's returned promise. */
 export function trackWork(work: Promise<unknown>): void {
   ending.track(work);
 }
@@ -92,7 +100,11 @@ export async function collectEnd(
     },
   };
   try {
-    await start();
+    try {
+      await start();
+    } catch (error) {
+      if (!(error instanceof RunEnded)) throw error;
+    }
     while (code === undefined && pending.size > 0) {
       await Promise.race([ended, ...pending]);
     }
