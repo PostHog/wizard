@@ -210,6 +210,7 @@ module.exports = {
     'babel.config.js',
     'build/**',
     'dist/**',
+    'hog-archive/**',
     'esm/**',
     'assets/**',
     'scripts/**/*.{js,mjs,cjs}',

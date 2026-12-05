@@ -13,7 +13,10 @@ const LIBRARY_ENTRIES = {
 const NODE_ENV = process.env.WIZARD_BUILD_NODE_ENV || 'production';
 
 export default defineConfig({
-  entry: PUBLISH_LIBRARY ? { bin: 'bin.ts', ...LIBRARY_ENTRIES } : ['bin.ts'],
+  // main.ts is also the entry the hog archive bundles: `run(args)` and `listCommands()`.
+  entry: PUBLISH_LIBRARY
+    ? { bin: 'bin.ts', main: 'main.ts', ...LIBRARY_ENTRIES }
+    : ['bin.ts', 'main.ts'],
   ...(PUBLISH_LIBRARY ? { dts: true } : {}),
   outDir: 'dist',
   format: 'esm',

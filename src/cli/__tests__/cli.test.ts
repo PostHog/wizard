@@ -285,6 +285,27 @@ describe('CLI argument parsing', () => {
       }
     });
 
+    // A launcher accepts a name only when the list has it, so every listed name has to run.
+    test('lists only commands that run, and never the default one', async () => {
+      const stdout = vi
+        .spyOn(process.stdout, 'write')
+        .mockImplementation(writeAndCallBack);
+      const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      try {
+        const { listCommands, runCli } = await import('../index');
+        const names = listCommands().map((command) => command.name);
+
+        expect(names).toContain('error-tracking');
+        expect(names).not.toContain('$0');
+        for (const name of names) {
+          await expect(runCli([name, '--help'])).resolves.toBe(0);
+        }
+      } finally {
+        stdout.mockRestore();
+        log.mockRestore();
+      }
+    });
+
     test("names the launcher's command in help and tags its run on analytics", async () => {
       const stdout = vi
         .spyOn(process.stdout, 'write')

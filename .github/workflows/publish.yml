@@ -33,6 +33,10 @@ jobs:
     timeout-minutes: 10
     needs: check-package-version
     if: needs.check-package-version.outputs.is-new-version == 'true'
+    permissions:
+      id-token: write
+      # Attaches the hog archive to the release.
+      contents: write
     env:
       COMMITTED_VERSION: ${{ needs.check-package-version.outputs.committed-version }}
       PUBLISHED_VERSION: ${{ needs.check-package-version.outputs.published-version }}
@@ -56,9 +60,33 @@ jobs:
 
       - name: Build the package
         run: pnpm build
-        
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+
+      # Before the npm publish, so a bundle that fails to build stops the release
+      # before either channel ships.
+      - name: Build the archive hog runs
+        run: bun scripts/hog-archive/build.no-jest.mjs
+
       - name: Publish the package in the npm registry
         run: pnpm publish --access public
+
+      # hog reads releases/latest/download/posthog-wizard.json, so the release
+      # that release-please creates on this same push carries both files.
+      - name: Attach the archive and its manifest to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ env.COMMITTED_VERSION }}
+        run: |
+          for attempt in $(seq 1 30); do
+            gh release view "$TAG" > /dev/null 2>&1 && break
+            echo "Waiting for release $TAG ($attempt/30)"
+            sleep 10
+          done
+          gh release upload "$TAG" hog-archive/posthog-wizard.zip hog-archive/posthog-wizard.json --clobber
 
       - name: Notify Slack of npm publish
         uses: slackapi/slack-github-action@485a9d42d3a73031f12ec201c457e2162c45d02d # v2.0.0

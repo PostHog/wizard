@@ -1,8 +1,9 @@
 import { hideBin } from 'yargs/helpers';
+import type { CommandSummary } from '@cli';
 import { setLauncher, type Launcher } from '@shared/launcher';
 import { withoutProjectBins } from '@shared/project-bin-path';
 
-export type { Launcher };
+export type { CommandSummary, Launcher };
 
 export interface RunOptions {
   /** The program running the Wizard in its own process. Leave it out for the `wizard` binary. */
@@ -58,6 +59,15 @@ export async function run(
 
   const { runCli } = await import('@cli');
   return runCli(args);
+}
+
+/**
+ * Every top-level command `run` accepts, with its aliases and description, for
+ * a launcher that checks a name before it runs the Wizard. Runs nothing.
+ */
+export async function listCommands(): Promise<CommandSummary[]> {
+  const cli = await import('@cli');
+  return cli.listCommands();
 }
 
 /** The `wizard` binary: run `process.argv` and exit with its code. */

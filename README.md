@@ -560,7 +560,16 @@ drive the work end to end, but the only thing it ever sees is an opaque handle.
 
 ## Build system
 
-Built with [tsdown](https://tsdown.dev/) (Rolldown). `pnpm build` bundles `bin.ts` into ESM chunks in `dist/`, inlining all local source and keeping npm dependencies external.
+Built with [tsdown](https://tsdown.dev/) (Rolldown). `pnpm build` bundles `bin.ts` and `main.ts` into ESM chunks in `dist/`, inlining all local source and keeping npm dependencies external.
+
+### The hog archive
+
+[hog](https://github.com/PostHog/posthog/tree/master/hog), PostHog's CLI, runs the Wizard on its own Bun runtime from one archive, with no Node and no `npx`. After `pnpm build`, `bun scripts/hog-archive/build.no-jest.mjs` writes two files to `hog-archive/`:
+
+- `posthog-wizard.zip`: `wizard.js`, one bundle of `main.ts` with every dependency, plus the files it reads at run time: warlock's rules, the YARA-X and QuickJS WASM files, and the MCP adapter.
+- `posthog-wizard.json`: the version, the archive's `layout` and sha256, and the commands `run` accepts, from `listCommands()`.
+
+The release job in `publish.yml` attaches both to the GitHub release, where hog reads `releases/latest/download/posthog-wizard.json`. The `hog archive` workflow builds the archive on every pull request and runs it on Linux x64 and arm64, macOS arm64 and Windows x64 through a Bun-compiled stand-in for hog. Bump `LAYOUT` in the build script when the archive's shape changes, so an older hog never runs an archive it cannot start.
 
 ### Environment variables
 

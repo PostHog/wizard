@@ -13,6 +13,7 @@ import {
   parseContextMillVersion,
 } from '@shared/context-mill-version';
 import { configureLogFile } from '@utils/debug';
+import { VERSION } from '@shared/version';
 import { toCommandModule, type Command } from './commands/command';
 import { endWith } from './runners/signals';
 import { ErrorCodes } from '@shared/errors';
@@ -281,7 +282,8 @@ export class Wizard {
       .exitProcess(false)
       .help()
       .alias('help', 'h')
-      .version()
+      // From the build, not a package.json next to the script, which a bundle run by another program lacks.
+      .version(VERSION)
       .alias('version', 'v');
   }
 

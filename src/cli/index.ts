@@ -3,6 +3,7 @@ import { setCommandLine } from '@shared/command-line';
 import { getLauncher } from '@shared/launcher';
 import { analytics } from '@utils/analytics';
 import { Wizard } from './wizard';
+import { commandKeys, type Command } from './commands/command';
 import { collectEnd } from './runners/signals';
 import { basicIntegrationCommand } from './commands/basic-integration';
 import { mcpCommand } from './commands/mcp';
@@ -42,25 +43,45 @@ export function runCli(args: readonly string[]): Promise<number> {
 }
 
 function buildCli(args: readonly string[], scriptName?: string): Wizard {
-  return Wizard.for(args, scriptName)
-    .use(basicIntegrationCommand)
-    .use(mcpCommand)
-    .use(mcpAnalyticsCommand)
-    .use(replayVisionCommand)
-    .use(aiObservabilityCommand)
-    .use(metricsCommand)
-    .use(cliCommand)
-    .use(auditCommand)
-    .use(doctorCommand)
-    .use(migrateCommand)
-    .use(revenueCommand)
-    .use(warehouseCommand)
-    .use(selfDrivingCommand)
-    .use(slackCommand)
-    .use(uploadSourcemapsCommand)
-    .use(errorTrackingCommand)
-    .use(featureFlagsCommand)
-    .use(emailCommand)
-    .use(supportCommand)
-    .use(skillCommand);
+  return Wizard.for(args, scriptName).use(...COMMANDS);
 }
+
+/** A top-level command, for a launcher that checks a name before it runs the Wizard. */
+export interface CommandSummary {
+  name: string;
+  aliases: string[];
+  description: string;
+}
+
+/** Every top-level command `runCli` accepts, in help order. The default command is left out. Runs nothing. */
+export function listCommands(): CommandSummary[] {
+  return COMMANDS.flatMap((cmd) => {
+    const [name, ...aliases] = commandKeys(cmd.name);
+    return name === '$0'
+      ? []
+      : [{ name, aliases, description: cmd.description }];
+  });
+}
+
+const COMMANDS: readonly Command[] = [
+  basicIntegrationCommand,
+  mcpCommand,
+  mcpAnalyticsCommand,
+  replayVisionCommand,
+  aiObservabilityCommand,
+  metricsCommand,
+  cliCommand,
+  auditCommand,
+  doctorCommand,
+  migrateCommand,
+  revenueCommand,
+  warehouseCommand,
+  selfDrivingCommand,
+  slackCommand,
+  uploadSourcemapsCommand,
+  errorTrackingCommand,
+  featureFlagsCommand,
+  emailCommand,
+  supportCommand,
+  skillCommand,
+];
