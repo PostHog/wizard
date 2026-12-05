@@ -262,10 +262,24 @@ describe('CLI argument parsing', () => {
   describe('as a library', () => {
     // hog runs the Wizard in its own process: the run hands back its code, and the process stays up.
     test.each([
-      ['--version', ['--version'], 0],
-      ['an unknown flag', ['--signup'], 1],
-      ['a CI run with no API key', ['--ci', '--install-dir', '/tmp/test'], 1],
-    ])('resolves %s to %i without exiting', async (_case, args, code) => {
+      ['--version', ['--version'], 0, {}],
+      ['an unknown flag', ['--signup'], 1, {}],
+      [
+        'a CI run with no API key',
+        ['--ci', '--install-dir', '/tmp/test'],
+        1,
+        {},
+      ],
+      // A coding agent gets pointed to `hog setup` before any screen opens.
+      ['a coding agent', [], 1, { HOG_AGENT: '1' }],
+      [
+        'a coding agent running a program',
+        ['self-driving'],
+        1,
+        { HOG_AGENT: '1' },
+      ],
+    ])('resolves %s to %i without exiting', async (_case, args, code, env) => {
+      for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
       const silenced = [
         vi.spyOn(process.stdout, 'write').mockImplementation(writeAndCallBack),
         vi.spyOn(process.stderr, 'write').mockImplementation(writeAndCallBack),
@@ -282,6 +296,7 @@ describe('CLI argument parsing', () => {
         expect(mockRunHeadlessCli).not.toHaveBeenCalled();
       } finally {
         for (const spy of silenced) spy.mockRestore();
+        vi.unstubAllEnvs();
       }
     });
 

@@ -22,6 +22,8 @@ that imports it:
 - `@shared/launcher`: the program that started the run in its own process, such
   as hog (`setLauncher`), and `wizardCommand()`, the command text that tells a
   person to run the Wizard.
+- `@shared/coding-agent`: `detectCodingAgent()`, whether a coding agent runs the
+  Wizard, copied from hog's detection so both tools agree.
 - `@shared/command-line`: the arguments the run parses (`setCommandLine`),
   which are not `process.argv` when another program runs the Wizard in its
   own process.

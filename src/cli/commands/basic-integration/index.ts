@@ -7,6 +7,7 @@ import {
 } from '@shared/headless-mode';
 import { wantsDiscoveryTest } from '@cli/runners';
 import type { Command } from '../command';
+import { pointAgentToHog } from '../../runners/point-agent-to-hog';
 
 export const basicIntegrationCommand: Command = {
   name: ['$0'],
@@ -67,6 +68,7 @@ export const basicIntegrationCommand: Command = {
         const { runCIInstall } = await import('./ci-install');
         return runCIInstall(argv);
       }
+      if (pointAgentToHog()) return;
       if (isNonInteractiveEnvironment()) {
         const { failNonInteractive } = await import('./non-interactive');
         return failNonInteractive();
