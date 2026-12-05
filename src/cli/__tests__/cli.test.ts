@@ -341,6 +341,22 @@ describe('CLI argument parsing', () => {
       expect(analytics.setTag).toHaveBeenCalledWith('launcher', 'hog');
       expect(analytics.setTag).toHaveBeenCalledWith('launcher_run_id', 'run-1');
     });
+
+    // The tutorial streams through the Claude Agent SDK, which the archive leaves out.
+    test('sends the MCP tutorial back to npx under a launcher', async () => {
+      const { setLauncher } = await import('@shared/launcher');
+      const tui = await import('@tui');
+      const runTuiTool = vi.spyOn(tui, 'runTuiTool').mockResolvedValue(0);
+      const { runCli } = await import('../index');
+      setLauncher({ name: 'hog', command: 'hog wizard', runId: 'run-1' });
+
+      await expect(runCli(['mcp', 'tutorial'])).resolves.toBe(1);
+
+      expect(printed.join('')).toContain(
+        'npx @posthog/wizard@latest mcp tutorial',
+      );
+      expect(runTuiTool).not.toHaveBeenCalled();
+    });
   });
 
   describe('backward compatibility', () => {

@@ -2,7 +2,8 @@ import type { Arguments } from 'yargs';
 import { consoleLog } from '@shared/console-log';
 import { ErrorCodes, emitWizardError } from '@shared/errors';
 import { Tool } from '@tools';
-import { exitWith, underSignals } from '@cli/runners';
+import { endWith, exitWith, underSignals } from '@cli/runners';
+import { getLauncher } from '@shared/launcher';
 import type { Command } from '../command';
 
 export const mcpTutorialCommand: Command = {
@@ -20,6 +21,20 @@ export const mcpTutorialCommand: Command = {
 };
 
 function runMcpTutorial(argv: Arguments): void {
+  // The tutorial streams through the Claude Agent SDK, which a launcher's archive leaves out.
+  const launcher = getLauncher();
+  if (launcher) {
+    consoleLog.log.error(
+      `The MCP tutorial runs on Claude Code, which ${launcher.command} doesn't include. Run it with:\n` +
+        '  npx @posthog/wizard@latest mcp tutorial',
+    );
+    emitWizardError({
+      code: ErrorCodes.CliNeedsClaudeCode,
+      message: `The MCP tutorial can't run under ${launcher.name}.`,
+    });
+    endWith(1);
+  }
+
   exitWith(async () => {
     try {
       const { runTuiTool } = await import('@tui');

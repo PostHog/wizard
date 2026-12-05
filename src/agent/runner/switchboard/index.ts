@@ -11,7 +11,7 @@ import { resolveSequence } from './sequence';
 
 /** Which precedence rung decided each axis. Stamped by middlewares as they assert. */
 export interface SwitchboardTrace {
-  harness?: 'cli' | 'binding';
+  harness?: 'pi-only' | 'cli' | 'binding';
   model?: ValueSource;
   effort?: ValueSource;
   sequence?: 'cli' | 'composed' | 'runtask-clamp' | 'binding';
@@ -27,6 +27,12 @@ export interface SwitchboardCtx {
   flags: Record<string, string>;
   /** Flag payloads from the same snapshot (payload-carrying flags, e.g. self-driving pi). */
   flagPayloads?: Record<string, unknown>;
+  /**
+   * Run every role on pi, over any override or binding. Set when a launcher
+   * such as hog runs the Wizard from its archive, which leaves out the Claude
+   * Agent SDK that the Anthropic harness needs.
+   */
+  piOnly?: boolean;
   /** CLI override (`--harness`). Wins over `flags`. */
   cliHarness?: Harness;
   /** CLI override (`--sequence`). Wins over `flags`. */
