@@ -320,6 +320,13 @@ export const ACTION_REGISTRY: Partial<Record<string, DriverAction[]>> = {
       apply: (store) => store.setEmailProviderOfferDone(),
     },
   ],
+  [ScreenId.HogInstall]: [
+    {
+      id: 'dismiss_hog_install',
+      description: 'Leave the hog install offer without installing.',
+      apply: (store) => store.setHogInstallDone(),
+    },
+  ],
 
   // ── Slack ─────────────────────────────────────────────────────────────
   [SelfDrivingScreenId.Github]: [

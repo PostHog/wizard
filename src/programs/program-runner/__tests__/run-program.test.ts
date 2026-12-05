@@ -36,7 +36,7 @@ import {
   oauthCredentials,
   resetOAuthSession,
 } from '@shared/oauth-session';
-import { preinstallPostHogCliOnce } from '@programs/shared/posthog-cli-preinstall';
+import { warnWithoutHogOnce } from '@programs/shared/hog-check';
 import type { ResolvedProgramCredentials } from '../credentials';
 import type {
   ProgramInput,
@@ -122,8 +122,8 @@ vi.mock(import('@shared/health-checks/readiness'), async (importOriginal) => ({
   ...(await importOriginal()),
   evaluateWizardReadiness: vi.fn(),
 }));
-vi.mock(import('@programs/shared/posthog-cli-preinstall'), () => ({
-  preinstallPostHogCliOnce: vi.fn(),
+vi.mock(import('@programs/shared/hog-check'), () => ({
+  warnWithoutHogOnce: vi.fn(),
 }));
 vi.mock(import('@shared/claude-settings'), async (importOriginal) => ({
   ...(await importOriginal()),
@@ -1475,7 +1475,7 @@ describe('runProgram', () => {
     expect(s.statusMessages).toEqual(['Installing']);
   });
 
-  it("pre-installs error-tracking's posthog-cli for the project the host picks before its run step", async () => {
+  it("checks for error-tracking's hog in the project the host picks before its run step", async () => {
     // Detection found the framework of the project the run works in.
     const s = store({
       detectionComplete: true,
@@ -1488,9 +1488,10 @@ describe('runProgram', () => {
       { workflow: workflow() },
     );
 
-    expect(preinstallPostHogCliOnce).toHaveBeenCalledWith(
-      'error tracking posthog-cli preinstall failed',
+    expect(warnWithoutHogOnce).toHaveBeenCalledWith(
+      'error tracking hog missing',
       { integration: Integration.swift },
+      '/project',
       expect.anything(),
     );
     expect(runAgent).toHaveBeenCalledOnce();

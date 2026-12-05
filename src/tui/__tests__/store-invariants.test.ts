@@ -432,6 +432,11 @@ const MUTATIONS: MutationCase[] = [
     emits: 1,
   },
   {
+    name: 'setHogInstallDone',
+    invoke: (s) => s.setHogInstallDone(),
+    emits: 1,
+  },
+  {
     name: 'setEmailSetup',
     invoke: (s) =>
       s.setEmailSetup({

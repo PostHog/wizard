@@ -11,12 +11,12 @@ import {
 import {
   SOURCE_MAPS_ABORT_CASES,
   SOURCE_MAPS_CONTEXT_KEYS,
-  VARIANTS_REQUIRING_POSTHOG_CLI,
+  VARIANTS_REQUIRING_HOG,
   VARIANT_DISPLAY_NAME,
   type SkillVariant,
 } from './detect.js';
 import { detectSourceMapsProjects } from './detect-agentic.js';
-import { preinstallPostHogCliOnce } from '../shared/posthog-cli-preinstall';
+import { warnWithoutHogOnce } from '../shared/hog-check';
 import {
   NEEDS_POSTHOG,
   UNSUPPORTED_PLATFORM,
@@ -26,19 +26,16 @@ const REPORT_FILE = 'posthog-source-maps-report.md';
 const DOCS_URL = 'https://posthog.com/docs/error-tracking/upload-source-maps';
 
 /**
- * Pre-install posthog-cli for variants that need a machine-global copy
- * (`VARIANTS_REQUIRING_POSTHOG_CLI`). See `preinstallPostHogCliOnce` for the
- * once-per-process guard and the warn-don't-fail handling.
+ * Warn when a variant whose upload runs hog from the machine
+ * (`VARIANTS_REQUIRING_HOG`) finds no hog. See `warnWithoutHogOnce` for the
+ * once-per-process guard.
  */
-function ensurePostHogCli(
+function checkHog(
   variant: SkillVariant,
+  installDir: string,
   log: RunnerContext['log'],
 ): void {
-  preinstallPostHogCliOnce(
-    'source maps posthog-cli preinstall failed',
-    { variant },
-    log,
-  );
+  warnWithoutHogOnce('source maps hog missing', { variant }, installDir, log);
 }
 
 /**
@@ -155,8 +152,8 @@ export const config: ProgramConfig = {
           return SOURCE_MAPS_DETECTION_FAILED_PROMPT;
         }
 
-        if (VARIANTS_REQUIRING_POSTHOG_CLI.has(variant))
-          ensurePostHogCli(variant, runner.log);
+        if (VARIANTS_REQUIRING_HOG.has(variant))
+          checkHog(variant, session.installDir, runner.log);
 
         const uiHost = ctx.host.appHost.replace(/\/$/, '');
 
@@ -200,7 +197,7 @@ export {
   SOURCE_MAPS_ABORT_CASES,
   SOURCE_MAPS_CONTEXT_KEYS,
   VARIANT_DISPLAY_NAME,
-  VARIANTS_REQUIRING_POSTHOG_CLI,
+  VARIANTS_REQUIRING_HOG,
   MANUAL_SDK_VARIANTS,
   type SkillVariant,
   type SourceMapsDetectError,

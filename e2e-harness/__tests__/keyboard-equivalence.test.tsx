@@ -236,6 +236,7 @@ const PAIRS: Pair[] = [
       authed(s);
       s.setFrameworkContext(SOURCE_MAPS_CONTEXT_KEYS.selectedVariant, 'node');
       s.setFrameworkContext(SOURCE_MAPS_CONTEXT_KEYS.selectedPath, '.');
+      s.setHogInstallDone();
       ran(s);
     },
     keys: [ENTER],

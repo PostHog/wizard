@@ -1,0 +1,173 @@
+import {
+  vi,
+  it,
+  expect,
+  afterEach,
+  beforeEach,
+  describe,
+  type MockInstance,
+} from 'vitest';
+import { render, cleanup } from 'ink-testing-library';
+import { WizardStore } from '@tui/store';
+import { ScreenId } from '@tui/screen-ids';
+import { KeyboardHintsProvider } from '@tui/hooks/useKeyboardHints';
+import { ScreenVisibleContext } from '@tui/hooks/useScreenVisible';
+import { HogInstallScreen } from '@tui/screens/HogInstallScreen';
+import type { HogInstaller } from '@tui/services/hog-installer';
+import {
+  HogInstallMethod,
+  type HogInstallPlan,
+  type HogInstallResult,
+} from '@shared/hog-project/hog-install';
+import { HostResolution } from '@shared/host-resolution';
+import { OutroKind } from '@shared/outro';
+import { RunPhase } from '@shared/run-state';
+import { WizardReadiness } from '@shared/health-checks/readiness';
+import { analytics } from '@utils/analytics';
+import { buildSession } from '@programs';
+
+vi.mock('ink', () => vi.importActual<typeof import('ink')>('ink-actual'));
+
+const PLAN: HogInstallPlan = {
+  method: HogInstallMethod.Homebrew,
+  command: 'brew install posthog/tap/hog',
+  executable: '/opt/homebrew/bin/brew',
+  args: ['install', 'posthog/tap/hog'],
+  env: {},
+};
+
+const DOWN = '\u001B[B';
+const ENTER = '\r';
+
+const delay = () => new Promise((resolve) => setTimeout(resolve, 30));
+
+/** A store at the hog step of the integration flow, after a successful run. */
+function storeAtHogInstall(ci = false): WizardStore {
+  const store = new WizardStore();
+  store.launch(buildSession({ installDir: '/app', ci }));
+  store.completeSetup();
+  store.setReadinessResult({
+    decision: WizardReadiness.Yes,
+    health: {} as never,
+    reasons: [],
+  });
+  store.setCredentials({
+    accessToken: 'token',
+    projectApiKey: 'phc_example',
+    host: HostResolution.fromApiHost('https://us.posthog.com'),
+    projectId: 42,
+  });
+  store.setRunPhase(RunPhase.Running);
+  store.setRunPhase(RunPhase.Completed);
+  store.setOutroData({ kind: OutroKind.Success, message: 'Done' });
+  store.setOutroDismissed();
+  store.setMcpComplete();
+  store.setEmailProviderOfferDone();
+  return store;
+}
+
+function setup(
+  plan: HogInstallPlan | null,
+  result: HogInstallResult = { ok: true, output: '' },
+  ci = false,
+) {
+  const store = storeAtHogInstall(ci);
+  const installer = {
+    plan: vi.fn<HogInstaller['plan']>(() => plan),
+    install: vi.fn<HogInstaller['install']>(() => Promise.resolve(result)),
+  };
+  const app = render(
+    <KeyboardHintsProvider>
+      <ScreenVisibleContext.Provider value>
+        <HogInstallScreen store={store} installer={installer} />
+      </ScreenVisibleContext.Provider>
+    </KeyboardHintsProvider>,
+  );
+  const press = async (...keys: string[]) => {
+    await delay();
+    vi.setSystemTime(Date.now() + 1000);
+    for (const key of keys) {
+      app.stdin.write(key);
+      await delay();
+    }
+  };
+  const frame = () => app.lastFrame()?.replace(/\s+/g, ' ') ?? '';
+  return { store, installer, app, press, frame };
+}
+
+let capture: MockInstance<typeof analytics.wizardCapture>;
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  capture = vi
+    .spyOn(analytics, 'wizardCapture')
+    .mockImplementation(() => undefined);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe('the hog install offer', () => {
+  it('shows the exact command, runs it on yes, and moves on at the next key', async () => {
+    const { store, installer, press, frame } = setup(PLAN);
+
+    expect(store.router.resolve(store)).toBe(ScreenId.HogInstall);
+    expect(frame()).toContain('This runs: brew install posthog/tap/hog');
+
+    await press(ENTER);
+
+    expect(installer.install).toHaveBeenCalledWith(PLAN, '/app');
+    expect(frame()).toContain('Installed hog.');
+    expect(store.hogInstallDone).toBe(false);
+
+    await press('x');
+
+    expect(store.hogInstallDone).toBe(true);
+    expect(store.router.resolve(store)).toBe(ScreenId.Exit);
+    expect(capture).toHaveBeenCalledWith('hog install finished', {
+      method: HogInstallMethod.Homebrew,
+      success: true,
+    });
+  });
+
+  it('installs nothing on Not now', async () => {
+    const { store, installer, press } = setup(PLAN);
+
+    await press(DOWN, ENTER);
+
+    expect(installer.install).not.toHaveBeenCalled();
+    expect(store.hogInstallDone).toBe(true);
+  });
+
+  it('names the command to run by hand when the install fails', async () => {
+    const { press, frame } = setup(PLAN, {
+      ok: false,
+      output: 'Error: permission denied',
+    });
+
+    await press(ENTER);
+
+    expect(frame()).toContain(
+      'Could not install hog. To install it yourself, run: brew install posthog/tap/hog',
+    );
+    expect(frame()).toContain('Error: permission denied');
+  });
+
+  it('moves on without asking when hog is installed already, and never plans in a CI run', async () => {
+    const installed = setup(null);
+    await delay();
+
+    expect(installed.store.hogInstallDone).toBe(true);
+    expect(installed.frame()).toBe('');
+
+    cleanup();
+    const ci = setup(PLAN, undefined, true);
+    await delay();
+
+    expect(ci.installer.plan).not.toHaveBeenCalled();
+    expect(ci.store.hogInstallDone).toBe(true);
+  });
+});

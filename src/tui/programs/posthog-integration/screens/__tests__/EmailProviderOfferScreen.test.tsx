@@ -236,7 +236,7 @@ describe('the email provider offer after install', () => {
     await press(...keys);
 
     expect(await offerEvents()).toEqual([SHOWN, answered(answer)]);
-    expect(store.router.resolve(store)).toBe(ScreenId.Exit);
+    expect(store.router.resolve(store)).toBe(ScreenId.HogInstall);
   });
 
   it('shows the email command and the Workflows link on yes, keeps them for the exit summary, and moves on at the next key', async () => {
@@ -257,7 +257,7 @@ describe('the email provider offer after install', () => {
 
     await press(ENTER);
 
-    expect(store.router.resolve(store)).toBe(ScreenId.Exit);
+    expect(store.router.resolve(store)).toBe(ScreenId.HogInstall);
     const exitLines = getExitLine(store).split('\n');
     expect(exitLines).toContain(COMMAND);
     expect(exitLines).toContain(WORKFLOWS_URL);

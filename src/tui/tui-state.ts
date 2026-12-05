@@ -45,6 +45,8 @@ export type TuiState = {
   emailProviderOfferDone: boolean;
   /** The email setup the user said yes to, echoed at exit because the alternate screen is wiped. */
   emailSetup: { lead: string; command: string; workflowsUrl: string } | null;
+  /** True once the person installed hog, skipped it, or nothing here could install it. */
+  hogInstallDone: boolean;
 
   /**
    * Self-driving only: whether to integrate PostHog as part of this run.
@@ -110,6 +112,7 @@ export function initialTuiState(
     outroDismissed: false,
     emailProviderOfferDone: false,
     emailSetup: null,
+    hogInstallDone: false,
     // `--integrate` forces integration (skip the question); otherwise the
     // integration-check screen resolves it from null.
     integrate: choices.integrate === true ? true : null,

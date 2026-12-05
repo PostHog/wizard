@@ -137,6 +137,8 @@ import {
 } from '@shared/health-checks/readiness';
 import { ServiceHealthStatus } from '@shared/health-checks/types';
 import { SOURCE_MAPS_CONTEXT_KEYS } from '@programs/error-tracking-upload-source-maps';
+import { HogInstallMethod } from '@shared/hog-project/hog-install';
+import type { HogInstaller } from '@tui/services/hog-installer';
 import { AUDIT_CHECKS_KEY, AUDIT_SEED_CHECKS } from '@programs/audit';
 import type { McpInstaller } from '@tui/services/mcp-installer';
 import type { McpSuggestedPromptsServices } from '@tui/tools/mcp';
@@ -252,10 +254,22 @@ function makeStore(program: ProgramId): WizardStore {
   return store;
 }
 
+const fakeHogInstaller: HogInstaller = {
+  plan: () => ({
+    method: HogInstallMethod.InstallScript,
+    command: 'curl -fsSL https://posthog.com/install.sh | sh',
+    executable: '/bin/sh',
+    args: ['-c', 'curl -fsSL https://posthog.com/install.sh | sh'],
+    env: {},
+  }),
+  install: pending,
+};
+
 function makeServices(store: WizardStore): ScreenServices {
   return {
     ...createServices(store),
     mcpInstaller: fakeInstaller,
+    hogInstaller: fakeHogInstaller,
   };
 }
 
@@ -459,6 +473,7 @@ const FIXTURES: Record<string, Fixture> = {
       s.setCredentials(CREDENTIALS);
       s.setFrameworkContext(SOURCE_MAPS_CONTEXT_KEYS.selectedVariant, 'node');
       s.setFrameworkContext(SOURCE_MAPS_CONTEXT_KEYS.selectedPath, '.');
+      s.setHogInstallDone();
       ranSuccessfully(s);
     },
   },
@@ -651,6 +666,16 @@ const FIXTURES: Record<string, Fixture> = {
       ranSuccessfully(s);
       s.setOutroDismissed();
       s.setMcpComplete();
+    },
+  },
+  [ScreenId.HogInstall]: {
+    program: Program.PostHogIntegration,
+    arrange: (s) => {
+      authed(s);
+      ranSuccessfully(s);
+      s.setOutroDismissed();
+      s.setMcpComplete();
+      s.setEmailProviderOfferDone();
     },
   },
   [ScreenId.MintFailure]: {
