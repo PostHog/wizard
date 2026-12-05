@@ -1,0 +1,15 @@
+ PostHog Wizard v0.0.0-test                        Feedback: wizard@posthog.com
+
+ Cost (running): $0.00 · no agent turns yet                      Ctrl+T to hide
+
+
+ One more step for uploads from CI
+ Once an organization admin approves it, GitHub Actions jobs in
+ example-org/example-app upload to PostHog with hog, without a stored key.
+
+ You can't approve it yourself. Send this link to an admin: Ada Example, Grace
+ Example.
+ https://us.posthog.com/project/1/settings/environment-details#workload-trust-r
+ equests
+
+ Press any key to continue

@@ -138,6 +138,7 @@ import {
 import { ServiceHealthStatus } from '@shared/health-checks/types';
 import { SOURCE_MAPS_CONTEXT_KEYS } from '@programs/error-tracking-upload-source-maps';
 import { HogInstallMethod } from '@shared/hog-project/hog-install';
+import { CI_TRUST_CONTEXT_KEY } from '@shared/hog-project/ci-trust-policy';
 import type { HogInstaller } from '@tui/services/hog-installer';
 import { AUDIT_CHECKS_KEY, AUDIT_SEED_CHECKS } from '@programs/audit';
 import type { McpInstaller } from '@tui/services/mcp-installer';
@@ -676,6 +677,23 @@ const FIXTURES: Record<string, Fixture> = {
       s.setOutroDismissed();
       s.setMcpComplete();
       s.setEmailProviderOfferDone();
+    },
+  },
+  [ScreenId.CiTrust]: {
+    program: Program.ErrorTracking,
+    arrange: (s) => {
+      authed(s);
+      s.setHogInstallDone();
+      s.setFrameworkContext(CI_TRUST_CONTEXT_KEY, {
+        status: 'pending',
+        repository: 'example-org/example-app',
+        approvalUrl:
+          'https://us.posthog.com/project/1/settings/environment-details#workload-trust-requests',
+        canApprove: false,
+        approvers: ['Ada Example', 'Grace Example'],
+      });
+      ranSuccessfully(s);
+      s.setOutroDismissed();
     },
   },
   [ScreenId.MintFailure]: {
