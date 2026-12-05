@@ -2,7 +2,8 @@ import type { Arguments } from 'yargs';
 import { consoleLog } from '@shared/console-log';
 import { ErrorCodes, emitWizardError } from '@shared/errors';
 import { Tool } from '@tools';
-import { exitWith, underSignals } from '@cli/runners';
+import { endWith, exitWith, underSignals } from '@cli/runners';
+import { mcpTutorialCommandLine, withoutClaudeCode } from '@shared/launcher';
 import type { Command } from '../command';
 
 export const mcpTutorialCommand: Command = {
@@ -20,6 +21,20 @@ export const mcpTutorialCommand: Command = {
 };
 
 function runMcpTutorial(argv: Arguments): void {
+  // The tutorial streams through the Claude Agent SDK, which the hog archive leaves out.
+  if (withoutClaudeCode()) {
+    consoleLog.log.error(
+      "The MCP tutorial runs on Claude Code, which this copy of Wizard doesn't include. Run it with:\n" +
+        `  ${mcpTutorialCommandLine()}` +
+        (argv.baseUrl ? '\nAdd the same --base-url you passed here.' : ''),
+    );
+    emitWizardError({
+      code: ErrorCodes.CliNeedsClaudeCode,
+      message: "The MCP tutorial can't run without Claude Code.",
+    });
+    endWith(1);
+  }
+
   exitWith(async () => {
     try {
       const { runTuiTool } = await import('@tui');

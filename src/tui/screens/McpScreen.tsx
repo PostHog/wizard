@@ -39,7 +39,7 @@ import {
   ALL_FEATURE_VALUES,
   isAllFeaturesSelected,
 } from '@shared/mcp-clients/defaults';
-import { wizardCommand } from '@shared/launcher';
+import { mcpTutorialCommandLine, wizardCommand } from '@shared/launcher';
 
 export type McpMode = 'install' | 'remove';
 
@@ -835,7 +835,7 @@ export const McpScreen = ({
               <>
                 <Text dimColor>
                   Take the guided tour anytime with{' '}
-                  <Text bold>{wizardCommand()} mcp tutorial</Text>.
+                  <Text bold>{mcpTutorialCommandLine()}</Text>.
                 </Text>
                 <Text dimColor>
                   To remove it, exit and run{' '}

@@ -95,6 +95,7 @@ const FAILURE_ROUTES: Record<ErrorCode, FailureRoute> = {
   [ErrorCodes.CliFlagUnavailable]: 'outro',
   [ErrorCodes.CliInteractiveRequired]: 'outro',
   [ErrorCodes.CliAgentUseHog]: 'outro',
+  [ErrorCodes.CliNeedsClaudeCode]: 'outro',
   [ErrorCodes.ArgsMissingApiKey]: 'outro',
   [ErrorCodes.ArgsMissingInstallDir]: 'outro',
   [ErrorCodes.ArgsMissingEmail]: 'outro',
