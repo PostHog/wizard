@@ -254,7 +254,10 @@ describe('CLI argument parsing', () => {
     let printed: string[];
     let silenced: { mockRestore(): void }[];
 
-    beforeEach(() => {
+    beforeEach(async () => {
+      // The tests may themselves run under a coding agent, so every marker starts empty.
+      const { AGENT_ENV_KEYS } = await import('@shared/coding-agent');
+      for (const key of AGENT_ENV_KEYS) vi.stubEnv(key, '');
       printed = [];
       const record = (...parts: unknown[]) => {
         printed.push(parts.join(' '));
@@ -278,10 +281,24 @@ describe('CLI argument parsing', () => {
 
     // hog runs the Wizard in its own process: the run hands back its code, and the process stays up.
     test.each([
-      ['--version', ['--version'], 0],
-      ['an unknown flag', ['--signup'], 1],
-      ['a CI run with no API key', ['--ci', '--install-dir', '/tmp/test'], 1],
-    ])('resolves %s to %i without exiting', async (_case, args, code) => {
+      ['--version', ['--version'], 0, {}],
+      ['an unknown flag', ['--signup'], 1, {}],
+      [
+        'a CI run with no API key',
+        ['--ci', '--install-dir', '/tmp/test'],
+        1,
+        {},
+      ],
+      // A coding agent gets pointed to `hog setup` before any screen opens.
+      ['a coding agent', [], 1, { HOG_AGENT: '1' }],
+      [
+        'a coding agent running a program',
+        ['self-driving'],
+        1,
+        { HOG_AGENT: '1' },
+      ],
+    ])('resolves %s to %i without exiting', async (_case, args, code, env) => {
+      for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
       const { runCli } = await import('../index');
 
       await expect(runCli(args)).resolves.toBe(code);

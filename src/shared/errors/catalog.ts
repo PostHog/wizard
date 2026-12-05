@@ -23,6 +23,12 @@ export const ERROR_CATALOG: Record<ErrorCode, ErrorCatalogEntry> = {
     description:
       'The command requires an interactive terminal and has no non-interactive fallback.',
   },
+  [ErrorCodes.CliAgentUseHog]: {
+    group: 'cli',
+    retry: 'no',
+    description:
+      'A coding agent started an interactive setup. Agents set up PostHog with `hog setup`.',
+  },
   [ErrorCodes.ArgsMissingApiKey]: {
     group: 'args',
     retry: 'no',

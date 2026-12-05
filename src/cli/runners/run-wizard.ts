@@ -7,6 +7,7 @@ import { resolveNoTelemetry } from './resolve-no-telemetry';
 import { ErrorCodes, emitWizardError } from '@shared/errors';
 import { runDiscoveryTest, wantsDiscoveryTest } from './run-discovery-test';
 import { endWith, withSignals } from './signals';
+import { pointAgentToHog } from './point-agent-to-hog';
 
 /** The TUI session a command's parsed options launch: a program's run or a tool's screens. */
 export function tuiSessionArgs(
@@ -47,6 +48,7 @@ export function runWizard(
     emitWizardError({ code: ErrorCodes.CliBadArgs, message });
     endWith(1);
   }
+  pointAgentToHog(config);
   withSignals(async (signal) => {
     // Loaded here, not at startup: a headless run never loads the TUI.
     const { runTui } = await import('@tui');

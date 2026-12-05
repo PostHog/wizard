@@ -318,6 +318,14 @@ it; see
   Add each such file there and load it in `smoke-entry.no-jest.mjs`, which the
   hog archive workflow runs on every platform. Bump `LAYOUT` in the build
   script when the archive's files or entry change shape.
+- `src/shared/coding-agent.ts` is a copy of hog's agent detection
+  (`hog/src/core/agent.ts` in PostHog/posthog). Change the marker list or the
+  order of its checks in both places, so the Wizard and `hog setup` agree on
+  who is at the keyboard.
+- `HOG_SETUP_PRODUCTS` in `src/cli/runners/point-agent-to-hog.ts` lists the
+  Wizard commands `hog setup` covers. When hog adds or drops a product, or a
+  new Wizard program matches one, change the list so agents are sent to the
+  right place.
 - Feedback / issues: wizard@posthog.com or
   [GitHub Issues](https://github.com/posthog/wizard/issues).
 
