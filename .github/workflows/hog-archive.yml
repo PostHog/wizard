@@ -1,0 +1,115 @@
+name: hog archive
+
+# hog runs the Wizard from one archive on its own Bun runtime. This builds that
+# archive once on Linux, as the release does, then runs it on every platform
+# hog ships for through a Bun-compiled stand-in for hog. The test runners get no
+# Node or Bun install: the launcher carries its own runtime, as hog does.
+on:
+  pull_request:
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build the archive
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: pnpm/action-setup@eae0cfeb286e66ffb5155f1a79b90583a127a68b # v2.4.1
+        with:
+          version: 10.34.9
+          run_install: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: 'package.json'
+          cache: 'pnpm'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Build the archive and the smoke script
+        run: bun scripts/hog-archive/build.no-jest.mjs --smoke
+      - name: Compile the stand-in for hog for each target
+        run: |
+          pids=()
+          for target in linux-x64 linux-arm64 darwin-arm64 windows-x64; do
+            bun build --compile --target="bun-$target" scripts/hog-archive/launcher.no-jest.mjs --outfile "hog-archive/launcher-$target" &
+            pids+=($!)
+          done
+          # A bare `wait` returns 0 when a compile fails, so wait on each one.
+          for pid in "${pids[@]}"; do wait "$pid"; done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: hog-archive
+          path: |
+            hog-archive/posthog-wizard.zip
+            hog-archive/posthog-wizard.json
+            hog-archive/smoke.js
+            hog-archive/launcher-*
+
+  smoke:
+    name: Run on ${{ matrix.target }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: linux-x64
+          - os: ubuntu-24.04-arm
+            target: linux-arm64
+          - os: macos-latest
+            target: darwin-arm64
+          - os: windows-latest
+            target: windows-x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: hog-archive
+      - name: Pick the launcher
+        run: |
+          launcher="./launcher-${{ matrix.target }}"
+          [ -f "$launcher.exe" ] && launcher="$launcher.exe"
+          chmod +x "$launcher"
+          echo "LAUNCHER=$launcher" >> "$GITHUB_ENV"
+          # A space in the path, as in many Windows user folders.
+          echo "WIZARD_DIR=$RUNNER_TEMP/hog wizard" >> "$GITHUB_ENV"
+      - name: Check the hash and unzip with fflate
+        run: '"$LAUNCHER" unpack posthog-wizard.json posthog-wizard.zip "$WIZARD_DIR"'
+      - name: Print the version the manifest names
+        run: |
+          "$LAUNCHER" run "$WIZARD_DIR" --version | tee out.txt
+          grep -qx "$(sed -n 's/.*"version": "\(.*\)".*/\1/p' posthog-wizard.json)" out.txt
+          grep -qx 'wizard resolved 0' out.txt
+      - name: Name the launcher's command in help
+        run: |
+          "$LAUNCHER" run "$WIZARD_DIR" --help | tee out.txt
+          grep -q '^hog wizard' out.txt
+      - name: Hand back a failure's code and keep the process
+        run: |
+          set +e
+          "$LAUNCHER" run "$WIZARD_DIR" --not-a-flag > out.txt 2>&1
+          code=$?
+          set -e
+          cat out.txt
+          [ "$code" = 1 ]
+          grep -qx 'wizard resolved 1' out.txt
+      - name: Load warlock, QuickJS and the MCP adapter
+        run: |
+          cp smoke.js "$WIZARD_DIR/"
+          "$LAUNCHER" script "$WIZARD_DIR/smoke.js"

@@ -187,8 +187,8 @@ confuse it with the top-level `wizard skill` command.
 
 ### Where the surface is defined (source of truth)
 
-- **Registration:** `runCli` in [`src/cli/index.ts`](src/cli/index.ts) — the
-  `.use()` chain wires each command, and [`main.ts`](main.ts) calls it once the
+- **Registration:** `COMMANDS` in [`src/cli/index.ts`](src/cli/index.ts)
+  lists each command; `runCli` wires them, and [`main.ts`](main.ts) calls it once the
   Node check in [`bin.ts`](bin.ts) passes. Each command has its own file or
   folder in `src/cli/commands/`.
 - **Command shape:**
@@ -312,6 +312,12 @@ it; see
   for `@latest`), never a literal `npx @posthog/wizard`. A program that runs
   the Wizard passes its own command, such as `hog wizard`, and the text must
   name it.
+- The hog archive holds one bundle, `wizard.js`. A file the Wizard reads from
+  disk at run time (a WASM file, scanner rules, a package loaded by path) is
+  missing from it unless `scripts/hog-archive/build.no-jest.mjs` copies it in.
+  Add each such file there and load it in `smoke-entry.no-jest.mjs`, which the
+  hog archive workflow runs on every platform. Bump `LAYOUT` in the build
+  script when the archive's files or entry change shape.
 - Feedback / issues: wizard@posthog.com or
   [GitHub Issues](https://github.com/posthog/wizard/issues).
 
