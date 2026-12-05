@@ -48,7 +48,7 @@ export function runWizard(
     emitWizardError({ code: ErrorCodes.CliBadArgs, message });
     endWith(1);
   }
-  pointAgentToHog();
+  pointAgentToHog(config);
   withSignals(async (signal) => {
     // Loaded here, not at startup: a headless run never loads the TUI.
     const { runTui } = await import('@tui');

@@ -592,7 +592,7 @@ To add a new build-time constant, add it to `env` in `tsdown.config.ts` and expo
 | `WIZARD_CI_FLAG_OVERRIDES`, `WIZARD_CI_EXCLUDE_TASKS` | Flag and task overrides for CI builds |
 | `MCP_URL` | Override MCP server URL |
 | `APPDATA`, `XDG_CONFIG_HOME`, `OPENCODE_CONFIG_DIR` | Platform path resolution |
-| `HOG_AGENT`, `AI_AGENT`, `CLAUDECODE` and the other markers in `src/shared/coding-agent.ts` | Whether a coding agent runs the Wizard. An agent that starts an interactive setup gets pointed to `hog setup` instead, unless hog launched the Wizard. `HOG_AGENT=0` turns the check off and `HOG_AGENT=1` forces it, also outside a published build |
+| `HOG_AGENT`, `AI_AGENT`, `CLAUDECODE` and the other markers in `src/shared/coding-agent.ts` | Whether a coding agent runs the Wizard. An agent that starts a setup `hog setup` covers is told to install hog with `posthog.com/install.sh` and run `hog setup`. An agent that starts any other program is told to ask the person to run it. Neither applies when hog launched the Wizard. `HOG_AGENT=0` turns the check off and `HOG_AGENT=1` forces it, also outside a published build |
 
 To add a new runtime env var, add its key to `RuntimeEnvKey` in `src/env.ts`.
 The CLI reads every `POSTHOG_WIZARD_*` variable as an option and rejects unknown
