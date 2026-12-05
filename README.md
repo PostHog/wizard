@@ -569,7 +569,7 @@ Built with [tsdown](https://tsdown.dev/) (Rolldown). `pnpm build` bundles `bin.t
 - `posthog-wizard.zip`: `wizard.js`, one bundle of `main.ts` with every dependency, plus the files it reads at run time: warlock's rules, the YARA-X and QuickJS WASM files, and the MCP adapter.
 - `posthog-wizard.json`: the version, the archive's `layout` and sha256, and the commands `run` accepts, from `listCommands()`.
 
-The release job in `publish.yml` attaches both to the GitHub release, where hog reads `releases/latest/download/posthog-wizard.json`. The `hog archive` workflow builds the archive on every pull request and runs it on Linux x64 and arm64, macOS arm64 and Windows x64 through a Bun-compiled stand-in for hog. Bump `LAYOUT` in the build script when the archive's shape changes, so an older hog never runs an archive it cannot start.
+The release job in `publish.yml` builds both, and a separate job, the only one with write access, attests the zip's build provenance and attaches both to the GitHub release, where hog reads `releases/latest/download/posthog-wizard.json`. `gh attestation verify posthog-wizard.zip --repo PostHog/wizard` checks the zip came from that workflow. The `hog archive` workflow builds the archive on every pull request and runs it on Linux x64 and arm64, macOS arm64 and Windows x64 through a Bun-compiled stand-in for hog. Bump `LAYOUT` in the build script when the archive's shape changes, so an older hog never runs an archive it cannot start.
 
 ### Environment variables
 

@@ -340,6 +340,16 @@ describe('CLI argument parsing', () => {
       expect(printed.join('')).toMatch(/^hog wizard\b/m);
       expect(analytics.setTag).toHaveBeenCalledWith('launcher', 'hog');
       expect(analytics.setTag).toHaveBeenCalledWith('launcher_run_id', 'run-1');
+
+      // A later run in the same process without a launcher clears both tags.
+      setLauncher(undefined);
+      await runCli(['--help']);
+
+      expect(analytics.setTag).toHaveBeenLastCalledWith(
+        'launcher_run_id',
+        undefined,
+      );
+      expect(analytics.setTag).toHaveBeenCalledWith('launcher', undefined);
     });
   });
 

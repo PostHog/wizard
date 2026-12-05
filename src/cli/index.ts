@@ -65,11 +65,10 @@ export interface CommandSummary {
  */
 export function runCli(args: readonly string[]): Promise<number> {
   setCommandLine(args);
+  // Set on every run, so a run without a launcher never carries the last run's.
   const launcher = getLauncher();
-  if (launcher) {
-    analytics.setTag('launcher', launcher.name);
-    analytics.setTag('launcher_run_id', launcher.runId);
-  }
+  analytics.setTag('launcher', launcher?.name);
+  analytics.setTag('launcher_run_id', launcher?.runId);
   return collectEnd(() =>
     Wizard.for(args)
       .use(...COMMANDS)
