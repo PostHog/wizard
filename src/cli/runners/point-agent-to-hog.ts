@@ -65,7 +65,11 @@ export function pointAgentToHog(config?: ProgramConfig): void {
     intro +
       "Coding agents set up PostHog with hog, PostHog's CLI. Install it, then run setup in the project folder:\n" +
       `  ${HOG_INSTALL}\n` +
-      `  hog setup${product ? ` --products ${product}` : ''}\n` +
+      `  hog setup${
+        product
+          ? ` --reason "<what the project uses PostHog for>" --products ${product}`
+          : ''
+      }\n` +
       `On Windows, install it with: ${HOG_INSTALL_WINDOWS}`,
   );
   emitWizardError({

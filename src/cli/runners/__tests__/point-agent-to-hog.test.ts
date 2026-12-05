@@ -64,7 +64,7 @@ describe('pointAgentToHog', () => {
     [
       'a program hog setup covers',
       { command: 'error-tracking' },
-      'hog setup --products error-tracking',
+      '--products error-tracking',
     ],
     [
       'a program only a person can run',
