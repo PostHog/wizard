@@ -38,11 +38,11 @@ export function runCli(args: readonly string[]): Promise<number> {
     analytics.setTag('launcher', launcher.name);
     analytics.setTag('launcher_run_id', launcher.runId);
   }
-  return collectEnd(() => buildCli(args, launcher?.command).init());
+  return collectEnd(() => buildCli(args).init());
 }
 
-function buildCli(args: readonly string[], scriptName?: string): Wizard {
-  return Wizard.for(args, scriptName)
+function buildCli(args: readonly string[]): Wizard {
+  return Wizard.for(args)
     .use(basicIntegrationCommand)
     .use(mcpCommand)
     .use(mcpAnalyticsCommand)

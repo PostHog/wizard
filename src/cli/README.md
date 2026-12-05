@@ -9,10 +9,10 @@ ends with the code the host resolves. A run ends through `withSignals`,
 `exitWith` or `endWith` in [`runners/signals.ts`](runners/signals.ts), the only
 module besides `bin.ts`'s Node check that calls `process.exit`; lint enforces
 it. `runCli(args)` runs a command line under `collectEnd`, which resolves the
-code instead of exiting, so a program can run the Wizard in its own process. A
-handler returns its async work rather than dropping it, so that run waits for
-it. It never
-runs a program itself: each host calls `runProgram`. A tool's command calls the
+code instead of exiting, so a program can run the Wizard in its own process.
+`endWith` throws `RunEnded` after it settles the code, so nothing after it runs.
+A handler returns its async work rather than dropping it, so that run waits for
+it. The CLI never runs a program itself: each host calls `runProgram`. A tool's command calls the
 tool's runner the same way: `runTuiTool` from `@tui` for its screens, or a
 console runner from `@tools`; see [`src/tools`](../tools/README.md). It is the
 only layer that imports both the TUI and the headless layer, and it loads each

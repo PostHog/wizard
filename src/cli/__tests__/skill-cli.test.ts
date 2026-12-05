@@ -19,6 +19,7 @@ import { listSkills } from '@tools';
 import { exitWith } from '@cli/runners';
 import { skillCommand } from '../commands/skill';
 import { parseCommand } from './helpers/parse-command.no-jest';
+import { drainedWrite } from './helpers/drained-write.no-jest';
 
 function makeArgv(extra: Record<string, unknown> = {}): Arguments {
   return { _: [], $0: 'wizard', ...extra } as Arguments;
@@ -120,17 +121,9 @@ describe('skill command handler', () => {
     const exit = vi
       .spyOn(process, 'exit')
       .mockImplementation(() => undefined as never);
-    // Reports completion, as a drained stream does: the CLI flushes stderr before it exits.
-    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(((
-      _chunk: unknown,
-      ...rest: unknown[]
-    ) => {
-      const done = rest.find((arg) => typeof arg === 'function') as
-        | (() => void)
-        | undefined;
-      done?.();
-      return true;
-    }) as typeof process.stderr.write);
+    const stderr = vi
+      .spyOn(process.stderr, 'write')
+      .mockImplementation(drainedWrite());
     vi.spyOn(analytics, 'wizardCapture').mockImplementation(() => undefined);
     vi.spyOn(analytics, 'flush').mockResolvedValue(undefined);
 

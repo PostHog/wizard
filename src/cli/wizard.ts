@@ -13,8 +13,9 @@ import {
   parseContextMillVersion,
 } from '@shared/context-mill-version';
 import { configureLogFile } from '@utils/debug';
+import { getLauncher, wizardCommand } from '@shared/launcher';
 import { toCommandModule, type Command } from './commands/command';
-import { endWith } from './runners/signals';
+import { endWith, RunEnded } from './runners/signals';
 import { ErrorCodes } from '@shared/errors';
 import { emitWizardError } from '@shared/errors';
 
@@ -115,10 +116,7 @@ export const GLOBAL_OPTIONS = {
 export class Wizard {
   private cli: Argv;
 
-  private constructor(
-    private readonly args: readonly string[],
-    scriptName: string | undefined,
-  ) {
+  private constructor(private readonly args: readonly string[]) {
     // An empty variable would read as a bare `--test-discovery`, which turns a run into a printout.
     if (process.env.POSTHOG_WIZARD_TEST_DISCOVERY === '') {
       delete process.env.POSTHOG_WIZARD_TEST_DISCOVERY;
@@ -222,7 +220,8 @@ export class Wizard {
         });
     }
 
-    if (scriptName) cli = cli.scriptName(scriptName);
+    const launcher = getLauncher();
+    if (launcher) cli = cli.scriptName(launcher.command);
 
     this.cli = cli
       // Middleware rather than an argv scan so the env path is covered too,
@@ -265,17 +264,15 @@ export class Wizard {
       // Print a concise error and point to `--help`, instead of yargs' default
       // of dumping the entire usage screen under every failure.
       .fail((msg, err) => {
+        // A handler that ended the run already said why.
+        if (err instanceof RunEnded) throw err;
         const text = msg || (err && err.message) || 'Invalid arguments';
         process.stderr.write(
           `\n\x1b[1;91m✖ ${text}\x1b[0m\n` +
-            `  Run \`${
-              scriptName ?? 'wizard'
-            } --help\` to see available commands and options.\n\n`,
+            `  Run \`${wizardCommand()} --help\` to see available commands and options.\n\n`,
         );
         emitWizardError({ code: ErrorCodes.CliBadArgs, message: text });
         endWith(1);
-        // yargs runs the command after a handler that returns, so stop it here.
-        throw new CommandLineRefused();
       })
       // `--help` and `--version` end through the run's code, not the process.
       .exitProcess(false)
@@ -285,12 +282,9 @@ export class Wizard {
       .alias('version', 'v');
   }
 
-  /**
-   * Start a chain for one command line; `args` excludes the program and script.
-   * `scriptName` is the command help and errors show, when a launcher's differs.
-   */
-  static for(args: readonly string[], scriptName?: string): Wizard {
-    return new Wizard(args, scriptName);
+  /** Start a chain for one command line; `args` excludes the program and script. */
+  static for(args: readonly string[]): Wizard {
+    return new Wizard(args);
   }
 
   /** Register one or more commands with yargs. */
@@ -324,7 +318,7 @@ export class Wizard {
           code: ErrorCodes.CliFlagUnavailable,
           message: 'CI mode is not supported in published builds.',
         });
-        return endWith(1);
+        endWith(1);
       }
 
       // --harness / --sequence / --model / --capture-aio are dev/test-only.
@@ -360,7 +354,7 @@ export class Wizard {
           message:
             'The --harness, --sequence, --model, and --capture-aio overrides are not available in published builds.',
         });
-        return endWith(1);
+        endWith(1);
       }
 
       // `--local-mcp` used to be declared unconditionally, so published builds
@@ -383,21 +377,12 @@ export class Wizard {
           message:
             'The --local-dev, --local-context-mill, --local-mcp, and --local-posthog targets are not available in published builds.',
         });
-        return endWith(1);
+        endWith(1);
       }
     }
-    try {
-      this.cli
-        .wrap(process.stdout.isTTY ? this.cli.terminalWidth() : 80)
-        .parse();
-    } catch (error) {
-      if (!(error instanceof CommandLineRefused)) throw error;
-    }
+    this.cli.wrap(process.stdout.isTTY ? this.cli.terminalWidth() : 80).parse();
   }
 }
-
-/** Thrown from yargs' failure handler once the run has ended with 1, so no command runs. */
-class CommandLineRefused extends Error {}
 
 /** Excludes bare `local`: `wizard mcp add --local` stays available in prod. */
 const LOCAL_TARGET_FLAGS = [

@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { drainedWrite } from './helpers/drained-write.no-jest';
 // Mock functions are created via vi.hoisted so they exist before the hoisted
 // vi.mock factories that reference them run.
 // NOTE: variable names must be unique across test files because .test.ts
@@ -133,14 +134,7 @@ describe('CLI argument parsing', () => {
     vi.resetModules();
   });
 
-  // A silenced write that still reports completion: the CLI flushes stdout and stderr before it exits.
-  const writeAndCallBack = ((_chunk: unknown, ...rest: unknown[]) => {
-    const done = rest.find((arg) => typeof arg === 'function') as
-      | (() => void)
-      | undefined;
-    done?.();
-    return true;
-  }) as typeof process.stderr.write;
+  const writeAndCallBack = drainedWrite();
 
   /**
    * Helper to run the CLI with given arguments
@@ -148,14 +142,10 @@ describe('CLI argument parsing', () => {
   async function runCLI(args: string[]) {
     process.argv = ['node', 'bin.ts', ...args];
 
-    try {
-      // vi.resetModules() (afterEach) clears the registry, so this builds the
-      // command line fresh on every call, as bin.ts does.
-      const { exitWith, runCli } = await import('../index');
-      exitWith(() => runCli(args));
-    } catch {
-      // process.exit mock throws to halt handler execution
-    }
+    // vi.resetModules() (afterEach) clears the registry, so this builds the
+    // command line fresh on every call, as bin.ts does.
+    const { exitWith, runCli } = await import('../index');
+    exitWith(() => runCli(args));
 
     await settle();
   }
@@ -260,55 +250,58 @@ describe('CLI argument parsing', () => {
   });
 
   describe('as a library', () => {
+    // Everything a run prints, from the streams and the console.
+    let printed: string[];
+    let silenced: { mockRestore(): void }[];
+
+    beforeEach(() => {
+      printed = [];
+      const record = (...parts: unknown[]) => {
+        printed.push(parts.join(' '));
+      };
+      silenced = [
+        vi
+          .spyOn(process.stdout, 'write')
+          .mockImplementation(drainedWrite(printed)),
+        vi
+          .spyOn(process.stderr, 'write')
+          .mockImplementation(drainedWrite(printed)),
+        vi.spyOn(console, 'error').mockImplementation(record),
+        vi.spyOn(console, 'log').mockImplementation(record),
+      ];
+    });
+
+    afterEach(() => {
+      for (const spy of silenced) spy.mockRestore();
+      vi.unstubAllEnvs();
+    });
+
     // hog runs the Wizard in its own process: the run hands back its code, and the process stays up.
     test.each([
       ['--version', ['--version'], 0],
       ['an unknown flag', ['--signup'], 1],
       ['a CI run with no API key', ['--ci', '--install-dir', '/tmp/test'], 1],
     ])('resolves %s to %i without exiting', async (_case, args, code) => {
-      const silenced = [
-        vi.spyOn(process.stdout, 'write').mockImplementation(writeAndCallBack),
-        vi.spyOn(process.stderr, 'write').mockImplementation(writeAndCallBack),
-        vi.spyOn(console, 'error').mockImplementation(() => undefined),
-        vi.spyOn(console, 'log').mockImplementation(() => undefined),
-      ];
-      try {
-        const { runCli } = await import('../index');
+      const { runCli } = await import('../index');
 
-        await expect(runCli(args)).resolves.toBe(code);
+      await expect(runCli(args)).resolves.toBe(code);
 
-        expect(process.exit).not.toHaveBeenCalled();
-        expect(mockRunTuiCli).not.toHaveBeenCalled();
-        expect(mockRunHeadlessCli).not.toHaveBeenCalled();
-      } finally {
-        for (const spy of silenced) spy.mockRestore();
-      }
+      expect(process.exit).not.toHaveBeenCalled();
+      expect(mockRunTuiCli).not.toHaveBeenCalled();
+      expect(mockRunHeadlessCli).not.toHaveBeenCalled();
     });
 
     test("names the launcher's command in help and tags its run on analytics", async () => {
-      const stdout = vi
-        .spyOn(process.stdout, 'write')
-        .mockImplementation(writeAndCallBack);
-      const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-      try {
-        const { setLauncher } = await import('@shared/launcher');
-        const { analytics } = await import('@utils/analytics');
-        const { runCli } = await import('../index');
-        setLauncher({ name: 'hog', command: 'hog wizard', runId: 'run-1' });
+      const { setLauncher } = await import('@shared/launcher');
+      const { analytics } = await import('@utils/analytics');
+      const { runCli } = await import('../index');
+      setLauncher({ name: 'hog', command: 'hog wizard', runId: 'run-1' });
 
-        await expect(runCli(['--help'])).resolves.toBe(0);
+      await expect(runCli(['--help'])).resolves.toBe(0);
 
-        const help = [...stdout.mock.calls, ...log.mock.calls].flat().join('');
-        expect(help).toMatch(/^hog wizard\b/m);
-        expect(analytics.setTag).toHaveBeenCalledWith('launcher', 'hog');
-        expect(analytics.setTag).toHaveBeenCalledWith(
-          'launcher_run_id',
-          'run-1',
-        );
-      } finally {
-        stdout.mockRestore();
-        log.mockRestore();
-      }
+      expect(printed.join('')).toMatch(/^hog wizard\b/m);
+      expect(analytics.setTag).toHaveBeenCalledWith('launcher', 'hog');
+      expect(analytics.setTag).toHaveBeenCalledWith('launcher_run_id', 'run-1');
     });
   });
 

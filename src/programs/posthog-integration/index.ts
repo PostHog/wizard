@@ -222,7 +222,7 @@ function warehouseReportInstruction(sess: ProgramSession): string {
   if (sources.length === 0) return '';
 
   const labels = sources.map((s) => s.label).join(', ');
-  return `Finally: this project also contains data sources PostHog can import (${labels}). In the setup report's "Verify before merging" checklist, add one item noting these were found and that \`npx @posthog/wizard warehouse\` will connect them to PostHog's data warehouse. Do not attempt to set them up yourself in this run.`;
+  return `Finally: this project also contains data sources PostHog can import (${labels}). In the setup report's "Verify before merging" checklist, add one item noting these were found and that \`${wizardCommand()} warehouse\` will connect them to PostHog's data warehouse. Do not attempt to set them up yourself in this run.`;
 }
 
 /**

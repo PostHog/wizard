@@ -26,27 +26,26 @@ export const API_KEY_HINT =
  * The single non-interactive validation layer: requires api-key and
  * install-dir. Every non-interactive entry point routes
  * through `runNonInteractive`, so this is the one place these checks live.
- * Exits 1 on the first failure; true when the options can run.
+ * Ends the run with 1 on the first failure.
  */
 export function validateNonInteractiveOptions(
   options: Record<string, unknown>,
   mode: NonInteractiveMode,
-): boolean {
+): void {
   const label = modeLabel(mode);
   if (!options.apiKey) {
-    return refuse(
+    refuse(
       ErrorCodes.ArgsMissingApiKey,
       `${label} mode requires --api-key (${API_KEY_HINT})`,
     );
   }
   if (!options.installDir) {
-    return refuse(
+    refuse(
       ErrorCodes.ArgsMissingInstallDir,
       `${label} mode requires --install-dir`,
       `${label} mode requires --install-dir (directory to install in)`,
     );
   }
-  return true;
 }
 
 /**
@@ -77,13 +76,12 @@ function warnOnUnexpectedKeyPrefix(apiKey: string | undefined): void {
   consoleLog.log.warn(message);
 }
 
-/** Print the refusal and end the run with 1; the caller stops on the `false`. */
-function refuse(code: ErrorCode, message: string, shown = message): false {
+/** Print the refusal and end the run with 1. */
+function refuse(code: ErrorCode, message: string, shown = message): never {
   consoleLog.intro('PostHog Wizard');
   consoleLog.log.error(shown);
   emitWizardError({ code, message });
   endWith(1);
-  return false;
 }
 
 /** Whether the command line asked for discovery only: the run stops once its project selection is built. */
@@ -128,7 +126,7 @@ export function runNonInteractive(
   mode: NonInteractiveMode,
 ): void {
   if (wantsDiscoveryTest(options)) return runDiscoveryTest(config, options);
-  if (!validateNonInteractiveOptions(options, mode)) return;
+  validateNonInteractiveOptions(options, mode);
   warnOnUnexpectedKeyPrefix(options.apiKey as string | undefined);
   configureLogFileFromEnvironment();
 
