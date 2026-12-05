@@ -133,6 +133,15 @@ describe('CLI argument parsing', () => {
     vi.resetModules();
   });
 
+  // A silenced write that still reports completion: the CLI flushes stdout and stderr before it exits.
+  const writeAndCallBack = ((_chunk: unknown, ...rest: unknown[]) => {
+    const done = rest.find((arg) => typeof arg === 'function') as
+      | (() => void)
+      | undefined;
+    done?.();
+    return true;
+  }) as typeof process.stderr.write;
+
   /**
    * Helper to run the CLI with given arguments
    */
@@ -142,8 +151,8 @@ describe('CLI argument parsing', () => {
     try {
       // vi.resetModules() (afterEach) clears the registry, so this builds the
       // command line fresh on every call, as bin.ts does.
-      const { runCli } = await import('../index');
-      runCli();
+      const { exitWith, runCli } = await import('../index');
+      exitWith(() => runCli(args));
     } catch {
       // process.exit mock throws to halt handler execution
     }
@@ -250,6 +259,33 @@ describe('CLI argument parsing', () => {
     });
   });
 
+  describe('as a library', () => {
+    // hog runs the Wizard in its own process: the run hands back its code, and the process stays up.
+    test.each([
+      ['--version', ['--version'], 0],
+      ['an unknown flag', ['--signup'], 1],
+      ['a CI run with no API key', ['--ci', '--install-dir', '/tmp/test'], 1],
+    ])('resolves %s to %i without exiting', async (_case, args, code) => {
+      const silenced = [
+        vi.spyOn(process.stdout, 'write').mockImplementation(writeAndCallBack),
+        vi.spyOn(process.stderr, 'write').mockImplementation(writeAndCallBack),
+        vi.spyOn(console, 'error').mockImplementation(() => undefined),
+        vi.spyOn(console, 'log').mockImplementation(() => undefined),
+      ];
+      try {
+        const { runCli } = await import('../index');
+
+        await expect(runCli(args)).resolves.toBe(code);
+
+        expect(process.exit).not.toHaveBeenCalled();
+        expect(mockRunTuiCli).not.toHaveBeenCalled();
+        expect(mockRunHeadlessCli).not.toHaveBeenCalled();
+      } finally {
+        for (const spy of silenced) spy.mockRestore();
+      }
+    });
+  });
+
   describe('backward compatibility', () => {
     test('all existing flags continue to work', async () => {
       await runCLI(['--debug', '--install-dir', '/custom/path']);
@@ -268,13 +304,9 @@ describe('CLI argument parsing', () => {
       ['a leftover POSTHOG_WIZARD_SIGNUP', [], 'true'],
     ])('stops before starting anything on %s', async (_source, args, env) => {
       if (env !== undefined) process.env.POSTHOG_WIZARD_SIGNUP = env;
-      // A real exit ends the process; the suite's no-op stub would let yargs carry on past its failure.
-      process.exit = vi.fn(() => {
-        throw new Error('process.exit');
-      }) as unknown as typeof process.exit;
       const stderr = vi
         .spyOn(process.stderr, 'write')
-        .mockImplementation(() => true);
+        .mockImplementation(writeAndCallBack);
       const consoleError = vi
         .spyOn(console, 'error')
         .mockImplementation(() => undefined);
@@ -678,7 +710,7 @@ describe('CLI argument parsing', () => {
       async (mode, args, code) => {
         const stderr = vi
           .spyOn(process.stderr, 'write')
-          .mockImplementation(() => true);
+          .mockImplementation(writeAndCallBack);
         try {
           await runCLI([mode, ...args]);
 

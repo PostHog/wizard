@@ -1,6 +1,7 @@
 import type { Arguments, Options } from 'yargs';
 
 import { runWizard, runWizardCI, runWizardHeadless } from '@cli/runners';
+import { endWith, trackWork } from '../../runners/signals';
 import { isHeadless } from '@shared/headless-mode';
 import type { ProgramConfig } from '@programs/types';
 
@@ -23,16 +24,18 @@ import { emitWizardError } from '@shared/errors';
  * message + non-zero exit.
  */
 export function runCommandHandler(work: () => void | Promise<void>): void {
-  void (async () => {
-    try {
-      await work();
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      process.stderr.write(`\n\x1b[1;91m✖ ${msg}\x1b[0m\n\n`);
-      emitWizardError({ code: ErrorCodes.InternalUnhandled, message: msg });
-      process.exit(1);
-    }
-  })();
+  trackWork(
+    (async () => {
+      try {
+        await work();
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        process.stderr.write(`\n\x1b[1;91m✖ ${msg}\x1b[0m\n\n`);
+        emitWizardError({ code: ErrorCodes.InternalUnhandled, message: msg });
+        endWith(1);
+      }
+    })(),
+  );
 }
 
 export function dispatchProgram(config: ProgramConfig, argv: Arguments): void {

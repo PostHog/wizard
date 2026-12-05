@@ -1,5 +1,12 @@
 /** The CLI is the one caller of process.exit: it applies the code a host resolves. */
-import { underSignals, withSignals } from '../signals';
+import {
+  collectEnd,
+  endWith,
+  exitWith,
+  trackWork,
+  underSignals,
+  withSignals,
+} from '../signals';
 
 let exit: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
@@ -107,4 +114,55 @@ it('swallows write errors on a closed terminal after a hangup, through the exit 
   expect(() => process.stderr.emit('error', epipe)).not.toThrow();
   const other = Object.assign(new Error('boom'), { code: 'EACCES' });
   expect(() => process.stdout.emit('error', other)).toThrow('boom');
+});
+
+describe('collectEnd', () => {
+  // Another program runs the Wizard in its own process, so a run hands back its code and the process stays.
+  it.each([
+    [
+      'a host that resolves a code',
+      () => withSignals(() => Promise.resolve(7)),
+      7,
+    ],
+    ['a refusal before any host starts', () => endWith(2), 2],
+    [
+      'work that reaches a host after the parse returns',
+      () =>
+        trackWork(
+          Promise.resolve().then(() => exitWith(() => Promise.resolve(5))),
+        ),
+      5,
+    ],
+    [
+      'a host that rejects',
+      () => exitWith(() => Promise.reject(new Error('crashed'))),
+      1,
+    ],
+    ['a command line that ends nowhere, such as --help', () => undefined, 0],
+  ])('resolves the code of %s and never exits', async (_case, start, code) => {
+    vi.spyOn(process.stderr, 'write').mockImplementation(flushed as never);
+
+    const result = await collectEnd(start);
+
+    expect(result).toBe(code);
+    expect(exit).not.toHaveBeenCalled();
+  });
+
+  it('keeps the first code, as the first process.exit would', async () => {
+    const result = await collectEnd(() => {
+      endWith(1);
+      withSignals(() => Promise.resolve(0));
+    });
+
+    expect(result).toBe(1);
+    expect(exit).not.toHaveBeenCalled();
+  });
+
+  it('exits the process again once the run has settled', async () => {
+    await collectEnd(() => endWith(0));
+
+    endWith(3);
+
+    await vi.waitFor(() => expect(exit).toHaveBeenCalledExactlyOnceWith(3));
+  });
 });

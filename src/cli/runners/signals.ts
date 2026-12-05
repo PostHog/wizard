@@ -1,6 +1,23 @@
 /** The CLI owns the process: SIGINT, SIGTERM and SIGHUP abort the host's signal, and the host's code is the exit. */
 import { ErrorCodes, emitWizardError } from '@shared/errors';
 
+/**
+ * Where a run's code goes. Outside `collectEnd` it exits the process. Inside, it
+ * settles the `collectEnd` promise, so a program that runs the Wizard in its own
+ * process, such as hog, keeps its process and gets the code.
+ */
+interface Ending {
+  end(code: number): void;
+  track(work: Promise<unknown>): void;
+}
+
+const EXIT_PROCESS: Ending = {
+  end: (code) => void flushThenExit(code),
+  track: () => undefined,
+};
+
+let ending: Ending = EXIT_PROCESS;
+
 const drain = (stream: NodeJS.WriteStream): Promise<void> =>
   new Promise((resolve) => stream.write('', () => resolve()));
 
@@ -11,20 +28,78 @@ async function flushThenExit(code: number): Promise<void> {
 }
 
 /**
- * Exit with the code `run` resolves; the only way a host's run ends the
- * process. A rejection prints the PHW error line and exits 1.
+ * End with the code `run` resolves; the only way a host's run ends the
+ * process. A rejection prints the PHW error line and ends with 1.
  */
 export function exitWith(run: () => Promise<number>): void {
-  void run().then(
-    (code) => flushThenExit(code),
-    (error: unknown) => {
-      emitWizardError({
-        code: ErrorCodes.InternalUnhandled,
-        message: error instanceof Error ? error.message : String(error),
-      });
-      return flushThenExit(1);
-    },
+  const owner = ending;
+  owner.track(
+    run()
+      .catch((error: unknown) => {
+        emitWizardError({
+          code: ErrorCodes.InternalUnhandled,
+          message: error instanceof Error ? error.message : String(error),
+        });
+        return 1;
+      })
+      .then((code) => owner.end(code)),
   );
+}
+
+/**
+ * End with `code` now, where the CLI would have called `process.exit`. The code
+ * after the call still runs, so the caller returns right after it.
+ */
+export function endWith(code: number): void {
+  ending.end(code);
+}
+
+/**
+ * Count `work` as part of the run, so `collectEnd` waits for it. A command
+ * whose handler starts async work before it reaches `exitWith` passes it here.
+ */
+export function trackWork(work: Promise<unknown>): void {
+  ending.track(work);
+}
+
+/**
+ * Run `start`, which parses a command line, and resolve the code the run ends
+ * with instead of exiting. The first code wins, as the first `process.exit`
+ * would. A run that ends nowhere, such as `--help`, resolves 0 once the work it
+ * started has settled.
+ */
+export async function collectEnd(
+  start: () => void | Promise<void>,
+): Promise<number> {
+  let settle!: (code: number) => void;
+  const ended = new Promise<number>((resolve) => (settle = resolve));
+  let code: number | undefined;
+  const pending = new Set<Promise<unknown>>();
+  const previous = ending;
+  ending = {
+    end(next) {
+      if (code !== undefined) return;
+      code = next;
+      settle(next);
+    },
+    track(work) {
+      const settled = work.then(
+        () => undefined,
+        () => undefined,
+      );
+      pending.add(settled);
+      void settled.then(() => pending.delete(settled));
+    },
+  };
+  try {
+    await start();
+    while (code === undefined && pending.size > 0) {
+      await Promise.race([ended, ...pending]);
+    }
+    return code ?? 0;
+  } finally {
+    ending = previous;
+  }
 }
 
 /**

@@ -45,7 +45,7 @@ export const basicIntegrationCommand: Command = {
     setEntryCommand('integrate');
     // Each mode file is loaded only when its branch is taken, so a plain
     // `npx @posthog/wizard` never pulls in the CI or playground paths.
-    void (async () => {
+    return (async () => {
       // Test discovery mode only reads the repo, prints and exits. It comes before every path that checks CI credentials, signs up or opens a screen.
       if (wantsDiscoveryTest(argv)) {
         const { runInteractive } = await import('./interactive');

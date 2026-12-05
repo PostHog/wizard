@@ -52,9 +52,8 @@ New codes follow the pattern `PHW_<GROUP>_<NAME>` (see `ERROR_CODE_PATTERN` in
 
 `WizardError(message, context, code)` carries the code alongside its telemetry
 context. Codes are also emitted through `emitWizardError()` where the abort
-funnel doesn't run: the `process.exit` sites in `bin.ts` and the CLI (the Node
-version preflight, arg validation and yargs failures), and the CLI's exit when a
-host rejects.
+funnel doesn't run: `bin.ts`'s Node version preflight, the CLI's early ends
+(arg validation and yargs failures), and the CLI's end when a host rejects.
 
 `errorDetail` is allowlisted (`reason`, `detected`, `platform`) at both egress
 boundaries — the `phw-error:` stderr line and the task-stream push — so fields

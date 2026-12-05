@@ -59,7 +59,7 @@ describe('skill command parsing (end-to-end yargs)', () => {
   test('`skill list` lists the catalog instead of running a skill', async () => {
     const argv = await parseCommand(skillCommand, 'skill list');
     expect(argv.skillName).toBe('list');
-    skillCommand.handler!(argv);
+    void skillCommand.handler!(argv);
     expect(exitWith).toHaveBeenCalledWith(listSkills);
     expect(runSkillMode).not.toHaveBeenCalled();
   });
@@ -93,7 +93,9 @@ describe('skill command handler', () => {
   });
 
   test('bridges the positional onto runSkillMode as the skill id', async () => {
-    skillCommand.handler!(makeArgv({ skillName: 'audit-events', ci: false }));
+    void skillCommand.handler!(
+      makeArgv({ skillName: 'audit-events', ci: false }),
+    );
     await flush();
     expect(runSkillMode).toHaveBeenCalledTimes(1);
     const passed = (runSkillMode as Mock).mock.calls[0][0];
@@ -101,7 +103,7 @@ describe('skill command handler', () => {
   });
 
   test('trims surrounding whitespace from the skill id', async () => {
-    skillCommand.handler!(makeArgv({ skillName: '  audit-events  ' }));
+    void skillCommand.handler!(makeArgv({ skillName: '  audit-events  ' }));
     await flush();
     const passed = (runSkillMode as Mock).mock.calls[0][0];
     expect(passed.skill).toBe('audit-events');
@@ -109,7 +111,7 @@ describe('skill command handler', () => {
 
   test('runs the skill anyway when the registry is unreachable', async () => {
     (fetchSkillMenu as Mock).mockResolvedValue(null);
-    skillCommand.handler!(makeArgv({ skillName: 'audit-events' }));
+    void skillCommand.handler!(makeArgv({ skillName: 'audit-events' }));
     await flush();
     expect(runSkillMode).toHaveBeenCalledTimes(1);
   });
@@ -118,13 +120,21 @@ describe('skill command handler', () => {
     const exit = vi
       .spyOn(process, 'exit')
       .mockImplementation(() => undefined as never);
-    const stderr = vi
-      .spyOn(process.stderr, 'write')
-      .mockImplementation(() => true);
+    // Reports completion, as a drained stream does: the CLI flushes stderr before it exits.
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(((
+      _chunk: unknown,
+      ...rest: unknown[]
+    ) => {
+      const done = rest.find((arg) => typeof arg === 'function') as
+        | (() => void)
+        | undefined;
+      done?.();
+      return true;
+    }) as typeof process.stderr.write);
     vi.spyOn(analytics, 'wizardCapture').mockImplementation(() => undefined);
     vi.spyOn(analytics, 'flush').mockResolvedValue(undefined);
 
-    skillCommand.handler!(makeArgv({ skillName: 'does-not-exist' }));
+    void skillCommand.handler!(makeArgv({ skillName: 'does-not-exist' }));
     await flush();
 
     expect(runSkillMode).not.toHaveBeenCalled();

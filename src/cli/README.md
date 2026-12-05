@@ -5,8 +5,13 @@ picks the host a run goes to: the TUI host (`runTui` from `@tui`) for an
 interactive run, or the headless host (`runHeadless` from `@headless`) for a
 `--ci` or headless run. It builds the host's launch values from the arguments
 and the environment, aborts the host's signal on SIGINT, SIGTERM or SIGHUP, and
-exits with the code the host resolves. Only the CLI and `bin.ts` call
-`process.exit`: a host's run ends through `withSignals` or `exitWith`. It never
+ends with the code the host resolves. A run ends through `withSignals`,
+`exitWith` or `endWith` in [`runners/signals.ts`](runners/signals.ts), the only
+module besides `bin.ts`'s Node check that calls `process.exit`; lint enforces
+it. `runCli(args)` runs a command line under `collectEnd`, which resolves the
+code instead of exiting, so a program can run the Wizard in its own process. A
+handler returns its async work rather than dropping it, so that run waits for
+it. It never
 runs a program itself: each host calls `runProgram`. A tool's command calls the
 tool's runner the same way: `runTuiTool` from `@tui` for its screens, or a
 console runner from `@tools`; see [`src/tools`](../tools/README.md). It is the
@@ -18,15 +23,18 @@ TUI run never loads headless.
 
 [`bin.ts`](../../bin.ts) checks the Node version, and only then loads
 [`main.ts`](../../main.ts) with a dynamic import, so no dependency runs on an
-old Node. `main.ts` restores Claude settings backups an interrupted run left
-behind and calls `runCli()`, which runs
+old Node. `main.ts` exports `run(args)`, the Wizard as a library: it sets up
+the process, restores Claude settings backups an interrupted run left behind,
+and resolves the code `runCli(args)` resolves. `bin.ts` exits with that code.
+`runCli` runs
 `Wizard.use(basicIntegrationCommand).use(mcpCommand)…init()`. Each command has
 its own file or folder in [`commands/`](commands), and `runCli` in
 [`index.ts`](index.ts) lists them by hand: a new command needs its file and a
 `.use(...)` line there. A program config with a top-level `command` gets a
 one-line command file that builds it with `nativeCommandFactory`, such as
 [`revenue.ts`](commands/revenue.ts). `main.ts` imports the CLI only through its
-entry, `@cli` ([`index.ts`](index.ts)), which exports only `runCli`, plus `@env`
+entry, `@cli` ([`index.ts`](index.ts)), which exports only `runCli` and
+`exitWith`, plus `@env`
 and `@shared/*`. CLI modules import each other by relative path.
 
 The CLI may import every other layer through its entries: `@env`, `@shared/*`,

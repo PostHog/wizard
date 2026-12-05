@@ -470,10 +470,12 @@ program at all.
 
 The entrypoint for this tool is `bin.ts`. It checks the Node version, and only
 then loads `main.ts` with a dynamic import, so no dependency runs on an old
-Node. `main.ts` sets the HTTP/1.1 dispatcher, restores any Claude settings
-backup an interrupted run left behind, and calls `runCli()` from
-`src/cli/index.ts`. `runCli` registers each command on the yargs setup in
-`src/cli/wizard.ts` and runs the one that `process.argv` names.
+Node. `main.ts` exports `run(args)`, which sets the HTTP/1.1 dispatcher,
+restores any Claude settings backup an interrupted run left behind, and
+resolves the code `runCli(args)` from `src/cli/index.ts` resolves. `runCli`
+registers each command on the yargs setup in `src/cli/wizard.ts` and runs the
+one that `args` names. `bin.ts` exits with that code. Nothing under `run` exits
+the process, so a program can run the Wizard in its own process, as hog does.
 
 ## Analytics
 

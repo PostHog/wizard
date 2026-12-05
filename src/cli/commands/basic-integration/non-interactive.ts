@@ -1,8 +1,9 @@
 import { consoleLog } from '@shared/console-log';
 import { ErrorCodes } from '@shared/errors';
 import { emitWizardError } from '@shared/errors';
+import { endWith } from '../../runners/signals';
 
-/** Print the "needs a TTY" error and exit. Used when no `--ci` flag and no TTY. */
+/** Print the "needs a TTY" error and end the run with 1. Used when no `--ci` flag and no TTY. */
 export function failNonInteractive(): void {
   consoleLog.intro('PostHog Wizard');
   consoleLog.log.error(
@@ -16,5 +17,5 @@ export function failNonInteractive(): void {
     code: ErrorCodes.CliInteractiveRequired,
     message: 'This installer requires an interactive terminal (TTY) to run.',
   });
-  process.exit(1);
+  endWith(1);
 }

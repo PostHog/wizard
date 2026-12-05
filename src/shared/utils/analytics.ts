@@ -20,6 +20,7 @@ import { VERSION } from '@shared/version';
 import { WizardError } from '@shared/errors';
 import { logToFile } from './debug';
 import { applyCiFlagOverrides } from './ci-flag-overrides';
+import { commandLine } from '@shared/command-line';
 
 /**
  * The invocation, reduced to flag-safe strings: the command word (first
@@ -27,7 +28,7 @@ import { applyCiFlagOverrides } from './ci-flag-overrides';
  * Option values never leave the machine — they carry paths, emails, keys.
  */
 function invocationProperties(): { command: string; cli_flags: string } {
-  const args = process.argv.slice(2);
+  const args = commandLine();
   const command = args.find((a) => !a.startsWith('-')) ?? 'default';
   const flags = [
     ...new Set(

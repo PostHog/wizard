@@ -39,8 +39,10 @@ Each domain has a dedicated boundary:
   [src/shared/README.md](src/shared/README.md)
 - **Host** → `src/host/` (`@host/*`), how the hosts end a run: `startHostExit`,
   `wizardAbort` and `registerShutdown`. Every `wizardAbort` call passes the
-  presenter that shows its outro. A host resolves an exit code and only the CLI
-  calls `process.exit`. It imports env and shared only. Headless, the TUI, the
+  presenter that shows its outro. A host resolves an exit code and only the
+  CLI's exit seam calls `process.exit`, so a program that runs the Wizard in its
+  own process through `run(args)` in `main.ts` keeps that process. It imports
+  env and shared only. Headless, the TUI, the
   CLI and the e2e harness may import it. The agent and the programs may not; see
   [src/host/README.md](src/host/README.md)
 - **Services** → `src/services/`, part of the program layer: what programs

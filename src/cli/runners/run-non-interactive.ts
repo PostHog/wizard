@@ -16,7 +16,7 @@ import {
   saveDiscoveryReport,
   wantsDiscoveryTest,
 } from './run-discovery-test';
-import { withSignals } from './signals';
+import { endWith, withSignals } from './signals';
 
 /** The credentials every non-interactive mode accepts, for error messages. */
 export const API_KEY_HINT =
@@ -77,12 +77,13 @@ function warnOnUnexpectedKeyPrefix(apiKey: string | undefined): void {
   consoleLog.log.warn(message);
 }
 
-/** Print the refusal and exit 1; it only returns where `process.exit` is stubbed. */
+/** Print the refusal and end the run with 1; the caller stops on the `false`. */
 function refuse(code: ErrorCode, message: string, shown = message): false {
   consoleLog.intro('PostHog Wizard');
   consoleLog.log.error(shown);
   emitWizardError({ code, message });
-  process.exit(1);
+  endWith(1);
+  return false;
 }
 
 /** Whether the command line asked for discovery only: the run stops once its project selection is built. */
