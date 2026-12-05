@@ -300,6 +300,12 @@ it; see
 - Never write secrets to source code or hardcode API keys. Use the
   `wizard-tools` MCP server (`check_env_keys` / `set_env_values`) for `.env`
   file operations.
+- Only `bin.ts` and the CLI's exit seam (`src/cli/runners/signals.ts`) end
+  the process, because another program can run the Wizard inside its own
+  process through `run(args)` in `main.ts`. End a run with `endWith(code)` or
+  by returning; lint rejects `process.exit` anywhere else. A command handler
+  returns its async work (`return dispatchFamily(...)`) so the run waits for
+  it. A promise the handler drops lets the run resolve 0 before the work ends.
 - Feedback / issues: wizard@posthog.com or
   [GitHub Issues](https://github.com/posthog/wizard/issues).
 
