@@ -139,6 +139,11 @@ describe('collectEnd', () => {
       () => exitWith(() => Promise.reject(new Error('crashed'))),
       1,
     ],
+    [
+      'a handler whose work rejects before a host starts',
+      () => trackWork(Promise.reject(new Error('import failed'))),
+      1,
+    ],
     ['a command line that ends nowhere, such as --help', () => undefined, 0],
   ])('resolves the code of %s and never exits', async (_case, start, code) => {
     vi.spyOn(process.stderr, 'write').mockImplementation(flushed as never);

@@ -1,6 +1,7 @@
 import { hideBin } from 'yargs/helpers';
 import type { CommandSummary } from '@cli';
 import { setLauncher, type Launcher } from '@shared/launcher';
+import { claimProcess } from '@shared/process-owner';
 import { withoutProjectBins } from '@shared/project-bin-path';
 
 export type { CommandSummary, Launcher };
@@ -49,6 +50,7 @@ export async function listCommands(): Promise<CommandSummary[]> {
 
 /** The `wizard` binary: run `process.argv` and exit with its code. */
 export async function runFromProcessArgv(): Promise<void> {
+  claimProcess();
   await prepareProcess();
   const { exitWith } = await import('@cli');
   exitWith(() => run(hideBin(process.argv)));
@@ -57,18 +59,19 @@ export async function runFromProcessArgv(): Promise<void> {
 let processPrepared: Promise<void> | undefined;
 
 /**
- * Process-wide setup, done once however many runs share the process: a second
- * dispatcher or proxy interceptor would stack on the first.
+ * Process-wide setup. The PATH scrub runs on every run; the dispatcher and the
+ * proxy interceptor are set up once, because a second one would stack on the first.
  */
 function prepareProcess(): Promise<void> {
-  processPrepared ??= (async () => {
-    // Before anything can run a command by name, including at import time, so
-    // every other module loads after it.
-    process.env.PATH = withoutProjectBins(process.env.PATH ?? '');
-    if (process.platform === 'win32') {
-      process.env.NoDefaultCurrentDirectoryInExePath = '1';
-    }
+  // Before anything can run a command by name, including at import time, so
+  // every other module loads after it. On every run, because the program that
+  // runs the Wizard may change PATH between runs.
+  process.env.PATH = withoutProjectBins(process.env.PATH ?? '');
+  if (process.platform === 'win32') {
+    process.env.NoDefaultCurrentDirectoryInExePath = '1';
+  }
 
+  processPrepared ??= (async () => {
     const [{ Agent, setGlobalDispatcher }, { routeAxiosThroughEnvProxy }] =
       await Promise.all([import('undici'), import('@shared/http-proxy')]);
     /*

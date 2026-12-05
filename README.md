@@ -571,7 +571,7 @@ Built with [tsdown](https://tsdown.dev/) (Rolldown). `pnpm build` bundles `bin.t
 Under a launcher, every program runs on the pi harness, whatever a binding or `--harness` says, and `wizard mcp tutorial` points to `npx @posthog/wizard@latest mcp tutorial` because it runs on Claude Code. The build fails when the bundle takes in the SDK.
 - `posthog-wizard.json`: the version, the archive's `layout` and sha256, and the commands `run` accepts, from `listCommands()`.
 
-The release job in `publish.yml` attaches both to the GitHub release, where hog reads `releases/latest/download/posthog-wizard.json`. The `hog archive` workflow builds the archive on every pull request and runs it on Linux x64 and arm64, macOS arm64 and Windows x64 through a Bun-compiled stand-in for hog. Bump `LAYOUT` in the build script when the archive's shape changes, so an older hog never runs an archive it cannot start.
+The release job in `publish.yml` builds both, and a separate job, the only one with write access, attests the zip's build provenance and attaches both to the GitHub release, where hog reads `releases/latest/download/posthog-wizard.json`. `gh attestation verify posthog-wizard.zip --repo PostHog/wizard` checks the zip came from that workflow. The `hog archive` workflow builds the archive on every pull request and runs it on Linux x64 and arm64, macOS arm64 and Windows x64 through a Bun-compiled stand-in for hog. Bump `LAYOUT` in the build script when the archive's shape changes, so an older hog never runs an archive it cannot start.
 
 ### Environment variables
 
@@ -592,7 +592,7 @@ To add a new build-time constant, add it to `env` in `tsdown.config.ts` and expo
 | `WIZARD_CI_FLAG_OVERRIDES`, `WIZARD_CI_EXCLUDE_TASKS` | Flag and task overrides for CI builds |
 | `MCP_URL` | Override MCP server URL |
 | `APPDATA`, `XDG_CONFIG_HOME`, `OPENCODE_CONFIG_DIR` | Platform path resolution |
-| `HOG_AGENT`, `AI_AGENT`, `CLAUDECODE` and the other markers in `src/shared/coding-agent.ts` | Whether a coding agent runs the Wizard. An agent that starts an interactive setup gets pointed to `hog setup` instead, unless hog launched the Wizard. `HOG_AGENT=0` turns the check off and `HOG_AGENT=1` forces it, also in a dev build |
+| `HOG_AGENT`, `AI_AGENT`, `CLAUDECODE` and the other markers in `src/shared/coding-agent.ts` | Whether a coding agent runs the Wizard. An agent that starts an interactive setup gets pointed to `hog setup` instead, unless hog launched the Wizard. `HOG_AGENT=0` turns the check off and `HOG_AGENT=1` forces it, also outside a published build |
 
 To add a new runtime env var, add its key to `RuntimeEnvKey` in `src/env.ts`.
 The CLI reads every `POSTHOG_WIZARD_*` variable as an option and rejects unknown
