@@ -155,10 +155,7 @@ screen by the time the list renders:
    CI/CD must be able to run hog. Do this step without asking: there is no
    opt-in question for it. Follow the skill's "Set up CI for automatic
    uploads" step: hog ci setup where the provider supports it, which needs
-   no secret, and a HOG_PERSONAL_API_KEY secret elsewhere. On GitHub
-   Actions, the wizard asks PostHog to trust the repository when the run
-   ends and shows the person who approves it, so do not run hog ci setup or
-   name it as a follow-up there.`
+   no secret, and a HOG_PERSONAL_API_KEY secret elsewhere.`
     : `Source maps only upload when the production build runs, so the build's
    CI/CD must carry the same upload credentials you wrote in STEP 5. Do this
    step without asking — there is no opt-in question for it. Follow the

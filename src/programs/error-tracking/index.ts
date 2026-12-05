@@ -1,9 +1,4 @@
-import {
-  CI_TRUST_SCOPE_ADDITIONS,
-  Harness,
-  Integration,
-  Sequence,
-} from '@shared/constants';
+import { Harness, Integration, Sequence } from '@shared/constants';
 import { detectFramework } from '@services/detection';
 import { FRAMEWORK_REGISTRY } from '@services/frameworks';
 import type { ProgramRun } from '@programs/program-contract';
@@ -15,8 +10,6 @@ import type { ProgramConfig } from '@programs/program-contract';
 import type { ProgramSession } from '@programs/program-contract';
 import type { RunnerContext } from '@programs/program-contract';
 import { warnWithoutHogOnce } from '../shared/hog-check';
-import { writeHogProjectFiles } from '../shared/hog-project-files';
-import { requestCiTrustAfterSetup } from '../shared/ci-trust';
 import { analytics } from '@utils/analytics';
 import { abortNoFrameworkDetected } from '../shared/abort-no-framework';
 import {
@@ -186,6 +179,7 @@ export const config: ProgramConfig = {
   description:
     'Set up PostHog error tracking, source-map upload and release linking included',
   id: 'error-tracking',
+  recordsHogProject: true,
   agentFlow: 'error-tracking',
   agentPrompts: () => import('./agent-prompts').then((m) => m.AGENT_PROMPTS),
   reportFile: ERROR_TRACKING_REPORT_FILE,
@@ -204,11 +198,6 @@ export const config: ProgramConfig = {
   },
   // The run's prep waits for the project the selection picks.
   runSteps: { run: { onRunPrep: prepareErrorTrackingRun } },
-  oauthScopeAdditions: CI_TRUST_SCOPE_ADDITIONS,
-  afterSuccess: async (session, runner) => {
-    await writeHogProjectFiles(session, runner);
-    await requestCiTrustAfterSetup(session, runner);
-  },
 
   // A run in a project with no supported framework stops here, before any agent starts.
   run: (session: ProgramSession): Promise<ProgramRun> => {

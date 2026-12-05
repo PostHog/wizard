@@ -308,11 +308,6 @@ export const WIZARD_OAUTH_SCOPES = [
   'organization:read',
 ] as const;
 
-/** Error tracking's request for PostHog to trust a repository's CI jobs, sent after a successful setup. */
-export const CI_TRUST_SCOPE_ADDITIONS = [
-  'workload_trust_policy_request:write',
-] as const;
-
 /** Login scopes no setup task needs, so a grant without one never explains a failed setup. */
 export const WIZARD_NON_SETUP_SCOPES = [
   'health_issue:read',
@@ -320,11 +315,7 @@ export const WIZARD_NON_SETUP_SCOPES = [
   'wizard_session:write',
   'wizard_run:write',
   'organization:read',
-  ...CI_TRUST_SCOPE_ADDITIONS,
-] as const satisfies readonly (
-  | (typeof WIZARD_OAUTH_SCOPES)[number]
-  | (typeof CI_TRUST_SCOPE_ADDITIONS)[number]
-)[];
+] as const satisfies readonly (typeof WIZARD_OAUTH_SCOPES)[number][];
 
 // ── Wizard run / variants ───────────────────────────────────────────
 

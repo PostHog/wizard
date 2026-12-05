@@ -103,19 +103,6 @@ exports[`keyboard commit vs control action commit > mcp: enter on install result
 }
 `;
 
-exports[`keyboard commit vs control action commit > mcp: enter on install results vs set_mcp_outcome installed 2`] = `
-{
-  "action": {
-    "outroDismissed": true,
-    "screen": "mcp",
-  },
-  "keyboard": {
-    "outroDismissed": true,
-    "screen": "mcp",
-  },
-}
-`;
-
 exports[`keyboard commit vs control action commit > outro: any key vs dismiss_outro 1`] = `
 {
   "action": {

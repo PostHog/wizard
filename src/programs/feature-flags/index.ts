@@ -58,6 +58,7 @@ export const config: ProgramConfig = {
   command: 'feature-flags',
   description: 'Set up example PostHog feature flags',
   id: 'feature-flags',
+  recordsHogProject: true,
   binding: {
     sequence: Sequence.orchestrator,
     harness: Harness.pi,

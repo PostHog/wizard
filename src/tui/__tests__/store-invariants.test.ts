@@ -437,11 +437,6 @@ const MUTATIONS: MutationCase[] = [
     emits: 1,
   },
   {
-    name: 'setCiTrustDismissed',
-    invoke: (s) => s.setCiTrustDismissed(),
-    emits: 1,
-  },
-  {
     name: 'setEmailSetup',
     invoke: (s) =>
       s.setEmailSetup({

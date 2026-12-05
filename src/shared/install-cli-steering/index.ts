@@ -2,8 +2,6 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
-import { withSection } from '@shared/hog-project/agents-md';
-
 /**
  * A coding agent whose global instructions file the hog steering section can
  * be written into. A project's own AGENTS.md gets its PostHog section from a
@@ -67,6 +65,20 @@ export const STEERING_MARKERS = {
   end: '<!-- posthog:hog:end -->',
 };
 
+/** The text with the section between the markers in it, or null when the text has only one of the two markers. */
+function withSection(text: string, body: string): string | null {
+  const { start, end } = STEERING_MARKERS;
+  const block = `${start}\n${body}\n${end}`;
+  const from = text.indexOf(start);
+  const to = from === -1 ? -1 : text.indexOf(end, from);
+  if (from !== -1 && to !== -1) {
+    return `${text.slice(0, from)}${block}${text.slice(to + end.length)}`;
+  }
+  if (text.includes(start) || text.includes(end)) return null;
+  if (text.trim() === '') return `${block}\n`;
+  return `${text.replace(/\n*$/, '')}\n\n${block}\n`;
+}
+
 export const STEERING_SECTION = [
   '## PostHog',
   '',
@@ -86,7 +98,7 @@ export function installSteeringSnippet(
     const before = fs.existsSync(filePath)
       ? fs.readFileSync(filePath, 'utf8')
       : '';
-    const after = withSection(before, STEERING_SECTION, STEERING_MARKERS);
+    const after = withSection(before, STEERING_SECTION);
     if (after === null) {
       return {
         success: false,

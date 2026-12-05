@@ -47,8 +47,6 @@ export type TuiState = {
   emailSetup: { lead: string; command: string; workflowsUrl: string } | null;
   /** True once the person installed hog, skipped it, or nothing here could install it. */
   hogInstallDone: boolean;
-  /** True once the person read the outcome of the request for PostHog to trust their CI jobs. */
-  ciTrustDismissed: boolean;
 
   /**
    * Self-driving only: whether to integrate PostHog as part of this run.
@@ -115,7 +113,6 @@ export function initialTuiState(
     emailProviderOfferDone: false,
     emailSetup: null,
     hogInstallDone: false,
-    ciTrustDismissed: false,
     // `--integrate` forces integration (skip the question); otherwise the
     // integration-check screen resolves it from null.
     integrate: choices.integrate === true ? true : null,

@@ -52,16 +52,6 @@ describe('error-tracking scopes', () => {
       'product_enablement:write',
     );
   });
-
-  // Without it, asking PostHog to trust the repository's CI jobs 403s.
-  it.each(['error-tracking', 'error-tracking-upload-source-maps'] as const)(
-    '%s can ask PostHog to trust CI jobs',
-    (program) => {
-      expect(getOAuthScopesForProgram(program)).toContain(
-        'workload_trust_policy_request:write',
-      );
-    },
-  );
 });
 
 /** The Live Data step's error-tracking call 403s without it, and the step then skips its whole sweep. */

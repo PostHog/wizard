@@ -86,13 +86,12 @@ the registry:
   it is off.
 - **PostHog tools.** `posthogTools` lists the only PostHog MCP tools the agent
   may call. The harness blocks every other call.
-- **After success.** `afterSuccess` runs once every agent run of the program
-  succeeded, in both sequences and both hosts. A throw is a warning, never a
-  failed run. The setup programs use it to write `posthog.json`, where hog, the
-  PostHog command line, reads the project's host and ID, and the PostHog section
-  of `AGENTS.md`, which points coding agents at hog. The error tracking programs
-  also ask PostHog to trust the repository's GitHub Actions jobs when the run
-  changed a workflow that runs hog, so the jobs upload without a stored key.
+- **hog project.** `recordsHogProject` ends the run with a step that has the
+  agent write `posthog.json`, where hog, the PostHog command line, reads the
+  project's host and ID, and the PostHog section of `AGENTS.md`, which points
+  coding agents at hog. An orchestrator run gets it as a task the wizard queues,
+  a linear run as its prompt's last step. The text is in
+  [`hog-project-step.md`](shared/hog-project-step.md).
 
 ## What goes in and out of `runProgram`
 

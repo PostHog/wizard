@@ -49,7 +49,6 @@ import { getDetectedWarehouseSources } from '@services/warehouse-sources';
 import { buildCodingAgentPrompt } from './handoff.js';
 import { EVENT_PLAN_FILE } from './constants.js';
 import { WAREHOUSE_SOURCE_SCOPE_ADDITIONS } from '../shared/program-scopes';
-import { writeHogProjectFiles } from '../shared/hog-project-files';
 
 const WAREHOUSE_SOURCES_DOCS_URL =
   'https://posthog.com/docs/data-warehouse/sources';
@@ -326,6 +325,7 @@ export const config: ProgramConfig = {
   rankWith: ['decisions'],
   description: 'Set up PostHog SDK integration',
   id: 'posthog-integration',
+  recordsHogProject: true,
   // Orchestrator on pi; a composed sub-run is linear. The binding routes only; models and efforts come from `DEFAULT_RUN_MODEL` unless `wizard-model-overrides` or a task's prompt sets one.
   binding: {
     sequence: Sequence.orchestrator,
@@ -347,7 +347,6 @@ export const config: ProgramConfig = {
   oauthScopeAdditions: [...WAREHOUSE_SOURCE_SCOPE_ADDITIONS],
 
   seedTasks: warehouseSeedTasks,
-  afterSuccess: writeHogProjectFiles,
   decisions: [
     'framework',
     'is_monorepo',

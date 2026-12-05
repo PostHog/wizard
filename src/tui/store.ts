@@ -407,10 +407,6 @@ export class WizardStore implements TuiView {
     return this.$tui.get().hogInstallDone;
   }
 
-  get ciTrustDismissed(): TuiState['ciTrustDismissed'] {
-    return this.$tui.get().ciTrustDismissed;
-  }
-
   get integrate(): TuiState['integrate'] {
     return this.$tui.get().integrate;
   }
@@ -965,10 +961,6 @@ export class WizardStore implements TuiView {
 
   setHogInstallDone(): void {
     this._write({ hogInstallDone: true });
-  }
-
-  setCiTrustDismissed(): void {
-    this._write({ ciTrustDismissed: true });
   }
 
   setOutroData(data: OutroData): void {

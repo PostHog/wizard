@@ -327,13 +327,6 @@ export const ACTION_REGISTRY: Partial<Record<string, DriverAction[]>> = {
       apply: (store) => store.setHogInstallDone(),
     },
   ],
-  [ScreenId.CiTrust]: [
-    {
-      id: 'dismiss_ci_trust',
-      description: 'Leave the CI trust request screen.',
-      apply: (store) => store.setCiTrustDismissed(),
-    },
-  ],
 
   // ── Slack ─────────────────────────────────────────────────────────────
   [SelfDrivingScreenId.Github]: [

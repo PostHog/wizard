@@ -10,7 +10,7 @@ import {
 } from '@shared/constants';
 import { HostResolution } from '@shared/host-resolution';
 import type { ApiUser } from '@shared/api';
-import type { AgentProgress, RunResult } from '@agent/types';
+import type { AgentProgress, PromptContext, RunResult } from '@agent/types';
 import { ErrorCodes } from '@shared/errors';
 import { OutroKind } from '@shared/outro';
 import { RunPhase } from '@shared/run-state';
@@ -272,10 +272,6 @@ describe('runProgram', () => {
     });
     const s = store({ harness: Harness.anthropic, sequence: Sequence.linear });
     const seen: ProgramProgress[] = [];
-    const afterSuccess = vi.fn((_session: ProgramSession) => {
-      expect(s.session.runPhase).toBe(RunPhase.Running);
-      return Promise.resolve();
-    });
     const outcome = await runProgram(
       'metrics',
       {
@@ -287,7 +283,6 @@ describe('runProgram', () => {
           allowedTools: ['Agent'],
           disallowedTools: ['wizard_ask'],
           excludedTaskTypes,
-          afterSuccess,
         },
         credentials,
       },
@@ -337,9 +332,70 @@ describe('runProgram', () => {
       outroData: { kind: OutroKind.Success, message: 'Metrics configured' },
     });
     expect(s.statusMessages).toContain('Installing');
-    // The program's last step ran once, on the run's session, before the run settled.
-    expect(afterSuccess).toHaveBeenCalledOnce();
-    expect(afterSuccess.mock.calls[0][0]).toBe(s.session);
+  });
+
+  it("ends a program that records the project with the hog project step, in either sequence, beside the program's own seeded tasks", async () => {
+    vi.mocked(runAgent).mockResolvedValueOnce({
+      outcome: RunOutcome.Success,
+      snapshot,
+    } as RunResult);
+    const ownSeed = { type: 'logs', label: 'Send logs' };
+
+    await runProgram(
+      'metrics',
+      input({
+        credentials,
+        config: {
+          run: { ...run, customPrompt: () => 'Add metrics.' },
+          appliesTo: undefined,
+          recordsHogProject: true,
+          agentPrompts: () => Promise.resolve({ report: 'Report.' }),
+          seedTasks: () => [ownSeed],
+        },
+      }),
+    );
+
+    const [config] = vi.mocked(runAgent).mock.calls[0];
+    const prompts = await config.agentPrompts?.();
+    expect(Object.keys(prompts ?? {})).toEqual(['report', 'hog-project']);
+    expect(prompts?.['hog-project']).toMatch(/^---\ntype: hog-project\n/);
+    expect(prompts?.['hog-project']).toContain(
+      `This folder sends data to PostHog project 42 on ${credentials.posthog.host.appHost},`,
+    );
+    expect(config.seedTasks?.()).toEqual([
+      ownSeed,
+      { type: 'hog-project', label: 'Save the PostHog project for hog' },
+    ]);
+
+    const linear = config.run.customPrompt?.({} as PromptContext) ?? '';
+    expect(linear.startsWith('Add metrics.\n\n')).toBe(true);
+    expect(linear).toContain('"projectId": 42');
+  });
+
+  it('leaves the prompts and seeded tasks of a program that does not record the project as they are', async () => {
+    vi.mocked(runAgent).mockResolvedValueOnce({
+      outcome: RunOutcome.Success,
+      snapshot,
+    } as RunResult);
+    const agentPrompts = () => Promise.resolve({ report: 'Report.' });
+
+    await runProgram(
+      'metrics',
+      input({
+        credentials,
+        config: {
+          run,
+          appliesTo: undefined,
+          recordsHogProject: false,
+          agentPrompts,
+        },
+      }),
+    );
+
+    const [config] = vi.mocked(runAgent).mock.calls[0];
+    expect(config.run).toBe(run);
+    expect(config.agentPrompts).toBe(agentPrompts);
+    expect(config.seedTasks).toBeUndefined();
   });
 
   it('a composed run ends completed and leaves the outro to its caller', async () => {
@@ -1187,16 +1243,10 @@ describe('runProgram', () => {
       } as RunResult);
     });
     const s = store();
-    const afterSuccess = vi.fn(() => Promise.resolve());
 
     const settled = await runProgram(
       'metrics',
-      input({
-        store: s,
-        runId: 'run-1',
-        credentials,
-        config: { run, appliesTo: undefined, afterSuccess },
-      }),
+      input({ store: s, runId: 'run-1', credentials }),
       { signal: controller.signal },
     );
 
@@ -1206,7 +1256,6 @@ describe('runProgram', () => {
       kind: OutroKind.Cancel,
       message: 'Agent run cancelled',
     });
-    expect(afterSuccess).not.toHaveBeenCalled();
   });
 
   it('a caller abort during the token refresh keeps the rotated refresh token', async () => {

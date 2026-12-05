@@ -12,7 +12,6 @@ import {
   findTrustedBinary,
   findTrustedCommand,
   trustedCommandEnv,
-  type TrustedCommand,
 } from '@shared/trusted-command';
 import {
   BUN,
@@ -83,18 +82,14 @@ function listsHog(manifest: Record<string, unknown>): boolean {
   });
 }
 
-/** A trusted hog on the PATH or where the install script puts it, or null. */
-export function findHog(installDir: string): TrustedCommand | null {
-  return findTrustedCommand(HOG_PACKAGE, installDir, [
-    path.join(SCRIPT_BIN_DIR, HOG_PACKAGE),
-  ]);
-}
-
 /** Whether hog is on the PATH or where the install script puts it, or a dependency of the project. */
 export function hogIsInstalled(installDir: string): boolean {
   const manifest = readPackageJson(installDir);
   return (
-    (manifest !== null && listsHog(manifest)) || findHog(installDir) !== null
+    (manifest !== null && listsHog(manifest)) ||
+    findTrustedCommand(HOG_PACKAGE, installDir, [
+      path.join(SCRIPT_BIN_DIR, HOG_PACKAGE),
+    ]) !== null
   );
 }
 

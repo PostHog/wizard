@@ -1,5 +1,4 @@
 import { nothingToSetUp } from '@programs/program-contract';
-import { CI_TRUST_SCOPE_ADDITIONS } from '@shared/constants';
 import type { ProgramConfig } from '@programs/program-contract';
 import type { ProgramRun } from '@programs/program-contract';
 import type { ProgramSession } from '@programs/program-contract';
@@ -18,8 +17,6 @@ import {
 } from './detect.js';
 import { detectSourceMapsProjects } from './detect-agentic.js';
 import { warnWithoutHogOnce } from '../shared/hog-check';
-import { writeHogProjectFiles } from '../shared/hog-project-files';
-import { requestCiTrustAfterSetup } from '../shared/ci-trust';
 import {
   NEEDS_POSTHOG,
   UNSUPPORTED_PLATFORM,
@@ -100,17 +97,13 @@ export const config: ProgramConfig = {
   command: 'upload-source-maps',
   description: 'Upload source maps to PostHog Error Tracking',
   id: 'error-tracking-upload-source-maps',
+  recordsHogProject: true,
   // No health-check screen in the TUI flow; the run skips the readiness check.
   healthCheck: false,
   reportFile: REPORT_FILE,
   requires: ['posthog-integration'],
   // After the project selection, the prep classifies the picked project.
   runSteps: { run: { onRunPrep: prepSourceMapsRun } },
-  oauthScopeAdditions: CI_TRUST_SCOPE_ADDITIONS,
-  afterSuccess: async (session, runner) => {
-    await writeHogProjectFiles(session, runner);
-    await requestCiTrustAfterSetup(session, runner);
-  },
 
   run: (
     session: ProgramSession,
