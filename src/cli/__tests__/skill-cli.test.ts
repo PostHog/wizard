@@ -20,6 +20,7 @@ import { exitWith } from '@cli/runners';
 import { skillCommand } from '../commands/skill';
 import { parseCommand } from './helpers/parse-command.no-jest';
 import { drainedWrite } from './helpers/drained-write.no-jest';
+import { collectEnd } from '../runners/signals';
 
 function makeArgv(extra: Record<string, unknown> = {}): Arguments {
   return { _: [], $0: 'wizard', ...extra } as Arguments;
@@ -118,23 +119,20 @@ describe('skill command handler', () => {
   });
 
   test('rejects an unknown skill id before running (no runSkillMode call)', async () => {
-    const exit = vi
-      .spyOn(process, 'exit')
-      .mockImplementation(() => undefined as never);
     const stderr = vi
       .spyOn(process.stderr, 'write')
       .mockImplementation(drainedWrite());
     vi.spyOn(analytics, 'wizardCapture').mockImplementation(() => undefined);
     vi.spyOn(analytics, 'flush').mockResolvedValue(undefined);
 
-    void skillCommand.handler!(makeArgv({ skillName: 'does-not-exist' }));
-    await flush();
+    const code = await collectEnd(() =>
+      skillCommand.handler!(makeArgv({ skillName: 'does-not-exist' })),
+    );
 
+    expect(code).toBe(1);
     expect(runSkillMode).not.toHaveBeenCalled();
-    expect(exit).toHaveBeenCalledWith(1);
     expect(String((stderr.mock.calls[0] ?? [''])[0])).toMatch(/unknown skill/i);
 
-    exit.mockRestore();
     stderr.mockRestore();
   });
 });
