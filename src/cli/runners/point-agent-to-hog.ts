@@ -1,13 +1,32 @@
 import { IS_PRODUCTION_BUILD } from '@env';
+import type { ProgramConfig } from '@programs/types';
 import { consoleLog } from '@shared/console-log';
 import { detectCodingAgent } from '@shared/coding-agent';
 import { ErrorCodes, emitWizardError } from '@shared/errors';
-import { getLauncher } from '@shared/launcher';
+import { getLauncher, wizardCommand } from '@shared/launcher';
 import { endWith } from './signals';
 
 /**
- * Ends the run with 1 and points the agent to `hog setup` when a coding agent
- * starts an interactive setup.
+ * The Wizard commands that `hog setup` covers, and the hog product each one
+ * sets up. Keep it in step with `PRODUCT_IDS` in hog's `src/setup/products.ts`.
+ */
+const HOG_SETUP_PRODUCTS: ReadonlyMap<string, string> = new Map([
+  ['ai-observability', 'ai-observability'],
+  ['error-tracking', 'error-tracking'],
+  ['feature-flags', 'feature-flags'],
+  ['mcp-analytics', 'mcp-analytics'],
+  ['metrics', 'metrics'],
+  ['warehouse', 'warehouse'],
+]);
+
+const HOG_INSTALL = 'curl -fsSL https://posthog.com/install.sh | sh';
+const HOG_INSTALL_WINDOWS = 'irm https://posthog.com/install.ps1 | iex';
+
+/**
+ * Ends the run with 1 when a coding agent starts an interactive setup. The
+ * agent is pointed to hog when `hog setup` covers the program, and is told to
+ * ask the person to run any other program in their own terminal. `config` is
+ * the program the agent started; leave it out for the default setup.
  *
  * A launcher such as hog already decided a person is at the keyboard, so the
  * check is skipped then, which also keeps the two tools from sending someone
@@ -15,18 +34,39 @@ import { endWith } from './signals';
  * developers often run their checkout from a coding agent; HOG_AGENT forces
  * the check in any build.
  */
-export function pointAgentToHog(): void {
+export function pointAgentToHog(config?: ProgramConfig): void {
   if (getLauncher()) return;
 
   const { agent, reason, forced } = detectCodingAgent();
   if (agent === undefined || (!IS_PRODUCTION_BUILD && !forced)) return;
 
+  const command = config?.command
+    ? [config.parentCommand, config.command].filter(Boolean).join(' ')
+    : undefined;
+  const product = command === undefined ? '' : HOG_SETUP_PRODUCTS.get(command);
+  const intro = `Wizard needs a person at the terminal, and a coding agent is running it (${reason}).\n`;
+
   consoleLog.intro('PostHog Wizard');
+  if (product === undefined) {
+    consoleLog.log.error(
+      intro +
+        `\`${command}\` is an interactive command: it asks the person questions as it runs.\n` +
+        'Ask the person to run it in their own terminal:\n' +
+        `  ${wizardCommand({ latest: true })} ${command}`,
+    );
+    emitWizardError({
+      code: ErrorCodes.CliInteractiveRequired,
+      message: 'A coding agent started an interactive program.',
+    });
+    endWith(1);
+  }
+
   consoleLog.log.error(
-    `Wizard needs a person at the terminal, and a coding agent is running it (${reason}).\n` +
-      "Coding agents set up PostHog with hog, PostHog's CLI. Run:\n" +
-      '  npx hog setup\n' +
-      'It gives you the setup steps one at a time.',
+    intro +
+      "Coding agents set up PostHog with hog, PostHog's CLI. Install it, then run setup in the project folder:\n" +
+      `  ${HOG_INSTALL}\n` +
+      `  hog setup${product ? ` --products ${product}` : ''}\n` +
+      `On Windows, install it with: ${HOG_INSTALL_WINDOWS}`,
   );
   emitWizardError({
     code: ErrorCodes.CliAgentUseHog,
