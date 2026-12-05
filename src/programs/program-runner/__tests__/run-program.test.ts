@@ -272,6 +272,10 @@ describe('runProgram', () => {
     });
     const s = store({ harness: Harness.anthropic, sequence: Sequence.linear });
     const seen: ProgramProgress[] = [];
+    const afterSuccess = vi.fn((_session: ProgramSession) => {
+      expect(s.session.runPhase).toBe(RunPhase.Running);
+      return Promise.resolve();
+    });
     const outcome = await runProgram(
       'metrics',
       {
@@ -283,6 +287,7 @@ describe('runProgram', () => {
           allowedTools: ['Agent'],
           disallowedTools: ['wizard_ask'],
           excludedTaskTypes,
+          afterSuccess,
         },
         credentials,
       },
@@ -332,6 +337,9 @@ describe('runProgram', () => {
       outroData: { kind: OutroKind.Success, message: 'Metrics configured' },
     });
     expect(s.statusMessages).toContain('Installing');
+    // The program's last step ran once, on the run's session, before the run settled.
+    expect(afterSuccess).toHaveBeenCalledOnce();
+    expect(afterSuccess.mock.calls[0][0]).toBe(s.session);
   });
 
   it('a composed run ends completed and leaves the outro to its caller', async () => {
@@ -1179,10 +1187,16 @@ describe('runProgram', () => {
       } as RunResult);
     });
     const s = store();
+    const afterSuccess = vi.fn(() => Promise.resolve());
 
     const settled = await runProgram(
       'metrics',
-      input({ store: s, runId: 'run-1', credentials }),
+      input({
+        store: s,
+        runId: 'run-1',
+        credentials,
+        config: { run, appliesTo: undefined, afterSuccess },
+      }),
       { signal: controller.signal },
     );
 
@@ -1192,6 +1206,7 @@ describe('runProgram', () => {
       kind: OutroKind.Cancel,
       message: 'Agent run cancelled',
     });
+    expect(afterSuccess).not.toHaveBeenCalled();
   });
 
   it('a caller abort during the token refresh keeps the rotated refresh token', async () => {

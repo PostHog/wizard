@@ -275,6 +275,15 @@ export interface ProgramConfig {
     runner: CiRunnerContext,
   ) => Promise<void>;
   /**
+   * Work after every agent run of the program succeeded, in both sequences and
+   * both hosts, such as files the project keeps. It never fails the run: the
+   * runner reports a throw as a warning.
+   */
+  afterSuccess?: (
+    session: ProgramSession,
+    runner: RunnerContext,
+  ) => Promise<void>;
+  /**
    * Tasks the orchestrator queues itself, before the planner runs, from what
    * the wizard detected. Their types are marked `runnerSeeded: true` in the
    * agent prompt, so the planner never sees them: whether such a task runs is

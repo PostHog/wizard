@@ -49,6 +49,7 @@ import { getDetectedWarehouseSources } from '@services/warehouse-sources';
 import { buildCodingAgentPrompt } from './handoff.js';
 import { EVENT_PLAN_FILE } from './constants.js';
 import { WAREHOUSE_SOURCE_SCOPE_ADDITIONS } from '../shared/program-scopes';
+import { writeHogProjectFiles } from '../shared/hog-project-files';
 
 const WAREHOUSE_SOURCES_DOCS_URL =
   'https://posthog.com/docs/data-warehouse/sources';
@@ -346,6 +347,7 @@ export const config: ProgramConfig = {
   oauthScopeAdditions: [...WAREHOUSE_SOURCE_SCOPE_ADDITIONS],
 
   seedTasks: warehouseSeedTasks,
+  afterSuccess: writeHogProjectFiles,
   decisions: [
     'framework',
     'is_monorepo',

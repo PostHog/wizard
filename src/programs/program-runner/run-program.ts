@@ -891,6 +891,19 @@ async function invokeProgram(
         return settle(result.outcome, result.failure);
       }
     }
+
+    if (config.afterSuccess && !input.discoveryOnly) {
+      try {
+        await config.afterSuccess(store.session, runner);
+      } catch (error) {
+        logToFile('[run-program] afterSuccess failed:', error);
+        runner.log.warn(
+          `Could not finish the last step: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    }
     return settle(RunOutcome.Success);
   } finally {
     // A run that ends before the comparison call does gives it a moment to log.

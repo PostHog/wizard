@@ -17,6 +17,7 @@ import {
 } from './detect.js';
 import { detectSourceMapsProjects } from './detect-agentic.js';
 import { preinstallPostHogCliOnce } from '../shared/posthog-cli-preinstall';
+import { writeHogProjectFiles } from '../shared/hog-project-files';
 import {
   NEEDS_POSTHOG,
   UNSUPPORTED_PLATFORM,
@@ -106,6 +107,7 @@ export const config: ProgramConfig = {
   requires: ['posthog-integration'],
   // After the project selection, the prep classifies the picked project.
   runSteps: { run: { onRunPrep: prepSourceMapsRun } },
+  afterSuccess: writeHogProjectFiles,
 
   run: (
     session: ProgramSession,

@@ -10,6 +10,7 @@ import type { ProgramConfig } from '@programs/program-contract';
 import type { ProgramSession } from '@programs/program-contract';
 import type { RunnerContext } from '@programs/program-contract';
 import { preinstallPostHogCliOnce } from '../shared/posthog-cli-preinstall';
+import { writeHogProjectFiles } from '../shared/hog-project-files';
 import { analytics } from '@utils/analytics';
 import { abortNoFrameworkDetected } from '../shared/abort-no-framework';
 import {
@@ -199,6 +200,7 @@ export const config: ProgramConfig = {
   },
   // The run's prep waits for the project the selection picks.
   runSteps: { run: { onRunPrep: prepareErrorTrackingRun } },
+  afterSuccess: writeHogProjectFiles,
 
   // A run in a project with no supported framework stops here, before any agent starts.
   run: (session: ProgramSession): Promise<ProgramRun> => {
