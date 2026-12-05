@@ -82,6 +82,8 @@ const CLAUDE_SDK = '@anthropic-ai/claude-agent-sdk';
 const wizard = await bundle({
   entrypoints: [join(root, 'dist', 'main.js')],
   metafile: true,
+  // The Wizard reads it as IS_HOG_ARCHIVE: no Claude Code, whoever calls `run`.
+  define: { 'process.env.POSTHOG_WIZARD_HOG_ARCHIVE': '"1"' },
   outdir: layout,
   naming: ENTRY,
   external: [

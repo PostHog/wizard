@@ -568,7 +568,7 @@ Built with [tsdown](https://tsdown.dev/) (Rolldown). `pnpm build` bundles `bin.t
 
 - `posthog-wizard.zip`: `wizard.js`, one bundle of `main.ts` with every dependency except the Claude Agent SDK, plus the files it reads at run time: warlock's rules, the YARA-X and QuickJS WASM files, and the MCP adapter.
 
-Under a launcher, every program runs on the pi harness, whatever a binding or `--harness` says, and `wizard mcp tutorial` points to `npx @posthog/wizard@latest mcp tutorial` because it runs on Claude Code. The build fails when the bundle takes in the SDK.
+In the archive, or under a launcher, every program runs on the pi harness, whatever a binding or `--harness` says, and `wizard mcp tutorial` points to `npx @posthog/wizard@latest mcp tutorial` because it runs on Claude Code. The build defines `POSTHOG_WIZARD_HOG_ARCHIVE`, so this holds whoever calls `run`, and it fails when the bundle takes in the SDK.
 - `posthog-wizard.json`: the version, the archive's `layout` and sha256, and the commands `run` accepts, from `listCommands()`.
 
 The release job in `publish.yml` builds both, and a separate job, the only one with write access, attests the zip's build provenance and attaches both to the GitHub release, where hog reads `releases/latest/download/posthog-wizard.json`. `gh attestation verify posthog-wizard.zip --repo PostHog/wizard` checks the zip came from that workflow. The `hog archive` workflow builds the archive on every pull request and runs it on Linux x64 and arm64, macOS arm64 and Windows x64 through a Bun-compiled stand-in for hog. Bump `LAYOUT` in the build script when the archive's shape changes, so an older hog never runs an archive it cannot start.

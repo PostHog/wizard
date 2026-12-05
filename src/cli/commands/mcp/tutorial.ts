@@ -3,7 +3,7 @@ import { consoleLog } from '@shared/console-log';
 import { ErrorCodes, emitWizardError } from '@shared/errors';
 import { Tool } from '@tools';
 import { endWith, exitWith, underSignals } from '@cli/runners';
-import { getLauncher } from '@shared/launcher';
+import { mcpTutorialCommandLine, withoutClaudeCode } from '@shared/launcher';
 import type { Command } from '../command';
 
 export const mcpTutorialCommand: Command = {
@@ -21,16 +21,16 @@ export const mcpTutorialCommand: Command = {
 };
 
 function runMcpTutorial(argv: Arguments): void {
-  // The tutorial streams through the Claude Agent SDK, which a launcher's archive leaves out.
-  const launcher = getLauncher();
-  if (launcher) {
+  // The tutorial streams through the Claude Agent SDK, which the hog archive leaves out.
+  if (withoutClaudeCode()) {
     consoleLog.log.error(
-      `The MCP tutorial runs on Claude Code, which ${launcher.command} doesn't include. Run it with:\n` +
-        '  npx @posthog/wizard@latest mcp tutorial',
+      "The MCP tutorial runs on Claude Code, which this copy of Wizard doesn't include. Run it with:\n" +
+        `  ${mcpTutorialCommandLine()}` +
+        (argv.baseUrl ? '\nAdd the same --base-url you passed here.' : ''),
     );
     emitWizardError({
       code: ErrorCodes.CliNeedsClaudeCode,
-      message: `The MCP tutorial can't run under ${launcher.name}.`,
+      message: "The MCP tutorial can't run without Claude Code.",
     });
     endWith(1);
   }

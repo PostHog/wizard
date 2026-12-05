@@ -28,9 +28,9 @@ export interface SwitchboardCtx {
   /** Flag payloads from the same snapshot (payload-carrying flags, e.g. self-driving pi). */
   flagPayloads?: Record<string, unknown>;
   /**
-   * Run every role on pi, over any override or binding. Set when a launcher
-   * such as hog runs the Wizard from its archive, which leaves out the Claude
-   * Agent SDK that the Anthropic harness needs.
+   * Run every role on pi, over any override or binding. Set for a run with no
+   * Claude Code (`withoutClaudeCode()`), such as one from the hog archive,
+   * which leaves out the Claude Agent SDK that the Anthropic harness needs.
    */
   piOnly?: boolean;
   /** CLI override (`--harness`). Wins over `flags`. */

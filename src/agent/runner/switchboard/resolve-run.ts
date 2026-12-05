@@ -1,7 +1,7 @@
 // Turns a caller's routing into the resolved config the sequences read.
 
 import { Sequence } from '@shared/constants';
-import { getLauncher } from '@shared/launcher';
+import { withoutClaudeCode } from '@shared/launcher';
 import { analytics } from '@utils/analytics';
 import { logToFile } from '@utils/debug';
 import { buildRunTags } from '../../agent-interface';
@@ -26,7 +26,7 @@ export function resolveRunConfig(config: RunConfig): ResolvedRunConfig {
     composed: config.composed,
     flags: config.wizardFlags,
     flagPayloads: config.wizardFlagPayloads,
-    piOnly: getLauncher() !== undefined,
+    piOnly: withoutClaudeCode(),
     cliHarness: routing.overrides?.harness,
     cliSequence: routing.overrides?.sequence,
     cliModel: routing.overrides?.model,

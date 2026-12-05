@@ -73,7 +73,7 @@ import type {
   McpPromptChunk,
   McpSuggestedPromptsServices,
 } from '../services/suggested-prompts.js';
-import { wizardCommand } from '@shared/launcher';
+import { mcpTutorialCommandLine } from '@shared/launcher';
 
 interface McpSuggestedPromptsScreenProps {
   store: WizardStore;
@@ -1338,7 +1338,7 @@ const GoodbyePhase = ({
       <Box marginBottom={1}>
         <Text dimColor>
           Re-run this tutorial anytime with{' '}
-          <Text bold>{wizardCommand()} mcp tutorial</Text>.
+          <Text bold>{mcpTutorialCommandLine()}</Text>.
         </Text>
       </Box>
 
