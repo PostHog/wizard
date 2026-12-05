@@ -41,8 +41,8 @@ Your task has three parts, in this order:
 This is a deploy-time change only. Local runs, tests, pull-request builds, and
 previews send no release ID, and that is correct. So do not touch run scripts,
 dev servers, test config, `.env`, or `.env.example`. Do not ask for a personal
-API key, because nothing local uses one. Never run `posthog-cli` yourself: a
-resolve creates a real release in the user's project.
+API key, because nothing local uses one. Never run `hog error-tracking release`
+yourself: a resolve creates a real release in the user's project.
 
 Only edit CI and deploy files that already exist. When this project has no
 deploy path you can open and follow, make no CI changes. Report the task done

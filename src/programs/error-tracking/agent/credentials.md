@@ -15,6 +15,12 @@ Install the skill your task input names (`install_skill` with the `skillId`)
 and follow its **"Write credentials to the env file"** step for the variable
 names and the env file to pick.
 
+When the uploader your skill wires runs hog, the PostHog command line (the
+native variants: iOS, Android, React Native, Flutter, Go, Rust), ask for no key
+and write nothing: hog uses the person's own `hog login` on their machine and
+`hog ci setup` in CI. Report this task `not needed` and name `hog login` in
+your handoff.
+
 The upload needs a PostHog **personal API key** at build time. Only the user can
 mint one — never call the PostHog API or any tool to create it. Get it and
 write it in this one task (the key never survives across tasks):
@@ -32,7 +38,7 @@ write it in this one task (the key never survives across tasks):
 3. Settle the variable names before you write them — see "The names are a
    contract" below. Then call `set_env_values`, passing the secretRef as a
    value object, not a literal string — e.g.
-   `values: { "POSTHOG_CLI_API_KEY": { secretRef: "<the ref>" }, "POSTHOG_CLI_PROJECT_ID": "<PROJECT_ID>", "POSTHOG_CLI_HOST": "<UI_HOST>" }`
+   `values: { "<key variable>": { secretRef: "<the ref>" }, "<project ID variable>": "<PROJECT_ID>", "<host variable>": "<UI_HOST>" }`
    with whichever names you settled on. The wizard resolves the ref locally, so
    you never see the key value.
 4. Document the same variable names for other developers: append them to
@@ -64,7 +70,7 @@ two run in parallel. So never invent a name that already exists somewhere else
   variables" hands the next task the same guess you just made.
 
 Names that merely look plausible are the failure here. A build reading
-`POSTHOG_API_KEY` beside an env file holding `POSTHOG_CLI_API_KEY` throws no
+`POSTHOG_API_KEY` beside an env file holding `POSTHOG_PERSONAL_API_KEY` throws no
 error anywhere — the upload simply never runs, and every stack trace stays
 minified.
 

@@ -41,8 +41,8 @@ describe('SOURCE_MAPS_TARGETS precedence', () => {
 
   it('ranks bundlers ahead of the generic React variant', () => {
     // A React app built with Vite must resolve to `vite` (bundler-plugin
-    // upload), not the generic `react` posthog-cli path — the regression that
-    // shipped a posthog-cli setup into a Vite project.
+    // upload), not the generic `react` command line upload, the regression
+    // that shipped a command line upload into a Vite project.
     for (const bundler of ['vite', 'webpack', 'rollup']) {
       expect(rank(bundler)).toBeLessThan(rank('react'));
     }

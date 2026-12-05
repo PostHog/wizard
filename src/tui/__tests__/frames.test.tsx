@@ -256,10 +256,10 @@ function makeStore(program: ProgramId): WizardStore {
 
 const fakeHogInstaller: HogInstaller = {
   plan: () => ({
-    method: HogInstallMethod.DevDependency,
-    command: 'pnpm add -D hog',
-    executable: '/usr/local/bin/pnpm',
-    args: ['add', '-D', 'hog'],
+    method: HogInstallMethod.InstallScript,
+    command: 'curl -fsSL https://posthog.com/install.sh | sh',
+    executable: '/bin/sh',
+    args: ['-c', 'curl -fsSL https://posthog.com/install.sh | sh'],
     env: {},
   }),
   install: pending,
@@ -473,6 +473,7 @@ const FIXTURES: Record<string, Fixture> = {
       s.setCredentials(CREDENTIALS);
       s.setFrameworkContext(SOURCE_MAPS_CONTEXT_KEYS.selectedVariant, 'node');
       s.setFrameworkContext(SOURCE_MAPS_CONTEXT_KEYS.selectedPath, '.');
+      s.setHogInstallDone();
       ranSuccessfully(s);
     },
   },

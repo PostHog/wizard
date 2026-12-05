@@ -2,15 +2,16 @@
  * Error tracking source maps upload program step list.
  *
  * Flow: a static intro → login → the shared project picker, when the repo
- * offers several projects → agent run → outro. The run's prep classifies the
- * picked project after login, because that scan needs credentials. After a
- * successful run, the hog install offer.
+ * offers several projects → the hog install offer → agent run → outro. The
+ * run's prep classifies the picked project after login, because that scan
+ * needs credentials. The hog install offer comes before the run, since the
+ * upload runs hog.
  */
 
 import type { FlowStep } from '@tui/flow';
 import { RunPhase } from '@shared/run-state';
 import { PROJECT_SELECTION_STEP } from '@tui/programs/shared/project-selection-step';
-import { HOG_INSTALL_STEP } from '@tui/programs/shared/hog-install-step';
+import { HOG_INSTALL_BEFORE_RUN_STEP } from '@tui/programs/shared/hog-install-step';
 
 export const ERROR_TRACKING_UPLOAD_SOURCE_MAPS_FLOW: FlowStep[] = [
   {
@@ -26,6 +27,7 @@ export const ERROR_TRACKING_UPLOAD_SOURCE_MAPS_FLOW: FlowStep[] = [
     isComplete: ({ session }) => session.credentials !== null,
   },
   PROJECT_SELECTION_STEP,
+  HOG_INSTALL_BEFORE_RUN_STEP,
   {
     id: 'run',
     label: 'Upload source maps',
@@ -40,5 +42,4 @@ export const ERROR_TRACKING_UPLOAD_SOURCE_MAPS_FLOW: FlowStep[] = [
     screenId: 'source-maps-outro',
     isComplete: (tui) => tui.outroDismissed,
   },
-  HOG_INSTALL_STEP,
 ];

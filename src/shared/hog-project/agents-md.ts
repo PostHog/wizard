@@ -36,22 +36,36 @@ export function agentsMdSection(project: {
   ].join('\n');
 }
 
-function findBlock(text: string): { start: number; end: number } | undefined {
-  const start = text.indexOf(AGENTS_MD_START);
-  const end = start === -1 ? -1 : text.indexOf(AGENTS_MD_END, start);
+export type SectionMarkers = { start: string; end: string };
+
+const SETUP_MARKERS: SectionMarkers = {
+  start: AGENTS_MD_START,
+  end: AGENTS_MD_END,
+};
+
+function findBlock(
+  text: string,
+  markers: SectionMarkers,
+): { start: number; end: number } | undefined {
+  const start = text.indexOf(markers.start);
+  const end = start === -1 ? -1 : text.indexOf(markers.end, start);
   return start === -1 || end === -1
     ? undefined
-    : { start, end: end + AGENTS_MD_END.length };
+    : { start, end: end + markers.end.length };
 }
 
-/** The file with the section in it, or null when the file has only one of the two markers. */
-function withBlock(text: string, body: string): string | null {
-  const block = `${AGENTS_MD_START}\n${body}\n${AGENTS_MD_END}`;
-  const found = findBlock(text);
+/** The text with the section between the markers in it, or null when the text has only one of the two markers. */
+export function withSection(
+  text: string,
+  body: string,
+  markers: SectionMarkers = SETUP_MARKERS,
+): string | null {
+  const block = `${markers.start}\n${body}\n${markers.end}`;
+  const found = findBlock(text, markers);
   if (found) {
     return `${text.slice(0, found.start)}${block}${text.slice(found.end)}`;
   }
-  if (text.includes(AGENTS_MD_START) || text.includes(AGENTS_MD_END)) {
+  if (text.includes(markers.start) || text.includes(markers.end)) {
     return null;
   }
   if (text.trim() === '') return `${block}\n`;
@@ -111,7 +125,7 @@ function writeOne(
   before: string | undefined,
   body: string,
 ): AgentsMdWrite {
-  const after = withBlock(before ?? '', body);
+  const after = withSection(before ?? '', body);
   if (after === null) {
     return {
       path: file,
@@ -164,7 +178,8 @@ export function writeAgentsMdSection(
   const text = readText(claude.target);
   if (
     text !== undefined &&
-    (!IMPORTS_AGENTS_MD.test(text) || findBlock(text) !== undefined)
+    (!IMPORTS_AGENTS_MD.test(text) ||
+      findBlock(text, SETUP_MARKERS) !== undefined)
   ) {
     written.push(writeOne(claudePath, claude.target, text, body));
   }

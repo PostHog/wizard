@@ -1,7 +1,7 @@
 /**
- * HogInstallScreen: after a successful setup, offers to install hog, the
- * PostHog command line, and shows the exact command before it runs. Completes
- * at once when hog is installed already or nothing here can install it.
+ * HogInstallScreen: offers to install hog, the PostHog command line, and shows
+ * the exact command before it runs. Completes at once when hog is installed
+ * already or nothing here can install it.
  */
 
 import { Box, Text } from 'ink';
@@ -148,7 +148,8 @@ const Offer = ({
     <Box flexDirection="column" flexGrow={1} marginTop={1}>
       <Text>
         Install hog, the PostHog command line? Coding agents use it for PostHog
-        work in this project, and AGENTS.md points them to it.
+        work in this project, and builds use it to upload source maps and
+        symbols.
       </Text>
       <Box marginTop={1} flexDirection="column">
         <Text>This runs:</Text>
@@ -200,6 +201,7 @@ const Outcome = ({
         <>
           <Text color={Colors.success}>{Icons.check} Installed hog.</Text>
           <Text>{runHint(plan.method)}</Text>
+          <Text>Run hog login once to connect it to your PostHog account.</Text>
         </>
       ) : (
         <>

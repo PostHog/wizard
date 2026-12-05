@@ -42,47 +42,50 @@ describe('planHogInstall', () => {
   const write = (name: string, text: string) =>
     fs.writeFileSync(path.join(project, name), text);
 
-  it("adds a dev dependency with the project's package manager, with the root flag in a workspace root", () => {
-    machineHas('pnpm', 'brew', 'sh', 'curl');
+  it('installs with the script first, on macOS and Linux and on Windows', () => {
+    machineHas('sh', 'curl', 'brew', 'npm');
     write('package.json', '{"name":"web"}');
-    write('pnpm-lock.yaml', '');
 
-    expect(planHogInstall(project)).toMatchObject({
-      method: HogInstallMethod.DevDependency,
-      command: 'pnpm add -D hog',
-      executable: '/trusted/pnpm',
-      args: ['add', '-D', 'hog'],
+    expect(planHogInstall(project, 'linux')).toMatchObject({
+      method: HogInstallMethod.InstallScript,
+      command: 'curl -fsSL https://posthog.com/install.sh | sh',
+      executable: '/trusted/sh',
+      args: ['-c', 'curl -fsSL https://posthog.com/install.sh | sh'],
     });
 
-    write('pnpm-workspace.yaml', 'packages: []');
+    machineHas('powershell', 'brew');
 
-    expect(planHogInstall(project)?.command).toBe(
-      'pnpm add -D hog --ignore-workspace-root-check',
-    );
+    expect(planHogInstall(project, 'win32')?.args).toEqual([
+      '-NoProfile',
+      '-Command',
+      'irm https://posthog.com/install.ps1 | iex',
+    ]);
   });
 
-  it('uses Homebrew outside a JavaScript project, then the install script', () => {
-    machineHas('brew', 'sh', 'curl');
+  it("falls back to Homebrew, then a dev dependency with the project's package manager, where the script can't run", () => {
+    machineHas('brew', 'pnpm');
+    write('package.json', '{"name":"web"}');
+    write('pnpm-lock.yaml', '');
 
     expect(planHogInstall(project, 'darwin')?.command).toBe(
       'brew install posthog/tap/hog',
     );
 
-    machineHas('sh', 'curl');
+    machineHas('pnpm');
 
-    expect(planHogInstall(project, 'linux')).toMatchObject({
-      method: HogInstallMethod.InstallScript,
-      command: 'curl -fsSL https://releases.posthog.com/hog/install.sh | sh',
-      executable: '/trusted/sh',
+    expect(planHogInstall(project, 'darwin')).toMatchObject({
+      method: HogInstallMethod.DevDependency,
+      command: 'pnpm add -D hog',
+      executable: '/trusted/pnpm',
+      args: ['add', '-D', 'hog'],
     });
+    expect(planHogInstall(project, 'darwin', true)).toBeNull();
 
-    machineHas('powershell');
+    write('pnpm-workspace.yaml', 'packages: []');
 
-    expect(planHogInstall(project, 'win32')?.args).toEqual([
-      '-NoProfile',
-      '-Command',
-      'irm https://releases.posthog.com/hog/install.ps1 | iex',
-    ]);
+    expect(planHogInstall(project, 'darwin')?.command).toBe(
+      'pnpm add -D hog --ignore-workspace-root-check',
+    );
   });
 
   it('offers nothing when hog is a dependency already, or on the PATH', () => {

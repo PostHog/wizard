@@ -48,7 +48,7 @@ or an emulator on the user's machine. On an Expo app whose `android/` and
 `ios/` folders are generated, build the JavaScript bundle instead: `npx expo
 export --source-maps --platform <platform>`.
 
-When the upload is a separate `posthog-cli` command rather than part of the
+When the upload is a separate `hog` command rather than part of the
 build, or the build sits in a `make` target or a shell script, you cannot run
 those: run the build command itself, and say so. Never add a package script to
 get past a blocked command. Your shell gets a reduced

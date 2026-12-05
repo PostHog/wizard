@@ -45,6 +45,15 @@ a failure. Upgrade one only when the install or build fails on it, or when the
 skill requires a newer version for the feature you are wiring. Keep the
 project's version style: an exact pin stays exact.
 
+A native upload runs hog, the PostHog command line, only from the SDK version
+your skill names: posthog-ios's `upload-symbols.sh` from 4.2.4, the
+posthog-android Gradle plugin from 1.9.0, `@posthog/react-native-plugin` 3.x,
+and posthog_flutter 6.x. When the project's version is older, bump it within
+its major version. When only a new major version has it, change nothing: skip
+the upload step, and name the upgrade in your handoff as a follow-up. A native
+upload reads no credentials from the environment, so it has no "Make
+credentials available at build time" step.
+
 Wire the upload into a build the project already has, in this directory or in
 a package nested below it. Code that no build compiles or bundles runs as
 written, and its stack traces are already readable: do not add a bundler, a
@@ -52,13 +61,13 @@ compiler, or a new `build` or `start` script to create one. When this project
 has no production build to attach an upload to, report this task as
 `not needed` and say why in your handoff.
 
-When the upload step you wire runs a machine-global `posthog-cli` rather than
-one from the project's own dependencies, do not try to install it or check for
-it: a global install, `posthog-cli` itself, and `command -v` are blocked for
-you, and the wizard already tried the install before your task. Name it in
+When the upload step you wire runs hog, the PostHog command line, from the
+machine rather than from the project's own dependencies, do not try to install
+it or check for it: a global install and `command -v` are blocked for you, and
+the person already chose whether to install hog before your task. Name it in
 your handoff as a follow-up for every other machine that runs the release
-build — `npm install -g @posthog/cli@latest` — because without it the upload
-step cannot run.
+build (`curl -fsSL https://posthog.com/install.sh | sh`), because without it
+the upload step cannot run.
 
 When your changes make the build emit a bundle to a new directory (`dist/`,
 `build/`), check that some script actually runs that output. A project whose
@@ -111,7 +120,7 @@ else — look for the other half of the contract first, and adopt it:
   handoff in full so `credentials` and `wire-ci` can match them.
 
 Names that merely look plausible are the failure here. A build reading
-`POSTHOG_API_KEY` beside an env file holding `POSTHOG_CLI_API_KEY` throws no
+`POSTHOG_API_KEY` beside an env file holding `POSTHOG_PERSONAL_API_KEY` throws no
 error anywhere — the upload is skipped silently, the build looks clean, and
 every stack trace stays minified.
 

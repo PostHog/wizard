@@ -1,21 +1,18 @@
-import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
-import { logToFile } from '@utils/debug';
-import { findTrustedCommand } from '@shared/trusted-command';
+import { withSection } from '@shared/hog-project/agents-md';
 
 /**
- * A coding agent whose global instructions file the PostHog CLI steering
- * snippet can be installed into. Project-level installs are handled by
- * `posthog-cli api agents-md install` in the target repo; this step only
- * manages the per-user (global) instruction files.
+ * A coding agent whose global instructions file the hog steering section can
+ * be written into. A project's own AGENTS.md gets its PostHog section from a
+ * setup run; this step only manages the per-user (global) instruction files.
  */
 export interface CliSteeringTarget {
   id: string;
   name: string;
-  /** Global agent instructions file the steering snippet is written to. */
+  /** Global agent instructions file the steering section is written to. */
   instructionsPath(): string;
   /** Whether the agent appears to be installed on this machine. */
   isDetected(): boolean;
@@ -64,117 +61,50 @@ export interface SteeringInstallResult {
   error?: string;
 }
 
-export interface CliInstallResult {
-  success: boolean;
-  error?: string;
-  /**
-   * The underlying failure as an Error, for callers that report to error
-   * tracking. Carries the real spawn error (with its stack) when npm couldn't
-   * launch; a synthesized Error for a non-zero exit. Set whenever success is
-   * false.
-   */
-  errorObject?: Error;
-}
-
-const spawnOptions = {
-  encoding: 'utf-8' as const,
-  shell: false,
+// Not the project section's markers: a global file steers every folder, connected or not.
+export const STEERING_MARKERS = {
+  start: '<!-- posthog:hog:start -->',
+  end: '<!-- posthog:hog:end -->',
 };
 
-/**
- * Install or update the PostHog CLI in the user's environment. `npm install
- * --global @posthog/cli@latest` covers both first-time installs and upgrades
- * for existing npm-installed CLIs.
- */
-export function installOrUpdatePostHogCli(): CliInstallResult {
-  const args = ['install', '--global', '@posthog/cli@latest'];
-  logToFile(`Running npm ${args.join(' ')}`);
+export const STEERING_SECTION = [
+  '## PostHog',
+  '',
+  "Use hog, the PostHog command line, for PostHog work. Run it as `npx hog` when it isn't installed.",
+  '',
+  '- Connecting a project to PostHog: `hog setup`',
+  '- Checking metrics or answering product questions: `hog query run "<HogQL>"` (see `hog skills search query data` for how to write HogQL)',
+  '- Adding or changing a PostHog product, such as events, feature flags or error tracking: `hog skills search <keywords>`, then `hog skills read <skill>`',
+  '- Anything else: `hog --help`',
+].join('\n');
 
-  const command = findTrustedCommand('npm');
-  if (!command) {
-    const error = new Error(
-      'No trusted npm executable found outside the project.',
-    );
-    return { success: false, error: error.message, errorObject: error };
-  }
-  const result = spawnSync(
-    command.executable,
-    [...command.prefixArgs, ...args],
-    {
-      ...spawnOptions,
-      env: command.env,
-    },
-  );
-
-  if (result.error) {
-    return {
-      success: false,
-      error: `Failed to run npm: ${result.error.message}. Is Node.js installed?`,
-      errorObject: result.error,
-    };
-  }
-  if (result.status !== 0) {
-    const detail = (result.stderr || result.stdout || '').trim();
-    const message =
-      detail ||
-      `npm install --global @posthog/cli@latest exited with status ${
-        result.status ?? 'unknown'
-      }`;
-    return {
-      success: false,
-      error: message,
-      errorObject: new Error(message),
-    };
-  }
-  return { success: true };
-}
-
-/**
- * Delegate the actual write to the installed `posthog-cli api agents-md
- * install`. The steering snippet lives in the CLI (its single source of truth),
- * so the command should run only after `installOrUpdatePostHogCli` refreshes
- * the CLI to the latest release.
- */
+/** Write or replace the hog steering section in a global instructions file, creating it when missing. */
 export function installSteeringSnippet(
   filePath: string,
 ): SteeringInstallResult {
-  const args = ['api', 'agents-md', 'install', '--path', filePath];
-  logToFile(`Running posthog-cli ${args.join(' ')}`);
+  try {
+    const before = fs.existsSync(filePath)
+      ? fs.readFileSync(filePath, 'utf8')
+      : '';
+    const after = withSection(before, STEERING_SECTION, STEERING_MARKERS);
+    if (after === null) {
+      return {
+        success: false,
+        filePath,
+        error: `it has only one of the ${STEERING_MARKERS.start} and ${STEERING_MARKERS.end} markers`,
+      };
+    }
 
-  const command = findTrustedCommand('posthog-cli');
-  if (!command) {
+    if (after !== before) {
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      fs.writeFileSync(filePath, after);
+    }
+    return { success: true, filePath };
+  } catch (error) {
     return {
       success: false,
       filePath,
-      error:
-        "No trusted posthog-cli executable found. Make sure npm's global bin directory is on your PATH.",
+      error: error instanceof Error ? error.message : String(error),
     };
   }
-  const result = spawnSync(
-    command.executable,
-    [...command.prefixArgs, ...args],
-    {
-      ...spawnOptions,
-      env: { ...command.env, POSTHOG_CLI_EXPERIMENTAL_API: '1' },
-    },
-  );
-
-  if (result.error) {
-    return {
-      success: false,
-      filePath,
-      error: `Failed to run posthog-cli: ${result.error.message}. Make sure npm's global bin directory is on your PATH.`,
-    };
-  }
-  if (result.status !== 0) {
-    const detail = (result.stderr || result.stdout || '').trim();
-    return {
-      success: false,
-      filePath,
-      error:
-        detail ||
-        `posthog-cli exited with status ${result.status ?? 'unknown'}`,
-    };
-  }
-  return { success: true, filePath };
 }

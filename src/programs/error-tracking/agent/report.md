@@ -36,7 +36,8 @@ copy-pasteable:
 
 1. Create a personal API key at `<UI_HOST>/source-maps-key` (skip when the
    credentials handoff says the key is already written and no release linking
-   was wired). The link opens the key form with the 'Source map upload' preset
+   was wired, or when no task needs a key: a native upload runs hog, which
+   uses `hog login` and `hog ci setup`). The link opens the key form with the 'Source map upload' preset
    selected; the preset carries the error tracking write scope that both
    uploads and release linking need.
 2. Add it as the CI secret the wire-ci or link-releases step referenced, named
@@ -45,7 +46,9 @@ copy-pasteable:
    `<PROJECT_ID>`, and say where each goes in the CI provider's settings.
 3. Any other manual follow-up the handoffs carry (an env file nothing loads,
    an untraceable deploy path, provider-side settings, installing a missing
-   `posthog-cli`, an SDK upgrade across a major version).
+   hog with `curl -fsSL https://posthog.com/install.sh | sh`, running
+   `hog login` once so builds on this machine can upload, an SDK upgrade
+   across a major version).
 
 Then cover, briefly and concretely:
 

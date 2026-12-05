@@ -23,7 +23,10 @@ the pipeline; do not invent new ones. Trace the deploy path by reading the
 project's own files (CI workflows, Dockerfiles, deploy scripts) — never invent
 config that is not there. You cannot create the CI secret that holds the API
 key; reference it by name and carry that follow-up, plus any deploy path you
-could not trace, into your handoff for the report.
+could not trace, into your handoff for the report. A native upload runs hog,
+the PostHog command line: follow the skill's `hog ci setup` path where the
+provider supports it, which needs no secret, and its `HOG_PERSONAL_API_KEY`
+secret elsewhere.
 
 A package inside a workspace rarely holds its own pipeline. The CI config and
 deploy files usually sit at the repository root, above this directory
@@ -35,7 +38,7 @@ The user merges this change before they create the secrets. A step that fails
 when a PostHog variable is empty (`${VAR:?…}`, an `exit 1`, a required input)
 breaks every deploy until they do. Pass the variables through and let the
 upload skip itself when they are empty: the build config's gate does that, and a
-`posthog-cli` step in the pipeline needs a condition on the key. Name the
+`hog` step in the pipeline needs a condition on the key. Name the
 secrets in your handoff instead of enforcing them.
 
 ## Two things cross the boundary, not one
