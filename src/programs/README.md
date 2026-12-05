@@ -89,7 +89,8 @@ the registry:
 - **After success.** `afterSuccess` runs once every agent run of the program
   succeeded, in both sequences and both hosts. A throw is a warning, never a
   failed run. The setup programs use it to write `posthog.json`, where hog, the
-  PostHog command line, reads the project's host and ID.
+  PostHog command line, reads the project's host and ID, and the PostHog section
+  of `AGENTS.md`, which points coding agents at hog.
 
 ## What goes in and out of `runProgram`
 

@@ -3,13 +3,22 @@
  * a successful run so the project is set up the way `hog setup` leaves it.
  */
 
+import * as path from 'node:path';
 import type { ProgramSession, RunnerContext } from '@programs/program-contract';
 import {
   POSTHOG_JSON_FILE,
+  normalizeHost,
   writePostHogJson,
 } from '@shared/hog-project/posthog-json';
+import {
+  agentsMdSection,
+  writeAgentsMdSection,
+} from '@shared/hog-project/agents-md';
 
-/** A program's `afterSuccess`: records the run's PostHog host and project in `posthog.json`. */
+/**
+ * A program's `afterSuccess`: records the run's PostHog host and project in
+ * `posthog.json`, and the PostHog section in `AGENTS.md` beside it.
+ */
 export function writeHogProjectFiles(
   session: ProgramSession,
   runner: RunnerContext,
@@ -17,19 +26,36 @@ export function writeHogProjectFiles(
   const credentials = session.credentials;
   if (!credentials) return Promise.resolve();
 
-  const written = writePostHogJson(session.installDir, {
-    host: credentials.host.appHost,
+  const project = {
+    host: normalizeHost(credentials.host.appHost),
     projectId: credentials.projectId,
-  });
+  };
+  const config = writePostHogJson(session.installDir, project);
 
-  if (written.status === 'skipped') {
+  if (config.status === 'skipped') {
     runner.log.warn(
-      `Did not update ${written.path}: ${written.reason}. Add "host" and "projectId" to it by hand.`,
+      `Did not update ${config.path}: ${config.reason}. Add "host" and "projectId" to it by hand.`,
     );
-  } else if (written.status !== 'unchanged') {
+  } else if (config.status !== 'unchanged') {
     runner.log.info(
-      `Saved project ${credentials.projectId} in ${POSTHOG_JSON_FILE}`,
+      `Saved project ${project.projectId} in ${POSTHOG_JSON_FILE}`,
     );
+  }
+
+  const folder = path.dirname(config.path);
+  for (const written of writeAgentsMdSection(
+    folder,
+    agentsMdSection(project),
+  )) {
+    if (written.status === 'skipped') {
+      runner.log.warn(
+        `Did not add the PostHog section to ${written.path}: ${written.reason}.`,
+      );
+    } else if (written.status !== 'unchanged') {
+      runner.log.info(
+        `Added the PostHog section to ${path.basename(written.path)}`,
+      );
+    }
   }
   return Promise.resolve();
 }
