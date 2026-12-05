@@ -8,48 +8,63 @@ import { withoutProjectBins } from '@shared/project-bin-path';
  * `hideBin(process.argv)` does.
  */
 export async function run(args: readonly string[]): Promise<number> {
-  // Before anything can run a command by name, including at import time, so
-  // every other module loads below.
-  process.env.PATH = withoutProjectBins(process.env.PATH ?? '');
-  if (process.platform === 'win32') {
-    process.env.NoDefaultCurrentDirectoryInExePath = '1';
-  }
+  await prepareProcess();
 
-  const { Agent, setGlobalDispatcher } = await import('undici');
-  /*
-   * TODO(#1198): remove when fetch over HTTP/2 is safe on Node 26. Remove when all
-   * of these are true:
-   *  - nodejs/node no longer creates an orphan ClientHttp2Stream when a client
-   *    session gets HEADERS for a stream id it already reset. Repro: abort a fetch
-   *    before its response headers, then idle 4s on Node 26. Fixed when the
-   *    process survives.
-   *  - modelcontextprotocol/typescript-sdk#2526 is closed.
-   *  - pi-coding-agent's CLI drops `allowH2: false` from its http-dispatcher.
-   * Same workaround as pi's CLI and typescript-sdk#2526: HTTP/1.1 only.
-   */
-  setGlobalDispatcher(new Agent({ allowH2: false }));
-
-  // axios would send https to an env proxy as plain http; tunnel it instead.
-  const { routeAxiosThroughEnvProxy } = await import('@shared/http-proxy');
-  routeAxiosThroughEnvProxy();
+  const [{ recoverOrphanedSettingsBackups }, { runCli }] = await Promise.all([
+    import('@shared/claude-settings'),
+    import('@cli'),
+  ]);
 
   // Heal any .claude/settings backup a previous interrupted run left orphaned,
   // before anything else reads Claude settings — conflict detection, OAuth, and
   // the agent all need to see the user's real settings file. The install dir is
   // read directly from the arguments because yargs hasn't parsed yet.
-  const { recoverOrphanedSettingsBackups } = await import(
-    '@shared/claude-settings'
-  );
   recoverOrphanedSettingsBackups(resolveInstallDir(args));
 
-  const { runCli } = await import('@cli');
   return runCli(args);
 }
 
 /** The `wizard` binary: run `process.argv` and exit with its code. */
 export async function runFromProcessArgv(): Promise<void> {
+  await prepareProcess();
   const { exitWith } = await import('@cli');
   exitWith(() => run(hideBin(process.argv)));
+}
+
+let processPrepared: Promise<void> | undefined;
+
+/**
+ * Process-wide setup, done once however many runs share the process: a second
+ * dispatcher or proxy interceptor would stack on the first.
+ */
+function prepareProcess(): Promise<void> {
+  processPrepared ??= (async () => {
+    // Before anything can run a command by name, including at import time, so
+    // every other module loads after it.
+    process.env.PATH = withoutProjectBins(process.env.PATH ?? '');
+    if (process.platform === 'win32') {
+      process.env.NoDefaultCurrentDirectoryInExePath = '1';
+    }
+
+    const [{ Agent, setGlobalDispatcher }, { routeAxiosThroughEnvProxy }] =
+      await Promise.all([import('undici'), import('@shared/http-proxy')]);
+    /*
+     * TODO(#1198): remove when fetch over HTTP/2 is safe on Node 26. Remove when all
+     * of these are true:
+     *  - nodejs/node no longer creates an orphan ClientHttp2Stream when a client
+     *    session gets HEADERS for a stream id it already reset. Repro: abort a fetch
+     *    before its response headers, then idle 4s on Node 26. Fixed when the
+     *    process survives.
+     *  - modelcontextprotocol/typescript-sdk#2526 is closed.
+     *  - pi-coding-agent's CLI drops `allowH2: false` from its http-dispatcher.
+     * Same workaround as pi's CLI and typescript-sdk#2526: HTTP/1.1 only.
+     */
+    setGlobalDispatcher(new Agent({ allowH2: false }));
+
+    // axios would send https to an env proxy as plain http; tunnel it instead.
+    routeAxiosThroughEnvProxy();
+  })();
+  return processPrepared;
 }
 
 function resolveInstallDir(args: readonly string[]): string {

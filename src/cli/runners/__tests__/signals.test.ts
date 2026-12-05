@@ -3,6 +3,7 @@ import {
   collectEnd,
   endWith,
   exitWith,
+  RunEnded,
   trackWork,
   underSignals,
   withSignals,
@@ -161,7 +162,7 @@ describe('collectEnd', () => {
   it('exits the process again once the run has settled', async () => {
     await collectEnd(() => endWith(0));
 
-    endWith(3);
+    expect(() => endWith(3)).toThrow(RunEnded);
 
     await vi.waitFor(() => expect(exit).toHaveBeenCalledExactlyOnceWith(3));
   });
