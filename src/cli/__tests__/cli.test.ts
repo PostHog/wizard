@@ -290,6 +290,29 @@ describe('CLI argument parsing', () => {
       expect(mockRunTuiCli).not.toHaveBeenCalled();
       expect(mockRunHeadlessCli).not.toHaveBeenCalled();
     });
+
+    test("names the launcher's command in help and tags its run on analytics", async () => {
+      const { setLauncher } = await import('@shared/launcher');
+      const { analytics } = await import('@utils/analytics');
+      const { runCli } = await import('../index');
+      setLauncher({ name: 'hog', command: 'hog wizard', runId: 'run-1' });
+
+      await expect(runCli(['--help'])).resolves.toBe(0);
+
+      expect(printed.join('')).toMatch(/^hog wizard\b/m);
+      expect(analytics.setTag).toHaveBeenCalledWith('launcher', 'hog');
+      expect(analytics.setTag).toHaveBeenCalledWith('launcher_run_id', 'run-1');
+
+      // A later run in the same process without a launcher clears both tags.
+      setLauncher(undefined);
+      await runCli(['--help']);
+
+      expect(analytics.setTag).toHaveBeenLastCalledWith(
+        'launcher_run_id',
+        undefined,
+      );
+      expect(analytics.setTag).toHaveBeenCalledWith('launcher', undefined);
+    });
   });
 
   describe('backward compatibility', () => {

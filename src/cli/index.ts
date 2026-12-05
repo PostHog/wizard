@@ -1,5 +1,7 @@
 /** The CLI's one entry: `main.ts` runs the `wizard` command line through it. */
 import { setCommandLine } from '@shared/command-line';
+import { getLauncher } from '@shared/launcher';
+import { analytics } from '@utils/analytics';
 import { Wizard } from './wizard';
 import { collectEnd } from './runners/signals';
 import { basicIntegrationCommand } from './commands/basic-integration';
@@ -31,6 +33,10 @@ export { exitWith } from './runners/signals';
  */
 export function runCli(args: readonly string[]): Promise<number> {
   setCommandLine(args);
+  // Set on every run, so a run without a launcher never carries the last run's.
+  const launcher = getLauncher();
+  analytics.setTag('launcher', launcher?.name);
+  analytics.setTag('launcher_run_id', launcher?.runId);
   return collectEnd(() => buildCli(args).init());
 }
 

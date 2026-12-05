@@ -476,6 +476,10 @@ resolves the code `runCli(args)` from `src/cli/index.ts` resolves. `runCli`
 registers each command on the yargs setup in `src/cli/wizard.ts` and runs the
 one that `args` names. `bin.ts` exits with that code. Nothing under `run` exits
 the process, so a program can run the Wizard in its own process, as hog does.
+Such a program passes `{ launcher: { name, command, runId } }` as `run`'s
+second argument: help, errors and hints then name its command, such as
+`hog wizard`, instead of `npx @posthog/wizard`, and every analytics event
+carries `launcher` and `launcher_run_id`.
 
 ## Analytics
 

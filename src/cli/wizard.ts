@@ -13,6 +13,7 @@ import {
   parseContextMillVersion,
 } from '@shared/context-mill-version';
 import { configureLogFile } from '@utils/debug';
+import { getLauncher, wizardCommand } from '@shared/launcher';
 import { toCommandModule, type Command } from './commands/command';
 import { endWith, RunEnded } from './runners/signals';
 import { ErrorCodes } from '@shared/errors';
@@ -219,6 +220,9 @@ export class Wizard {
         });
     }
 
+    const launcher = getLauncher();
+    if (launcher) cli = cli.scriptName(launcher.command);
+
     this.cli = cli
       // Middleware rather than an argv scan so the env path is covered too,
       // and it runs before any TUI takes the terminal.
@@ -265,7 +269,7 @@ export class Wizard {
         const text = msg || (err && err.message) || 'Invalid arguments';
         process.stderr.write(
           `\n\x1b[1;91m✖ ${text}\x1b[0m\n` +
-            `  Run \`wizard --help\` to see available commands and options.\n\n`,
+            `  Run \`${wizardCommand()} --help\` to see available commands and options.\n\n`,
         );
         emitWizardError({ code: ErrorCodes.CliBadArgs, message: text });
         endWith(1);

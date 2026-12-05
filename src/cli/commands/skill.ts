@@ -10,6 +10,7 @@ import { runSkillMode } from './basic-integration/skill';
 import { skillProgramOptions } from './skill-program-options';
 import { runCommandHandler } from './factories/shared';
 import type { Command } from './command';
+import { wizardCommand } from '@shared/launcher';
 
 /** Read the `<skill-name>` positional (yargs camelCases the hyphenated key). */
 function readSkillName(argv: Arguments): string {
@@ -50,7 +51,7 @@ async function assertSkillExists(skillName: string): Promise<void> {
     /* best-effort */
   }
   throw new Error(
-    `Unknown skill "${skillName}". Run \`wizard skill list\` to see available skills.`,
+    `Unknown skill "${skillName}". Run \`${wizardCommand()} skill list\` to see available skills.`,
   );
 }
 

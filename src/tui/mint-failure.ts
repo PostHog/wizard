@@ -4,6 +4,7 @@ import { getProcessLogTail } from '@utils/debug';
 import { OutroKind } from '@shared/outro';
 import { findProgramConfig, Program, type ProgramId } from '@programs';
 import type { WizardSession } from '@programs/types';
+import { wizardCommand } from '@shared/launcher';
 
 type FailureSession = Pick<WizardSession, 'outroData' | 'credentials'>;
 
@@ -81,8 +82,6 @@ export const LOG_PROMPT =
   'It helps us find the cause. We mask the keys and tokens we recognize.';
 
 export const LOG_SENT_NOTE = 'Log sent. Thanks, it helps us fix this.';
-
-export const RERUN_COMMAND = 'npx @posthog/wizard@latest';
 
 export const AGENT_HANDOFF_STEP =
   'Or hand it to your own agent. The saved skill has every step.';
@@ -182,10 +181,11 @@ function isCapacityFailure(
 
 /** The command that reruns the program, or null when the program has no command of its own (a dispatched skill). */
 export function rerunCommand(programId: ProgramId): string | null {
-  if (programId === Program.PostHogIntegration) return RERUN_COMMAND;
+  const wizard = wizardCommand({ latest: true });
+  if (programId === Program.PostHogIntegration) return wizard;
   const config = findProgramConfig(programId);
   if (!config?.command) return null;
-  return [RERUN_COMMAND, config.parentCommand, config.command]
+  return [wizard, config.parentCommand, config.command]
     .filter(Boolean)
     .join(' ');
 }

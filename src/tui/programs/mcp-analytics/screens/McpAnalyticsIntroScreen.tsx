@@ -20,6 +20,7 @@ import {
   type McpTarget,
 } from '@programs/mcp-analytics';
 import { analytics } from '@utils/analytics';
+import { wizardCommand } from '@shared/launcher';
 
 enum View {
   Select,
@@ -194,7 +195,9 @@ export function McpAnalyticsIntroScreen({
           {view === View.Connect ? (
             <>
               <Text>To use PostHog from your coding agent, run:</Text>
-              <Text color="cyan">npx @posthog/wizard@latest mcp add</Text>
+              <Text color="cyan">
+                {wizardCommand({ latest: true })} mcp add
+              </Text>
               <Text dimColor>
                 MCP analytics is for measuring calls to a server you build.
               </Text>
