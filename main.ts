@@ -1,5 +1,13 @@
 import { hideBin } from 'yargs/helpers';
+import { setLauncher, type Launcher } from '@shared/launcher';
 import { withoutProjectBins } from '@shared/project-bin-path';
+
+export type { Launcher };
+
+export interface RunOptions {
+  /** The program running the Wizard in its own process. Leave it out for the `wizard` binary. */
+  launcher?: Launcher;
+}
 
 /**
  * Run one `wizard` command line in this process and resolve its exit code.
@@ -7,7 +15,13 @@ import { withoutProjectBins } from '@shared/project-bin-path';
  * own process, as hog does. `args` excludes the program and script, as
  * `hideBin(process.argv)` does.
  */
-export async function run(args: readonly string[]): Promise<number> {
+export async function run(
+  args: readonly string[],
+  options: RunOptions = {},
+): Promise<number> {
+  // Before any module that builds text naming the Wizard's command loads.
+  setLauncher(options.launcher);
+
   // Before anything can run a command by name, including at import time, so
   // every other module loads below.
   process.env.PATH = withoutProjectBins(process.env.PATH ?? '');

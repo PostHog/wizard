@@ -284,6 +284,32 @@ describe('CLI argument parsing', () => {
         for (const spy of silenced) spy.mockRestore();
       }
     });
+
+    test("names the launcher's command in help and tags its run on analytics", async () => {
+      const stdout = vi
+        .spyOn(process.stdout, 'write')
+        .mockImplementation(writeAndCallBack);
+      const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      try {
+        const { setLauncher } = await import('@shared/launcher');
+        const { analytics } = await import('@utils/analytics');
+        const { runCli } = await import('../index');
+        setLauncher({ name: 'hog', command: 'hog wizard', runId: 'run-1' });
+
+        await expect(runCli(['--help'])).resolves.toBe(0);
+
+        const help = [...stdout.mock.calls, ...log.mock.calls].flat().join('');
+        expect(help).toMatch(/^hog wizard\b/m);
+        expect(analytics.setTag).toHaveBeenCalledWith('launcher', 'hog');
+        expect(analytics.setTag).toHaveBeenCalledWith(
+          'launcher_run_id',
+          'run-1',
+        );
+      } finally {
+        stdout.mockRestore();
+        log.mockRestore();
+      }
+    });
   });
 
   describe('backward compatibility', () => {

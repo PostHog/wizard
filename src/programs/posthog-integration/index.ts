@@ -49,6 +49,7 @@ import { getDetectedWarehouseSources } from '@services/warehouse-sources';
 import { buildCodingAgentPrompt } from './handoff.js';
 import { EVENT_PLAN_FILE } from './constants.js';
 import { WAREHOUSE_SOURCE_SCOPE_ADDITIONS } from '../shared/program-scopes';
+import { wizardCommand } from '@shared/launcher';
 
 const WAREHOUSE_SOURCES_DOCS_URL =
   'https://posthog.com/docs/data-warehouse/sources';
@@ -186,7 +187,7 @@ function buildWarehouseNextSteps(
   if (remaining > 0) {
     items.push(`And ${remaining} more we found in this project.`);
   }
-  items.push('Connect them all at once with: npx @posthog/wizard warehouse');
+  items.push(`Connect them all at once with: ${wizardCommand()} warehouse`);
 
   return { heading: 'Query your other data in PostHog:', items };
 }

@@ -5,6 +5,7 @@ import { ErrorCodes } from '@shared/errors';
 import { findPackageJsons } from '@services/detection';
 import { getTraits } from '@services/project-discovery';
 import { hasPostHog } from '../shared/project-exclusions';
+import { wizardCommand } from '@shared/launcher';
 
 export type WebAnalyticsDetectError =
   | {
@@ -40,7 +41,7 @@ export const WEB_ANALYTICS_ABORT_CASES: AbortCase[] = [
     message: 'PostHog SDK not installed',
     body:
       'The doctor could not find a PostHog SDK in this project. Install and ' +
-      'configure PostHog first (run `npx @posthog/wizard`), then run the ' +
+      `configure PostHog first (run \`${wizardCommand()}\`), then run the ` +
       'doctor to check your web analytics setup.',
     docsUrl: 'https://posthog.com/docs/libraries/js',
   },

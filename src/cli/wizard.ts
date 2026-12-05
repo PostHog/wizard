@@ -115,7 +115,10 @@ export const GLOBAL_OPTIONS = {
 export class Wizard {
   private cli: Argv;
 
-  private constructor(private readonly args: readonly string[]) {
+  private constructor(
+    private readonly args: readonly string[],
+    scriptName: string | undefined,
+  ) {
     // An empty variable would read as a bare `--test-discovery`, which turns a run into a printout.
     if (process.env.POSTHOG_WIZARD_TEST_DISCOVERY === '') {
       delete process.env.POSTHOG_WIZARD_TEST_DISCOVERY;
@@ -219,6 +222,8 @@ export class Wizard {
         });
     }
 
+    if (scriptName) cli = cli.scriptName(scriptName);
+
     this.cli = cli
       // Middleware rather than an argv scan so the env path is covered too,
       // and it runs before any TUI takes the terminal.
@@ -263,7 +268,9 @@ export class Wizard {
         const text = msg || (err && err.message) || 'Invalid arguments';
         process.stderr.write(
           `\n\x1b[1;91m✖ ${text}\x1b[0m\n` +
-            `  Run \`wizard --help\` to see available commands and options.\n\n`,
+            `  Run \`${
+              scriptName ?? 'wizard'
+            } --help\` to see available commands and options.\n\n`,
         );
         emitWizardError({ code: ErrorCodes.CliBadArgs, message: text });
         endWith(1);
@@ -278,9 +285,12 @@ export class Wizard {
       .alias('version', 'v');
   }
 
-  /** Start a chain for one command line; `args` excludes the program and script. */
-  static for(args: readonly string[]): Wizard {
-    return new Wizard(args);
+  /**
+   * Start a chain for one command line; `args` excludes the program and script.
+   * `scriptName` is the command help and errors show, when a launcher's differs.
+   */
+  static for(args: readonly string[], scriptName?: string): Wizard {
+    return new Wizard(args, scriptName);
   }
 
   /** Register one or more commands with yargs. */
