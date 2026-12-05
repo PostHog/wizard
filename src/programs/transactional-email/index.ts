@@ -37,6 +37,7 @@ export const config: ProgramConfig = {
     label: 'no email provider found',
   }),
   defaultProject: firstEligible,
+  recordsHogProject: true,
   ...createSkillProgram({
     skillId: SKILL_ID,
     command: 'email',

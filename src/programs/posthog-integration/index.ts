@@ -325,6 +325,7 @@ export const config: ProgramConfig = {
   rankWith: ['decisions'],
   description: 'Set up PostHog SDK integration',
   id: 'posthog-integration',
+  recordsHogProject: true,
   // Orchestrator on pi; a composed sub-run is linear. The binding routes only; models and efforts come from `DEFAULT_RUN_MODEL` unless `wizard-model-overrides` or a task's prompt sets one.
   binding: {
     sequence: Sequence.orchestrator,

@@ -368,6 +368,12 @@ export interface ProgramConfig {
   /** When set, the agent may `call` only these PostHog MCP tools. */
   posthogTools?: readonly string[];
   /**
+   * The run ends with a step that records its PostHog project for hog, the
+   * PostHog command line: `posthog.json` and the PostHog section of
+   * `AGENTS.md`. Set by the programs that set PostHog up in the project's code.
+   */
+  recordsHogProject?: boolean;
+  /**
    * Declares this program's place in the wizard CLI surface. See
    * `ProgramCliSurface` for semantics.
    */

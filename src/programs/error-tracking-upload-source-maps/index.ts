@@ -100,6 +100,7 @@ export const config: ProgramConfig = {
   command: 'upload-source-maps',
   description: 'Upload source maps to PostHog Error Tracking',
   id: 'error-tracking-upload-source-maps',
+  recordsHogProject: true,
   // No health-check screen in the TUI flow; the run skips the readiness check.
   healthCheck: false,
   reportFile: REPORT_FILE,
