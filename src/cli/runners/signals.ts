@@ -84,16 +84,24 @@ export async function collectEnd(
   let code: number | undefined;
   const pending = new Set<Promise<unknown>>();
   const previous = ending;
+  const end = (next: number) => {
+    if (code !== undefined) return;
+    code = next;
+    settle(next);
+  };
   ending = {
-    end(next) {
-      if (code !== undefined) return;
-      code = next;
-      settle(next);
-    },
+    end,
     track(work) {
       const settled = work.then(
         () => undefined,
-        () => undefined,
+        (error: unknown) => {
+          if (error instanceof RunEnded) return;
+          emitWizardError({
+            code: ErrorCodes.InternalUnhandled,
+            message: error instanceof Error ? error.message : String(error),
+          });
+          end(1);
+        },
       );
       pending.add(settled);
       void settled.then(() => pending.delete(settled));

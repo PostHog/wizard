@@ -21,15 +21,19 @@ import { WizardError } from '@shared/errors';
 import { logToFile } from './debug';
 import { applyCiFlagOverrides } from './ci-flag-overrides';
 import { commandLine } from '@shared/command-line';
+import { ownsProcess } from '@shared/process-owner';
 
 /**
- * The invocation, reduced to flag-safe strings: the command word (first
- * positional, 'default' for the bare flow) and the sorted option NAMES.
- * Option values never leave the machine — they carry paths, emails, keys.
+ * The invocation, reduced to flag-safe strings: the command word and the
+ * sorted option NAMES. Option values never leave the machine — they carry
+ * paths, emails, keys. The command word is the first argument, since a word
+ * after an option can be that option's value; 'default' for the bare flow.
  */
-function invocationProperties(): { command: string; cli_flags: string } {
+export function invocationProperties(): { command: string; cli_flags: string } {
   const args = commandLine();
-  const command = args.find((a) => !a.startsWith('-')) ?? 'default';
+  const first = args[0];
+  const command =
+    first !== undefined && !first.startsWith('-') ? first : 'default';
   const flags = [
     ...new Set(
       args
@@ -140,7 +144,8 @@ export class Analytics {
       host: ANALYTICS_HOST_URL,
       flushAt: 1,
       flushInterval: 0,
-      enableExceptionAutocapture: true,
+      // Only the Wizard's own process: under `run(args)`, the host's uncaught errors are not the Wizard's to report.
+      enableExceptionAutocapture: ownsProcess(),
       beforeSend: (event) => {
         if (!event) return event;
         if (Object.keys(this.groups).length > 0) {
