@@ -17,9 +17,9 @@ names and the env file to pick.
 
 When the uploader your skill wires runs hog, the PostHog command line (the
 native variants: iOS, Android, React Native, Flutter, Go, Rust), ask for no key
-and write nothing: hog uses the person's own `hog login` on their machine and
-`hog ci setup` in CI. Report this task `not needed` and name `hog login` in
-your handoff.
+and write nothing: hog uses the person's login from `hog auth login` on their
+machine and `hog ci setup` in CI. Report this task `not needed` and name
+`hog auth login` in your handoff.
 
 The upload needs a PostHog **personal API key** at build time. Only the user can
 mint one — never call the PostHog API or any tool to create it. Get it and

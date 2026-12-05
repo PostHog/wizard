@@ -122,7 +122,7 @@ Then seed the graph:
     API key, so keep it a root task: the prompt reaches the user early while
     the code tasks run. Skip it for the native variants (iOS, Android, React
     Native, Flutter, Go, Rust): their upload runs hog, the PostHog command
-    line, which uses the person's own `hog login` on their machine and
+    line, which uses the person's login from `hog auth login` on their machine and
     `hog ci setup` in CI, so nobody pastes a key.
   - `configure`, after `capture-exceptions` — build-config changes; it runs
     after the code edits so the two never fight over the same files.

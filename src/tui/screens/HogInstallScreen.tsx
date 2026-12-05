@@ -201,7 +201,9 @@ const Outcome = ({
         <>
           <Text color={Colors.success}>{Icons.check} Installed hog.</Text>
           <Text>{runHint(plan.method)}</Text>
-          <Text>Run hog login once to connect it to your PostHog account.</Text>
+          <Text>
+            Run hog auth login once to connect it to your PostHog account.
+          </Text>
         </>
       ) : (
         <>
