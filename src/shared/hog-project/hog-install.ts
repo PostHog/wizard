@@ -82,15 +82,39 @@ function listsHog(manifest: Record<string, unknown>): boolean {
   });
 }
 
+/** The install script's hog as a shell in a new session writes it, before the PATH picks it up. */
+export const HOG_SCRIPT_COMMAND = '~/.local/bin/hog';
+
+/** Where a run's session keeps the person's answer to the hog install offer. */
+export const HOG_OFFER_CONTEXT_KEY = 'hogInstallOffer';
+
+export enum HogOfferAnswer {
+  Declined = 'declined',
+  Installed = 'installed',
+  Failed = 'failed',
+}
+
+function findHog(installDir: string) {
+  return findTrustedCommand(HOG_PACKAGE, installDir, [
+    path.join(SCRIPT_BIN_DIR, HOG_PACKAGE),
+  ]);
+}
+
 /** Whether hog is on the PATH or where the install script puts it, or a dependency of the project. */
 export function hogIsInstalled(installDir: string): boolean {
   const manifest = readPackageJson(installDir);
   return (
-    (manifest !== null && listsHog(manifest)) ||
-    findTrustedCommand(HOG_PACKAGE, installDir, [
-      path.join(SCRIPT_BIN_DIR, HOG_PACKAGE),
-    ]) !== null
+    (manifest !== null && listsHog(manifest)) || findHog(installDir) !== null
   );
+}
+
+/** How a shell runs the installed hog: `hog`, or the install script's path when the PATH has no other. Null when hog isn't installed. */
+export function hogShellCommand(installDir: string): string | null {
+  const found = findHog(installDir);
+  if (!found) return null;
+  return path.dirname(found.executable) === SCRIPT_BIN_DIR
+    ? HOG_SCRIPT_COMMAND
+    : HOG_PACKAGE;
 }
 
 function devDependencyPlan(

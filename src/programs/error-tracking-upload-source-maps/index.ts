@@ -17,6 +17,7 @@ import {
 } from './detect.js';
 import { detectSourceMapsProjects } from './detect-agentic.js';
 import { warnWithoutHogOnce } from '../shared/hog-check';
+import { hogFact } from '../shared/hog-fact';
 import {
   NEEDS_POSTHOG,
   UNSUPPORTED_PLATFORM,
@@ -167,6 +168,7 @@ export const config: ProgramConfig = {
           apiKeyUrl: `${uiHost}/source-maps-key`,
           uiHost,
           reportFile: REPORT_FILE,
+          hogFact: hogFact(session),
         });
       },
 

@@ -15,7 +15,9 @@ import { useDismissOnAnyKey } from '@tui/hooks/useDismissOnAnyKey';
 import { useScreenVisible } from '@tui/hooks/useScreenVisible';
 import { analytics } from '@utils/analytics';
 import {
+  HOG_OFFER_CONTEXT_KEY,
   HogInstallMethod,
+  HogOfferAnswer,
   type HogInstallPlan,
   type HogInstallResult,
 } from '@shared/hog-project/hog-install';
@@ -90,6 +92,7 @@ const Offer = ({
       answer: choice,
     });
     if (choice === Answer.Skip) {
+      store.setFrameworkContext(HOG_OFFER_CONTEXT_KEY, HogOfferAnswer.Declined);
       store.setHogInstallDone();
       return;
     }
@@ -100,6 +103,10 @@ const Offer = ({
         method: plan.method,
         success: done.ok,
       });
+      store.setFrameworkContext(
+        HOG_OFFER_CONTEXT_KEY,
+        done.ok ? HogOfferAnswer.Installed : HogOfferAnswer.Failed,
+      );
       setResult(done);
     });
   };

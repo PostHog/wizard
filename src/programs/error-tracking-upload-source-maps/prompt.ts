@@ -1,5 +1,9 @@
 import { AgentSignals } from '@agent';
 import { VARIANTS_REQUIRING_HOG, type SkillVariant } from './detect.js';
+import {
+  HOG_INSTALL_SCRIPT_COMMAND,
+  HOG_SCRIPT_COMMAND,
+} from '@shared/hog-project/hog-install';
 
 export type SourceMapsUploadPromptParams = {
   displayName: string | undefined;
@@ -13,7 +17,19 @@ export type SourceMapsUploadPromptParams = {
   uiHost: string;
   /** Hand-off report the agent writes in STEP 9; the outro points the user at it. */
   reportFile: string;
+  /** Whether and how the agent can run hog, for the native variants' CI trust request. */
+  hogFact?: string;
 };
+
+/** The login command for the PostHog app at `uiHost`: a cloud region, or the host itself. */
+function hogLoginCommand(uiHost: string): string {
+  const { hostname } = new URL(uiHost);
+  if (hostname === 'us.posthog.com')
+    return 'hog auth login --region us -o json';
+  if (hostname === 'eu.posthog.com')
+    return 'hog auth login --region eu -o json';
+  return `hog auth login --host ${uiHost} -o json`;
+}
 
 export const SOURCE_MAPS_DETECTION_FAILED_PROMPT = `Detection did not pick a source maps skill variant for this project.
 Emit: ${AgentSignals.ABORT} unsupported-platform
@@ -32,6 +48,7 @@ export function buildSourceMapsUploadPrompt(
     apiKeyUrl,
     uiHost,
     reportFile,
+    hogFact,
   } = params;
   const platformLabel = displayName ?? variant;
   const inSubproject = projectPath != null && projectPath !== '.';
@@ -155,7 +172,34 @@ screen by the time the list renders:
    CI/CD must be able to run hog. Do this step without asking: there is no
    opt-in question for it. Follow the skill's "Set up CI for automatic
    uploads" step: hog ci setup where the provider supports it, which needs
-   no secret, and a HOG_PERSONAL_API_KEY secret elsewhere.`
+   no secret, and a HOG_PERSONAL_API_KEY secret elsewhere.
+
+   Then, when a workflow you added or changed runs hog on GitHub Actions,
+   GitLab.com or Depot CI, ask PostHog to trust it, so its jobs get a
+   short-lived token and nobody stores a key. ${hogFact ?? ''}
+   a. hog. When it's installed, run it as the line above says. When the
+      person declined it or an install failed before this run, don't offer
+      it again: go to the follow-up. When it was never offered, ask once
+      with wizard_ask (single: "Install hog" / "Not now"), saying the
+      install runs \`${HOG_INSTALL_SCRIPT_COMMAND}\` and puts hog in
+      ~/.local/bin. On yes, run exactly that command, then run hog as
+      \`${HOG_SCRIPT_COMMAND}\`.
+   b. Log in. Run \`${hogLoginCommand(uiHost)}\`. It returns a pending \`url\`
+      and \`code\`. Ask once with wizard_ask (single: "I approved it" /
+      "Skip") with the url to open, the code to check, and project
+      ${projectId} to pick. On approval, run \`hog auth login --wait -o json\`.
+   c. Run \`hog ci setup -o json --scope error_tracking:write\`. On
+      "input_required", run it again with the \`--preset\` from \`presets\`
+      that matches when the upload job runs, usually pushes to the default
+      branch, and never a broader one. On "pending", show the \`url\` once
+      with wizard_ask (single, one option "OK"): when \`canApprove\` is true
+      the person can approve it there, otherwise an organization admin has
+      to, named in \`approverNames\`. Don't wait for the approval. Add only
+      the settings the result's \`snippet\` shows the workflow lacks.
+   Read hog's JSON output, not its exit code. When wizard_ask is unavailable,
+   the person says no, or a step fails, stop and name
+   \`hog ci setup --scope error_tracking:write\` in STEP 9 as a follow-up,
+   with the reason. A pending approval link goes in STEP 9 too.`
     : `Source maps only upload when the production build runs, so the build's
    CI/CD must carry the same upload credentials you wrote in STEP 5. Do this
    step without asking — there is no opt-in question for it. Follow the

@@ -19,6 +19,11 @@ import fs from 'fs';
 import path from 'path';
 import { LINTING_TOOLS } from './safe-tools';
 import { isEnvFileNameAnyCase } from '@utils/env-scan';
+import {
+  HOG_INSTALL_SCRIPT_COMMAND,
+  HOG_PACKAGE,
+  HOG_SCRIPT_COMMAND,
+} from '@shared/hog-project/hog-install';
 
 export type BashFenceDecision =
   | { allowed: true }
@@ -183,6 +188,35 @@ const ALLOWED_TOOLS_SUMMARY =
 
 function deny(analyticsReason: string, message: string): BashFenceDecision {
   return { allowed: false, message, analyticsReason };
+}
+
+// hog, the PostHog command line, as error tracking's CI trust request runs it: a login, and the request.
+const HOG_EXECUTABLES = new Set([HOG_PACKAGE, HOG_SCRIPT_COMMAND]);
+// A preset as hog takes it: a bare name, or a name and a value such as `branch_push=main`.
+const HOG_PRESET = /^[a-z][a-z0-9_]*(=[\w./:@*+-]+)?$/i;
+const HOG_HOST = /^https?:\/\/[a-z0-9.-]+(:\d+)?(\/[\w./-]*)?$/i;
+const HOG_SHAPES =
+  'Allowed hog shapes: auth login [--region us|eu] [--host <url>] [--wait] [-o json], and ci setup --scope error_tracking:write [--preset <name>=<value>]... [--host <url>] [-o json].';
+
+function hogDecision(parts: string[], command: string): BashFenceDecision {
+  const [, group, action, ...rest] = parts;
+  const login = group === 'auth' && action === 'login';
+  const ciSetup = group === 'ci' && action === 'setup';
+  if (!login && !ciSetup) return denyCommand(command, HOG_SHAPES);
+
+  for (let i = 0; i < rest.length; i++) {
+    const [flag, value] = [rest[i], rest[i + 1]];
+    if (login && flag === '--wait') continue;
+    const valid =
+      ((flag === '-o' || flag === '--output') && value === 'json') ||
+      (flag === '--host' && HOG_HOST.test(value ?? '')) ||
+      (login && flag === '--region' && (value === 'us' || value === 'eu')) ||
+      (ciSetup && flag === '--scope' && value === 'error_tracking:write') ||
+      (ciSetup && flag === '--preset' && HOG_PRESET.test(value ?? ''));
+    if (!valid) return denyCommand(command, HOG_SHAPES);
+    i++;
+  }
+  return { allowed: true };
 }
 
 function denyCommand(command: string, feedback: string): BashFenceDecision {
@@ -399,6 +433,7 @@ function commandDecision(
   if (GRADLE_MANAGERS.has(bin)) return gradleDecision(parts, command);
   if (MAVEN_MANAGERS.has(bin)) return mavenDecision(parts, command);
   if (bin === 'xcodebuild') return xcodebuildDecision(parts, command);
+  if (HOG_EXECUTABLES.has(raw)) return hogDecision(parts, command);
   if (bin === 'rm') {
     return denyCommand(
       command,
@@ -608,6 +643,8 @@ export function evaluateBashCommand(
   options: BashFenceOptions = {},
 ): BashFenceDecision {
   const command = rawCommand.trim();
+  // The one pipe into a shell: hog's install script, exactly as the person agreed to it.
+  if (command === HOG_INSTALL_SCRIPT_COMMAND) return { allowed: true };
   // Before the redirect cleanup below, which would strip `>/dev/null` off an rm.
   if (isScopedFileRemoval(command, options.projectRoot)) {
     return { allowed: true };

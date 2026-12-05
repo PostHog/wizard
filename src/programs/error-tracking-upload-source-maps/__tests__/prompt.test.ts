@@ -142,4 +142,32 @@ describe('buildSourceMapsUploadPrompt native uploads', () => {
     expect(web).toContain('id: "api-key"');
     expect(web).toContain('set_env_values');
   });
+
+  it("has a native variant ask PostHog to trust its CI, logging hog in to the run's region, and a web variant not", () => {
+    const fact =
+      "hog, the PostHog command line, isn't installed, and the person declined installing it before this run. Don't offer it again.";
+    const native = (uiHost: string) =>
+      buildSourceMapsUploadPrompt({
+        ...baseParams,
+        displayName: 'iOS',
+        variant: 'ios',
+        skillId: 'error-tracking-upload-source-maps-ios',
+        uiHost,
+        hogFact: fact,
+      });
+
+    expect(native('https://eu.posthog.com')).toContain(fact);
+    expect(native('https://eu.posthog.com')).toContain(
+      '`hog auth login --region eu -o json`',
+    );
+    expect(native('https://posthog.example.com')).toContain(
+      '`hog auth login --host https://posthog.example.com -o json`',
+    );
+    expect(native('https://us.posthog.com')).toContain(
+      '`hog ci setup -o json --scope error_tracking:write`',
+    );
+    expect(
+      buildSourceMapsUploadPrompt({ ...baseParams, hogFact: fact }),
+    ).not.toContain('hog auth login');
+  });
 });

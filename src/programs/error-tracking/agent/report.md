@@ -5,7 +5,7 @@ label: Summarise and hand off
 skills: []
 allowedTools: [Read, Glob, Grep, Write]
 disallowedTools: [enqueue_task, publish_handoff]
-dependsOn: [capture-exceptions, wire-ci, link-releases, verify]
+dependsOn: [capture-exceptions, wire-ci, trust-ci, link-releases, verify]
 ---
 
 ## Goal
@@ -49,6 +49,10 @@ copy-pasteable:
    hog with `curl -fsSL https://posthog.com/install.sh | sh`, running
    `hog auth login` once so builds on this machine can upload, an SDK upgrade
    across a major version).
+4. When a CI workflow runs hog: the approval the `trust-ci` handoff left
+   pending, with its link and who can approve it. When that task stopped early
+   or didn't run, running `hog ci setup --scope error_tracking:write` in the
+   repository once hog is installed and logged in.
 
 Then cover, briefly and concretely:
 

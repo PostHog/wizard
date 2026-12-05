@@ -15,7 +15,9 @@ import { ScreenVisibleContext } from '@tui/hooks/useScreenVisible';
 import { HogInstallScreen } from '@tui/screens/HogInstallScreen';
 import type { HogInstaller } from '@tui/services/hog-installer';
 import {
+  HOG_OFFER_CONTEXT_KEY,
   HogInstallMethod,
+  HogOfferAnswer,
   type HogInstallPlan,
   type HogInstallResult,
 } from '@shared/hog-project/hog-install';
@@ -131,6 +133,10 @@ describe('the hog install offer', () => {
       method: HogInstallMethod.Homebrew,
       success: true,
     });
+    // The run's agent reads the answer, so it never offers hog again.
+    expect(store.session.frameworkContext[HOG_OFFER_CONTEXT_KEY]).toBe(
+      HogOfferAnswer.Installed,
+    );
   });
 
   it('installs nothing on Not now', async () => {
@@ -140,10 +146,13 @@ describe('the hog install offer', () => {
 
     expect(installer.install).not.toHaveBeenCalled();
     expect(store.hogInstallDone).toBe(true);
+    expect(store.session.frameworkContext[HOG_OFFER_CONTEXT_KEY]).toBe(
+      HogOfferAnswer.Declined,
+    );
   });
 
   it('names the command to run by hand when the install fails', async () => {
-    const { press, frame } = setup(PLAN, {
+    const { store, press, frame } = setup(PLAN, {
       ok: false,
       output: 'Error: permission denied',
     });
@@ -154,6 +163,9 @@ describe('the hog install offer', () => {
       'Could not install hog. To install it yourself, run: brew install posthog/tap/hog',
     );
     expect(frame()).toContain('Error: permission denied');
+    expect(store.session.frameworkContext[HOG_OFFER_CONTEXT_KEY]).toBe(
+      HogOfferAnswer.Failed,
+    );
   });
 
   it('moves on without asking when hog is installed already, and never plans in a CI run', async () => {
