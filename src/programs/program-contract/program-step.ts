@@ -275,15 +275,6 @@ export interface ProgramConfig {
     runner: CiRunnerContext,
   ) => Promise<void>;
   /**
-   * Work after every agent run of the program succeeded, in both sequences and
-   * both hosts, such as files the project keeps. It never fails the run: the
-   * runner reports a throw as a warning.
-   */
-  afterSuccess?: (
-    session: ProgramSession,
-    runner: RunnerContext,
-  ) => Promise<void>;
-  /**
    * Tasks the orchestrator queues itself, before the planner runs, from what
    * the wizard detected. Their types are marked `runnerSeeded: true` in the
    * agent prompt, so the planner never sees them: whether such a task runs is
@@ -376,6 +367,12 @@ export interface ProgramConfig {
   disallowedTools?: readonly string[];
   /** When set, the agent may `call` only these PostHog MCP tools. */
   posthogTools?: readonly string[];
+  /**
+   * The run ends with a step that records its PostHog project for hog, the
+   * PostHog command line: `posthog.json` and the PostHog section of
+   * `AGENTS.md`. Set by the programs that set PostHog up in the project's code.
+   */
+  recordsHogProject?: boolean;
   /**
    * Declares this program's place in the wizard CLI surface. See
    * `ProgramCliSurface` for semantics.
