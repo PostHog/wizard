@@ -226,6 +226,29 @@ module.exports = {
   ],
   overrides: [
     {
+      // A run ends through the code it resolves, so a program that runs the
+      // Wizard in its own process keeps that process. Only the CLI's exit seam
+      // and bin.ts's Node check end it.
+      files: ['src/**/*.ts', 'src/**/*.tsx', 'main.ts'],
+      excludedFiles: [
+        'src/cli/runners/signals.ts',
+        '*.test.ts',
+        '**/__tests__/**',
+        '**/__mocks__/**',
+      ],
+      rules: {
+        'no-restricted-properties': [
+          'error',
+          {
+            object: 'process',
+            property: 'exit',
+            message:
+              'End the run with `endWith` or `exitWith` from src/cli/runners/signals.ts; process.exit would end the process of a program that runs the Wizard.',
+          },
+        ],
+      },
+    },
+    {
       files: [
         '*.test.js',
         '*.test.ts',

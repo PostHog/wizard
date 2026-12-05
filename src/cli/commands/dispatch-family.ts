@@ -13,13 +13,14 @@ import { getSkillsBaseUrl } from '@shared/constants';
 import { fetchSkillMenu, type CliEntry } from '@shared/skill-menu';
 import { analytics } from '@utils/analytics';
 
+import { endWith } from '../runners/signals';
 import { dispatchProgram } from './factories/shared';
 import type { Command } from './command';
 import { ErrorCodes } from '@shared/errors';
 import { emitWizardError } from '@shared/errors';
 
 /**
- * Capture a CLI dispatch error, flush analytics, and exit. The wizard never
+ * Capture a CLI dispatch error, flush analytics, and end the run. The wizard never
  * starts a run from these paths — use flush() (not shutdown()) so we don't
  * fire a "setup wizard finished" event for a parse error that didn't run.
  */
@@ -37,7 +38,7 @@ async function exitDispatchError(
   }
   process.stderr.write(message);
   emitWizardError({ code: ErrorCodes.CliBadArgs, message: reason });
-  return process.exit(code);
+  endWith(code);
 }
 
 /**
@@ -179,12 +180,11 @@ export function buildFamilyPickerChildren(
   const live: Command[] = familyEntries(family, entries).map((entry) => ({
     name: entry.command!,
     description: entry.description,
-    handler: (argv: Arguments) => {
-      void dispatchFamily(family, {
+    handler: (argv: Arguments) =>
+      dispatchFamily(family, {
         ...argv,
         skill: entry.command,
-      } as Arguments);
-    },
+      } as Arguments),
     default: entry.default,
   }));
   return [...natives, ...live];
