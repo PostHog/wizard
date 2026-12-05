@@ -10,6 +10,8 @@ import type { ProgramConfig } from '@programs/program-contract';
 import type { ProgramSession } from '@programs/program-contract';
 import type { RunnerContext } from '@programs/program-contract';
 import { warnWithoutHogOnce } from '../shared/hog-check';
+import { hogFact } from '../shared/hog-fact';
+import { shouldDisableAsk } from '@shared/ask-policy';
 import { analytics } from '@utils/analytics';
 import { abortNoFrameworkDetected } from '../shared/abort-no-framework';
 import {
@@ -24,6 +26,9 @@ import { sdkFeatureGaps } from '@services/project-discovery';
 
 const ERROR_TRACKING_REPORT_FILE = 'posthog-error-tracking-report.md';
 const ERROR_TRACKING_DOCS_URL = 'https://posthog.com/docs/error-tracking';
+
+/** The task that asks PostHog to trust the repository's CI jobs that upload with hog. */
+export const TRUST_CI_TASK = 'trust-ci';
 
 /**
  * Frameworks whose symbol upload runs hog, the PostHog command line, from the
@@ -184,11 +189,15 @@ export const config: ProgramConfig = {
   agentPrompts: () => import('./agent-prompts').then((m) => m.AGENT_PROMPTS),
   reportFile: ERROR_TRACKING_REPORT_FILE,
   sdkFeature: 'errorTracking',
-  // Release linking waits for a PostHog SDK that has it.
-  excludedTaskTypes: (_flags, session) =>
-    sdkFeatureGaps(session, ['releaseLinking']).some((gap) => gap.blocking)
+  // Release linking waits for a PostHog SDK that has it, and the CI trust request for a person to log hog in.
+  excludedTaskTypes: (_flags, session) => [
+    ...(sdkFeatureGaps(session, ['releaseLinking']).some((gap) => gap.blocking)
       ? ['link-releases']
-      : [],
+      : []),
+    ...(shouldDisableAsk(session) ? [TRUST_CI_TASK] : []),
+  ],
+  // The CI trust request runs hog, and the person may have declined it before the run.
+  detectedFacts: (_flags, session) => [hogFact(session)],
   // The framework of the project the run works in, for the flow's preflight.
   onReady: async (ctx) => {
     const integration = await detectFramework(ctx.session.installDir);

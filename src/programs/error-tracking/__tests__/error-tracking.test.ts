@@ -169,3 +169,18 @@ describe('error-tracking hog check', () => {
     expect(warnWithoutHogOnce).not.toHaveBeenCalled();
   });
 });
+
+describe('error-tracking CI trust request', () => {
+  test('leaves it out of a run with nobody to answer the login and approval questions', () => {
+    const excluded = (ci: boolean) =>
+      errorTracking.excludedTaskTypes?.({}, {
+        ci,
+        e2eAsk: false,
+        installDir: '/app',
+        frameworkContext: {},
+      } as unknown as WizardSession);
+
+    expect(excluded(true)).toContain('trust-ci');
+    expect(excluded(false)).not.toContain('trust-ci');
+  });
+});

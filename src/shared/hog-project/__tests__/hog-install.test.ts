@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import { findTrustedBinary, findTrustedCommand } from '@shared/trusted-command';
 import {
   HogInstallMethod,
+  hogShellCommand,
   planHogInstall,
 } from '@shared/hog-project/hog-install';
 
@@ -98,5 +99,25 @@ describe('planHogInstall', () => {
     write('package.json', '{}');
 
     expect(planHogInstall(project)).toBeNull();
+  });
+});
+
+describe('hogShellCommand', () => {
+  it("runs the install script's hog by its path, which a new shell's PATH may not have yet", () => {
+    vi.mocked(findTrustedCommand).mockReturnValue({
+      executable: path.join(os.homedir(), '.local', 'bin', 'hog'),
+      prefixArgs: [],
+      env: {},
+    });
+
+    expect(hogShellCommand('/app')).toBe('~/.local/bin/hog');
+
+    machineHas('hog');
+
+    expect(hogShellCommand('/app')).toBe('hog');
+
+    machineHas();
+
+    expect(hogShellCommand('/app')).toBeNull();
   });
 });
