@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.3.1](https://github.com/PostHog/wizard/compare/v3.3.0...v3.3.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **discovery:** report a refused gateway token as a refused token ([#1661](https://github.com/PostHog/wizard/issues/1661)) ([2b70ac1](https://github.com/PostHog/wizard/commit/2b70ac11848c7906758d583558067549b512e5f1))
+
 ## [3.3.0](https://github.com/PostHog/wizard/compare/v3.2.0...v3.3.0) (2026-12-04)
 
 
