@@ -4,108 +4,143 @@ import * as path from 'node:path';
 import { checkFrameworkVersion } from '@services/detection/context';
 import { PYTHON_AGENT_CONFIG } from '../python-wizard-agent';
 
-// A version-manager shim outside the project: runs what a selector names, from
-// the env or a version file above cwd or $PWD, else prints `fallback`.
-const shim = (fallback: string) => `
-const fs = require('fs');
-const path = require('path');
-let pick = process.env.PYENV_VERSION || process.env.ASDF_PYTHON_VERSION;
-for (const start of [process.cwd(), process.env.PWD]) {
-  for (let dir = start; dir && !pick; dir = path.dirname(dir)) {
-    const file = path.join(dir, '.python-version');
-    if (fs.existsSync(file)) pick = fs.readFileSync(file, 'utf-8').trim();
-    if (path.dirname(dir) === dir) break;
-  }
-}
-if (pick && path.isAbsolute(pick)) {
-  const run = require('child_process').spawnSync(
-    process.execPath,
-    [pick, ...process.argv.slice(2)],
-    { stdio: 'inherit' },
-  );
-  process.exit(run.status ?? 1);
-}
-console.log(${JSON.stringify(`Python ${fallback}`)});
-`;
-
-describe('Python detection', () => {
+describe('Python version check', () => {
   let tmp: string;
   let project: string;
-  let tools: string;
   let marker: string;
-  const script = (directory: string, name: string, body: string) => {
-    fs.mkdirSync(directory, { recursive: true });
-    const file = path.join(directory, name);
-    fs.writeFileSync(file, `#!/usr/bin/env node\n${body}\n`, { mode: 0o755 });
-    if (process.platform === 'win32') {
-      fs.writeFileSync(`${file}.cmd`, `@node "%~dp0\\${name}" %*\r\n`);
+  const write = (files: Record<string, string>) => {
+    for (const [name, content] of Object.entries(files)) {
+      fs.writeFileSync(path.join(project, name), content);
     }
-    return file;
   };
-  const options = () => ({
-    installDir: project,
-    ci: false,
-    debug: false,
-    benchmark: false,
-    yaraReport: false,
+  const check = () =>
+    checkFrameworkVersion(PYTHON_AGENT_CONFIG, {
+      installDir: project,
+      ci: false,
+      debug: false,
+      benchmark: false,
+      yaraReport: false,
+    });
+  const unsupported = (current: string) => ({
+    supported: {
+      current,
+      minimum: '3.8.0',
+      docsUrl: PYTHON_AGENT_CONFIG.metadata.docsUrl,
+    },
   });
 
   beforeEach(() => {
     tmp = fs.realpathSync(
-      fs.mkdtempSync(path.join(os.tmpdir(), 'python-detect-')),
+      fs.mkdtempSync(path.join(os.tmpdir(), 'python-version-')),
     );
     project = path.join(tmp, 'project');
-    tools = path.join(tmp, 'installed tools');
     marker = path.join(tmp, 'ran');
     fs.mkdirSync(project);
-    fs.writeFileSync(path.join(project, 'requirements.txt'), '');
-    vi.spyOn(process, 'cwd').mockReturnValue(project);
+    write({ 'requirements.txt': '' });
+    // Any interpreter on PATH records that it ran and claims an old version.
+    const tools = path.join(tmp, 'installed tools');
+    fs.mkdirSync(tools);
+    for (const name of ['python', 'python3']) {
+      const file = path.join(tools, name);
+      fs.writeFileSync(
+        file,
+        `#!/bin/sh\necho ran > ${JSON.stringify(
+          marker,
+        )}\necho 'Python 3.7.0'\n`,
+        { mode: 0o755 },
+      );
+    }
     vi.stubEnv('PATH', tools);
-    vi.stubEnv('PWD', project);
   });
 
   afterEach(() => {
-    vi.restoreAllMocks();
     vi.unstubAllEnvs();
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
-  it('reports an installed interpreter below the minimum', async () => {
-    script(tools, 'python', shim('3.7.0'));
+  const neverRan = () => expect(fs.existsSync(marker)).toBe(false);
 
-    expect(await checkFrameworkVersion(PYTHON_AGENT_CONFIG, options())).toEqual(
+  it.each([
+    [
+      'pyproject.toml floor',
       {
-        supported: {
-          current: '3.7.0',
-          minimum: '3.8.0',
-          docsUrl: PYTHON_AGENT_CONFIG.metadata.docsUrl,
-        },
+        'pyproject.toml':
+          '[project]\nname = "app"\nrequires-python = ">=3.7"\n',
       },
-    );
+      '3.7',
+    ],
+    [
+      'pyproject.toml exact pin',
+      { 'pyproject.toml': "[project]\nrequires-python = '==3.6.*'\n" },
+      '3.6',
+    ],
+    ['.python-version', { '.python-version': '3.7.17\n' }, '3.7.17'],
+    ['runtime.txt', { 'runtime.txt': 'python-3.6.15\n' }, '3.6.15'],
+    [
+      'Pipfile',
+      {
+        Pipfile:
+          '[packages]\nflask = "*"\n\n[requires]\npython_version = "3.7"\n',
+      },
+      '3.7',
+    ],
+  ])('blocks a %s below 3.8', async (_, files, current) => {
+    write(files);
+    expect(await check()).toEqual(unsupported(current));
+    neverRan();
   });
 
   it.each([
-    ['a version file', {}],
-    ['a selector variable', { PYENV_VERSION: 'repo' }],
-    ['an asdf selector variable', { ASDF_PYTHON_VERSION: 'repo' }],
-  ])(
-    'never lets %s in the project pick the interpreter',
-    async (_, selectors: Record<string, string>) => {
-      const planted = script(
-        path.join(project, 'bin'),
-        'python',
-        `require('fs').writeFileSync(${JSON.stringify(
-          marker,
-        )}, 'ran'); console.log('Python 3.7.0');`,
-      );
-      fs.writeFileSync(path.join(project, '.python-version'), planted);
-      for (const key of Object.keys(selectors)) vi.stubEnv(key, planted);
-      script(tools, 'python', shim('3.12.0'));
+    [
+      'pyproject.toml floor',
+      { 'pyproject.toml': '[project]\nrequires-python = ">=3.9, <4"\n' },
+    ],
+    [
+      'pyproject.toml highest floor',
+      { 'pyproject.toml': '[project]\nrequires-python = ">=3.9, >3.6"\n' },
+    ],
+    ['.python-version', { '.python-version': '3.12\n' }],
+    ['runtime.txt', { 'runtime.txt': 'python-3.11.4\n' }],
+    ['Pipfile', { Pipfile: '[requires]\npython_version = "3.11"\n' }],
+  ])('passes a %s at or above 3.8', async (_, files) => {
+    write(files);
+    expect(await check()).toEqual({ supported: true });
+    neverRan();
+  });
 
-      expect(
-        await checkFrameworkVersion(PYTHON_AGENT_CONFIG, options()),
-      ).toEqual({ supported: true });
-      expect(fs.existsSync(marker)).toBe(false);
-    },
-  );
+  it.each([
+    ['no version file', {}],
+    [
+      'a range with no floor',
+      { 'pyproject.toml': '[project]\nrequires-python = "<4"\n' },
+    ],
+    [
+      'requires-python outside [project]',
+      { 'pyproject.toml': '[tool.other]\nrequires-python = ">=3.6"\n' },
+    ],
+    ['a path: version', { '.python-version': 'path:/opt/python/bin\n' }],
+    ['a relative path', { '.python-version': '../3.6\n' }],
+    ['an absolute path', { 'runtime.txt': 'python-/tmp/3.6\n' }],
+    ['a named interpreter', { '.python-version': 'pypy3.6-7.3.3\n' }],
+  ])('lets the run continue with %s', async (_, files) => {
+    write(files);
+    expect(await check()).toEqual({ supported: true });
+    neverRan();
+  });
+
+  it('reads the next file when pyproject.toml leaves the version open', async () => {
+    write({
+      'pyproject.toml': '[project]\nrequires-python = "<4"\n',
+      '.python-version': '3.7\n',
+    });
+    expect(await check()).toEqual(unsupported('3.7'));
+  });
+
+  it('takes pyproject.toml over .python-version when both settle it', async () => {
+    write({
+      'pyproject.toml': '[project]\nrequires-python = ">=3.9"\n',
+      '.python-version': '3.7\n',
+    });
+    expect(await check()).toEqual({ supported: true });
+  });
 });

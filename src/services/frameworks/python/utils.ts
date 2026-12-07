@@ -1,6 +1,6 @@
-import { execFileSync } from 'node:child_process';
-import * as os from 'node:os';
-import { findTrustedCommand } from '@shared/trusted-command';
+import * as path from 'node:path';
+import { coerce, gt } from 'semver';
+import { readProjectFile } from '@utils/bounded-fs';
 import type { WizardRunOptions } from '@utils/types';
 
 export enum PythonPackageManager {
@@ -15,37 +15,73 @@ export enum PythonPackageManager {
   UNKNOWN = 'unknown',
 }
 
-// Version managers pick an interpreter from these, so the project can't via direnv.
-const VERSION_SELECTOR = /^(?:ASDF_|MISE_|RTX_|PYENV_VERSION$|PYENV_DIR$)/;
+// Digits and dots only, so `path:`, `/` and `..` never pass (pyenv CVE-2022-35861).
+const PLAIN_VERSION = /^\d+(?:\.\d+){0,2}$/;
+
+const plain = (value: string | undefined): string | undefined => {
+  const version = value?.trim();
+  return version && PLAIN_VERSION.test(version) ? version : undefined;
+};
+
+/** The string value of `key` in the TOML table `[table]`, or undefined. */
+function tomlString(
+  content: string,
+  table: string,
+  key: string,
+): string | undefined {
+  const header = new RegExp(`^\\[${table}\\][ \\t]*(?:#.*)?$`, 'm').exec(
+    content,
+  );
+  if (!header) return undefined;
+  const rest = content.slice(header.index + header[0].length);
+  const next = /^\[/m.exec(rest);
+  const body = next ? rest.slice(0, next.index) : rest;
+  return new RegExp(
+    `^[ \\t]*${key}[ \\t]*=[ \\t]*["']([^"'\\n]*)["']`,
+    'm',
+  ).exec(body)?.[1];
+}
+
+/** The highest lower bound in a PEP 440 specifier such as `>=3.8,<4`, or undefined when it has none. */
+function specifierFloor(specifier: string): string | undefined {
+  let floor: string | undefined;
+  for (const clause of specifier.split(',')) {
+    const match =
+      /^\s*(?:>=|>|==|===|~=)\s*(\d+(?:\.\d+){0,2})(?:\.\*)?\s*$/.exec(clause);
+    const version = match?.[1];
+    if (
+      version &&
+      (!floor || gt(coerce(version) ?? version, coerce(floor) ?? floor))
+    ) {
+      floor = version;
+    }
+  }
+  return floor;
+}
 
 /**
- * The version of the user's own Python, as their shell outside the project
- * would run it. Never reflects a version the project pins.
+ * The Python version the project declares, read from files and never by running
+ * an interpreter. Sources in Dependabot's order: `requires-python` in
+ * `pyproject.toml` (its floor), `.python-version`, `runtime.txt`, then
+ * `python_version` in `Pipfile`. The first that settles a version wins.
  */
-export function getPythonVersion(
-  options: WizardRunOptions,
+export function getDeclaredPythonVersion(
+  options: Pick<WizardRunOptions, 'installDir'>,
 ): string | undefined {
-  // Shims resolve the version from the working directory, so run from home.
-  const cwd = os.homedir();
-  for (const name of ['python', 'python3']) {
-    const command = findTrustedCommand(name, options.installDir);
-    if (!command) continue;
-    const env = Object.fromEntries(
-      Object.entries(command.env).filter(
-        ([key]) => !VERSION_SELECTOR.test(key),
+  const read = (name: string) =>
+    readProjectFile(path.join(options.installDir, name)) ?? '';
+  const sources = [
+    () =>
+      specifierFloor(
+        tomlString(read('pyproject.toml'), 'project', 'requires-python') ?? '',
       ),
-    );
-    try {
-      return execFileSync(
-        command.executable,
-        [...command.prefixArgs, '--version'],
-        { cwd, env: { ...env, PWD: cwd }, encoding: 'utf-8', timeout: 5000 },
-      )
-        .trim()
-        .replace('Python ', '');
-    } catch {
-      continue;
-    }
+    () => plain(read('.python-version').split('\n')[0]),
+    () => plain(/^python-(.*)$/.exec(read('runtime.txt').trim())?.[1]),
+    () => plain(tomlString(read('Pipfile'), 'requires', 'python_version')),
+  ];
+  for (const source of sources) {
+    const version = source();
+    if (version) return version;
   }
   return undefined;
 }

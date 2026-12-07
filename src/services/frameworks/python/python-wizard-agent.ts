@@ -8,7 +8,7 @@ import { boundedGlob } from '@utils/bounded-fs';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
-  getPythonVersion,
+  getDeclaredPythonVersion,
   getPythonVersionBucket,
   detectPackageManager,
   getPackageManagerName,
@@ -40,7 +40,7 @@ export const PYTHON_AGENT_CONFIG: FrameworkConfig<PythonContext> = {
     getVersionBucket: getPythonVersionBucket,
     minimumVersion: '3.8.0',
     getInstalledVersion: (options: WizardRunOptions) =>
-      Promise.resolve(getPythonVersion(options)),
+      Promise.resolve(getDeclaredPythonVersion(options)),
     detect: async (options) => {
       const { installDir } = options;
 
