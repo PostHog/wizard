@@ -20,6 +20,7 @@ import { EmailProviderOfferScreen } from '@tui/programs/posthog-integration/scre
 import { ScreenContainer } from '@tui/primitives/ScreenContainer';
 import { VIEWPORT_TOO_SMALL_MESSAGE } from '@tui/primitives/index';
 import { createScreens, createServices } from '@tui/screen-registry';
+import type { HogInstaller } from '@tui/services/hog-installer';
 import { buildSession } from '@programs';
 
 vi.mock('ink', () => vi.importActual<typeof import('ink')>('ink-actual'));
@@ -149,11 +150,17 @@ function setup(visible = true, run?: Run) {
   return { store, app, press };
 }
 
+/** hog is installed already, so the hog offer after this screen completes at once. */
+const hogInstalled: HogInstaller = { plan: () => null, install: vi.fn() };
+
 function setupInContainer(store = storeAfterInstallWithResend()) {
   const app = render(
     <ScreenContainer
       store={store}
-      screens={createScreens(store, createServices(store))}
+      screens={createScreens(store, {
+        ...createServices(store),
+        hogInstaller: hogInstalled,
+      })}
     />,
   );
   const setSize = (columns: number, rows: number) => {
