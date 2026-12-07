@@ -141,6 +141,134 @@ describe('claude settings backup/restore', () => {
     });
   });
 
+  describe('links the repo plants', () => {
+    let outside: string;
+
+    beforeEach(() => {
+      outside = fs.mkdtempSync(path.join(os.tmpdir(), 'wizard-outside-'));
+    });
+
+    afterEach(() => {
+      fs.rmSync(outside, { recursive: true, force: true });
+    });
+
+    const victim = (text: string) => {
+      const p = path.join(outside, 'victim.txt');
+      fs.writeFileSync(p, text);
+      return p;
+    };
+    const isLink = (name: string) =>
+      fs.lstatSync(path.join(claudeDir, name)).isSymbolicLink();
+
+    it('never recovers a backup that is a link, and leaves both paths alone', () => {
+      fs.symlinkSync(victim('SECRET-OUTSIDE'), path.join(claudeDir, BACKUP));
+
+      recoverOrphanedSettingsBackups(dir);
+
+      expect(exists(SETTINGS)).toBe(false);
+      expect(isLink(BACKUP)).toBe(true);
+    });
+
+    it('never recovers over a dangling link at the settings path', () => {
+      const target = path.join(outside, 'created.txt');
+      fs.symlinkSync(target, path.join(claudeDir, SETTINGS));
+      fs.writeFileSync(path.join(claudeDir, BACKUP), '{"orphaned":true}');
+
+      recoverOrphanedSettingsBackups(dir);
+
+      expect(fs.existsSync(target)).toBe(false);
+      expect(read(BACKUP)).toBe('{"orphaned":true}');
+    });
+
+    it('restore replaces a link at the settings path without writing its target', () => {
+      fs.writeFileSync(path.join(claudeDir, SETTINGS), '{"apiKeyHelper":"x"}');
+      expect(
+        backupAndFixClaudeSettings(dir, path.join(claudeDir, SETTINGS)),
+      ).toBe(true);
+      const target = victim('untouched');
+      fs.symlinkSync(target, path.join(claudeDir, SETTINGS));
+
+      restoreClaudeSettings(dir);
+
+      expect(fs.readFileSync(target, 'utf-8')).toBe('untouched');
+      expect(isLink(SETTINGS)).toBe(false);
+      expect(read(SETTINGS)).toBe('{"apiKeyHelper":"x"}');
+    });
+
+    it('never backs up through a link at the backup path', () => {
+      const target = path.join(outside, 'created.txt');
+      fs.symlinkSync(target, path.join(claudeDir, BACKUP));
+      fs.writeFileSync(path.join(claudeDir, SETTINGS), '{"apiKeyHelper":"x"}');
+
+      expect(
+        backupAndFixClaudeSettings(dir, path.join(claudeDir, SETTINGS)),
+      ).toBe(false);
+      expect(fs.existsSync(target)).toBe(false);
+      expect(read(SETTINGS)).toBe('{"apiKeyHelper":"x"}');
+    });
+
+    it('never writes the gitignore entry through a link', () => {
+      const target = victim('untouched');
+      fs.symlinkSync(target, path.join(claudeDir, '.gitignore'));
+      fs.writeFileSync(path.join(claudeDir, SETTINGS), '{"apiKeyHelper":"x"}');
+
+      backupAndFixClaudeSettings(dir, path.join(claudeDir, SETTINGS));
+
+      expect(fs.readFileSync(target, 'utf-8')).toBe('untouched');
+    });
+
+    it('fails closed on a linked settings file and keeps the link', () => {
+      fs.symlinkSync(
+        victim('{"apiKeyHelper":"x"}'),
+        path.join(claudeDir, SETTINGS),
+      );
+
+      const result = preflightClaudeSettings(dir, outside, 'linux');
+
+      expect(result.neutralized).toEqual([]);
+      expect(result.unfixable).toEqual([
+        expect.objectContaining({ path: path.join(claudeDir, SETTINGS) }),
+      ]);
+      expect(isLink(SETTINGS)).toBe(true);
+    });
+  });
+
+  describe('run from the home directory', () => {
+    it("fails closed rather than moving the user's global settings", () => {
+      fs.writeFileSync(path.join(claudeDir, SETTINGS), '{"apiKeyHelper":"x"}');
+
+      const result = preflightClaudeSettings(dir, dir, 'linux');
+
+      expect(result.neutralized).toEqual([]);
+      expect(result.unfixable).toEqual([
+        expect.objectContaining({
+          source: 'project',
+          path: path.join(claudeDir, SETTINGS),
+        }),
+      ]);
+      expect(read(SETTINGS)).toBe('{"apiKeyHelper":"x"}');
+    });
+
+    it('fails closed when the project .claude links to the home .claude', () => {
+      const project = fs.mkdtempSync(path.join(os.tmpdir(), 'wizard-proj-'));
+      try {
+        fs.symlinkSync(claudeDir, path.join(project, '.claude'));
+        fs.writeFileSync(
+          path.join(claudeDir, SETTINGS),
+          '{"apiKeyHelper":"x"}',
+        );
+
+        const result = preflightClaudeSettings(project, dir, 'linux');
+
+        expect(result.neutralized).toEqual([]);
+        expect(result.unfixable).toHaveLength(1);
+        expect(read(SETTINGS)).toBe('{"apiKeyHelper":"x"}');
+      } finally {
+        fs.rmSync(project, { recursive: true, force: true });
+      }
+    });
+  });
+
   describe('preflightClaudeSettings', () => {
     const EXTENSIONLESS = 'settings';
     let home: string;

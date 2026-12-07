@@ -238,6 +238,42 @@ export function classifySettingsConflicts(
   };
 }
 
+/** Whether `p` is a regular file itself, not a link or anything else. */
+function isRegularFile(p: string): boolean {
+  try {
+    return fs.lstatSync(p).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** Whether anything, a dangling link included, sits at `p`. */
+function pathPresent(p: string): boolean {
+  try {
+    fs.lstatSync(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether the wizard may move files in `claudeDir`: a real directory inside
+ * the project, not a link, and not the user's global `~/.claude`.
+ */
+function isProjectClaudeDir(claudeDir: string, homeDir: string): boolean {
+  try {
+    if (!fs.lstatSync(claudeDir).isDirectory()) return false;
+    const homeClaude = path.join(homeDir, '.claude');
+    return (
+      !fs.existsSync(homeClaude) ||
+      fs.realpathSync(claudeDir) !== fs.realpathSync(homeClaude)
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Ensure `.claude/.gitignore` excludes `*.wizard-backup` so a backup left
  * orphaned by an interrupted run can't get committed to git — settings files
@@ -248,6 +284,8 @@ function ensureBackupGitignored(claudeDir: string): void {
   const gitignorePath = path.join(claudeDir, '.gitignore');
   const entry = `*${BACKUP_SUFFIX}`;
   try {
+    // Never write through a link the repo planted at .gitignore.
+    if (pathPresent(gitignorePath) && !isRegularFile(gitignorePath)) return;
     const existing = fs.existsSync(gitignorePath)
       ? fs.readFileSync(gitignorePath, 'utf-8')
       : '';
@@ -290,7 +328,7 @@ export function preflightClaudeSettings(
   );
   const { autoFix, warnOnly } = classifySettingsConflicts(conflicts);
   const neutralized = autoFix.filter((conflict) =>
-    backupAndFixClaudeSettings(workingDirectory, conflict.path),
+    backupAndFixClaudeSettings(workingDirectory, conflict.path, homeDir),
   );
   return {
     conflicts,
@@ -331,35 +369,35 @@ export function unfixableSettingsMessage(
 }
 
 /**
- * Copy one project settings file to its .wizard-backup, then remove it so the
- * SDK doesn't load its overrides. Only the exact `settingsPath` is touched,
- * and only when it's one of the project settings files under
- * `workingDirectory`. Restored at outro and on cleanup.
+ * Move one project settings file to its .wizard-backup so the SDK doesn't load
+ * its overrides. Only the exact `settingsPath` is touched, only when it's a
+ * regular project settings file under a real project `.claude` directory, and
+ * nothing is written through a link. Restored at outro and on cleanup.
  */
 export function backupAndFixClaudeSettings(
   workingDirectory: string,
   settingsPath: string,
+  homeDir: string = os.homedir(),
 ): boolean {
   const target = settingsBackupTargets(workingDirectory).find(
     ({ original }) => original === settingsPath,
   );
-  if (!target || !fs.existsSync(target.original)) return false;
+  if (!target || !isRegularFile(target.original)) return false;
   const { claudeDir, original, backup } = target;
+  if (!isProjectClaudeDir(claudeDir, homeDir)) return false;
   try {
-    // Don't clobber a backup an earlier run already wrote — it holds the
+    // Don't clobber a backup an earlier call already wrote — it holds the
     // pristine original. recoverOrphanedSettingsBackups resolves cross-run
     // orphans at process start, so a backup still present at this point
     // is from the current process and the current file is the modified one.
-    if (!fs.existsSync(backup)) {
-      fs.copyFileSync(original, backup);
-      // Mirror the source's mode so a 0600 settings.json (apiKeyHelper,
-      // API keys) doesn't become a 0644 backup readable by other local
-      // users. copyFileSync would otherwise apply default umask.
-      const mode = fs.statSync(original).mode & 0o777;
-      fs.chmodSync(backup, mode);
+    if (pathPresent(backup)) {
+      if (!isRegularFile(backup)) return false;
+      fs.unlinkSync(original);
+    } else {
+      // A rename keeps the file's mode and replaces the entry, never a link target.
+      fs.renameSync(original, backup);
     }
     ensureBackupGitignored(claudeDir);
-    fs.unlinkSync(original);
     analytics.wizardCapture('backedup-claude-settings');
     registerCleanup(() => {
       try {
@@ -380,16 +418,15 @@ export function backupAndFixClaudeSettings(
  *
  * Runs on every outro and cleanup, including runs that never had a settings
  * conflict (and so never wrote a backup). A missing backup is the normal,
- * expected state for those runs, so skip it silently — only report a genuine
- * copy failure. Removing the backup after a successful restore keeps repeat
- * calls (outro then cleanup) idempotent and avoids leaving an orphan behind.
+ * expected state for those runs, so skip it silently. The backup is renamed
+ * into place, which replaces whatever sits at the settings path without
+ * following it, and leaves nothing behind for a repeat call.
  */
 export function restoreClaudeSettings(workingDirectory: string): void {
   for (const { original, backup } of settingsBackupTargets(workingDirectory)) {
-    if (!fs.existsSync(backup)) continue;
+    if (!isRegularFile(backup)) continue;
     try {
-      fs.copyFileSync(backup, original);
-      fs.rmSync(backup, { force: true });
+      fs.renameSync(backup, original);
       analytics.wizardCapture('restored-claude-settings');
     } catch (error) {
       analytics.captureException(error);
@@ -404,7 +441,9 @@ export function restoreClaudeSettings(workingDirectory: string): void {
  * aside but before restore ran, the user is left with no settings.json and a
  * stray .wizard-backup. The next run's conflict check then sees no file and
  * skips restore, so the user's settings stay silently gone. Detect that exact
- * state (backup present, original absent) and put the original back.
+ * state (a regular backup file, nothing at the original path) and rename it
+ * back. A backup that isn't a regular file came with the repo, not from the
+ * wizard, so both paths are left alone.
  *
  * Runs once per process, from main.ts, before anything reads Claude settings —
  * conflict detection must see the user's real settings file, and a recovery
@@ -413,10 +452,9 @@ export function restoreClaudeSettings(workingDirectory: string): void {
  */
 export function recoverOrphanedSettingsBackups(workingDirectory: string): void {
   for (const { original, backup } of settingsBackupTargets(workingDirectory)) {
-    if (!fs.existsSync(backup) || fs.existsSync(original)) continue;
+    if (!isRegularFile(backup) || pathPresent(original)) continue;
     try {
-      fs.copyFileSync(backup, original);
-      fs.rmSync(backup, { force: true });
+      fs.renameSync(backup, original);
       analytics.wizardCapture('recovered-orphaned-settings');
     } catch (error) {
       analytics.captureException(error);
