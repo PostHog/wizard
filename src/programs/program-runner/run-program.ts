@@ -73,13 +73,6 @@ import {
   type QuestionKey,
 } from '@services/detection/decisions';
 import { logIn } from './login';
-import {
-  HOG_PROJECT_SEED_TASK,
-  HOG_PROJECT_TASK,
-  hogProjectFor,
-  hogProjectTaskPrompt,
-  withHogProjectStep,
-} from '../shared/hog-project-step';
 import { applyAgentProgress, type SessionStore } from '@services/session';
 import type { WizardSession } from '@services/session';
 import type { ProgramConfig, ProgramRunStep } from '@programs/program-contract';
@@ -782,19 +775,10 @@ async function invokeProgram(
           planned.own ? undefined : planned.stepId,
         );
         const current = session();
-        const hogProject = planned.config.recordsHogProject
-          ? hogProjectFor(posthog)
-          : undefined;
-        const ownPrompts = planned.config.agentPrompts;
-        const ownSeedTasks = planned.config.seedTasks;
-        // An orchestrator run gets the step as a task the wizard queues, a linear run as its prompt's last step.
-        const queuesHogProject = hogProject !== undefined && ownPrompts;
         const result = await runAgent(
           {
             programId: planned.config.id,
-            run: hogProject
-              ? withHogProjectStep(agentRun, hogProject)
-              : agentRun,
+            run: agentRun,
             composed: planned.own ? input.composed ?? false : true,
             // The agent resolves CLI, then flag, then this binding, and reports the pick.
             routing: {
@@ -815,23 +799,15 @@ async function invokeProgram(
               agentRun.handoffNotebook ?? planned.config.handoffNotebook,
             agentFlow: planned.config.agentFlow,
             accountOwnerContext: planned.config.accountOwnerContext,
-            agentPrompts: queuesHogProject
-              ? async () => ({
-                  ...(await ownPrompts()),
-                  [HOG_PROJECT_TASK]: hogProjectTaskPrompt(hogProject),
-                })
-              : ownPrompts,
+            agentPrompts: planned.config.agentPrompts,
             excludedTaskTypes: planned.config.excludedTaskTypes
               ? (runFlags) =>
                   planned.config.excludedTaskTypes!(runFlags, session())
               : undefined,
-            seedTasks:
-              ownSeedTasks || queuesHogProject
-                ? () => [
-                    ...(ownSeedTasks?.(session()) ?? []),
-                    ...(queuesHogProject ? [HOG_PROJECT_SEED_TASK] : []),
-                  ]
-                : undefined,
+            seedTasks: planned.config.seedTasks
+              ? () => planned.config.seedTasks!(session())
+              : undefined,
+            closingTasks: planned.config.closingTasks,
             matchKeys: () => toMatchKeys(getTraits(session())),
             traitKeys: () => toTraitKeys(getTraits(session())),
             reportDiscoveryTelemetry: () => maySendDiscovery(session()),

@@ -166,6 +166,21 @@ it("gives the SDK the scan's schema, deadline and read-only tools, and returns t
   });
 });
 
+it("ends the assembled prompt with the run's closing tasks", async () => {
+  emitResult(verdict);
+
+  await runAgent(
+    {
+      ...config,
+      run: { ...config.run, prompt: undefined, customPrompt: () => 'CUSTOM' },
+      closingTasks: ['---\ntype: hog-project\n---\nWRITE_POSTHOG_JSON'],
+    },
+    input,
+  );
+
+  expect(execute.mock.calls[0][1]).toContain('WRITE_POSTHOG_JSON');
+});
+
 it("hands the program's PostHog tool allowlist to the SDK agent", async () => {
   emitResult(verdict);
 
