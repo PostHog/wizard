@@ -1,4 +1,3 @@
-import HOG_PROJECT_TASK from '../shared/hog-project.md';
 import { headlessOption, regionOption } from '@shared/headless-mode';
 import { Harness, Integration, Sequence } from '@shared/constants';
 import { analytics } from '@utils/analytics';
@@ -59,7 +58,6 @@ export const config: ProgramConfig = {
   command: 'feature-flags',
   description: 'Set up example PostHog feature flags',
   id: 'feature-flags',
-  closingTasks: [HOG_PROJECT_TASK],
   binding: {
     sequence: Sequence.orchestrator,
     harness: Harness.pi,

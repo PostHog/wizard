@@ -27,6 +27,7 @@ import {
 } from '@shared/audit-ledger';
 import { CANCELLED_SENTINEL } from '../wizard-ask-bridge';
 import type { SecretVault } from '@shared/secret-vault';
+import { HOG_SETUP_REFERENCE } from './hog-setup-reference';
 
 export const DEFAULT_ASK_MAX_QUESTIONS = 10;
 
@@ -962,6 +963,14 @@ export function appendAuditChecksToLedger(
 
 export const SERVER_NAME = 'wizard-tools';
 
+/** The `hog_setup_reference` tool both facades declare: the exact files the hog commandment asks for, read only when it applies. */
+export const HOG_SETUP_REFERENCE_TOOL = {
+  name: 'hog_setup_reference',
+  description:
+    "How to record the PostHog project for hog, the PostHog command line: the exact contents of posthog.json and of hog's section in AGENTS.md or CLAUDE.md. Call it only when the rule about recording the project for hog applies to your work.",
+  text: HOG_SETUP_REFERENCE,
+} as const;
+
 /** Tool names exposed by the wizard-tools server, keyed for selective use. */
 // SDK expects MCP tool names in allowedTools/disallowedTools to be the
 // fully-qualified `mcp__<server>__<tool>` form (sdk.d.ts: "Fully-qualified
@@ -983,6 +992,7 @@ export const WIZARD_TOOL_NAMES = {
   enqueueTask: `mcp__${SERVER_NAME}__enqueue_task`,
   completeTask: `mcp__${SERVER_NAME}__complete_task`,
   readHandoffs: `mcp__${SERVER_NAME}__read_handoffs`,
+  hogSetupReference: `mcp__${SERVER_NAME}__hog_setup_reference`,
 } as const;
 
 /** Whether a run's allow list names an opt-in wizard tool, by its MCP name or its bare one. */

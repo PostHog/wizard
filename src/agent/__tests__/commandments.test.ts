@@ -62,6 +62,19 @@ describe('commandments by axis', () => {
       }
     });
 
+    it('tells every run that changes PostHog to record the project for hog, and to leave what hog wrote alone', () => {
+      for (const [, harness, sequence] of COMBOS) {
+        const text = prompt(harness, sequence);
+
+        expect(text).toContain('call the `hog_setup_reference` tool');
+        expect(text).toContain('keep its `host` and `projectId`');
+        expect(text).toContain(
+          '`posthog:setup:start` / `posthog:setup:end` section, leave it alone',
+        );
+        expect(text).toContain('such as an audit or an analysis');
+      }
+    });
+
     it('adds program guidance only for the program that declares it', () => {
       expect(prompt(Harness.pi, Sequence.linear, 'self-driving')).toMatch(
         /custom-scout proposal/,

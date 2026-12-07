@@ -220,12 +220,6 @@ export interface ResolvedRunConfig {
   excludedTaskTypes?: (flags: Record<string, string>) => readonly string[];
   /** Tasks to queue before the orchestrator's planner runs. */
   seedTasks?: () => SeedTaskEntry[];
-  /**
-   * Task prompts that end the run, whatever its shape. An orchestrator run
-   * queues each as a task after the planned ones; a linear run does each as its
-   * prompt's last step.
-   */
-  closingTasks?: readonly string[];
   /** Detected facts about the project, one line each, read when the orchestrator starts. */
   projectFacts?: () => readonly string[];
   /** The project's traits as skill match keys, read when the orchestrator picks skills. */

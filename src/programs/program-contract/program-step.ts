@@ -368,12 +368,6 @@ export interface ProgramConfig {
   /** When set, the agent may `call` only these PostHog MCP tools. */
   posthogTools?: readonly string[];
   /**
-   * Shared task prompts the run ends with, such as `shared/hog-project.md`.
-   * An orchestrator run queues each after the planned tasks; a linear run does
-   * each as its prompt's last step.
-   */
-  closingTasks?: readonly string[];
-  /**
    * Declares this program's place in the wizard CLI surface. See
    * `ProgramCliSurface` for semantics.
    */

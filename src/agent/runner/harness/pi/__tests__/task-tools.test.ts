@@ -15,7 +15,12 @@ import {
 } from '../task';
 
 describe('allowedPiWizardTools', () => {
-  const always = ['check_env_keys', 'set_env_values', 'detect_package_manager'];
+  const always = [
+    'check_env_keys',
+    'set_env_values',
+    'detect_package_manager',
+    'hog_setup_reference',
+  ];
 
   it('withholds wizard_ask from a task that did not ask for it', () => {
     const tools = allowedPiWizardTools(['Read', 'Edit']);

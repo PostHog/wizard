@@ -165,7 +165,7 @@ async function executeLinear(
   };
   const prompt = run.prompt
     ? run.prompt(promptContext)
-    : assemblePrompt(run, promptContext, config.closingTasks);
+    : assemblePrompt(run, promptContext);
   logToFile(`[agent-runner] prompt assembled (${prompt.length} chars)`);
   if (signal?.aborted) return aborted();
 

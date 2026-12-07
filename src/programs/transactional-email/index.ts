@@ -1,4 +1,3 @@
-import HOG_PROJECT_TASK from '../shared/hog-project.md';
 import { Harness, Sequence } from '@shared/constants';
 import type { AbortCase } from '@agent/types';
 import { createSkillProgram } from '../shared/skill-program';
@@ -38,7 +37,6 @@ export const config: ProgramConfig = {
     label: 'no email provider found',
   }),
   defaultProject: firstEligible,
-  closingTasks: [HOG_PROJECT_TASK],
   ...createSkillProgram({
     skillId: SKILL_ID,
     command: 'email',

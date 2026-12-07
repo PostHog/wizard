@@ -35,6 +35,16 @@ describe('assemblePrompt', () => {
     );
   });
 
+  it('names the PostHog app URL beside the project ID, for the hog commandment to read', () => {
+    const prompt = assemblePrompt(makeRunDef(), {
+      ...baseCtx,
+      host: HostResolution.fromApiHost('https://us.i.posthog.com'),
+    });
+
+    expect(prompt).toContain('- PostHog Project ID: 42');
+    expect(prompt).toContain('- PostHog app URL: https://us.posthog.com');
+  });
+
   it('always includes project credentials in the default section', () => {
     const prompt = assemblePrompt(makeRunDef(), baseCtx);
 
@@ -65,20 +75,6 @@ describe('assemblePrompt', () => {
 
     // customPrompt receives the context
     expect(customFn).toHaveBeenCalledWith(ctx);
-  });
-
-  it("ends with each closing task's body, after the program's own instructions, with the app URL", () => {
-    const runDef = makeRunDef({ customPrompt: () => 'CUSTOM_INSTRUCTIONS' });
-    const closing =
-      '---\ntype: hog-project\nlabel: Save\n---\nWRITE_POSTHOG_JSON';
-
-    const prompt = assemblePrompt(runDef, baseCtx, [closing]);
-
-    expect(prompt.indexOf('WRITE_POSTHOG_JSON')).toBeGreaterThan(
-      prompt.indexOf('CUSTOM_INSTRUCTIONS'),
-    );
-    expect(prompt).not.toContain('type: hog-project');
-    expect(prompt).toContain(`The PostHog app URL is ${baseCtx.host.appHost}.`);
   });
 
   it('omits custom and skill sections when not configured', () => {

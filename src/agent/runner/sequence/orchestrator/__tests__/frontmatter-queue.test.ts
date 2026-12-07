@@ -46,7 +46,6 @@ type Inputs = {
 };
 
 let seededTasks = false;
-let closingTasks: string[] | undefined;
 let traitKeys: Record<string, readonly string[]> | undefined;
 let bundleFails = false;
 let bundled: Record<string, string> | undefined;
@@ -78,7 +77,6 @@ describe('queueing a flow from its frontmatter', () => {
   beforeEach(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'frontmatter-queue-'));
     seededTasks = false;
-    closingTasks = undefined;
     traitKeys = undefined;
     bundleFails = false;
     bundled = FLOW;
@@ -117,7 +115,6 @@ describe('queueing a flow from its frontmatter', () => {
               ? Promise.reject(new Error('Cannot find module'))
               : Promise.resolve(bundled)),
         seedTasks: () => (seededTasks ? [{ type: 'warehouse' }] : []),
-        closingTasks,
       },
       input: { installDir: dir, flags: { ci: true } },
       boot: {
@@ -271,26 +268,6 @@ describe('queueing a flow from its frontmatter', () => {
       types: ['warehouse', 'install', 'logs', 'capture', 'report'],
       source: 'frontmatter',
     });
-  });
-
-  it("queues a closing task the bundle doesn't have after the bundled tasks, and the report after it", async () => {
-    closingTasks = [
-      '---\ntype: hog-project\nlabel: Save the project\nrunnerSeeded: true\n---\nhog',
-    ];
-
-    const result = await run();
-
-    expect(result.outcome).toBe(RunOutcome.Success);
-    expect(ran).toEqual([
-      'install',
-      'logs',
-      'capture',
-      'hog-project',
-      'report',
-    ]);
-    expect(
-      queue?.list().find((task) => task.type === 'hog-project')?.label,
-    ).toBe('Save the project');
   });
 
   it('fails with its own code when the bundled graph cannot be ordered', async () => {
