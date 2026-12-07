@@ -42,7 +42,7 @@ import {
   mergeEnvValues,
   normaliseAskSubject,
   resolveAskQuestionKinds,
-  resolveEnvWritePath,
+  resolveEnvWriteTarget,
   resolveEnvSecretRefs,
   templateEnvWriteRefusal,
   legacyKeyNameRefusal,
@@ -279,9 +279,19 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
           `Error: secret reference "${resolution.secretRef}" for key "${resolution.key}" is not known to the vault. The ref may have expired, been minted in a different run, or been mistyped.`,
         );
       }
-      const resolved = resolveEnvWritePath(workingDirectory, args.filePath);
-      // Refuse a linked .gitignore before the secret lands in a file it would leave unignored.
-      resolveEnvWritePath(workingDirectory, '.gitignore');
+      const target = resolveEnvWriteTarget(
+        workingDirectory,
+        args.filePath,
+        Object.keys(args.values),
+      );
+      if (!target.ok) {
+        logToFile(
+          `[pi] set_env_values: skipped linked target ${args.filePath}`,
+        );
+        analytics.wizardCapture('set_env_values linked target skipped', {});
+        return text(target.message);
+      }
+      const resolved = target.path;
       const templateRefusal = templateEnvWriteRefusal(resolved);
       if (templateRefusal) {
         logToFile(`[pi] set_env_values: refused template target ${resolved}`);

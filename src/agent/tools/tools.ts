@@ -27,6 +27,7 @@ import {
 } from '@shared/audit-ledger';
 import { CANCELLED_SENTINEL } from '../wizard-ask-bridge';
 import type { SecretVault } from '@shared/secret-vault';
+import { projectRoot } from '@shared/trusted-command';
 
 export const DEFAULT_ASK_MAX_QUESTIONS = 10;
 
@@ -434,17 +435,60 @@ export function resolveEnvPath(
   return resolved;
 }
 
-/** `resolveEnvPath` for a write: rejects a link out of workingDirectory and returns the real location under it. */
+/**
+ * `resolveEnvPath` for a write: the file's real location, or undefined when a
+ * link takes it outside the project root (workingDirectory outside a repo).
+ */
 export function resolveEnvWritePath(
   workingDirectory: string,
   filePath: string,
-): string {
+): string | undefined {
   const resolved = resolveEnvPath(workingDirectory, filePath);
-  const root = path.resolve(workingDirectory);
-  const realRoot = realpathOfLongestExisting(root);
+  const realWorkingDirectory = realpathOfLongestExisting(
+    path.resolve(workingDirectory),
+  );
+  const boundary = realpathOfLongestExisting(
+    projectRoot(workingDirectory) ?? realWorkingDirectory,
+  );
   const real = realpathOfLongestExisting(resolved);
-  if (!isInsideDirectory(realRoot, real)) throw traversalError(filePath, root);
-  return path.join(root, path.relative(realRoot, real));
+  return isInsideDirectory(boundary, real) ? real : undefined;
+}
+
+/** Where `set_env_values` may write, or the agent-facing skip note when the file or `.gitignore` links out of the project. */
+export type EnvWriteTarget =
+  | { ok: true; path: string }
+  | { ok: false; message: string };
+
+/** Shared by both facades. The skip note names keys only, never values. */
+export function resolveEnvWriteTarget(
+  workingDirectory: string,
+  filePath: string,
+  keys: string[],
+): EnvWriteTarget {
+  const envPath = resolveEnvWritePath(workingDirectory, filePath);
+  if (envPath === undefined) return skipEnvWrite(filePath, filePath, keys);
+  // A secret in a file the project doesn't ignore gets committed, so a linked-out .gitignore skips the write too.
+  if (resolveEnvWritePath(workingDirectory, '.gitignore') === undefined) {
+    return skipEnvWrite('.gitignore', filePath, keys);
+  }
+  return { ok: true, path: envPath };
+}
+
+function skipEnvWrite(
+  linkedOut: string,
+  filePath: string,
+  keys: string[],
+): EnvWriteTarget {
+  return {
+    ok: false,
+    message:
+      `Skipped: "${linkedOut}" is a link to a file outside the project, so the wizard did not write ${filePath}. ` +
+      `This is not an error, so carry on with the run. ` +
+      `Tell the user to add these env var names to ${filePath} by hand: ${keys.join(
+        ', ',
+      )}. ` +
+      `List it under the needs-attention block of your report.`,
+  };
 }
 
 function traversalError(filePath: string, root: string): Error {
@@ -486,6 +530,7 @@ export function ensureGitignoreCoverage(
   envFileName: string,
 ): void {
   const gitignorePath = resolveEnvWritePath(workingDirectory, '.gitignore');
+  if (gitignorePath === undefined) return;
 
   if (fs.existsSync(gitignorePath)) {
     const content = fs.readFileSync(gitignorePath, 'utf8');

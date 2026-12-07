@@ -63,7 +63,7 @@ import {
   normaliseAskSubject,
   resolveAskQuestionKinds,
   resolveAuditChecks,
-  resolveEnvWritePath,
+  resolveEnvWriteTarget,
   resolveEnvSecretRefs,
   seedAuditChecks,
   templateEnvWriteRefusal,
@@ -296,9 +296,17 @@ export async function createWizardToolsServer(options: WizardToolsOptions) {
       }
       const { values: resolvedValues, refKeys: resolvedRefKeys } = resolution;
 
-      const resolved = resolveEnvWritePath(workingDirectory, args.filePath);
-      // Refuse a linked .gitignore before the secret lands in a file it would leave unignored.
-      resolveEnvWritePath(workingDirectory, '.gitignore');
+      const target = resolveEnvWriteTarget(
+        workingDirectory,
+        args.filePath,
+        Object.keys(args.values),
+      );
+      if (!target.ok) {
+        logToFile(`set_env_values: skipped linked target ${args.filePath}`);
+        analytics.wizardCapture('set_env_values linked target skipped', {});
+        return { content: [{ type: 'text' as const, text: target.message }] };
+      }
+      const resolved = target.path;
       const templateRefusal = templateEnvWriteRefusal(resolved);
       if (templateRefusal) {
         logToFile(`set_env_values: refused template target ${resolved}`);

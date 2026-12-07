@@ -1,4 +1,5 @@
 // The project's own files are untrusted: a link committed to it must never redirect a tool's write.
+import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
@@ -21,6 +22,8 @@ vi.mock('../tools', async (original) => ({
 }));
 
 const AUDIT_CHECKS_FILE = '.posthog-audit-checks.json';
+const SKIPPED =
+  /^Skipped: .* add these env var names .* by hand: POSTHOG_HOST\./;
 
 type Invoke = (name: string, args: unknown) => Promise<string>;
 
@@ -103,10 +106,10 @@ describe.each([
       values: { POSTHOG_HOST: 'https://us.posthog.com' },
     });
 
-  it('refuses an env file that links outside the project', async () => {
+  it('skips an env file that links outside the project', async () => {
     fs.symlinkSync(outside, path.join(project, '.env'));
 
-    expect(await setEnv('.env')).toMatch(/outside working directory/);
+    expect(await setEnv('.env')).toMatch(SKIPPED);
 
     expect(fs.readFileSync(outside, 'utf8')).toBe('untouched\n');
   });
@@ -120,12 +123,10 @@ describe.each([
     expect(fs.existsSync(missing)).toBe(false);
   });
 
-  it('refuses an env file under a folder that links outside the project', async () => {
+  it('skips an env file under a folder that links outside the project', async () => {
     fs.symlinkSync(outsideDir, path.join(project, 'apps'));
 
-    expect(await setEnv('apps/target.txt')).toMatch(
-      /outside working directory/,
-    );
+    expect(await setEnv('apps/target.txt')).toMatch(SKIPPED);
 
     expect(fs.readFileSync(outside, 'utf8')).toBe('untouched\n');
   });
@@ -156,10 +157,10 @@ describe.each([
     );
   });
 
-  it('refuses a .gitignore that links outside the project', async () => {
+  it('skips the env write when .gitignore links outside the project', async () => {
     fs.symlinkSync(outside, path.join(project, '.gitignore'));
 
-    expect(await setEnv('.env')).toMatch(/outside working directory/);
+    expect(await setEnv('.env')).toMatch(SKIPPED);
 
     expect(fs.readFileSync(outside, 'utf8')).toBe('untouched\n');
     expect(fs.existsSync(path.join(project, '.env'))).toBe(false);
@@ -181,6 +182,57 @@ describe.each([
 
     await attempt(invoke, 'audit_seed_checks', { checks: [CHECK] });
 
+    expect(fs.readFileSync(outside, 'utf8')).toBe('untouched\n');
+  });
+});
+
+describe.each([
+  ['pi', (dir: string) => Promise.resolve(piFacade(dir))],
+  ['mcp', mcpFacade],
+])('%s facade env writes in a git monorepo', (_name, make) => {
+  let root: string;
+  let repo: string;
+  let app: string;
+  let invoke: Invoke;
+
+  beforeEach(async () => {
+    root = fs.mkdtempSync(path.join(tmpdir(), 'wizard-symlink-monorepo-'));
+    repo = path.join(root, 'repo');
+    app = path.join(repo, 'apps', 'web');
+    fs.mkdirSync(app, { recursive: true });
+    execFileSync('git', ['init', '-q', repo]);
+    invoke = await make(app);
+  });
+
+  afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  const setEnv = () =>
+    attempt(invoke, 'set_env_values', {
+      filePath: '.env',
+      values: { POSTHOG_HOST: 'https://us.posthog.com' },
+    });
+
+  it('writes the repo root .env an app links to', async () => {
+    fs.writeFileSync(path.join(repo, '.env'), 'A=1\n');
+    fs.symlinkSync(path.join('..', '..', '.env'), path.join(app, '.env'));
+
+    expect(await setEnv()).not.toMatch(SKIPPED);
+
+    expect(fs.readFileSync(path.join(repo, '.env'), 'utf8')).toBe(
+      'A=1\nPOSTHOG_HOST=https://us.posthog.com\n',
+    );
+    expect(fs.lstatSync(path.join(app, '.env')).isSymbolicLink()).toBe(true);
+  });
+
+  it('skips a link out of the repo and names the keys to add by hand', async () => {
+    const outside = path.join(root, 'outside.txt');
+    fs.writeFileSync(outside, 'untouched\n');
+    fs.symlinkSync(outside, path.join(app, '.env'));
+
+    const message = await setEnv();
+
+    expect(message).toMatch(SKIPPED);
+    expect(message).not.toContain('https://us.posthog.com');
     expect(fs.readFileSync(outside, 'utf8')).toBe('untouched\n');
   });
 });
