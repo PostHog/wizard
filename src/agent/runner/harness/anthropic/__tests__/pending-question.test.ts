@@ -302,6 +302,27 @@ describe('Anthropic runTask detectPackageManager forwarding', () => {
     );
   });
 
+  it("hands the tool server the task's allow list and the saved hog install answer, so install_hog registers and keeps to it", async () => {
+    const runTask = anthropicBackend.runTask;
+    if (!runTask) throw new Error('Missing task harness');
+    const inputs = makeInputs(undefined);
+    const hogInstallAnswer = () => 'declined';
+
+    await runTask({
+      ...inputs,
+      allowedTools: ['Bash', 'mcp__wizard-tools__install_hog'],
+      boot: { ...inputs.boot, hogInstallAnswer },
+    });
+
+    expect(initializeAgent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        allowedTools: ['Bash', 'mcp__wizard-tools__install_hog'],
+        hogInstallAnswer,
+      }),
+      expect.anything(),
+    );
+  });
+
   it('falls back to detectNodePackageManagers when omitted', async () => {
     const runTask = anthropicBackend.runTask;
     if (!runTask) throw new Error('Missing task harness');
