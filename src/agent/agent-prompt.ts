@@ -11,7 +11,6 @@
 import type { AgentRunDefinition } from './runner/shared/types';
 import type { HostResolution } from '@shared/host-resolution';
 import { detectedFacts, sdkSkillReference } from './agent-prompt-loader';
-import { readPromptFrontmatter } from './prompt-frontmatter';
 
 /**
  * Values available to prompt builders after OAuth completes.
@@ -52,7 +51,8 @@ function defaultProjectPrompt(ctx: PromptContext): string {
 Project context:
 - PostHog Project ID: ${ctx.projectId}
 - PostHog public token: ${ctx.projectApiKey}
-- PostHog Host: ${ctx.host.apiHost}`;
+- PostHog Host: ${ctx.host.apiHost}
+- PostHog app URL: ${ctx.host.appHost}`;
 }
 
 function skillPrompt(skillPath: string, reportFile: string): string {
@@ -66,32 +66,12 @@ After completing the skill workflow, write a brief markdown report to ./${report
 Important: You must read a file immediately before attempting to write it, even if you have previously read it; failure to do so will cause a tool failure.`;
 }
 
-/** A closing task's queue entry, from its frontmatter. */
-export function closingTaskEntry(text: string): {
-  type: string;
-  label: string;
-} {
-  const { fields } = readPromptFrontmatter(text);
-  const type = String(fields.type);
-  return { type, label: String(fields.label ?? type) };
-}
-
-/** The closing tasks as a linear prompt's last steps. A linear prompt names no app URL, so the steps get it here. */
-function closingSteps(tasks: readonly string[], ctx: PromptContext): string {
-  const steps = tasks.map((text) => readPromptFrontmatter(text).body);
-  return [
-    `When the rest of the work is done, before you write the report, do these last steps. The PostHog app URL is ${ctx.host.appHost}.`,
-    ...steps,
-  ].join('\n\n');
-}
-
 /**
  * Assemble the final agent prompt from the program's run config.
  */
 export function assemblePrompt(
   runDef: AgentRunDefinition,
   ctx: PromptContext,
-  closingTasks: readonly string[] = [],
 ): string {
   const parts: string[] = [];
 
@@ -101,10 +81,6 @@ export function assemblePrompt(
   // Additional program-specific instructions
   if (runDef.customPrompt) {
     parts.push(runDef.customPrompt(ctx));
-  }
-
-  if (closingTasks.length) {
-    parts.push(closingSteps(closingTasks, ctx));
   }
 
   // Skill prompt (appended when a skill was pre-installed)

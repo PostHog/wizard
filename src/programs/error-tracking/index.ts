@@ -1,4 +1,3 @@
-import HOG_PROJECT_TASK from '../shared/hog-project.md';
 import { Harness, Integration, Sequence } from '@shared/constants';
 import { detectFramework } from '@services/detection';
 import { FRAMEWORK_REGISTRY } from '@services/frameworks';
@@ -182,7 +181,6 @@ export const config: ProgramConfig = {
   description:
     'Set up PostHog error tracking, source-map upload and release linking included',
   id: 'error-tracking',
-  closingTasks: [HOG_PROJECT_TASK],
   agentFlow: 'error-tracking',
   agentPrompts: () => import('./agent-prompts').then((m) => m.AGENT_PROMPTS),
   reportFile: ERROR_TRACKING_REPORT_FILE,

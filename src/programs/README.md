@@ -86,13 +86,6 @@ the registry:
   it is off.
 - **PostHog tools.** `posthogTools` lists the only PostHog MCP tools the agent
   may call. The harness blocks every other call.
-- **Closing tasks.** `closingTasks` lists shared task prompts the run ends
-  with. An orchestrator run queues each after the planned tasks, a linear run
-  does each as its prompt's last step. The programs that set PostHog up in the
-  code list [`hog-project.md`](shared/hog-project.md), which has the agent write
-  `posthog.json`, where hog, the PostHog command line, reads the project's host
-  and ID, and the PostHog section of `AGENTS.md`, which points coding agents at
-  hog.
 
 ## What goes in and out of `runProgram`
 
