@@ -1,4 +1,3 @@
-import HOG_PROJECT_TASK from '../shared/hog-project.md';
 import { Harness, Sequence } from '@shared/constants';
 import type { ProgramConfig } from '@programs/program-contract';
 import { headlessOption, regionOption } from '@shared/headless-mode';
@@ -62,7 +61,6 @@ export const config: ProgramConfig = {
   command: 'ai-observability',
   description: 'Add PostHog AI Observability to your LLM calls',
   id: 'ai-observability',
-  closingTasks: [HOG_PROJECT_TASK],
   sdkFeature: 'aiObservability',
   cliOptions: { ...headlessOption, ...regionOption },
   reportFile: AI_OBSERVABILITY_REPORT_FILE,

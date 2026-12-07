@@ -818,7 +818,6 @@ async function invokeProgram(
             seedTasks: planned.config.seedTasks
               ? () => planned.config.seedTasks!(session())
               : undefined,
-            closingTasks: planned.config.closingTasks,
             matchKeys: () => toMatchKeys(getTraits(session())),
             traitKeys: () => toTraitKeys(getTraits(session())),
             reportDiscoveryTelemetry: () => maySendDiscovery(session()),

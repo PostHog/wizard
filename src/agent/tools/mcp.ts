@@ -59,6 +59,7 @@ import {
   CHECK_ENV_KEYS_DESCRIPTION,
   CHECK_ENV_KEYS_FILE_PATH_DESCRIPTION,
   ENV_FILE_PATH_DESCRIPTION,
+  HOG_SETUP_REFERENCE_TOOL,
   SERVER_NAME,
   addAuditChecks,
   ensureGitignoreCoverage,
@@ -395,6 +396,20 @@ export async function createWizardToolsServer(options: WizardToolsOptions) {
         ],
       };
     },
+  );
+
+  // -- hog_setup_reference --------------------------------------------------
+
+  const hogSetupReference = tool(
+    HOG_SETUP_REFERENCE_TOOL.name,
+    HOG_SETUP_REFERENCE_TOOL.description,
+    {},
+    () =>
+      Promise.resolve({
+        content: [
+          { type: 'text' as const, text: HOG_SETUP_REFERENCE_TOOL.text },
+        ],
+      }),
   );
 
   // -- load_skill_menu ------------------------------------------------------
@@ -870,6 +885,7 @@ export async function createWizardToolsServer(options: WizardToolsOptions) {
       checkEnvKeys,
       setEnvValues,
       detectPM,
+      hogSetupReference,
       loadSkillMenu,
       installSkill,
       auditSeedChecks,

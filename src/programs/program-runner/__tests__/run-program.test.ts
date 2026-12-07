@@ -340,25 +340,6 @@ describe('runProgram', () => {
     expect(s.statusMessages).toContain('Installing');
   });
 
-  it("hands the agent the program's closing tasks, so the run ends with them", async () => {
-    vi.mocked(runAgent).mockResolvedValueOnce({
-      outcome: RunOutcome.Success,
-      snapshot,
-    } as RunResult);
-    const closingTasks = ['---\ntype: hog-project\n---\nhog'];
-
-    await runProgram(
-      'metrics',
-      input({
-        credentials,
-        config: { run, appliesTo: undefined, closingTasks },
-      }),
-    );
-
-    const [config] = vi.mocked(runAgent).mock.calls[0];
-    expect(config.closingTasks).toBe(closingTasks);
-  });
-
   it.each([HogOfferAnswer.Declined, HogOfferAnswer.Failed])(
     'leaves install_hog out of a run after the install was %s, and keeps it otherwise',
     async (answer) => {

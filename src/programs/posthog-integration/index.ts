@@ -1,4 +1,3 @@
-import HOG_PROJECT_TASK from '../shared/hog-project.md';
 import {
   detectMcpServer,
   detectPostHogIntegration,
@@ -326,7 +325,6 @@ export const config: ProgramConfig = {
   rankWith: ['decisions'],
   description: 'Set up PostHog SDK integration',
   id: 'posthog-integration',
-  closingTasks: [HOG_PROJECT_TASK],
   // Orchestrator on pi; a composed sub-run is linear. The binding routes only; models and efforts come from `DEFAULT_RUN_MODEL` unless `wizard-model-overrides` or a task's prompt sets one.
   binding: {
     sequence: Sequence.orchestrator,

@@ -1,7 +1,6 @@
 import fs from 'fs';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
-import { readPromptFrontmatter } from '@agent';
 import { PROGRAM_REGISTRY } from '@programs/program-runner/program-registry';
 import { Sequence } from '@shared/constants';
 import { TRAITS } from '@services/project-discovery';
@@ -49,22 +48,6 @@ it('bundles the prompts of every program that runs the orchestrator', () => {
       !c.agentPrompts,
   ).map((c) => c.id);
   expect(without).toEqual([]);
-});
-
-// The runner queues a closing task by the type and label in its frontmatter, and only the runner may queue it.
-it('opens every closing task with its type, its label and runnerSeeded', () => {
-  const closing = PROGRAM_REGISTRY.flatMap((c) => c.closingTasks ?? []);
-
-  const fields = closing.map((text) => readPromptFrontmatter(text).fields);
-
-  expect(closing.length).toBeGreaterThan(0);
-  for (const field of fields) {
-    expect(field).toMatchObject({
-      type: expect.any(String),
-      label: expect.any(String),
-      runnerSeeded: 'true',
-    });
-  }
 });
 
 describe.each(BUNDLES)('%s agent prompts', (program, config) => {
