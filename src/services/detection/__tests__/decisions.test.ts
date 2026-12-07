@@ -823,7 +823,7 @@ describe('ranking projects as a trait source', () => {
         new WizardError(
           'Try again next week.',
           undefined,
-          ErrorCodes.GatewayMintRefused,
+          ErrorCodes.GatewayRunLimit,
         ),
       )
       .mockRejectedValueOnce(new Error('could not reach the gateway'));
@@ -842,7 +842,10 @@ describe('ranking projects as a trait source', () => {
     await runDecisionsSource([], source);
 
     expect(fetchImpl).not.toHaveBeenCalled();
-    expect(onRanked.mock.calls).toEqual([['mint-refused'], ['unanswered']]);
+    expect(onRanked.mock.calls).toEqual([
+      [{ mintRefused: ErrorCodes.GatewayRunLimit }],
+      ['unanswered'],
+    ]);
   });
 
   it('asks the same question of the same walk once in a run', async () => {

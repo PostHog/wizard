@@ -7,7 +7,7 @@
 
 import { gatewayAuth, isTrustedGatewayUrl } from '@agent';
 import { WIZARD_DECISIONS_DETECTION_FLAG_KEY } from '@shared/constants';
-import { ErrorCodes, WizardError } from '@shared/errors';
+import { type ErrorCode, ErrorCodes, WizardError } from '@shared/errors';
 import { analytics } from '@utils/analytics';
 import { logToFile } from '@utils/debug';
 import type { ProgramSession } from '@programs/program-contract';
@@ -74,11 +74,17 @@ export async function decisionsTransport(
   return (await resolveTransport(session, programId)).transport;
 }
 
-/** {@link decisionsTransport}, and whether the mint refused the run's gateway token. */
+/** The codes a refusal from the gateway mint carries. */
+const MINT_REFUSALS: ReadonlySet<ErrorCode> = new Set([
+  ErrorCodes.GatewayMintRefused,
+  ErrorCodes.GatewayRunLimit,
+]);
+
+/** {@link decisionsTransport}, and the refusal's code when the mint refused the run's gateway token. */
 export async function resolveTransport(
   session: ProgramSession,
   programId: string,
-): Promise<{ transport: DecisionsTransport | null; mintRefused?: boolean }> {
+): Promise<{ transport: DecisionsTransport | null; mintRefused?: ErrorCode }> {
   if (getDecisionsUse(session) === 'off') return { transport: null };
   const { credentials } = session;
   if (!credentials) return { transport: null };
@@ -105,10 +111,11 @@ export async function resolveTransport(
     };
   } catch (error) {
     logToFile(`[decisions] no gateway token: ${String(error)}`);
-    const mintRefused =
-      error instanceof WizardError &&
-      error.code === ErrorCodes.GatewayMintRefused;
-    return { transport: null, mintRefused };
+    const code = error instanceof WizardError ? error.code : undefined;
+    return {
+      transport: null,
+      ...(code && MINT_REFUSALS.has(code) && { mintRefused: code }),
+    };
   }
 }
 

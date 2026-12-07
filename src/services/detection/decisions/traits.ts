@@ -1,5 +1,6 @@
 /** Decisions as a trait source: its answers written through the one setter, as source `decisions`. */
 
+import type { ErrorCode } from '@shared/errors';
 import { logToFile } from '@utils/debug';
 import {
   applyDetectionReport,
@@ -96,7 +97,7 @@ export async function rankProjectsWithDecisions(
     },
     workspace,
   );
-  if (!judged) return mintRefused ? 'mint-refused' : 'unanswered';
+  if (!judged) return mintRefused ? { mintRefused } : 'unanswered';
   const confident = judged.report.projects.filter(
     (project) => (judged.confidence[project.path] ?? 0) >= PROJECT_CONFIDENCE,
   );
@@ -112,8 +113,8 @@ export async function rankProjectsWithDecisions(
   return 'ranked';
 }
 
-/** How a ranking ended. `mint-refused`: the mint refused the run's gateway token, so nothing was asked. */
-export type RankOutcome = 'ranked' | 'unanswered' | 'mint-refused';
+/** How a ranking ended. `mintRefused`: the mint refused the run's gateway token with this code, so nothing was asked. */
+export type RankOutcome = 'ranked' | 'unanswered' | { mintRefused: ErrorCode };
 
 export type DecisionsSourceContext = RunDecisionsContext & {
   /** Where the answers land as traits. Without one they reach only the log. */

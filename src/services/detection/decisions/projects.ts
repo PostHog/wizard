@@ -7,6 +7,7 @@
  */
 
 import { redactSecretLines } from '@agent';
+import type { ErrorCode } from '@shared/errors';
 import { logToFile } from '@utils/debug';
 import type { ProgramSession } from '@programs/program-contract';
 import type {
@@ -65,10 +66,10 @@ function hasPostHogIn(scan: RepoFiles, dir: string): boolean {
   );
 }
 
-/** A judgment of the repo, or null and whether the mint refused the run's gateway token. */
+/** A judgment of the repo, or null and the refusal's code when the mint refused the run's gateway token. */
 export type ProjectJudging = {
   judged: JudgedProjects | null;
-  mintRefused?: boolean;
+  mintRefused?: ErrorCode;
 };
 
 /** Each walk's judgment by what was asked of it, so the trait source and the agent scan's comparison share one call. */
@@ -111,7 +112,8 @@ export function judgeRepoProjects(
       session,
       options.programId,
     );
-    if (!transport) return { judged: null, mintRefused };
+    if (!transport)
+      return { judged: null, ...(mintRefused && { mintRefused }) };
     return { judged: await judgeProjects(scan, transport, options) };
   })();
   known.set(asked, judging);

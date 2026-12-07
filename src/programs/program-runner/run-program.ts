@@ -576,10 +576,10 @@ async function invokeProgram(
       // The selection reads the ranking, so one built without it would pass for the real one.
       if (projectSelection && decisionsAsTraits && ranked !== 'ranked') {
         // A fixed message: the mint's own text stays out of exception telemetry.
-        if (ranked === 'mint-refused') {
+        if (typeof ranked === 'object') {
           return fail(
             "PostHog refused this run's gateway token, so Decisions could not rank the projects of this repo. The log has the mint's reason.",
-            ErrorCodes.GatewayMintRefused,
+            ranked.mintRefused,
           );
         }
         return fail(

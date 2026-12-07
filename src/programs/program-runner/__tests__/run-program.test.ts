@@ -1933,10 +1933,10 @@ describe('runProgram', () => {
         expect(refused.discovery).toBeUndefined();
       });
 
-      it('fails as a refused token when the mint refused the ranking', async () => {
+      it("fails with the refusal's code when the mint refused the ranking", async () => {
         const ranked = { ...everyProject, rankWith: ['decisions' as const] };
         vi.mocked(runDecisionsSource).mockImplementationOnce((_keys, ctx) => {
-          ctx.onRanked?.('mint-refused');
+          ctx.onRanked?.({ mintRefused: ErrorCodes.GatewayRunLimit });
           return Promise.resolve(null);
         });
 
@@ -1947,7 +1947,7 @@ describe('runProgram', () => {
         });
 
         expect(result.outcome).toBe(RunOutcome.Failed);
-        expect(result.failure?.code).toBe(ErrorCodes.GatewayMintRefused);
+        expect(result.failure?.code).toBe(ErrorCodes.GatewayRunLimit);
         expect(result.discovery).toBeUndefined();
       });
 

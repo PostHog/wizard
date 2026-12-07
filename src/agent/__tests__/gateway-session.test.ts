@@ -590,6 +590,20 @@ describe('gatewayAuth', () => {
       outcome: 'blocked',
     });
 
+    // The run limit has its own code, so a caller can tell "try later" from "can't run".
+    fetchMock.mockResolvedValueOnce({
+      ok: false,
+      status: 429,
+      json: () => Promise.resolve({ outcome: 'throttled' }),
+    });
+    const limited: unknown = await gatewayAuth(
+      host,
+      'pha_oauth',
+      'integration',
+    ).catch((e: unknown) => e);
+    expect(limited).toBeInstanceOf(GatewayMintRefused);
+    expect((limited as WizardError).code).toBe(ErrorCodes.GatewayRunLimit);
+
     fetchMock.mockResolvedValueOnce({ ok: false, status: 503 });
     const failed: unknown = await gatewayAuth(
       host,
