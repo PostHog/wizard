@@ -55,6 +55,7 @@ import type { AgentInteraction } from '../../../progress';
 import type {
   AgentFailure,
   ResolvedRunConfig,
+  SeedTaskEntry,
   SequenceResult,
   SequenceContext,
 } from '../../shared/types';
@@ -122,6 +123,7 @@ import {
   type OrchestratorPromptContext,
   accountOwnerFromEnv,
 } from '../../../agent-prompt-loader';
+import { closingTaskEntry } from '../../../agent-prompt';
 
 /** Docs page (`django.md`, `nuxt-js-3-6.md`) — steps start with a digit, agent artifacts (`SKILL.md`, `EXAMPLE*`, `COMMANDMENTS.md`) have uppercase. */
 const isDocPage = (name: string): boolean =>
@@ -747,9 +749,18 @@ async function executeOrchestrator(
   const registryOptions = {
     exclude: effectiveExcludedTaskTypes(config, boot.wizardFlags),
   };
+  // Closing tasks join the bundled prompts and the seeded queue, so they run after the planned tasks.
+  const closingTasks = (config.closingTasks ?? []).map((text) => ({
+    text,
+    ...closingTaskEntry(text),
+  }));
   // A program that runs the orchestrator bundles its prompts; without them the run has no plan.
   const bundledPrompts = await config
     .agentPrompts?.()
+    .then((prompts) => ({
+      ...prompts,
+      ...Object.fromEntries(closingTasks.map(({ type, text }) => [type, text])),
+    }))
     .catch((error: unknown) => {
       logToFile('[orchestrator] bundled prompts failed to load:', error);
       analytics.captureException(
@@ -1111,7 +1122,10 @@ async function executeOrchestrator(
   // Tasks the wizard queues itself, from what detection found. They exist
   // before the planner runs, so the sink guard forces the reporting task to
   // depend on them, and no prompt has to remember they are there.
-  const seedEntries = config.seedTasks?.() ?? [];
+  const seedEntries: SeedTaskEntry[] = [
+    ...(config.seedTasks?.() ?? []),
+    ...closingTasks.map(({ type, label }) => ({ type, label })),
+  ];
   const seededTypes: string[] = [];
   // Kept so their dependencies can be resolved once the planner has run — they
   // are queued before it, so they cannot name what they wait for yet.

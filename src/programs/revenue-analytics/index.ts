@@ -1,3 +1,4 @@
+import HOG_PROJECT_TASK from '../shared/hog-project.md';
 import type { ProgramConfig } from '@programs/program-contract';
 import { WIZARD_TOOL_NAMES } from '@agent';
 import { detectRevenuePrerequisites, REVENUE_ABORT_CASES } from './detect.js';
@@ -23,7 +24,7 @@ export const config: ProgramConfig = {
   command: 'revenue-analytics',
   description: 'Set up PostHog for Revenue Analytics',
   id: 'revenue-analytics-setup',
-  recordsHogProject: true,
+  closingTasks: [HOG_PROJECT_TASK],
   skillId: 'revenue-analytics-setup',
   onReady: (ctx) =>
     detectRevenuePrerequisites(ctx.session, ctx.setFrameworkContext),

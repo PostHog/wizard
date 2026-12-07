@@ -1,3 +1,4 @@
+import HOG_PROJECT_TASK from '../shared/hog-project.md';
 import { nothingToSetUp } from '@programs/program-contract';
 import type { ProgramConfig } from '@programs/program-contract';
 import type { ProgramRun } from '@programs/program-contract';
@@ -97,7 +98,7 @@ export const config: ProgramConfig = {
   command: 'upload-source-maps',
   description: 'Upload source maps to PostHog Error Tracking',
   id: 'error-tracking-upload-source-maps',
-  recordsHogProject: true,
+  closingTasks: [HOG_PROJECT_TASK],
   // No health-check screen in the TUI flow; the run skips the readiness check.
   healthCheck: false,
   reportFile: REPORT_FILE,

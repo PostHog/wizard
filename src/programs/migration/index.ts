@@ -1,3 +1,4 @@
+import HOG_PROJECT_TASK from '../shared/hog-project.md';
 import type { ProgramConfig } from '@programs/program-contract';
 import type { AbortCase } from '@agent/types';
 import { WIZARD_TOOL_NAMES } from '@agent';
@@ -37,7 +38,7 @@ export const config: ProgramConfig = {
   command: 'migrate',
   description: 'Migrate to PostHog from another analytics provider',
   id: 'migration',
-  recordsHogProject: true,
+  closingTasks: [HOG_PROJECT_TASK],
   skillId: DEFAULT_MIGRATE_SKILL_ID,
   reportFile: MIGRATION_REPORT_FILE,
   allowedTools: ['Agent'],

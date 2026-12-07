@@ -10,7 +10,7 @@ import {
 } from '@shared/constants';
 import { HostResolution } from '@shared/host-resolution';
 import type { ApiUser } from '@shared/api';
-import type { AgentProgress, PromptContext, RunResult } from '@agent/types';
+import type { AgentProgress, RunResult } from '@agent/types';
 import { ErrorCodes } from '@shared/errors';
 import { OutroKind } from '@shared/outro';
 import { RunPhase } from '@shared/run-state';
@@ -338,68 +338,23 @@ describe('runProgram', () => {
     expect(s.statusMessages).toContain('Installing');
   });
 
-  it("ends a program that records the project with the hog project step, in either sequence, beside the program's own seeded tasks", async () => {
+  it("hands the agent the program's closing tasks, so the run ends with them", async () => {
     vi.mocked(runAgent).mockResolvedValueOnce({
       outcome: RunOutcome.Success,
       snapshot,
     } as RunResult);
-    const ownSeed = { type: 'logs', label: 'Send logs' };
+    const closingTasks = ['---\ntype: hog-project\n---\nhog'];
 
     await runProgram(
       'metrics',
       input({
         credentials,
-        config: {
-          run: { ...run, customPrompt: () => 'Add metrics.' },
-          appliesTo: undefined,
-          recordsHogProject: true,
-          agentPrompts: () => Promise.resolve({ report: 'Report.' }),
-          seedTasks: () => [ownSeed],
-        },
+        config: { run, appliesTo: undefined, closingTasks },
       }),
     );
 
     const [config] = vi.mocked(runAgent).mock.calls[0];
-    const prompts = await config.agentPrompts?.();
-    expect(Object.keys(prompts ?? {})).toEqual(['report', 'hog-project']);
-    expect(prompts?.['hog-project']).toMatch(/^---\ntype: hog-project\n/);
-    expect(prompts?.['hog-project']).toContain(
-      `This folder sends data to PostHog project 42 on ${credentials.posthog.host.appHost},`,
-    );
-    expect(config.seedTasks?.()).toEqual([
-      ownSeed,
-      { type: 'hog-project', label: 'Save the PostHog project for hog' },
-    ]);
-
-    const linear = config.run.customPrompt?.({} as PromptContext) ?? '';
-    expect(linear.startsWith('Add metrics.\n\n')).toBe(true);
-    expect(linear).toContain('"projectId": 42');
-  });
-
-  it('leaves the prompts and seeded tasks of a program that does not record the project as they are', async () => {
-    vi.mocked(runAgent).mockResolvedValueOnce({
-      outcome: RunOutcome.Success,
-      snapshot,
-    } as RunResult);
-    const agentPrompts = () => Promise.resolve({ report: 'Report.' });
-
-    await runProgram(
-      'metrics',
-      input({
-        credentials,
-        config: {
-          run,
-          appliesTo: undefined,
-          recordsHogProject: false,
-          agentPrompts,
-        },
-      }),
-    );
-
-    const [config] = vi.mocked(runAgent).mock.calls[0];
-    expect(config.run).toBe(run);
-    expect(config.agentPrompts).toBe(agentPrompts);
-    expect(config.seedTasks).toBeUndefined();
+    expect(config.closingTasks).toBe(closingTasks);
   });
 
   it("hands the agent the person's answer to the hog install offer, so install_hog keeps to it", async () => {

@@ -67,6 +67,20 @@ describe('assemblePrompt', () => {
     expect(customFn).toHaveBeenCalledWith(ctx);
   });
 
+  it("ends with each closing task's body, after the program's own instructions, with the app URL", () => {
+    const runDef = makeRunDef({ customPrompt: () => 'CUSTOM_INSTRUCTIONS' });
+    const closing =
+      '---\ntype: hog-project\nlabel: Save\n---\nWRITE_POSTHOG_JSON';
+
+    const prompt = assemblePrompt(runDef, baseCtx, [closing]);
+
+    expect(prompt.indexOf('WRITE_POSTHOG_JSON')).toBeGreaterThan(
+      prompt.indexOf('CUSTOM_INSTRUCTIONS'),
+    );
+    expect(prompt).not.toContain('type: hog-project');
+    expect(prompt).toContain(`The PostHog app URL is ${baseCtx.host.appHost}.`);
+  });
+
   it('omits custom and skill sections when not configured', () => {
     const prompt = assemblePrompt(makeRunDef(), baseCtx);
 

@@ -1,9 +1,23 @@
+---
+type: hog-project
+label: Save the PostHog project for hog
+runnerSeeded: true
+optional: true
+skills: []
+allowedTools: [Read, Write, Edit, Glob, Grep]
+disallowedTools: [Bash, enqueue_task]
+dependsOn: []
+---
+
 ## Record the PostHog project for hog
 
 hog, the PostHog command line, reads which PostHog project a folder belongs to
 from `posthog.json`, and coding agents learn to use hog from a PostHog section
 in `AGENTS.md`. Write both as described here, so the project ends up the way
 `hog setup` leaves it. Change nothing else, and run no commands for this step.
+
+Below, `{{host}}` stands for the PostHog app URL, without a trailing slash, and
+`{{projectId}}` for the PostHog project ID. Put the real values in their place.
 
 ### posthog.json
 
@@ -52,7 +66,8 @@ This folder sends data to PostHog project {{projectId}} on {{host}}, set in `pos
 <!-- posthog:setup:end -->
 ```
 
-Copy it as it is: `<HogQL>` and `<keywords>` stay as written.
+Copy it as it is, with the real host and project ID: `<HogQL>` and
+`<keywords>` stay as written.
 
 1. `AGENTS.md` always gets the section. Create the file with only the section
    when it doesn't exist. When it has both markers, replace everything from the
