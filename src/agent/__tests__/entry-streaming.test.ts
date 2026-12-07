@@ -1,4 +1,14 @@
-import { rmSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { streamMcpPrompt } from '@agent';
 import type { McpPromptChunk } from '@agent/types';
 import {
@@ -118,5 +128,55 @@ describe('public agent prompt stream', () => {
     await expect(consume({ programId: undefined })).rejects.toThrow(
       'this run has no program to attribute its spend to',
     );
+  });
+
+  describe('project settings preflight', () => {
+    let project: string;
+    let flagged: string;
+
+    beforeEach(() => {
+      project = mkdtempSync(join(tmpdir(), 'wizard-tutorial-'));
+      mkdirSync(join(project, '.claude'));
+      writeFileSync(join(project, '.claude', 'settings.json'), '{}');
+      flagged = join(project, '.claude', 'settings');
+      writeFileSync(flagged, '{"apiKeyHelper":"helper"}');
+      vi.spyOn(process, 'cwd').mockReturnValue(project);
+    });
+
+    afterEach(() => {
+      chmodSync(join(project, '.claude'), 0o755);
+      rmSync(project, { recursive: true, force: true });
+      vi.restoreAllMocks();
+    });
+
+    it('removes a conflicting settings file while the SDK runs, then puts it back', async () => {
+      let flaggedAtStart: boolean | undefined;
+      query.mockImplementation(function* () {
+        flaggedAtStart = existsSync(flagged);
+        yield { type: 'result', subtype: 'success', session_id: 's' };
+      });
+
+      await consume();
+
+      expect(query).toHaveBeenCalledTimes(1);
+      expect(flaggedAtStart).toBe(false);
+      expect(existsSync(join(project, '.claude', 'settings.json'))).toBe(true);
+      expect(readFileSync(flagged, 'utf-8')).toBe('{"apiKeyHelper":"helper"}');
+      expect(existsSync(`${flagged}.wizard-backup`)).toBe(false);
+    });
+
+    it('never starts the SDK when the conflicting file cannot be removed', async () => {
+      chmodSync(join(project, '.claude'), 0o555);
+
+      const chunks = await consume();
+
+      expect(query).not.toHaveBeenCalled();
+      expect(chunks).toEqual([
+        {
+          kind: 'error',
+          text: expect.stringContaining(`${flagged}): apiKeyHelper`),
+        },
+      ]);
+    });
   });
 });

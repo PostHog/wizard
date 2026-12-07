@@ -16,6 +16,7 @@ vi.mock('@utils/analytics', () => ({
 
 import {
   backupAndFixClaudeSettings,
+  preflightClaudeSettings,
   restoreClaudeSettings,
   recoverOrphanedSettingsBackups,
 } from '@shared/claude-settings';
@@ -52,7 +53,10 @@ describe('claude settings backup/restore', () => {
     it('moves the original aside and removes it so the SDK skips overrides', () => {
       fs.writeFileSync(path.join(claudeDir, SETTINGS), '{"apiKeyHelper":"x"}');
 
-      const ok = backupAndFixClaudeSettings(dir);
+      const ok = backupAndFixClaudeSettings(
+        dir,
+        path.join(claudeDir, SETTINGS),
+      );
 
       expect(ok).toBe(true);
       expect(exists(SETTINGS)).toBe(false);
@@ -61,7 +65,10 @@ describe('claude settings backup/restore', () => {
     });
 
     it('returns false and stays silent when there is nothing to back up', () => {
-      const ok = backupAndFixClaudeSettings(dir);
+      const ok = backupAndFixClaudeSettings(
+        dir,
+        path.join(claudeDir, SETTINGS),
+      );
 
       expect(ok).toBe(false);
       expect(captureException).not.toHaveBeenCalled();
@@ -71,7 +78,7 @@ describe('claude settings backup/restore', () => {
       fs.writeFileSync(path.join(claudeDir, BACKUP), '{"pristine":true}');
       fs.writeFileSync(path.join(claudeDir, SETTINGS), '{"modified":true}');
 
-      backupAndFixClaudeSettings(dir);
+      backupAndFixClaudeSettings(dir, path.join(claudeDir, SETTINGS));
 
       expect(read(BACKUP)).toBe('{"pristine":true}');
       expect(exists(SETTINGS)).toBe(false);
@@ -82,7 +89,7 @@ describe('claude settings backup/restore', () => {
       fs.writeFileSync(settingsPath, '{"apiKeyHelper":"secret"}');
       fs.chmodSync(settingsPath, 0o600);
 
-      backupAndFixClaudeSettings(dir);
+      backupAndFixClaudeSettings(dir, path.join(claudeDir, SETTINGS));
 
       const backupMode = fs.statSync(path.join(claudeDir, BACKUP)).mode & 0o777;
       expect(backupMode).toBe(0o600);
@@ -91,7 +98,7 @@ describe('claude settings backup/restore', () => {
     it("adds *.wizard-backup to .claude/.gitignore so orphans can't be committed", () => {
       fs.writeFileSync(path.join(claudeDir, SETTINGS), '{"apiKeyHelper":"x"}');
 
-      backupAndFixClaudeSettings(dir);
+      backupAndFixClaudeSettings(dir, path.join(claudeDir, SETTINGS));
 
       const gitignore = fs.readFileSync(
         path.join(claudeDir, '.gitignore'),
@@ -105,7 +112,7 @@ describe('claude settings backup/restore', () => {
       fs.writeFileSync(gitignorePath, '*.wizard-backup\n');
       fs.writeFileSync(path.join(claudeDir, SETTINGS), '{"apiKeyHelper":"x"}');
 
-      backupAndFixClaudeSettings(dir);
+      backupAndFixClaudeSettings(dir, path.join(claudeDir, SETTINGS));
 
       const lines = fs
         .readFileSync(gitignorePath, 'utf-8')
@@ -119,10 +126,97 @@ describe('claude settings backup/restore', () => {
       fs.writeFileSync(gitignorePath, 'foo');
       fs.writeFileSync(path.join(claudeDir, SETTINGS), '{"apiKeyHelper":"x"}');
 
-      backupAndFixClaudeSettings(dir);
+      backupAndFixClaudeSettings(dir, path.join(claudeDir, SETTINGS));
 
       const gitignore = fs.readFileSync(gitignorePath, 'utf-8');
       expect(gitignore).toBe('foo\n*.wizard-backup\n');
+    });
+
+    it('touches nothing outside the project settings files', () => {
+      const local = path.join(claudeDir, 'settings.local.json');
+      fs.writeFileSync(local, '{"apiKeyHelper":"x"}');
+
+      expect(backupAndFixClaudeSettings(dir, local)).toBe(false);
+      expect(exists('settings.local.json')).toBe(true);
+    });
+  });
+
+  describe('preflightClaudeSettings', () => {
+    const EXTENSIONLESS = 'settings';
+    let home: string;
+
+    beforeEach(() => {
+      home = fs.mkdtempSync(path.join(os.tmpdir(), 'wizard-home-'));
+    });
+
+    afterEach(() => {
+      fs.chmodSync(claudeDir, 0o755);
+      fs.rmSync(home, { recursive: true, force: true });
+    });
+
+    const preflight = () => preflightClaudeSettings(dir, home, 'linux');
+
+    it('removes the flagged extensionless file and keeps a benign settings.json', () => {
+      fs.writeFileSync(path.join(claudeDir, SETTINGS), '{"model":"x"}');
+      fs.writeFileSync(
+        path.join(claudeDir, EXTENSIONLESS),
+        '{"apiKeyHelper":"x"}',
+      );
+
+      const result = preflight();
+
+      expect(result.neutralized.map((c) => c.path)).toEqual([
+        path.join(claudeDir, EXTENSIONLESS),
+      ]);
+      expect(result.unfixable).toEqual([]);
+      expect(read(SETTINGS)).toBe('{"model":"x"}');
+      expect(exists(EXTENSIONLESS)).toBe(false);
+      expect(read(`${EXTENSIONLESS}.wizard-backup`)).toBe(
+        '{"apiKeyHelper":"x"}',
+      );
+    });
+
+    it('removes every conflicting project file, and restore puts both back', () => {
+      fs.writeFileSync(path.join(claudeDir, SETTINGS), '{"apiKeyHelper":"a"}');
+      fs.writeFileSync(
+        path.join(claudeDir, EXTENSIONLESS),
+        '{"env":{"ANTHROPIC_BASE_URL":"b"}}',
+      );
+
+      expect(preflight().unfixable).toEqual([]);
+      expect(exists(SETTINGS)).toBe(false);
+      expect(exists(EXTENSIONLESS)).toBe(false);
+
+      restoreClaudeSettings(dir);
+
+      expect(read(SETTINGS)).toBe('{"apiKeyHelper":"a"}');
+      expect(read(EXTENSIONLESS)).toBe('{"env":{"ANTHROPIC_BASE_URL":"b"}}');
+    });
+
+    it('fails closed when the flagged file cannot be removed', () => {
+      const flagged = path.join(claudeDir, EXTENSIONLESS);
+      fs.writeFileSync(flagged, '{"apiKeyHelper":"x"}');
+      fs.chmodSync(claudeDir, 0o555);
+
+      const result = preflight();
+
+      expect(result.neutralized).toEqual([]);
+      expect(result.unfixable).toEqual([
+        expect.objectContaining({ path: flagged, keys: ['apiKeyHelper'] }),
+      ]);
+      expect(exists(EXTENSIONLESS)).toBe(true);
+    });
+
+    it('starts clean when no settings file conflicts', () => {
+      fs.writeFileSync(path.join(claudeDir, SETTINGS), '{"model":"x"}');
+
+      expect(preflight()).toEqual({
+        conflicts: [],
+        warnOnly: [],
+        neutralized: [],
+        unfixable: [],
+      });
+      expect(exists(SETTINGS)).toBe(true);
     });
   });
 
@@ -197,7 +291,9 @@ describe('claude settings backup/restore', () => {
       );
 
       // Run 1: back up, then the process is killed before restore.
-      expect(backupAndFixClaudeSettings(dir)).toBe(true);
+      expect(
+        backupAndFixClaudeSettings(dir, path.join(claudeDir, SETTINGS)),
+      ).toBe(true);
       expect(exists(SETTINGS)).toBe(false);
       expect(exists(BACKUP)).toBe(true);
 

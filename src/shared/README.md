@@ -44,7 +44,8 @@ Modules callers reach most:
   installed skill folder carries.
 - `@shared/ask-policy`: `shouldDisableAsk(flags)` and `LONGER_ASK_TIMEOUT_MS`,
   when `wizard_ask` may reach a human and how long an errand question waits.
-- `@shared/claude-settings`: settings conflict detection, backup and restore.
+- `@shared/claude-settings`: settings conflict detection, the preflight every SDK
+  `query()` runs first, backup and restore.
 - `@shared/secret-vault`: the session-scoped vault the tools resolve secret references through.
 - `@shared/health-checks`: `evaluateWizardReadiness`, `checkAllExternalServices` and the gateway and skills-origin endpoint checks.
 - `@shared/mcp-clients/install`: detect the supported MCP clients, and add,

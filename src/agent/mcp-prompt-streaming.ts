@@ -20,6 +20,11 @@ import { buildAgentEnv, buildRunTags } from './agent-interface';
 import { sanitizeAgentSubprocessEnv } from '@shared/agent-env-isolation';
 import { createIsolatedAgentConfigDir } from './stored-login';
 import { analytics } from '@utils/analytics';
+import {
+  preflightClaudeSettings,
+  restoreClaudeSettings,
+  unfixableSettingsMessage,
+} from '@shared/claude-settings';
 
 /**
  * Discriminated union covering every kind of streamed event the screen
@@ -211,7 +216,7 @@ export function buildTutorialRunTags(args: {
   });
 }
 
-export async function* streamMcpPrompt(args: {
+type McpPromptArgs = {
   prompt: string;
   credentials: Credentials;
   signal: AbortSignal;
@@ -224,7 +229,33 @@ export async function* streamMcpPrompt(args: {
   programId?: string;
   /** Integration label for the trace tags; the tutorial usually has none. */
   integration?: string;
-}): AsyncIterable<McpPromptChunk> {
+};
+
+export async function* streamMcpPrompt(
+  args: McpPromptArgs,
+): AsyncIterable<McpPromptChunk> {
+  const cwd = process.cwd();
+  // The SDK reads this directory's project settings, so neutralize them before
+  // minting a token or loading the SDK, and never start it on what's left.
+  const { neutralized, unfixable } = preflightClaudeSettings(cwd);
+  try {
+    if (unfixable.length > 0) {
+      const text = unfixableSettingsMessage(unfixable);
+      logToFile(`[streamMcpPrompt] ${text}`);
+      yield { kind: 'error', text };
+      return;
+    }
+    yield* streamQuery(args, cwd);
+  } finally {
+    // The tutorial owns no outro, so put the user's files back once the SDK exits.
+    if (neutralized.length > 0) restoreClaudeSettings(cwd);
+  }
+}
+
+async function* streamQuery(
+  args: McpPromptArgs,
+  cwd: string,
+): AsyncIterable<McpPromptChunk> {
   const { prompt, credentials, signal, resumeSessionId } = args;
 
   // Assembled here rather than passed in so the TUI service layer doesn't
@@ -308,7 +339,7 @@ export async function* streamMcpPrompt(args: {
       options: {
         abortController,
         model: MODEL,
-        cwd: process.cwd(),
+        cwd,
         permissionMode: 'acceptEdits',
         maxTurns: MAX_TURNS,
         // Match agent-interface.ts — the 1M context beta is what keeps

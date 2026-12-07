@@ -67,8 +67,8 @@ export interface SettingsConflict {
   keys: string[];
   /**
    * Whether the wizard can back up / remove this file. Only the project
-   * `settings.json` is writable: managed settings are root-owned, and the
-   * user's global config and gitignored `*.local.json` are left untouched so
+   * `settings.json` and `settings` files are writable: managed settings are
+   * root-owned, and the user's global config and gitignored `*.local.json` are left untouched so
    * we never mutate config outside the project we were pointed at.
    */
   writable: boolean;
@@ -187,9 +187,9 @@ export function checkAllSettingsConflicts(
   for (const { source, paths, writable } of sources) {
     for (const filePath of paths) {
       const keys = checkSettingsFile(filePath);
+      // Every file is its own conflict: neutralizing one must not hide another.
       if (keys.length > 0) {
         conflicts.push({ source, path: filePath, keys, writable });
-        break; // Only one conflict per source (settings.json vs settings fallback)
       }
     }
   }
@@ -200,9 +200,9 @@ export function checkAllSettingsConflicts(
 /** A settings conflict sorted into how the wizard should respond to it. */
 export interface ClassifiedSettingsConflicts {
   /**
-   * Writable project `.claude/settings.json` — the SDK reads it under
-   * `settingSources: ['project']`, but the wizard can back it up and remove it
-   * (restored at outro). Neutralize automatically, no prompt.
+   * Writable project `.claude/settings.json` or `.claude/settings` — the SDK
+   * reads them under `settingSources: ['project']`, but the wizard can back
+   * each up and remove it (restored at outro). Neutralize automatically, no prompt.
    */
   autoFix: SettingsConflict[];
   /**
@@ -260,49 +260,123 @@ function ensureBackupGitignored(claudeDir: string): void {
   }
 }
 
-/**
- * Copy .claude/settings.json to .wizard-backup, then remove the original so
- * the SDK doesn't load the blocking overrides. Restored at outro and on
- * cleanup.
- */
-export function backupAndFixClaudeSettings(workingDirectory: string): boolean {
-  for (const { claudeDir, original, backup } of settingsBackupTargets(
-    workingDirectory,
-  )) {
-    if (!fs.existsSync(original)) continue;
-    try {
-      // Don't clobber a backup an earlier run already wrote — it holds the
-      // pristine original. recoverOrphanedSettingsBackups resolves cross-run
-      // orphans at process start, so a backup still present at this point
-      // is from the current process and the current file is the modified one.
-      if (!fs.existsSync(backup)) {
-        fs.copyFileSync(original, backup);
-        // Mirror the source's mode so a 0600 settings.json (apiKeyHelper,
-        // API keys) doesn't become a 0644 backup readable by other local
-        // users. copyFileSync would otherwise apply default umask.
-        const mode = fs.statSync(original).mode & 0o777;
-        fs.chmodSync(backup, mode);
-      }
-      ensureBackupGitignored(claudeDir);
-      fs.unlinkSync(original);
-      analytics.wizardCapture('backedup-claude-settings');
-      registerCleanup(() => {
-        try {
-          restoreClaudeSettings(workingDirectory);
-        } catch (error) {
-          analytics.captureException(error);
-        }
-      });
-      return true;
-    } catch (error) {
-      analytics.captureException(error);
-    }
-  }
-  return false;
+/** What the settings preflight found and did, before an SDK run starts. */
+export interface ClaudeSettingsPreflight {
+  /** Every conflict detected before anything was neutralized. */
+  conflicts: SettingsConflict[];
+  /** Conflicts the SDK ignores under `settingSources: ['project']`. */
+  warnOnly: SettingsConflict[];
+  /** Project files backed up and removed for this run, restored at cleanup. */
+  neutralized: SettingsConflict[];
+  /** Conflicts still in force after the fix. Non-empty means the SDK must not start. */
+  unfixable: SettingsConflict[];
 }
 
 /**
- * Restore .claude/settings.json from .wizard-backup and remove the backup.
+ * The one settings check every SDK entry point runs before `query()`: detect
+ * conflicts, back up and remove each writable project file at its exact path,
+ * then re-scan. Anything the re-scan still finds lands in `unfixable`, so a
+ * failed removal fails closed rather than starting the agent on it.
+ */
+export function preflightClaudeSettings(
+  workingDirectory: string,
+  homeDir: string = os.homedir(),
+  platform: NodeJS.Platform = process.platform,
+): ClaudeSettingsPreflight {
+  const conflicts = checkAllSettingsConflicts(
+    workingDirectory,
+    homeDir,
+    platform,
+  );
+  const { autoFix, warnOnly } = classifySettingsConflicts(conflicts);
+  const neutralized = autoFix.filter((conflict) =>
+    backupAndFixClaudeSettings(workingDirectory, conflict.path),
+  );
+  return {
+    conflicts,
+    warnOnly,
+    neutralized,
+    unfixable: settingsConflictsInForce(workingDirectory, homeDir, platform),
+  };
+}
+
+/**
+ * The conflicts the SDK would apply right now: org-managed files and project
+ * files still present. Reads only, so a gate can refuse a run without moving
+ * a file the run itself wrote.
+ */
+export function settingsConflictsInForce(
+  workingDirectory: string,
+  homeDir: string = os.homedir(),
+  platform: NodeJS.Platform = process.platform,
+): SettingsConflict[] {
+  const { failClosed, autoFix } = classifySettingsConflicts(
+    checkAllSettingsConflicts(workingDirectory, homeDir, platform),
+  );
+  return [...failClosed, ...autoFix];
+}
+
+/** The message a run stops with when the preflight leaves conflicts in force. */
+export function unfixableSettingsMessage(
+  unfixable: SettingsConflict[],
+): string {
+  return (
+    'Cannot start — a Claude settings file redirects the agent away ' +
+    'from the PostHog gateway and cannot be neutralized automatically:\n' +
+    unfixable
+      .map((c) => `  - ${c.source} (${c.path}): ${c.keys.join(', ')}`)
+      .join('\n') +
+    '\n\nRemove the conflicting keys and re-run the wizard.'
+  );
+}
+
+/**
+ * Copy one project settings file to its .wizard-backup, then remove it so the
+ * SDK doesn't load its overrides. Only the exact `settingsPath` is touched,
+ * and only when it's one of the project settings files under
+ * `workingDirectory`. Restored at outro and on cleanup.
+ */
+export function backupAndFixClaudeSettings(
+  workingDirectory: string,
+  settingsPath: string,
+): boolean {
+  const target = settingsBackupTargets(workingDirectory).find(
+    ({ original }) => original === settingsPath,
+  );
+  if (!target || !fs.existsSync(target.original)) return false;
+  const { claudeDir, original, backup } = target;
+  try {
+    // Don't clobber a backup an earlier run already wrote — it holds the
+    // pristine original. recoverOrphanedSettingsBackups resolves cross-run
+    // orphans at process start, so a backup still present at this point
+    // is from the current process and the current file is the modified one.
+    if (!fs.existsSync(backup)) {
+      fs.copyFileSync(original, backup);
+      // Mirror the source's mode so a 0600 settings.json (apiKeyHelper,
+      // API keys) doesn't become a 0644 backup readable by other local
+      // users. copyFileSync would otherwise apply default umask.
+      const mode = fs.statSync(original).mode & 0o777;
+      fs.chmodSync(backup, mode);
+    }
+    ensureBackupGitignored(claudeDir);
+    fs.unlinkSync(original);
+    analytics.wizardCapture('backedup-claude-settings');
+    registerCleanup(() => {
+      try {
+        restoreClaudeSettings(workingDirectory);
+      } catch (error) {
+        analytics.captureException(error);
+      }
+    });
+    return true;
+  } catch (error) {
+    analytics.captureException(error);
+    return false;
+  }
+}
+
+/**
+ * Restore every project settings file from its .wizard-backup and remove the backup.
  *
  * Runs on every outro and cleanup, including runs that never had a settings
  * conflict (and so never wrote a backup). A missing backup is the normal,
@@ -317,7 +391,6 @@ export function restoreClaudeSettings(workingDirectory: string): void {
       fs.copyFileSync(backup, original);
       fs.rmSync(backup, { force: true });
       analytics.wizardCapture('restored-claude-settings');
-      return;
     } catch (error) {
       analytics.captureException(error);
     }

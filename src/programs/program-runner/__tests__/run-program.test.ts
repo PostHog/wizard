@@ -15,9 +15,9 @@ import { ErrorCodes } from '@shared/errors';
 import { OutroKind } from '@shared/outro';
 import { RunPhase } from '@shared/run-state';
 import {
-  checkAllSettingsConflicts,
-  backupAndFixClaudeSettings,
+  preflightClaudeSettings,
   restoreClaudeSettings,
+  type ClaudeSettingsPreflight,
   type SettingsConflict,
 } from '@shared/claude-settings';
 import {
@@ -127,8 +127,7 @@ vi.mock(import('@programs/shared/posthog-cli-preinstall'), () => ({
 }));
 vi.mock(import('@shared/claude-settings'), async (importOriginal) => ({
   ...(await importOriginal()),
-  checkAllSettingsConflicts: vi.fn(),
-  backupAndFixClaudeSettings: vi.fn(),
+  preflightClaudeSettings: vi.fn(),
   restoreClaudeSettings: vi.fn(),
 }));
 
@@ -231,6 +230,21 @@ const managedConflict: SettingsConflict = {
   keys: ['ANTHROPIC_BASE_URL'],
   writable: false,
 };
+const projectConflict: SettingsConflict = {
+  source: 'project',
+  path: '/project/.claude/settings',
+  keys: ['apiKeyHelper'],
+  writable: true,
+};
+const preflight = (
+  over: Partial<ClaudeSettingsPreflight> = {},
+): ClaudeSettingsPreflight => ({
+  conflicts: [],
+  warnOnly: [],
+  neutralized: [],
+  unfixable: [],
+  ...over,
+});
 
 const agentConfig = (call = 0) => vi.mocked(runAgent).mock.calls[call][0];
 const agentInput = (call = 0) => vi.mocked(runAgent).mock.calls[call][1];
@@ -246,8 +260,7 @@ describe('runProgram', () => {
     vi.mocked(evaluateWizardReadiness).mockResolvedValue(
       readiness(WizardReadiness.Yes),
     );
-    vi.mocked(checkAllSettingsConflicts).mockReturnValue([]);
-    vi.mocked(backupAndFixClaudeSettings).mockReturnValue(true);
+    vi.mocked(preflightClaudeSettings).mockReturnValue(preflight());
   });
 
   it("runs the registered program with the caller's config laid over it, routed by its binding, and records the run in the store", async () => {
@@ -953,9 +966,12 @@ describe('runProgram', () => {
     });
 
     it('fails closed on a settings conflict it cannot neutralize when there is no host to ask', async () => {
-      vi.mocked(checkAllSettingsConflicts).mockReturnValueOnce([
-        managedConflict,
-      ]);
+      vi.mocked(preflightClaudeSettings).mockReturnValueOnce(
+        preflight({
+          conflicts: [managedConflict],
+          unfixable: [managedConflict],
+        }),
+      );
 
       const result = await runProgram('metrics', input({ credentials }));
 
@@ -970,9 +986,14 @@ describe('runProgram', () => {
     });
 
     it('hands an unfixable conflict to the host with a fix it can apply, then runs and puts the settings back', async () => {
-      vi.mocked(checkAllSettingsConflicts).mockReturnValueOnce([
-        managedConflict,
-      ]);
+      vi.mocked(preflightClaudeSettings)
+        .mockReturnValueOnce(
+          preflight({
+            conflicts: [managedConflict],
+            unfixable: [managedConflict],
+          }),
+        )
+        .mockReturnValueOnce(preflight({ neutralized: [projectConflict] }));
       const host = workflow((step) => {
         if (step.kind === 'settings-conflict') step.fix();
         return true;
@@ -988,7 +1009,7 @@ describe('runProgram', () => {
           conflicts: [managedConflict],
         }),
       );
-      expect(backupAndFixClaudeSettings).toHaveBeenCalledWith('/project');
+      expect(preflightClaudeSettings).toHaveBeenNthCalledWith(2, '/project');
       expect(result.outcome).toBe(RunOutcome.Success);
       expect(restoreClaudeSettings).toHaveBeenCalledWith('/project');
     });
@@ -999,14 +1020,18 @@ describe('runProgram', () => {
     ])(
       'backs up a writable project settings conflict without asking (backed up: %s → %s)',
       async (backedUp, outcome) => {
-        vi.mocked(checkAllSettingsConflicts).mockReturnValueOnce([
-          { ...managedConflict, source: 'project', writable: true },
-        ]);
-        vi.mocked(backupAndFixClaudeSettings).mockReturnValueOnce(backedUp);
+        vi.mocked(preflightClaudeSettings).mockReturnValueOnce(
+          preflight({
+            conflicts: [projectConflict],
+            ...(backedUp
+              ? { neutralized: [projectConflict] }
+              : { unfixable: [projectConflict] }),
+          }),
+        );
 
         const result = await runProgram('metrics', input({ credentials }));
 
-        expect(backupAndFixClaudeSettings).toHaveBeenCalledWith('/project');
+        expect(preflightClaudeSettings).toHaveBeenCalledWith('/project');
         expect(result.outcome).toBe(outcome);
         if (backedUp) {
           // The run neutralized them for itself; they're back once it settles.
@@ -1228,9 +1253,9 @@ describe('runProgram', () => {
     vi.mocked(evaluateWizardReadiness).mockImplementationOnce(
       answer('readiness', readiness(WizardReadiness.Yes)),
     );
-    vi.mocked(checkAllSettingsConflicts).mockImplementationOnce(() => {
+    vi.mocked(preflightClaudeSettings).mockImplementationOnce(() => {
       order.push('settings');
-      return [];
+      return preflight();
     });
     vi.mocked(analytics.wizardCapture).mockImplementationOnce((event) => {
       order.push(event);
