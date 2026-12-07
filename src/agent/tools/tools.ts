@@ -430,12 +430,51 @@ export function resolveEnvPath(
   // Canonicalize first: a trailing-slash or relative root fails the prefix check for every path.
   const root = path.resolve(workingDirectory);
   const resolved = path.resolve(root, filePath);
-  if (!resolved.startsWith(root + path.sep) && resolved !== root) {
-    throw new Error(
-      `Path traversal rejected: "${filePath}" resolves outside working directory "${root}"`,
-    );
-  }
+  if (!isInsideDirectory(root, resolved)) throw traversalError(filePath, root);
   return resolved;
+}
+
+/** `resolveEnvPath` for a write: rejects a link out of workingDirectory and returns the real location under it. */
+export function resolveEnvWritePath(
+  workingDirectory: string,
+  filePath: string,
+): string {
+  const resolved = resolveEnvPath(workingDirectory, filePath);
+  const root = path.resolve(workingDirectory);
+  const realRoot = realpathOfLongestExisting(root);
+  const real = realpathOfLongestExisting(resolved);
+  if (!isInsideDirectory(realRoot, real)) throw traversalError(filePath, root);
+  return path.join(root, path.relative(realRoot, real));
+}
+
+function traversalError(filePath: string, root: string): Error {
+  return new Error(
+    `Path traversal rejected: "${filePath}" resolves outside working directory "${root}"`,
+  );
+}
+
+function isInsideDirectory(root: string, candidate: string): boolean {
+  return candidate === root || candidate.startsWith(root + path.sep);
+}
+
+/** realpath of the longest existing prefix plus the missing rest. Throws on a dangling link. */
+function realpathOfLongestExisting(target: string): string {
+  const missing: string[] = [];
+  let head = target;
+  for (;;) {
+    try {
+      return path.join(fs.realpathSync(head), ...missing);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+    if (fs.lstatSync(head, { throwIfNoEntry: false })?.isSymbolicLink()) {
+      throw new Error(`Refusing to follow a link to a missing file: ${head}`);
+    }
+    const parent = path.dirname(head);
+    if (parent === head) return target;
+    missing.unshift(path.basename(head));
+    head = parent;
+  }
 }
 
 /**
@@ -446,7 +485,7 @@ export function ensureGitignoreCoverage(
   workingDirectory: string,
   envFileName: string,
 ): void {
-  const gitignorePath = path.join(workingDirectory, '.gitignore');
+  const gitignorePath = resolveEnvWritePath(workingDirectory, '.gitignore');
 
   if (fs.existsSync(gitignorePath)) {
     const content = fs.readFileSync(gitignorePath, 'utf8');

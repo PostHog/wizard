@@ -70,6 +70,7 @@ Modules callers reach most:
 - `@utils/analytics`: the `analytics` client (`wizardCapture`, `captureException`, `setTag`, `flush`, `shutdown`).
   `@utils/flush-analytics`: `flushAnalytics()`, a flush that never fails the caller.
 - `@utils/telemetry`: `withProgress(step, fn)` tags analytics with the current step and runs `fn`.
+- `@utils/atomic-write`: `writeFileAtomic`, the write to use for any file in the user's project. It refuses a destination that is a link or other non-regular file and never follows a link at its temp name.
 - `@utils/package-manager`, `@utils/env-scan`, `@utils/bounded-fs`, `@utils/atomic-ledger`, `@utils/semver`, `@utils/urls`, `@utils/links`.
 
 Callback convention: a shared helper that needs to show something takes a sink or returns data. It never looks the UI up, and no shared module holds a sink.
