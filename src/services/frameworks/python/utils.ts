@@ -1,7 +1,6 @@
 import * as path from 'node:path';
 import { coerce, gt, lt } from 'semver';
 import { readProjectFile } from '@utils/bounded-fs';
-import { logToFile } from '@utils/debug';
 import type { WizardRunOptions } from '@utils/types';
 
 export enum PythonPackageManager {
@@ -16,8 +15,9 @@ export enum PythonPackageManager {
   UNKNOWN = 'unknown',
 }
 
-// Digits and dots only, so `path:`, `/` and `..` never pass (pyenv CVE-2022-35861).
-const PLAIN_VERSION = /^\d+(?:\.\d+){0,2}$/;
+// Major and minor, digits and dots only: `path:`, `/` and `..` never pass
+// (pyenv CVE-2022-35861), and a bare `3` names no version.
+const PLAIN_VERSION = /^\d+\.\d+(?:\.\d+)?$/;
 
 const plain = (value: string | undefined): string | undefined => {
   const version = value?.trim();
@@ -63,30 +63,37 @@ function specifierFloor(specifier: string): string | undefined {
 /**
  * The Python version the project pins, read from files and never by running an
  * interpreter: `.python-version`, `runtime.txt`, then `python_version` in
- * `Pipfile`. With no pin, a `requires-python` floor below `minimum` only logs
- * a warning, since a floor says what a project supports, not what it runs.
+ * `Pipfile`. Undefined when none pins a major and minor.
  */
-export function getDeclaredPythonVersion(
+export function getPinnedPythonVersion(
   options: Pick<WizardRunOptions, 'installDir'>,
-  minimum: string,
 ): string | undefined {
   const read = (name: string) =>
     readProjectFile(path.join(options.installDir, name)) ?? '';
-  const pinned =
+  return (
     plain(read('.python-version').split('\n')[0]) ??
     plain(/^python-(.*)$/.exec(read('runtime.txt').trim())?.[1]) ??
-    plain(tomlString(read('Pipfile'), 'requires', 'python_version'));
-  if (pinned) return pinned;
-
-  const floor = specifierFloor(
-    tomlString(read('pyproject.toml'), 'project', 'requires-python') ?? '',
+    plain(tomlString(read('Pipfile'), 'requires', 'python_version'))
   );
-  if (floor && lt(coerce(floor) ?? floor, minimum)) {
-    logToFile(
-      `Warning: pyproject.toml requires-python allows Python ${floor}, below the ${minimum} minimum. Continuing, since no file pins a version.`,
-    );
-  }
-  return undefined;
+}
+
+/**
+ * A warning when nothing pins a version and the `requires-python` floor in
+ * `pyproject.toml` is below `minimum`. A floor says what a project supports,
+ * not what it runs, so it never blocks.
+ */
+export function getPythonFloorWarning(
+  options: Pick<WizardRunOptions, 'installDir'>,
+  minimum: string,
+): string | undefined {
+  if (getPinnedPythonVersion(options)) return undefined;
+  const pyproject =
+    readProjectFile(path.join(options.installDir, 'pyproject.toml')) ?? '';
+  const floor = specifierFloor(
+    tomlString(pyproject, 'project', 'requires-python') ?? '',
+  );
+  if (!floor || !lt(coerce(floor) ?? floor, minimum)) return undefined;
+  return `pyproject.toml requires-python allows Python ${floor}, but PostHog needs ${minimum} or later. Continuing, since no .python-version, runtime.txt or Pipfile pins a version.`;
 }
 
 /**

@@ -2,13 +2,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { checkFrameworkVersion } from '@services/detection/context';
-import { logToFile } from '@utils/debug';
 import { PYTHON_AGENT_CONFIG } from '../python-wizard-agent';
-
-vi.mock('@utils/debug', async (original) => ({
-  ...(await original<typeof import('@utils/debug')>()),
-  logToFile: vi.fn(),
-}));
 
 describe('Python version check', () => {
   let tmp: string;
@@ -60,16 +54,13 @@ describe('Python version check', () => {
   });
 
   afterEach(() => {
-    vi.mocked(logToFile).mockClear();
     vi.unstubAllEnvs();
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
   const neverRan = () => expect(fs.existsSync(marker)).toBe(false);
-  const floorWarning = (floor: string) =>
-    expect(logToFile).toHaveBeenCalledWith(
-      expect.stringContaining(`requires-python allows Python ${floor}`),
-    );
+  const warning = () =>
+    PYTHON_AGENT_CONFIG.detection.getVersionWarning?.({ installDir: project });
 
   it.each([
     ['.python-version', { '.python-version': '3.7.17\n' }, '3.7.17'],
@@ -108,7 +99,7 @@ describe('Python version check', () => {
         'pyproject.toml': `[project]\nname = "app"\nrequires-python = ${spec}\n`,
       });
       expect(await check()).toEqual({ supported: true });
-      floorWarning(floor);
+      expect(warning()).toContain(`requires-python allows Python ${floor}`);
       neverRan();
     },
   );
@@ -124,7 +115,7 @@ describe('Python version check', () => {
       )}\n`,
     });
     expect(await check()).toEqual({ supported: true });
-    expect(logToFile).not.toHaveBeenCalled();
+    expect(warning()).toBeUndefined();
   });
 
   it.each([
@@ -137,10 +128,16 @@ describe('Python version check', () => {
     ['a relative path', { '.python-version': '../3.6\n' }],
     ['an absolute path', { 'runtime.txt': 'python-/tmp/3.6\n' }],
     ['a named interpreter', { '.python-version': 'pypy3.6-7.3.3\n' }],
+    ['a bare major in .python-version', { '.python-version': '3\n' }],
+    ['a bare major in runtime.txt', { 'runtime.txt': 'python-3\n' }],
+    [
+      'a bare major in Pipfile',
+      { Pipfile: '[requires]\npython_version = "3"\n' },
+    ],
   ])('lets the run continue with %s', async (_, files) => {
     write(files);
     expect(await check()).toEqual({ supported: true });
-    expect(logToFile).not.toHaveBeenCalled();
+    expect(warning()).toBeUndefined();
     neverRan();
   });
 
@@ -150,7 +147,7 @@ describe('Python version check', () => {
       '.python-version': '3.12\n',
     });
     expect(await check()).toEqual({ supported: true });
-    expect(logToFile).not.toHaveBeenCalled();
+    expect(warning()).toBeUndefined();
   });
 
   it('blocks a pinned 3.7 over a requires-python floor above 3.8', async () => {
@@ -159,6 +156,11 @@ describe('Python version check', () => {
       '.python-version': '3.7\n',
     });
     expect(await check()).toEqual(unsupported('3.7'));
+  });
+
+  it('reads the next pinned file past a bare major', async () => {
+    write({ '.python-version': '3\n', 'runtime.txt': 'python-3.6.15\n' });
+    expect(await check()).toEqual(unsupported('3.6.15'));
   });
 
   it('takes .python-version over runtime.txt', async () => {
