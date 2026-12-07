@@ -1,6 +1,7 @@
 import * as path from 'node:path';
-import { coerce, gt } from 'semver';
+import { coerce, gt, lt } from 'semver';
 import { readProjectFile } from '@utils/bounded-fs';
+import { logToFile } from '@utils/debug';
 import type { WizardRunOptions } from '@utils/types';
 
 export enum PythonPackageManager {
@@ -60,28 +61,30 @@ function specifierFloor(specifier: string): string | undefined {
 }
 
 /**
- * The Python version the project declares, read from files and never by running
- * an interpreter. Sources in Dependabot's order: `requires-python` in
- * `pyproject.toml` (its floor), `.python-version`, `runtime.txt`, then
- * `python_version` in `Pipfile`. The first that settles a version wins.
+ * The Python version the project pins, read from files and never by running an
+ * interpreter: `.python-version`, `runtime.txt`, then `python_version` in
+ * `Pipfile`. With no pin, a `requires-python` floor below `minimum` only logs
+ * a warning, since a floor says what a project supports, not what it runs.
  */
 export function getDeclaredPythonVersion(
   options: Pick<WizardRunOptions, 'installDir'>,
+  minimum: string,
 ): string | undefined {
   const read = (name: string) =>
     readProjectFile(path.join(options.installDir, name)) ?? '';
-  const sources = [
-    () =>
-      specifierFloor(
-        tomlString(read('pyproject.toml'), 'project', 'requires-python') ?? '',
-      ),
-    () => plain(read('.python-version').split('\n')[0]),
-    () => plain(/^python-(.*)$/.exec(read('runtime.txt').trim())?.[1]),
-    () => plain(tomlString(read('Pipfile'), 'requires', 'python_version')),
-  ];
-  for (const source of sources) {
-    const version = source();
-    if (version) return version;
+  const pinned =
+    plain(read('.python-version').split('\n')[0]) ??
+    plain(/^python-(.*)$/.exec(read('runtime.txt').trim())?.[1]) ??
+    plain(tomlString(read('Pipfile'), 'requires', 'python_version'));
+  if (pinned) return pinned;
+
+  const floor = specifierFloor(
+    tomlString(read('pyproject.toml'), 'project', 'requires-python') ?? '',
+  );
+  if (floor && lt(coerce(floor) ?? floor, minimum)) {
+    logToFile(
+      `Warning: pyproject.toml requires-python allows Python ${floor}, below the ${minimum} minimum. Continuing, since no file pins a version.`,
+    );
   }
   return undefined;
 }

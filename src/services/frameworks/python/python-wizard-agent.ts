@@ -15,6 +15,7 @@ import {
   PythonPackageManager,
 } from './utils';
 
+const MINIMUM_PYTHON_VERSION = '3.8.0';
 const EXTRA_IGNORE = ['**/env/**', '**/.env/**'];
 
 type PythonContext = {
@@ -38,9 +39,11 @@ export const PYTHON_AGENT_CONFIG: FrameworkConfig<PythonContext> = {
     usesPackageJson: false,
     getVersion: () => undefined,
     getVersionBucket: getPythonVersionBucket,
-    minimumVersion: '3.8.0',
+    minimumVersion: MINIMUM_PYTHON_VERSION,
     getInstalledVersion: (options: WizardRunOptions) =>
-      Promise.resolve(getDeclaredPythonVersion(options)),
+      Promise.resolve(
+        getDeclaredPythonVersion(options, MINIMUM_PYTHON_VERSION),
+      ),
     detect: async (options) => {
       const { installDir } = options;
 

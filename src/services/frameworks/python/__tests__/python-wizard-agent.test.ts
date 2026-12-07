@@ -2,7 +2,13 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { checkFrameworkVersion } from '@services/detection/context';
+import { logToFile } from '@utils/debug';
 import { PYTHON_AGENT_CONFIG } from '../python-wizard-agent';
+
+vi.mock('@utils/debug', async (original) => ({
+  ...(await original<typeof import('@utils/debug')>()),
+  logToFile: vi.fn(),
+}));
 
 describe('Python version check', () => {
   let tmp: string;
@@ -54,26 +60,18 @@ describe('Python version check', () => {
   });
 
   afterEach(() => {
+    vi.mocked(logToFile).mockClear();
     vi.unstubAllEnvs();
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
   const neverRan = () => expect(fs.existsSync(marker)).toBe(false);
+  const floorWarning = (floor: string) =>
+    expect(logToFile).toHaveBeenCalledWith(
+      expect.stringContaining(`requires-python allows Python ${floor}`),
+    );
 
   it.each([
-    [
-      'pyproject.toml floor',
-      {
-        'pyproject.toml':
-          '[project]\nname = "app"\nrequires-python = ">=3.7"\n',
-      },
-      '3.7',
-    ],
-    [
-      'pyproject.toml exact pin',
-      { 'pyproject.toml': "[project]\nrequires-python = '==3.6.*'\n" },
-      '3.6',
-    ],
     ['.python-version', { '.python-version': '3.7.17\n' }, '3.7.17'],
     ['runtime.txt', { 'runtime.txt': 'python-3.6.15\n' }, '3.6.15'],
     [
@@ -84,36 +82,53 @@ describe('Python version check', () => {
       },
       '3.7',
     ],
-  ])('blocks a %s below 3.8', async (_, files, current) => {
+  ])('blocks a pinned %s below 3.8', async (_, files, current) => {
     write(files);
     expect(await check()).toEqual(unsupported(current));
     neverRan();
   });
 
   it.each([
-    [
-      'pyproject.toml floor',
-      { 'pyproject.toml': '[project]\nrequires-python = ">=3.9, <4"\n' },
-    ],
-    [
-      'pyproject.toml highest floor',
-      { 'pyproject.toml': '[project]\nrequires-python = ">=3.9, >3.6"\n' },
-    ],
     ['.python-version', { '.python-version': '3.12\n' }],
     ['runtime.txt', { 'runtime.txt': 'python-3.11.4\n' }],
     ['Pipfile', { Pipfile: '[requires]\npython_version = "3.11"\n' }],
-  ])('passes a %s at or above 3.8', async (_, files) => {
+  ])('passes a pinned %s at or above 3.8', async (_, files) => {
     write(files);
     expect(await check()).toEqual({ supported: true });
     neverRan();
   });
 
   it.each([
+    ['a floor', '">=3.7"', '3.7'],
+    ['an exact pin', "'==3.6.*'", '3.6'],
+  ])(
+    'passes a requires-python with %s below 3.8 and warns',
+    async (_, spec, floor) => {
+      write({
+        'pyproject.toml': `[project]\nname = "app"\nrequires-python = ${spec}\n`,
+      });
+      expect(await check()).toEqual({ supported: true });
+      floorWarning(floor);
+      neverRan();
+    },
+  );
+
+  it.each([
+    ['a floor', '>=3.9, <4'],
+    ['two floors', '>=3.9, >3.6'],
+    ['no floor', '<4'],
+  ])('passes a requires-python with %s and stays quiet', async (_, spec) => {
+    write({
+      'pyproject.toml': `[project]\nrequires-python = ${JSON.stringify(
+        spec,
+      )}\n`,
+    });
+    expect(await check()).toEqual({ supported: true });
+    expect(logToFile).not.toHaveBeenCalled();
+  });
+
+  it.each([
     ['no version file', {}],
-    [
-      'a range with no floor',
-      { 'pyproject.toml': '[project]\nrequires-python = "<4"\n' },
-    ],
     [
       'requires-python outside [project]',
       { 'pyproject.toml': '[tool.other]\nrequires-python = ">=3.6"\n' },
@@ -125,22 +140,29 @@ describe('Python version check', () => {
   ])('lets the run continue with %s', async (_, files) => {
     write(files);
     expect(await check()).toEqual({ supported: true });
+    expect(logToFile).not.toHaveBeenCalled();
     neverRan();
   });
 
-  it('reads the next file when pyproject.toml leaves the version open', async () => {
+  it('passes a pinned 3.12 over a requires-python floor below 3.8', async () => {
     write({
-      'pyproject.toml': '[project]\nrequires-python = "<4"\n',
+      'pyproject.toml': '[project]\nrequires-python = ">=3.7"\n',
+      '.python-version': '3.12\n',
+    });
+    expect(await check()).toEqual({ supported: true });
+    expect(logToFile).not.toHaveBeenCalled();
+  });
+
+  it('blocks a pinned 3.7 over a requires-python floor above 3.8', async () => {
+    write({
+      'pyproject.toml': '[project]\nrequires-python = ">=3.9"\n',
       '.python-version': '3.7\n',
     });
     expect(await check()).toEqual(unsupported('3.7'));
   });
 
-  it('takes pyproject.toml over .python-version when both settle it', async () => {
-    write({
-      'pyproject.toml': '[project]\nrequires-python = ">=3.9"\n',
-      '.python-version': '3.7\n',
-    });
+  it('takes .python-version over runtime.txt', async () => {
+    write({ '.python-version': '3.12\n', 'runtime.txt': 'python-3.6.15\n' });
     expect(await check()).toEqual({ supported: true });
   });
 });
