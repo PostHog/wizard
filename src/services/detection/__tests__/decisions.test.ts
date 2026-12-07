@@ -3,6 +3,7 @@ import { analytics } from '@utils/analytics';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { Integration } from '@shared/constants';
+import { ErrorCodes, WizardError } from '@shared/errors';
 import { DiscoveryConsent } from '@shared/run-state';
 
 vi.mock('@agent', async (importOriginal) => ({
@@ -809,6 +810,42 @@ describe('ranking projects as a trait source', () => {
     ]);
     expect(claims('apps/api')?.mainApp?.[0].value).toBe('yes');
     expect(claims('apps/web')?.mainApp).toBeUndefined();
+  });
+
+  it('reports a refused token for a program that asks no questions, and only a refusal', async () => {
+    const { session, sink } = ranking(monorepo());
+    session.credentials = {
+      accessToken: 'pha_oauth',
+      host: { region: 'us', apiHost: 'https://us.posthog.com' },
+    } as ProgramSession['credentials'];
+    vi.mocked(gatewayAuth)
+      .mockRejectedValueOnce(
+        new WizardError(
+          'Try again next week.',
+          undefined,
+          ErrorCodes.GatewayRunLimit,
+        ),
+      )
+      .mockRejectedValueOnce(new Error('could not reach the gateway'));
+    const fetchImpl = fakeGateway({ choices: ANSWERS });
+    const onRanked = vi.fn();
+    const source = {
+      session,
+      setFrameworkContext: () => undefined,
+      programId: 'feature-flags',
+      sink,
+      fetchImpl,
+      onRanked,
+    };
+
+    await runDecisionsSource([], source);
+    await runDecisionsSource([], source);
+
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(onRanked.mock.calls).toEqual([
+      [{ mintRefused: ErrorCodes.GatewayRunLimit }],
+      ['unanswered'],
+    ]);
   });
 
   it('asks the same question of the same walk once in a run', async () => {

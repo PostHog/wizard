@@ -1901,7 +1901,7 @@ describe('runProgram', () => {
           if (ctx.sink) {
             setTrait(ctx.sink, 'apps/web', 'mainApp', 'yes', 'decisions', 0.9);
           }
-          ctx.onRanked?.(true);
+          ctx.onRanked?.('ranked');
           return Promise.resolve(null);
         });
 
@@ -1918,7 +1918,7 @@ describe('runProgram', () => {
 
         // No gateway token, or the call failed: a selection built without the ranking would pass for the real one.
         vi.mocked(runDecisionsSource).mockImplementationOnce((_keys, ctx) => {
-          ctx.onRanked?.(false);
+          ctx.onRanked?.('unanswered');
           return Promise.resolve(null);
         });
 
@@ -1931,6 +1931,24 @@ describe('runProgram', () => {
         expect(refused.outcome).toBe(RunOutcome.Failed);
         expect(refused.failure?.code).toBe(ErrorCodes.DetectIncomplete);
         expect(refused.discovery).toBeUndefined();
+      });
+
+      it("fails with the refusal's code when the mint refused the ranking", async () => {
+        const ranked = { ...everyProject, rankWith: ['decisions' as const] };
+        vi.mocked(runDecisionsSource).mockImplementationOnce((_keys, ctx) => {
+          ctx.onRanked?.({ mintRefused: ErrorCodes.GatewayRunLimit });
+          return Promise.resolve(null);
+        });
+
+        const result = await discovered({
+          config: ranked,
+          wizardFlags: { 'wizard-decisions-detection': 'traits' },
+          discoveryOnly: true,
+        });
+
+        expect(result.outcome).toBe(RunOutcome.Failed);
+        expect(result.failure?.code).toBe(ErrorCodes.GatewayRunLimit);
+        expect(result.discovery).toBeUndefined();
       });
 
       it('has no selection for a program that picks no project', async () => {
