@@ -26,10 +26,7 @@ import {
   type WizardReadinessResult,
 } from '@shared/health-checks/readiness';
 import { ServiceHealthStatus } from '@shared/health-checks/types';
-import {
-  DECISIONS_KEY,
-  runDecisionsSource,
-} from '@services/detection/decisions';
+import { runDecisionsSource } from '@services/detection/decisions';
 import { analytics } from '@utils/analytics';
 import { registerCleanup } from '@utils/cleanup';
 import { logToFile } from '@utils/debug';
@@ -1904,7 +1901,7 @@ describe('runProgram', () => {
           if (ctx.sink) {
             setTrait(ctx.sink, 'apps/web', 'mainApp', 'yes', 'decisions', 0.9);
           }
-          ctx.onRanked?.(true);
+          ctx.onRanked?.('ranked');
           return Promise.resolve(null);
         });
 
@@ -1921,7 +1918,7 @@ describe('runProgram', () => {
 
         // No gateway token, or the call failed: a selection built without the ranking would pass for the real one.
         vi.mocked(runDecisionsSource).mockImplementationOnce((_keys, ctx) => {
-          ctx.onRanked?.(false);
+          ctx.onRanked?.('unanswered');
           return Promise.resolve(null);
         });
 
@@ -1936,13 +1933,10 @@ describe('runProgram', () => {
         expect(refused.discovery).toBeUndefined();
       });
 
-      it("fails with the mint's refusal when Decisions had no token", async () => {
+      it('fails as a refused token when the mint refused the ranking', async () => {
         const ranked = { ...everyProject, rankWith: ['decisions' as const] };
         vi.mocked(runDecisionsSource).mockImplementationOnce((_keys, ctx) => {
-          ctx.setFrameworkContext(DECISIONS_KEY, {
-            mintRefusal: 'This account has used its weekly wizard run limit.',
-          });
-          ctx.onRanked?.(false);
+          ctx.onRanked?.('mint-refused');
           return Promise.resolve(null);
         });
 
@@ -1953,10 +1947,7 @@ describe('runProgram', () => {
         });
 
         expect(result.outcome).toBe(RunOutcome.Failed);
-        expect(result.failure).toMatchObject({
-          code: ErrorCodes.GatewayMintRefused,
-          message: 'This account has used its weekly wizard run limit.',
-        });
+        expect(result.failure?.code).toBe(ErrorCodes.GatewayMintRefused);
         expect(result.discovery).toBeUndefined();
       });
 

@@ -74,11 +74,11 @@ export async function decisionsTransport(
   return (await resolveTransport(session, programId)).transport;
 }
 
-/** {@link decisionsTransport}, and the mint's message when it refused the token. */
-async function resolveTransport(
+/** {@link decisionsTransport}, and whether the mint refused the run's gateway token. */
+export async function resolveTransport(
   session: ProgramSession,
   programId: string,
-): Promise<{ transport: DecisionsTransport | null; mintRefusal?: string }> {
+): Promise<{ transport: DecisionsTransport | null; mintRefused?: boolean }> {
   if (getDecisionsUse(session) === 'off') return { transport: null };
   const { credentials } = session;
   if (!credentials) return { transport: null };
@@ -105,10 +105,10 @@ async function resolveTransport(
     };
   } catch (error) {
     logToFile(`[decisions] no gateway token: ${String(error)}`);
-    const refused =
+    const mintRefused =
       error instanceof WizardError &&
       error.code === ErrorCodes.GatewayMintRefused;
-    return { transport: null, ...(refused && { mintRefusal: error.message }) };
+    return { transport: null, mintRefused };
   }
 }
 
@@ -147,10 +147,7 @@ export async function runDecisionSpecs(
   const specs = questions.filter((spec) => sharing || !spec.shared);
   if (specs.length === 0) return null;
 
-  const { transport, mintRefusal } = await resolveTransport(
-    ctx.session,
-    ctx.programId,
-  );
+  const transport = await decisionsTransport(ctx.session, ctx.programId);
   let result: DecisionsResult;
   if (!transport) {
     result = {
@@ -162,7 +159,6 @@ export async function runDecisionSpecs(
       inputTokens: 0,
       redactedLines: 0,
       error: 'no gateway token for this run',
-      ...(mintRefusal && { mintRefusal }),
     };
   } else {
     const input = renderDecisionState(

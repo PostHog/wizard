@@ -68,10 +68,10 @@ import {
 import {
   DECISIONS_USE_KEY,
   decisionsUse,
-  getDecisions,
   questionFacts,
   runDecisionsSource,
   type QuestionKey,
+  type RankOutcome,
 } from '@services/detection/decisions';
 import { logIn } from './login';
 import { applyAgentProgress, type SessionStore } from '@services/session';
@@ -533,8 +533,8 @@ async function invokeProgram(
     if (versionedSdkSkills) settleProjects(store.readyContext());
     // The answers become traits only when the flag says so.
     const decisionsAsTraits = use === 'traits';
-    /** Whether the Decisions ranking got an answer; undefined until it is asked. */
-    let ranked: boolean | undefined;
+    /** How the Decisions ranking ended; undefined until it is asked. */
+    let ranked: RankOutcome | undefined;
     /** One Decisions call about the project the run works in now. */
     const askDecisions = (rankProjects: boolean) =>
       runDecisionsSource(decisionKeys(config, plannedRuns), {
@@ -544,8 +544,8 @@ async function invokeProgram(
         programId,
         ...(decisionsAsTraits && { sink: store.readyContext() }),
         rankProjects,
-        onRanked: (answered) => {
-          ranked = answered;
+        onRanked: (outcome) => {
+          ranked = outcome;
         },
       });
     // A comparison waits for the pick, so it describes the project the run works in.
@@ -574,11 +574,13 @@ async function invokeProgram(
         ? buildProjectSelection(store.session, config, input.project)
         : null;
       // The selection reads the ranking, so one built without it would pass for the real one.
-      if (projectSelection && decisionsAsTraits && ranked !== true) {
-        // A refused token is the account's limit, not the repo's: report the mint's own message.
-        const { mintRefusal } = getDecisions(store.session) ?? {};
-        if (mintRefusal) {
-          return fail(mintRefusal, ErrorCodes.GatewayMintRefused);
+      if (projectSelection && decisionsAsTraits && ranked !== 'ranked') {
+        // A fixed message: the mint's own text stays out of exception telemetry.
+        if (ranked === 'mint-refused') {
+          return fail(
+            "PostHog refused this run's gateway token, so Decisions could not rank the projects of this repo. The log has the mint's reason.",
+            ErrorCodes.GatewayMintRefused,
+          );
         }
         return fail(
           'Decisions could not rank the projects of this repo, so the project selection was not built. The log has the cause.',

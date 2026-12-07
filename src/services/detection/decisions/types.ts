@@ -53,6 +53,4 @@ export type DecisionsResult = {
   redactedLines: number;
   /** Set when the call failed; `answers` is then empty. */
   error?: string;
-  /** The mint's message when it refused the run's gateway token, so nothing was asked. */
-  mintRefusal?: string;
 };

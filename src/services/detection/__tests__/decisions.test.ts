@@ -401,42 +401,6 @@ describe('runProgramDecisions', () => {
     ).toMatch(/no gateway token/);
   });
 
-  it("keeps the mint's message when it refused the token, and only then", async () => {
-    const fetchImpl = fakeGateway();
-    const login = {
-      accessToken: 'pha_oauth',
-      host: { region: 'us', apiHost: 'https://us.posthog.com' },
-    };
-    vi.mocked(gatewayAuth)
-      .mockRejectedValueOnce(
-        new WizardError(
-          'Try again next week.',
-          undefined,
-          ErrorCodes.GatewayMintRefused,
-        ),
-      )
-      .mockRejectedValueOnce(new Error('could not reach the gateway'));
-
-    const refused = await runDecisionSpecs(
-      specs,
-      ctx(
-        session({ credentials: login } as Partial<ProgramSession>),
-        fetchImpl,
-      ),
-    );
-    const unreachable = await runDecisionSpecs(
-      specs,
-      ctx(
-        session({ credentials: login } as Partial<ProgramSession>),
-        fetchImpl,
-      ),
-    );
-
-    expect(fetchImpl).not.toHaveBeenCalled();
-    expect(refused?.mintRefusal).toBe('Try again next week.');
-    expect(unreachable?.mintRefusal).toBeUndefined();
-  });
-
   describe('as a trait source', () => {
     const sink = (sess: ProgramSession) => ({
       session: sess,
@@ -846,6 +810,39 @@ describe('ranking projects as a trait source', () => {
     ]);
     expect(claims('apps/api')?.mainApp?.[0].value).toBe('yes');
     expect(claims('apps/web')?.mainApp).toBeUndefined();
+  });
+
+  it('reports a refused token for a program that asks no questions, and only a refusal', async () => {
+    const { session, sink } = ranking(monorepo());
+    session.credentials = {
+      accessToken: 'pha_oauth',
+      host: { region: 'us', apiHost: 'https://us.posthog.com' },
+    } as ProgramSession['credentials'];
+    vi.mocked(gatewayAuth)
+      .mockRejectedValueOnce(
+        new WizardError(
+          'Try again next week.',
+          undefined,
+          ErrorCodes.GatewayMintRefused,
+        ),
+      )
+      .mockRejectedValueOnce(new Error('could not reach the gateway'));
+    const fetchImpl = fakeGateway({ choices: ANSWERS });
+    const onRanked = vi.fn();
+    const source = {
+      session,
+      setFrameworkContext: () => undefined,
+      programId: 'feature-flags',
+      sink,
+      fetchImpl,
+      onRanked,
+    };
+
+    await runDecisionsSource([], source);
+    await runDecisionsSource([], source);
+
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(onRanked.mock.calls).toEqual([['mint-refused'], ['unanswered']]);
   });
 
   it('asks the same question of the same walk once in a run', async () => {
