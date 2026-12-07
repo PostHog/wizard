@@ -88,6 +88,12 @@ import {
   type AuditStatus,
 } from '@shared/audit-ledger';
 import { makeMutex } from '@utils/atomic-ledger';
+import {
+  INSTALL_HOG_TOOL_DESCRIPTION,
+  INSTALL_HOG_TOOL_NAME,
+  allowsInstallHog,
+  installHog,
+} from '../../../tools/install-hog';
 import { withMode } from './index';
 import {
   detectNodePackageManagers,
@@ -128,6 +134,8 @@ export interface PiToolsContext {
   programId?: string;
   /** The program mirrors the handoff report into a PostHog notebook. */
   handoffNotebook?: boolean;
+  /** The person's answer to the hog install offer before the run, which `install_hog` keeps to. */
+  hogInstallAnswer?: () => unknown;
 }
 
 export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
@@ -624,6 +632,24 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
     },
   });
 
+  // Native mirror of the MCP `install_hog` tool (shared description, so no drift).
+  const installHogTool = defineTool({
+    name: INSTALL_HOG_TOOL_NAME,
+    label: 'Install hog',
+    description: INSTALL_HOG_TOOL_DESCRIPTION,
+    promptSnippet:
+      'install_hog() - install the PostHog command line once the person agreed through wizard_ask',
+    parameters: Type.Object({}),
+    async execute() {
+      const result = await installHog(
+        workingDirectory,
+        ctx.hogInstallAnswer?.(),
+      );
+      logToFile(`[pi] install_hog: ${result.status}`);
+      return text(JSON.stringify(result, null, 2));
+    },
+  });
+
   const tools = [
     loadSkillMenu,
     installSkill,
@@ -640,6 +666,10 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
   // Opt-in: only a program or task whose allow list names it writes the result file.
   if (allowsPublishProgramResult(ctx.allowedTools)) {
     tools.push(withMode(publishProgramResultTool, 'sequential'));
+  }
+  // Opt-in, and sequential: it changes the machine and this run's PATH.
+  if (allowsInstallHog(ctx.allowedTools)) {
+    tools.push(withMode(installHogTool, 'sequential'));
   }
   // Register wizard_ask only when the program allows it. posthog-integration
   // disallows it (runs without structured user input); self-driving keeps it.

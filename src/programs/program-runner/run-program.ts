@@ -80,6 +80,7 @@ import {
   hogProjectTaskPrompt,
   withHogProjectStep,
 } from '../shared/hog-project-step';
+import { HOG_OFFER_CONTEXT_KEY } from '@shared/hog-project/hog-install';
 import { applyAgentProgress, type SessionStore } from '@services/session';
 import type { WizardSession } from '@services/session';
 import type { ProgramConfig, ProgramRunStep } from '@programs/program-contract';
@@ -813,6 +814,8 @@ async function invokeProgram(
             posthogTools: planned.config.posthogTools,
             handoffNotebook:
               agentRun.handoffNotebook ?? planned.config.handoffNotebook,
+            hogInstallAnswer: () =>
+              session().frameworkContext[HOG_OFFER_CONTEXT_KEY],
             agentFlow: planned.config.agentFlow,
             accountOwnerContext: planned.config.accountOwnerContext,
             agentPrompts: queuesHogProject
