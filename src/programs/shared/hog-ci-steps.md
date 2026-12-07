@@ -47,7 +47,7 @@ follow-up with its `reason`. Never install hog any other way.
 5. When the result's `snippet` shows settings the workflow lacks, such as
    `id-token: write` permissions on GitHub Actions or an `id_tokens` entry on
    GitLab, add them to the workflow that runs hog, and change nothing else.
-   Don't edit `posthog.json`: another step writes it.
+   `posthog.json` follows the rule about recording the project for hog.
 
 **The follow-up.** When you stop early, the report tells the person to run
 `hog ci setup --scope error_tracking:write` in the repository once hog is

@@ -229,5 +229,8 @@ describe('error-tracking CI trust request', () => {
 
     expect(trustCi).toMatch(/^allowedTools: \[.*\binstall_hog\b.*\]$/m);
     expect(trustCi).not.toContain('install.sh');
+    expect(trustCi).toContain(
+      '`posthog.json` follows the rule about recording the project for hog',
+    );
   });
 });
