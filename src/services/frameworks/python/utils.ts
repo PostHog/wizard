@@ -1,3 +1,6 @@
+import { execFileSync } from 'node:child_process';
+import * as os from 'node:os';
+import { findTrustedCommand } from '@shared/trusted-command';
 import type { WizardRunOptions } from '@utils/types';
 
 export enum PythonPackageManager {
@@ -10,6 +13,41 @@ export enum PythonPackageManager {
   CONDA = 'conda',
   PIP = 'pip',
   UNKNOWN = 'unknown',
+}
+
+// Version managers pick an interpreter from these, so the project can't via direnv.
+const VERSION_SELECTOR = /^(?:ASDF_|MISE_|RTX_|PYENV_VERSION$|PYENV_DIR$)/;
+
+/**
+ * The version of the user's own Python, as their shell outside the project
+ * would run it. Never reflects a version the project pins.
+ */
+export function getPythonVersion(
+  options: WizardRunOptions,
+): string | undefined {
+  // Shims resolve the version from the working directory, so run from home.
+  const cwd = os.homedir();
+  for (const name of ['python', 'python3']) {
+    const command = findTrustedCommand(name, options.installDir);
+    if (!command) continue;
+    const env = Object.fromEntries(
+      Object.entries(command.env).filter(
+        ([key]) => !VERSION_SELECTOR.test(key),
+      ),
+    );
+    try {
+      return execFileSync(
+        command.executable,
+        [...command.prefixArgs, '--version'],
+        { cwd, env: { ...env, PWD: cwd }, encoding: 'utf-8', timeout: 5000 },
+      )
+        .trim()
+        .replace('Python ', '');
+    } catch {
+      continue;
+    }
+  }
+  return undefined;
 }
 
 /**
