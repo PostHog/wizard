@@ -255,6 +255,18 @@ describe('agentRunTools', () => {
     ]);
   });
 
+  it('qualifies install_hog against the wizard-tools server', () => {
+    const p = parseAgentPrompt(
+      '---\nallowedTools: [Bash, install_hog]\n---\nx',
+      't',
+    );
+
+    expect(agentRunTools(p).allowedTools).toEqual([
+      'Bash',
+      'mcp__wizard-tools__install_hog',
+    ]);
+  });
+
   it('qualifies the skill-menu tools against the wizard-tools server', () => {
     const p = parseAgentPrompt(
       '---\nallowedTools: [Read, load_skill_menu, install_skill]\n---\nx',
