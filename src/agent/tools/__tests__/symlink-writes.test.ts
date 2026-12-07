@@ -114,11 +114,11 @@ describe.each([
     expect(fs.readFileSync(outside, 'utf8')).toBe('untouched\n');
   });
 
-  it('refuses an env file that links to a missing file outside the project', async () => {
+  it('skips an env file that links to a missing file outside the project', async () => {
     const missing = path.join(outsideDir, 'created.txt');
     fs.symlinkSync(missing, path.join(project, '.env'));
 
-    expect(await setEnv('.env')).toMatch(/link to a missing file/);
+    expect(await setEnv('.env')).toMatch(SKIPPED);
 
     expect(fs.existsSync(missing)).toBe(false);
   });
@@ -222,6 +222,54 @@ describe.each([
       'A=1\nPOSTHOG_HOST=https://us.posthog.com\n',
     );
     expect(fs.lstatSync(path.join(app, '.env')).isSymbolicLink()).toBe(true);
+    expect(fs.readFileSync(path.join(repo, '.gitignore'), 'utf8')).toBe(
+      '.env\n',
+    );
+    expect(fs.existsSync(path.join(app, '.gitignore'))).toBe(false);
+  });
+
+  it('creates the missing repo root .env an app links to', async () => {
+    fs.symlinkSync(path.join('..', '..', '.env'), path.join(app, '.env'));
+
+    expect(await setEnv()).not.toMatch(SKIPPED);
+
+    expect(fs.readFileSync(path.join(repo, '.env'), 'utf8')).toBe(
+      'POSTHOG_HOST=https://us.posthog.com\n',
+    );
+    expect(fs.lstatSync(path.join(app, '.env')).isSymbolicLink()).toBe(true);
+    expect(fs.readFileSync(path.join(repo, '.gitignore'), 'utf8')).toBe(
+      '.env\n',
+    );
+  });
+
+  it('ignores the real file name beside the real file', async () => {
+    fs.mkdirSync(path.join(repo, 'config'));
+    fs.symlinkSync(
+      path.join('..', '..', 'config', 'secrets.env'),
+      path.join(app, '.env'),
+    );
+
+    expect(await setEnv()).not.toMatch(SKIPPED);
+
+    expect(
+      fs.readFileSync(path.join(repo, 'config', 'secrets.env'), 'utf8'),
+    ).toBe('POSTHOG_HOST=https://us.posthog.com\n');
+    expect(
+      fs.readFileSync(path.join(repo, 'config', '.gitignore'), 'utf8'),
+    ).toBe('secrets.env\n');
+  });
+
+  it('skips when the .gitignore beside the real file links out of the repo', async () => {
+    const outside = path.join(root, 'outside.txt');
+    fs.writeFileSync(outside, 'untouched\n');
+    fs.writeFileSync(path.join(repo, '.env'), 'A=1\n');
+    fs.symlinkSync(path.join('..', '..', '.env'), path.join(app, '.env'));
+    fs.symlinkSync(outside, path.join(repo, '.gitignore'));
+
+    expect(await setEnv()).toMatch(SKIPPED);
+
+    expect(fs.readFileSync(outside, 'utf8')).toBe('untouched\n');
+    expect(fs.readFileSync(path.join(repo, '.env'), 'utf8')).toBe('A=1\n');
   });
 
   it('skips a link out of the repo and names the keys to add by hand', async () => {

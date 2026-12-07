@@ -360,7 +360,7 @@ export async function createWizardToolsServer(options: WizardToolsOptions) {
 
       // Ensure .gitignore coverage for this env file
       const envFileName = path.basename(resolved);
-      ensureGitignoreCoverage(workingDirectory, envFileName);
+      ensureGitignoreCoverage(target.gitignorePath, envFileName);
 
       return {
         content: [

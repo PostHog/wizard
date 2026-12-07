@@ -310,7 +310,7 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
       await fs.promises.writeFile(resolved, merged, 'utf8');
       // Same post-write pass as the MCP facade: a credential file the
       // project does not ignore yet gets committed by the next `git add`.
-      ensureGitignoreCoverage(workingDirectory, path.basename(resolved));
+      ensureGitignoreCoverage(target.gitignorePath, path.basename(resolved));
       logToFile(
         `[pi] set_env_values: ${resolved} keys=${Object.keys(args.values).join(
           ',',
