@@ -41,12 +41,9 @@ import { WizardAskScreen } from './screens/WizardAskScreen.js';
 import { createMcpInstaller } from './services/mcp-installer.js';
 import type { McpInstaller } from './services/mcp-installer.js';
 import { HogInstallScreen } from './screens/HogInstallScreen.js';
-import { createHogInstaller } from './services/hog-installer.js';
-import type { HogInstaller } from './services/hog-installer.js';
 
 export interface ScreenServices extends MintFailureServices {
   mcpInstaller: McpInstaller;
-  hogInstaller: HogInstaller;
 }
 
 export function createServices(store: WizardStore): ScreenServices {
@@ -59,7 +56,6 @@ export function createServices(store: WizardStore): ScreenServices {
         getProgramConfig(store.router.activeProgram),
       ),
     mcpInstaller: createMcpInstaller(),
-    hogInstaller: createHogInstaller(),
   };
 }
 
@@ -96,9 +92,7 @@ export function createScreens(
       <McpScreen store={store} installer={services.mcpInstaller} />
     ),
     [ScreenId.SlackConnect]: <SlackConnectScreen store={store} />,
-    [ScreenId.HogInstall]: (
-      <HogInstallScreen store={store} installer={services.hogInstaller} />
-    ),
+    [ScreenId.HogInstall]: <HogInstallScreen store={store} />,
     [ScreenId.Outro]: <OutroScreen store={store} />,
     [ScreenId.MintFailure]: (
       <MintFailureScreen store={store} services={services} />

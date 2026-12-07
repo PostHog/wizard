@@ -1,7 +1,12 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { DEFAULT_BINDING, runAgent, RunOutcome } from '@agent';
+import {
+  DEFAULT_BINDING,
+  runAgent,
+  RunOutcome,
+  WIZARD_TOOL_NAMES,
+} from '@agent';
 import {
   Harness,
   Integration,
@@ -10,7 +15,7 @@ import {
 } from '@shared/constants';
 import { HostResolution } from '@shared/host-resolution';
 import type { ApiUser } from '@shared/api';
-import type { AgentProgress, PromptContext, RunResult } from '@agent/types';
+import type { AgentProgress, RunResult } from '@agent/types';
 import { ErrorCodes } from '@shared/errors';
 import { OutroKind } from '@shared/outro';
 import { RunPhase } from '@shared/run-state';
@@ -36,11 +41,8 @@ import {
   oauthCredentials,
   resetOAuthSession,
 } from '@shared/oauth-session';
-import { warnWithoutHogOnce } from '@programs/shared/hog-check';
-import {
-  HOG_OFFER_CONTEXT_KEY,
-  HogOfferAnswer,
-} from '@shared/hog-project/hog-install';
+import { warnWithoutHog } from '@programs/shared/hog-check';
+import { HOG_OFFER_CONTEXT_KEY, HogOfferAnswer } from '@shared/hog-install';
 import type { ResolvedProgramCredentials } from '../credentials';
 import type {
   ProgramInput,
@@ -127,7 +129,7 @@ vi.mock(import('@shared/health-checks/readiness'), async (importOriginal) => ({
   evaluateWizardReadiness: vi.fn(),
 }));
 vi.mock(import('@programs/shared/hog-check'), () => ({
-  warnWithoutHogOnce: vi.fn(),
+  warnWithoutHog: vi.fn(),
 }));
 vi.mock(import('@shared/claude-settings'), async (importOriginal) => ({
   ...(await importOriginal()),
@@ -338,84 +340,49 @@ describe('runProgram', () => {
     expect(s.statusMessages).toContain('Installing');
   });
 
-  it("ends a program that records the project with the hog project step, in either sequence, beside the program's own seeded tasks", async () => {
+  it("hands the agent the program's closing tasks, so the run ends with them", async () => {
     vi.mocked(runAgent).mockResolvedValueOnce({
       outcome: RunOutcome.Success,
       snapshot,
     } as RunResult);
-    const ownSeed = { type: 'logs', label: 'Send logs' };
+    const closingTasks = ['---\ntype: hog-project\n---\nhog'];
 
     await runProgram(
       'metrics',
       input({
         credentials,
-        config: {
-          run: { ...run, customPrompt: () => 'Add metrics.' },
-          appliesTo: undefined,
-          recordsHogProject: true,
-          agentPrompts: () => Promise.resolve({ report: 'Report.' }),
-          seedTasks: () => [ownSeed],
-        },
+        config: { run, appliesTo: undefined, closingTasks },
       }),
     );
 
     const [config] = vi.mocked(runAgent).mock.calls[0];
-    const prompts = await config.agentPrompts?.();
-    expect(Object.keys(prompts ?? {})).toEqual(['report', 'hog-project']);
-    expect(prompts?.['hog-project']).toMatch(/^---\ntype: hog-project\n/);
-    expect(prompts?.['hog-project']).toContain(
-      `This folder sends data to PostHog project 42 on ${credentials.posthog.host.appHost},`,
-    );
-    expect(config.seedTasks?.()).toEqual([
-      ownSeed,
-      { type: 'hog-project', label: 'Save the PostHog project for hog' },
-    ]);
-
-    const linear = config.run.customPrompt?.({} as PromptContext) ?? '';
-    expect(linear.startsWith('Add metrics.\n\n')).toBe(true);
-    expect(linear).toContain('"projectId": 42');
+    expect(config.closingTasks).toBe(closingTasks);
   });
 
-  it('leaves the prompts and seeded tasks of a program that does not record the project as they are', async () => {
-    vi.mocked(runAgent).mockResolvedValueOnce({
-      outcome: RunOutcome.Success,
-      snapshot,
-    } as RunResult);
-    const agentPrompts = () => Promise.resolve({ report: 'Report.' });
+  it.each([HogOfferAnswer.Declined, HogOfferAnswer.Failed])(
+    'leaves install_hog out of a run after the install was %s, and keeps it otherwise',
+    async (answer) => {
+      vi.mocked(runAgent).mockResolvedValue({
+        outcome: RunOutcome.Success,
+        snapshot,
+      } as RunResult);
+      const allowedTools = ['Bash', WIZARD_TOOL_NAMES.installHog];
+      const config = { run, appliesTo: undefined, allowedTools };
+      const refused = store({
+        frameworkContext: { [HOG_OFFER_CONTEXT_KEY]: answer },
+      });
 
-    await runProgram(
-      'metrics',
-      input({
-        credentials,
-        config: {
-          run,
-          appliesTo: undefined,
-          recordsHogProject: false,
-          agentPrompts,
-        },
-      }),
-    );
+      await runProgram(
+        'metrics',
+        input({ store: refused, credentials, config }),
+      );
+      await runProgram('metrics', input({ credentials, config }));
 
-    const [config] = vi.mocked(runAgent).mock.calls[0];
-    expect(config.run).toBe(run);
-    expect(config.agentPrompts).toBe(agentPrompts);
-    expect(config.seedTasks).toBeUndefined();
-  });
-
-  it("hands the agent the person's answer to the hog install offer, so install_hog keeps to it", async () => {
-    vi.mocked(runAgent).mockResolvedValueOnce({
-      outcome: RunOutcome.Success,
-      snapshot,
-    } as RunResult);
-    const s = store({
-      frameworkContext: { [HOG_OFFER_CONTEXT_KEY]: HogOfferAnswer.Declined },
-    });
-
-    await runProgram('metrics', input({ store: s, credentials }));
-
-    const [config] = vi.mocked(runAgent).mock.calls[0];
-    expect(config.hogInstallAnswer?.()).toBe(HogOfferAnswer.Declined);
-  });
+      const [[afterRefusal], [offered]] = vi.mocked(runAgent).mock.calls;
+      expect(afterRefusal.allowedTools).toEqual(['Bash']);
+      expect(offered.allowedTools).toEqual(allowedTools);
+    },
+  );
 
   it('a composed run ends completed and leaves the outro to its caller', async () => {
     vi.mocked(runAgent).mockImplementationOnce((_config, _input, options) => {
@@ -1507,10 +1474,10 @@ describe('runProgram', () => {
       { workflow: workflow() },
     );
 
-    expect(warnWithoutHogOnce).toHaveBeenCalledWith(
+    expect(warnWithoutHog).toHaveBeenCalledWith(
+      expect.objectContaining({ installDir: '/project' }),
       'error tracking hog missing',
       { integration: Integration.swift },
-      '/project',
       expect.anything(),
     );
     expect(runAgent).toHaveBeenCalledOnce();

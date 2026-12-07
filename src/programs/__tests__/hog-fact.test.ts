@@ -1,8 +1,5 @@
 import { hogFact } from '@programs/shared/hog-fact';
-import {
-  HOG_OFFER_CONTEXT_KEY,
-  HogOfferAnswer,
-} from '@shared/hog-project/hog-install';
+import { HOG_OFFER_CONTEXT_KEY, HogOfferAnswer } from '@shared/hog-install';
 
 vi.mock('@shared/trusted-command', () => ({
   findTrustedBinary: vi.fn(() => null),

@@ -137,8 +137,7 @@ import {
 } from '@shared/health-checks/readiness';
 import { ServiceHealthStatus } from '@shared/health-checks/types';
 import { SOURCE_MAPS_CONTEXT_KEYS } from '@programs/error-tracking-upload-source-maps';
-import { HogInstallMethod } from '@shared/hog-project/hog-install';
-import type { HogInstaller } from '@tui/services/hog-installer';
+import { HogInstallMethod, hogMachine } from '@shared/hog-install';
 import { AUDIT_CHECKS_KEY, AUDIT_SEED_CHECKS } from '@programs/audit';
 import type { McpInstaller } from '@tui/services/mcp-installer';
 import type { McpSuggestedPromptsServices } from '@tui/tools/mcp';
@@ -254,22 +253,23 @@ function makeStore(program: ProgramId): WizardStore {
   return store;
 }
 
-const fakeHogInstaller: HogInstaller = {
-  plan: () => ({
+// hog isn't installed, so its offer shows; nothing here installs it.
+vi.spyOn(hogMachine, 'check').mockReturnValue({
+  hog: null,
+  plan: {
     method: HogInstallMethod.InstallScript,
     command: 'curl -fsSL https://posthog.com/install.sh | sh',
     executable: '/bin/sh',
     args: ['-c', 'curl -fsSL https://posthog.com/install.sh | sh'],
     env: {},
-  }),
-  install: pending,
-};
+  },
+});
+vi.spyOn(hogMachine, 'install').mockImplementation(pending);
 
 function makeServices(store: WizardStore): ScreenServices {
   return {
     ...createServices(store),
     mcpInstaller: fakeInstaller,
-    hogInstaller: fakeHogInstaller,
   };
 }
 

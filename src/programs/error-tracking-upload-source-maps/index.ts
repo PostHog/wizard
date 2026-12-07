@@ -1,3 +1,4 @@
+import HOG_PROJECT_TASK from '../shared/hog-project.md';
 import { nothingToSetUp } from '@programs/program-contract';
 import type { ProgramConfig } from '@programs/program-contract';
 import type { ProgramRun } from '@programs/program-contract';
@@ -16,7 +17,7 @@ import {
   type SkillVariant,
 } from './detect.js';
 import { detectSourceMapsProjects } from './detect-agentic.js';
-import { warnWithoutHogOnce } from '../shared/hog-check';
+import { warnWithoutHog } from '../shared/hog-check';
 import { hogFact } from '../shared/hog-fact';
 import { WIZARD_TOOL_NAMES } from '@agent';
 import {
@@ -26,19 +27,6 @@ import {
 
 const REPORT_FILE = 'posthog-source-maps-report.md';
 const DOCS_URL = 'https://posthog.com/docs/error-tracking/upload-source-maps';
-
-/**
- * Warn when a variant whose upload runs hog from the machine
- * (`VARIANTS_REQUIRING_HOG`) finds no hog. See `warnWithoutHogOnce` for the
- * once-per-process guard.
- */
-function checkHog(
-  variant: SkillVariant,
-  installDir: string,
-  log: RunnerContext['log'],
-): void {
-  warnWithoutHogOnce('source maps hog missing', { variant }, installDir, log);
-}
 
 /**
  * Classify the project the selection picked for source-map upload, and keep
@@ -99,7 +87,7 @@ export const config: ProgramConfig = {
   command: 'upload-source-maps',
   description: 'Upload source maps to PostHog Error Tracking',
   id: 'error-tracking-upload-source-maps',
-  recordsHogProject: true,
+  closingTasks: [HOG_PROJECT_TASK],
   // The native CI step installs hog through the tool, once the person agreed.
   allowedTools: [WIZARD_TOOL_NAMES.installHog],
   // No health-check screen in the TUI flow; the run skips the readiness check.
@@ -156,8 +144,14 @@ export const config: ProgramConfig = {
           return SOURCE_MAPS_DETECTION_FAILED_PROMPT;
         }
 
-        if (VARIANTS_REQUIRING_HOG.has(variant))
-          checkHog(variant, session.installDir, runner.log);
+        if (VARIANTS_REQUIRING_HOG.has(variant)) {
+          warnWithoutHog(
+            session,
+            'source maps hog missing',
+            { variant },
+            runner.log,
+          );
+        }
 
         const uiHost = ctx.host.appHost.replace(/\/$/, '');
 

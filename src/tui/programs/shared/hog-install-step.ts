@@ -9,18 +9,6 @@ import { OutroKind } from '@shared/outro';
 import { RunPhase } from '@shared/run-state';
 import { ScreenId } from '../../screen-ids.js';
 
-/** After a successful setup. */
-export const HOG_INSTALL_STEP: FlowStep = {
-  id: 'hog-install',
-  label: 'hog',
-  screenId: ScreenId.HogInstall,
-  show: ({ session }) =>
-    !session.ci &&
-    session.runPhase === RunPhase.Completed &&
-    session.outroData?.kind === OutroKind.Success,
-  isComplete: (tui) => tui.hogInstallDone,
-};
-
 /** Before an error tracking run, whose symbol upload runs hog: the run waits for the answer. */
 export const HOG_INSTALL_BEFORE_RUN_STEP: FlowStep = {
   id: 'hog-install',
@@ -28,4 +16,13 @@ export const HOG_INSTALL_BEFORE_RUN_STEP: FlowStep = {
   screenId: ScreenId.HogInstall,
   show: ({ session }) => !session.ci,
   isComplete: (tui) => tui.hogInstallDone,
+};
+
+/** After a successful setup. */
+export const HOG_INSTALL_STEP: FlowStep = {
+  ...HOG_INSTALL_BEFORE_RUN_STEP,
+  show: ({ session }) =>
+    !session.ci &&
+    session.runPhase === RunPhase.Completed &&
+    session.outroData?.kind === OutroKind.Success,
 };

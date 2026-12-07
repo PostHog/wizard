@@ -1,3 +1,4 @@
+import HOG_PROJECT_TASK from '../shared/hog-project.md';
 import { headlessOption, regionOption } from '@shared/headless-mode';
 import { Harness, Integration, Sequence } from '@shared/constants';
 import type { Credentials } from '@shared/api';
@@ -104,7 +105,7 @@ export const config: ProgramConfig = {
   command: 'support',
   description: 'Set up PostHog Support and its in-app chat widget',
   id: 'support',
-  recordsHogProject: true,
+  closingTasks: [HOG_PROJECT_TASK],
   binding: {
     sequence: Sequence.orchestrator,
     harness: Harness.pi,

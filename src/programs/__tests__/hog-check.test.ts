@@ -1,43 +1,37 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
-import {
-  resetHogCheckForTests,
-  warnWithoutHogOnce,
-} from '@programs/shared/hog-check';
-import { hogIsInstalled } from '@shared/hog-project/hog-install';
+import { warnWithoutHog } from '@programs/shared/hog-check';
+import { HOG_FOUND_CONTEXT_KEY, hogMachine } from '@shared/hog-install';
 import { Integration } from '@shared/constants';
 import { analytics } from '@utils/analytics';
 import { SYMBOL_UPLOAD_HOG_FRAMEWORKS } from '@programs/error-tracking';
 import { VARIANTS_REQUIRING_HOG } from '@programs/error-tracking-upload-source-maps';
 
-vi.mock(import('@shared/hog-project/hog-install'), async (importOriginal) => ({
-  ...(await importOriginal()),
-  hogIsInstalled: vi.fn(),
-}));
 vi.mock('@utils/analytics', () => ({
   analytics: { wizardCapture: vi.fn(), captureException: vi.fn() },
 }));
 const log = { info: vi.fn(), warn: vi.fn() };
+const check = vi.spyOn(hogMachine, 'check');
 
-describe('warnWithoutHogOnce', () => {
+const HOG = { path: '/usr/local/bin/hog', binFolder: null, command: null };
+
+const session = (frameworkContext: Record<string, unknown> = {}) => ({
+  installDir: '/app',
+  frameworkContext,
+});
+
+describe('warnWithoutHog', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    resetHogCheckForTests();
   });
 
-  test('a missing hog is an event and one warning with the install command, whichever program calls', () => {
-    vi.mocked(hogIsInstalled).mockReturnValue(false);
+  test('a missing hog is an event and a warning with the install command', () => {
+    check.mockReturnValue({ hog: null, plan: null });
 
-    warnWithoutHogOnce(
+    warnWithoutHog(
+      session(),
       'error tracking hog missing',
       { integration: 'swift' },
-      '/app',
-      log,
-    );
-    warnWithoutHogOnce(
-      'source maps hog missing',
-      { variant: 'ios' },
-      '/app',
       log,
     );
 
@@ -52,16 +46,31 @@ describe('warnWithoutHogOnce', () => {
   });
 
   test('an installed hog stays silent', () => {
-    vi.mocked(hogIsInstalled).mockReturnValue(true);
+    check.mockReturnValue({ hog: HOG, plan: null });
 
-    warnWithoutHogOnce(
+    warnWithoutHog(
+      session(),
       'error tracking hog missing',
       { integration: 'swift' },
-      '/app',
       log,
     );
 
     expect(analytics.wizardCapture).not.toHaveBeenCalled();
+    expect(log.warn).not.toHaveBeenCalled();
+  });
+
+  test('looks for hog once a run, and not at all when the install screen found it', () => {
+    check.mockReturnValue({ hog: HOG, plan: null });
+    const run = session();
+    const afterScreen = session({
+      [HOG_FOUND_CONTEXT_KEY]: { path: HOG.path, shellCommand: 'hog' },
+    });
+
+    warnWithoutHog(run, 'missing', {}, log);
+    warnWithoutHog(run, 'missing', {}, log);
+    warnWithoutHog(afterScreen, 'missing', {}, log);
+
+    expect(check).toHaveBeenCalledOnce();
     expect(log.warn).not.toHaveBeenCalled();
   });
 });

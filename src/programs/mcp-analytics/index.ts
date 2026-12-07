@@ -1,3 +1,4 @@
+import HOG_PROJECT_TASK from '../shared/hog-project.md';
 import type { AbortCase } from '@agent/types';
 import { ErrorCodes } from '@shared/errors';
 import { createSkillProgram } from '../shared/skill-program';
@@ -244,7 +245,7 @@ export const config: ProgramConfig = {
   decisions: ['is_mcp_server'],
   ...skillProgram,
   sdkFeature: 'mcpAnalytics',
-  recordsHogProject: true,
+  closingTasks: [HOG_PROJECT_TASK],
   // Before setup, suggest server apps so a monorepo root doesn't instrument a shared helper.
   onReady: async (ctx) => {
     try {

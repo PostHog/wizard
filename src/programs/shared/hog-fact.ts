@@ -1,9 +1,9 @@
 import type { ProgramSession } from '@programs/program-contract';
 import {
+  foundHog,
   HOG_OFFER_CONTEXT_KEY,
   HogOfferAnswer,
-  hogShellCommand,
-} from '@shared/hog-project/hog-install';
+} from '@shared/hog-install';
 
 /**
  * Whether the agent can run hog, the PostHog command line, and how. The
@@ -13,7 +13,7 @@ import {
 export function hogFact(
   session: Pick<ProgramSession, 'installDir' | 'frameworkContext'>,
 ): string {
-  const command = hogShellCommand(session.installDir);
+  const command = foundHog(session)?.shellCommand;
   if (command) {
     return `hog, the PostHog command line, is installed. Run it as \`${command}\`.`;
   }

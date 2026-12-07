@@ -23,7 +23,7 @@ import {
   HOG_INSTALL_SCRIPT_COMMAND,
   HOG_PACKAGE,
   HOG_SCRIPT_COMMAND,
-} from '@shared/hog-project/hog-install';
+} from '@shared/hog-install';
 
 export type BashFenceDecision =
   | { allowed: true }

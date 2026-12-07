@@ -1,3 +1,4 @@
+import HOG_PROJECT_TASK from '../shared/hog-project.md';
 import { Harness, Sequence } from '@shared/constants';
 import type { ProgramConfig } from '@programs/program-contract';
 
@@ -19,7 +20,7 @@ export const config: ProgramConfig = {
   command: 'metrics',
   description: 'Add PostHog application metrics to your project',
   id: 'metrics',
-  recordsHogProject: true,
+  closingTasks: [HOG_PROJECT_TASK],
   // Orchestrator on pi. The binding routes only; models and efforts come from `DEFAULT_RUN_MODEL` unless `wizard-model-overrides` or a task's prompt sets one.
   binding: {
     sequence: Sequence.orchestrator,

@@ -185,8 +185,6 @@ export interface ResolvedRunConfig {
   programId: string;
   /** The program mirrors its `publish_handoff` report into a PostHog notebook. */
   handoffNotebook?: boolean;
-  /** The person's answer to the hog install offer before the run, which `install_hog` keeps to. */
-  hogInstallAnswer?: () => unknown;
   /** The run definition. A program's session-taking hooks are the caller's, see `hooks`. */
   run: AgentRunDefinition;
   /** A composed sub-run leaves the terminal outro to its caller. */
@@ -222,6 +220,12 @@ export interface ResolvedRunConfig {
   excludedTaskTypes?: (flags: Record<string, string>) => readonly string[];
   /** Tasks to queue before the orchestrator's planner runs. */
   seedTasks?: () => SeedTaskEntry[];
+  /**
+   * Task prompts that end the run, whatever its shape. An orchestrator run
+   * queues each as a task after the planned ones; a linear run does each as its
+   * prompt's last step.
+   */
+  closingTasks?: readonly string[];
   /** Detected facts about the project, one line each, read when the orchestrator starts. */
   projectFacts?: () => readonly string[];
   /** The project's traits as skill match keys, read when the orchestrator picks skills. */
@@ -289,8 +293,6 @@ export interface BootstrapResult {
   programId: string;
   /** Whether `publish_handoff` mirrors the report into a PostHog notebook. */
   handoffNotebook?: boolean;
-  /** The person's answer to the hog install offer before the run. */
-  hogInstallAnswer?: () => unknown;
   wizardFlags: Record<string, string>;
   /** Flag payloads from the same snapshot (e.g. the self-driving pi `{model, effort?, harness?, sequence?}`). */
   wizardFlagPayloads: Record<string, unknown>;
