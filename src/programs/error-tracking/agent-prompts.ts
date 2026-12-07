@@ -10,9 +10,10 @@ import testSetup from './agent/test-setup.md';
 import trustCi from './agent/trust-ci.md';
 import verify from './agent/verify.md';
 import wireCi from './agent/wire-ci.md';
+import { withFragments } from '../shared/prompt-fragments';
 
-/** This program's agent prompts by task type: each `agent/<type>.md`, imported as text. */
-export const AGENT_PROMPTS: Readonly<Record<string, string>> = {
+/** This program's agent prompts by task type: each `agent/<type>.md`, imported as text, with its shared fragments filled in. */
+const OWN_PROMPTS: Readonly<Record<string, string>> = {
   'capture-exceptions': captureExceptions,
   configure,
   credentials,
@@ -26,3 +27,11 @@ export const AGENT_PROMPTS: Readonly<Record<string, string>> = {
   verify,
   'wire-ci': wireCi,
 };
+
+export const AGENT_PROMPTS: Readonly<Record<string, string>> =
+  Object.fromEntries(
+    Object.entries(OWN_PROMPTS).map(([type, text]) => [
+      type,
+      withFragments(text),
+    ]),
+  );

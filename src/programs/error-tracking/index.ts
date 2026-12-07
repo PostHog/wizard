@@ -11,7 +11,8 @@ import type { ProgramConfig } from '@programs/program-contract';
 import type { ProgramSession } from '@programs/program-contract';
 import type { RunnerContext } from '@programs/program-contract';
 import { warnWithoutHog } from '../shared/hog-check';
-import { hogFact } from '../shared/hog-fact';
+import { hogCiInputs } from '../shared/hog-ci';
+import { hogInstallRefused } from '@shared/hog-install';
 import { shouldDisableAsk } from '@shared/ask-policy';
 import { analytics } from '@utils/analytics';
 import { abortNoFrameworkDetected } from '../shared/abort-no-framework';
@@ -184,15 +185,27 @@ export const config: ProgramConfig = {
   agentPrompts: () => import('./agent-prompts').then((m) => m.AGENT_PROMPTS),
   reportFile: ERROR_TRACKING_REPORT_FILE,
   sdkFeature: 'errorTracking',
-  // Release linking waits for a PostHog SDK that has it, and the CI trust request for a person to log hog in.
+  // Release linking waits for a PostHog SDK that has it. The CI trust request
+  // waits for a person to log hog in, and leaves a hog they turned down alone:
+  // the report then lists it as a follow-up.
   excludedTaskTypes: (_flags, session) => [
     ...(sdkFeatureGaps(session, ['releaseLinking']).some((gap) => gap.blocking)
       ? ['link-releases']
       : []),
-    ...(shouldDisableAsk(session) ? [TRUST_CI_TASK] : []),
+    ...(shouldDisableAsk(session) || hogInstallRefused(session)
+      ? [TRUST_CI_TASK]
+      : []),
   ],
-  // The CI trust request runs hog, and the person may have declined it before the run.
-  detectedFacts: (_flags, session) => [hogFact(session)],
+  // Only a symbol upload that runs hog has a CI to trust.
+  seedTasks: (session) => {
+    const { integration, credentials } = session;
+    if (!integration || !SYMBOL_UPLOAD_HOG_FRAMEWORKS.has(integration)) {
+      return [];
+    }
+    const inputs =
+      credentials && hogCiInputs(session, credentials.host.appHost);
+    return inputs ? [{ type: TRUST_CI_TASK, inputs }] : [];
+  },
   // The framework of the project the run works in, for the flow's preflight.
   onReady: async (ctx) => {
     const integration = await detectFramework(ctx.session.installDir);

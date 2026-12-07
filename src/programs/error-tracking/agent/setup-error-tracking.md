@@ -127,8 +127,8 @@ Then seed the graph:
   - `configure`, after `capture-exceptions` — build-config changes; it runs
     after the code edits so the two never fight over the same files.
   - `wire-ci`, after `configure`, and after `credentials` when you queued it.
-  - For the native variants, `trust-ci`, after `wire-ci`. It asks PostHog to
-    trust the CI jobs that upload with hog, so they need no API key.
+    For the native variants, the wizard queues `trust-ci` after it, which asks
+    PostHog to trust the CI jobs that upload with hog, so they need no API key.
 - When a release-linking variant matched, `link-releases`, after
   `capture-exceptions` — and after `wire-ci` too when you queued the upload
   subgraph, because both edit the deploy pipeline. It changes production

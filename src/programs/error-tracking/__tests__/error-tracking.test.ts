@@ -11,6 +11,12 @@ import {
   testRunnerContext,
 } from '@programs/shared/__tests__/runner-context.no-jest';
 import type { WizardSession } from '@services/session';
+import {
+  HOG_OFFER_CONTEXT_KEY,
+  HogOfferAnswer,
+  hogMachine,
+} from '@shared/hog-install';
+import { HostResolution } from '@shared/host-resolution';
 import { analytics } from '@utils/analytics';
 import { ProgramAbort } from '@programs/program-contract';
 
@@ -171,17 +177,50 @@ describe('error-tracking hog check', () => {
 });
 
 describe('error-tracking CI trust request', () => {
-  test('leaves it out of a run with nobody to answer the login and approval questions', () => {
-    const excluded = (ci: boolean) =>
-      errorTracking.excludedTaskTypes?.({}, {
-        ci,
-        e2eAsk: false,
-        installDir: '/app',
-        frameworkContext: {},
-      } as unknown as WizardSession);
+  const session = (fields: Partial<WizardSession> = {}) =>
+    ({
+      ci: false,
+      e2eAsk: false,
+      installDir: '/app',
+      frameworkContext: {},
+      ...fields,
+    } as unknown as WizardSession);
 
-    expect(excluded(true)).toContain('trust-ci');
-    expect(excluded(false)).not.toContain('trust-ci');
+  test('leaves it out of a run with nobody to answer, or after the person turned hog down', () => {
+    const excluded = (fields: Partial<WizardSession>) =>
+      errorTracking.excludedTaskTypes?.({}, session(fields));
+
+    expect(excluded({ ci: true })).toContain('trust-ci');
+    expect(excluded({})).not.toContain('trust-ci');
+    for (const answer of [HogOfferAnswer.Declined, HogOfferAnswer.Failed]) {
+      expect(
+        excluded({ frameworkContext: { [HOG_OFFER_CONTEXT_KEY]: answer } }),
+      ).toContain('trust-ci');
+    }
+  });
+
+  test("queues it for a framework whose upload runs hog, with the run's hog and login command", () => {
+    vi.spyOn(hogMachine, 'check').mockReturnValue({ hog: null, plan: null });
+    const credentials = {
+      host: HostResolution.fromApiHost('https://eu.posthog.com'),
+    };
+    const seeds = (integration: Integration) =>
+      errorTracking.seedTasks?.(
+        session({ integration, credentials } as Partial<WizardSession>),
+      );
+
+    expect(seeds(Integration.swift)).toEqual([
+      {
+        type: 'trust-ci',
+        inputs: {
+          hog: expect.stringContaining(
+            "hog, the PostHog command line, isn't installed",
+          ),
+          loginCommand: 'hog auth login --region eu -o json',
+        },
+      },
+    ]);
+    expect(seeds(Integration.nextjs)).toEqual([]);
   });
 
   test('may install hog through install_hog, never through its own shell', async () => {
