@@ -12,6 +12,7 @@ import {
   findTrustedBinary,
   findTrustedCommand,
   trustedCommandEnv,
+  type TrustedCommand,
 } from '@shared/trusted-command';
 import {
   BUN,
@@ -82,15 +83,63 @@ function listsHog(manifest: Record<string, unknown>): boolean {
   });
 }
 
+/** Where a run's session keeps the person's answer to the hog install offer. */
+export const HOG_OFFER_CONTEXT_KEY = 'hogInstallOffer';
+
+export enum HogOfferAnswer {
+  Declined = 'declined',
+  Installed = 'installed',
+  Failed = 'failed',
+}
+
+/** A trusted hog on the PATH or where the install script puts it, or null. */
+export function findHog(installDir: string): TrustedCommand | null {
+  return findTrustedCommand(HOG_PACKAGE, installDir, [
+    path.join(SCRIPT_BIN_DIR, HOG_PACKAGE),
+  ]);
+}
+
 /** Whether hog is on the PATH or where the install script puts it, or a dependency of the project. */
 export function hogIsInstalled(installDir: string): boolean {
   const manifest = readPackageJson(installDir);
   return (
-    (manifest !== null && listsHog(manifest)) ||
-    findTrustedCommand(HOG_PACKAGE, installDir, [
-      path.join(SCRIPT_BIN_DIR, HOG_PACKAGE),
-    ]) !== null
+    (manifest !== null && listsHog(manifest)) || findHog(installDir) !== null
   );
+}
+
+export interface InstalledHog {
+  /** The hog executable, or the project's hog shim. */
+  path: string;
+  /** The folder holding it, for the agent's PATH. Null for a hog the PATH has already. */
+  binFolder: string | null;
+  /** How the setup agent runs this hog itself. Null for a project's hog, which it never runs. */
+  command: TrustedCommand | null;
+}
+
+/** The hog on this machine, or the one the project lists as a dependency, or null. */
+export function locateHog(installDir: string): InstalledHog | null {
+  const machine = findHog(installDir);
+  if (machine) {
+    // A JavaScript hog runs through node, so its folder is no bin folder; it came off the PATH.
+    const script = machine.prefixArgs[0];
+    return script
+      ? { path: script, binFolder: null, command: machine }
+      : {
+          path: machine.executable,
+          binFolder: path.dirname(machine.executable),
+          command: machine,
+        };
+  }
+
+  const manifest = readPackageJson(installDir);
+  const shim = path.join(
+    installDir,
+    'node_modules',
+    '.bin',
+    process.platform === 'win32' ? `${HOG_PACKAGE}.cmd` : HOG_PACKAGE,
+  );
+  if (!manifest || !listsHog(manifest) || !fs.existsSync(shim)) return null;
+  return { path: shim, binFolder: path.dirname(shim), command: null };
 }
 
 function devDependencyPlan(
@@ -186,11 +235,13 @@ export function planHogInstall(
   );
 }
 
-/** Puts the install script's folder on this process's PATH, so the agent's commands find hog. */
-function addScriptBinToPath(): void {
+/** Puts a folder at the end of this process's PATH, so the agent's commands find hog without it shadowing anything. */
+export function addToPath(folder: string): void {
   const entries = (process.env.PATH ?? '').split(path.delimiter);
-  if (!entries.includes(SCRIPT_BIN_DIR)) {
-    process.env.PATH = [SCRIPT_BIN_DIR, ...entries].join(path.delimiter);
+  if (!entries.includes(folder)) {
+    process.env.PATH = [...entries, folder]
+      .filter(Boolean)
+      .join(path.delimiter);
   }
 }
 
@@ -223,7 +274,7 @@ export function runHogInstall(
         plan.method === HogInstallMethod.InstallScript &&
         process.platform !== 'win32'
       ) {
-        addScriptBinToPath();
+        addToPath(SCRIPT_BIN_DIR);
       }
       resolve({ ok, output: output.trim() });
     });

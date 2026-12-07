@@ -229,6 +229,8 @@ export type AgentConfig = {
   programId: string;
   /** Whether this program's `publish_handoff` mirrors the report into a PostHog notebook. */
   handoffNotebook?: boolean;
+  /** The person's answer to the hog install offer before the run, which `install_hog` keeps to. */
+  hogInstallAnswer?: () => unknown;
   /** The run's match keys, which `install_skill` picks the framework's pack with. */
   matchKeys?: () => MatchKeys;
   /** Program identifier — selects the model for that program. */
@@ -718,6 +720,7 @@ export async function initializeAgent(
       emit: config.emit,
       programId: config.programId,
       handoffNotebook: config.handoffNotebook,
+      hogInstallAnswer: config.hogInstallAnswer,
       allowedTools: config.allowedTools,
     });
     mcpServers['wizard-tools'] = wizardToolsServer;

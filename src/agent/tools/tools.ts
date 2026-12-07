@@ -979,6 +979,7 @@ export const WIZARD_TOOL_NAMES = {
   wizardAsk: `mcp__${SERVER_NAME}__wizard_ask`,
   publishHandoff: `mcp__${SERVER_NAME}__publish_handoff`,
   publishProgramResult: `mcp__${SERVER_NAME}__publish_program_result`,
+  installHog: `mcp__${SERVER_NAME}__install_hog`,
   enqueueTask: `mcp__${SERVER_NAME}__enqueue_task`,
   completeTask: `mcp__${SERVER_NAME}__complete_task`,
   readHandoffs: `mcp__${SERVER_NAME}__read_handoffs`,

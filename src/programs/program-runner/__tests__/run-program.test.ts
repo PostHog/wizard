@@ -37,6 +37,10 @@ import {
   resetOAuthSession,
 } from '@shared/oauth-session';
 import { warnWithoutHogOnce } from '@programs/shared/hog-check';
+import {
+  HOG_OFFER_CONTEXT_KEY,
+  HogOfferAnswer,
+} from '@shared/hog-project/hog-install';
 import type { ResolvedProgramCredentials } from '../credentials';
 import type {
   ProgramInput,
@@ -396,6 +400,21 @@ describe('runProgram', () => {
     expect(config.run).toBe(run);
     expect(config.agentPrompts).toBe(agentPrompts);
     expect(config.seedTasks).toBeUndefined();
+  });
+
+  it("hands the agent the person's answer to the hog install offer, so install_hog keeps to it", async () => {
+    vi.mocked(runAgent).mockResolvedValueOnce({
+      outcome: RunOutcome.Success,
+      snapshot,
+    } as RunResult);
+    const s = store({
+      frameworkContext: { [HOG_OFFER_CONTEXT_KEY]: HogOfferAnswer.Declined },
+    });
+
+    await runProgram('metrics', input({ store: s, credentials }));
+
+    const [config] = vi.mocked(runAgent).mock.calls[0];
+    expect(config.hogInstallAnswer?.()).toBe(HogOfferAnswer.Declined);
   });
 
   it('a composed run ends completed and leaves the outro to its caller', async () => {
