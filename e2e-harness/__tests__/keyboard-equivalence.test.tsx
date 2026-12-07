@@ -30,9 +30,11 @@ import {
   ScreenId,
   SelfDrivingScreenId,
   SourceMapsScreenId,
+  type HogInstaller,
   type McpInstaller,
   type WizardStore,
 } from '@tui';
+import { HogInstallMethod } from '@shared/hog-project/hog-install';
 import { ACTION_REGISTRY } from '../action-registry';
 
 vi.mock('ink', () => vi.importActual('ink-actual'));
@@ -122,6 +124,18 @@ const fakeInstaller = {
     Promise.resolve(names.map((name) => ({ name, status: 'changed' }))),
   installPlugins: () => Promise.resolve([]),
 } as unknown as McpInstaller;
+
+// hog isn't installed, so its offer shows; nothing here installs it.
+const hogNotInstalled: HogInstaller = {
+  plan: () => ({
+    method: HogInstallMethod.InstallScript,
+    command: 'curl -fsSL https://posthog.com/install.sh | sh',
+    executable: '/bin/sh',
+    args: [],
+    env: {},
+  }),
+  install: () => Promise.resolve({ ok: true, output: '' }),
+};
 
 interface Pair {
   name: string;
@@ -418,7 +432,10 @@ const settled = (s: WizardStore) =>
 
 async function driveKeyboard(pair: Pair): Promise<Record<string, unknown>> {
   const store = await makeStore(pair);
-  const screens = await mountScreens(store, { mcpInstaller: fakeInstaller });
+  const screens = await mountScreens(store, {
+    mcpInstaller: fakeInstaller,
+    hogInstaller: hogNotInstalled,
+  });
   try {
     // Ink attaches the stdin listener from useInput's effect, so keys written
     // before it exists are dropped.

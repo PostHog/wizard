@@ -31,6 +31,7 @@ export type { FamilyPickerOption } from './family-picker.js';
 export type { FlowStep } from './flow.js';
 export type { TuiLaunch, TuiToolLaunch } from './launch.js';
 export type { McpInstaller } from './services/mcp-installer.js';
+export type { HogInstaller } from './services/hog-installer.js';
 export type { WizardStore } from './store.js';
 export type { TuiLaunchChoices } from './tui-state.js';
 export type { MountedScreens, MountServices } from './harness.js';
