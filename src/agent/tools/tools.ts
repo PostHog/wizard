@@ -985,6 +985,17 @@ export const WIZARD_TOOL_NAMES = {
   readHandoffs: `mcp__${SERVER_NAME}__read_handoffs`,
 } as const;
 
+/** Whether a run's allow list names an opt-in wizard tool, by its MCP name or its bare one. */
+export function allowsWizardTool(
+  allowedTools: readonly string[] | undefined,
+  sdkName: string,
+  bareName: string,
+): boolean {
+  return (allowedTools ?? []).some(
+    (name) => name === sdkName || name === bareName,
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Test-only exports
 // ---------------------------------------------------------------------------

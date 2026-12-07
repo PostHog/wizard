@@ -80,7 +80,6 @@ export async function prepareRun(
     // minted for, rather than digging it back out of the metadata bag.
     programId,
     handoffNotebook: config.handoffNotebook,
-    hogInstallAnswer: config.hogInstallAnswer,
     wizardFlags,
     wizardFlagPayloads,
     wizardMetadata,

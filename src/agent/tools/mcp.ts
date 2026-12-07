@@ -180,9 +180,6 @@ export interface WizardToolsOptions {
 
   /** The run's allow list; opt-in tools such as `publish_program_result` register only when it names them. */
   allowedTools?: readonly string[];
-
-  /** The person's answer to the hog install offer before the run, which `install_hog` keeps to. */
-  hogInstallAnswer?: () => unknown;
 }
 
 /** Default per-run cap on wizard_ask calls when no override is provided. */
@@ -208,7 +205,6 @@ export async function createWizardToolsServer(options: WizardToolsOptions) {
     programId,
     handoffNotebook,
     allowedTools,
-    hogInstallAnswer,
   } = options;
   const sdk = await getSDKModule();
   const { tool, createSdkMcpServer } = sdk;
@@ -851,7 +847,7 @@ export async function createWizardToolsServer(options: WizardToolsOptions) {
     INSTALL_HOG_TOOL_DESCRIPTION,
     {},
     async () => {
-      const result = await installHog(workingDirectory, hogInstallAnswer?.());
+      const result = await installHog(workingDirectory);
       logToFile(`install_hog: ${result.status}`);
       return {
         content: [

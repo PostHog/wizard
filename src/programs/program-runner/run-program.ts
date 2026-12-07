@@ -1,7 +1,13 @@
 /** Run a registered program on a session store the caller owns. It never exits the process. */
 import path from 'path';
 import { randomUUID } from 'crypto';
-import { DEFAULT_BINDING, runAgent, RunOutcome } from '@agent';
+import {
+  DEFAULT_BINDING,
+  runAgent,
+  RunOutcome,
+  WIZARD_TOOL_NAMES,
+} from '@agent';
+import { hogInstallRefused } from '@shared/hog-install';
 import type {
   AgentProgress,
   AgentRunDefinition,
@@ -73,7 +79,6 @@ import {
   type QuestionKey,
 } from '@services/detection/decisions';
 import { logIn } from './login';
-import { HOG_OFFER_CONTEXT_KEY } from '@shared/hog-project/hog-install';
 import { applyAgentProgress, type SessionStore } from '@services/session';
 import type { WizardSession } from '@services/session';
 import type { ProgramConfig, ProgramRunStep } from '@programs/program-contract';
@@ -793,13 +798,16 @@ async function invokeProgram(
             skillsBaseUrl: getSkillsBaseUrl(),
             wizardFlags: { ...flags.flags },
             wizardFlagPayloads: { ...flags.payloads },
-            allowedTools: planned.config.allowedTools,
+            // A refused install leaves the agent no way to offer hog again.
+            allowedTools: hogInstallRefused(current)
+              ? planned.config.allowedTools?.filter(
+                  (tool) => tool !== WIZARD_TOOL_NAMES.installHog,
+                )
+              : planned.config.allowedTools,
             disallowedTools: planned.config.disallowedTools,
             posthogTools: planned.config.posthogTools,
             handoffNotebook:
               agentRun.handoffNotebook ?? planned.config.handoffNotebook,
-            hogInstallAnswer: () =>
-              session().frameworkContext[HOG_OFFER_CONTEXT_KEY],
             agentFlow: planned.config.agentFlow,
             accountOwnerContext: planned.config.accountOwnerContext,
             agentPrompts: planned.config.agentPrompts,

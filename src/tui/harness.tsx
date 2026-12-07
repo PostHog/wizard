@@ -11,16 +11,12 @@ import { listFlowOwners } from './flow-owner.js';
 import { ScreenContainer } from './primitives/index.js';
 import { Overlay, ScreenId } from './screen-ids.js';
 import { createScreens, createServices } from './screen-registry.js';
-import type { HogInstaller } from './services/hog-installer.js';
 import type { McpInstaller } from './services/mcp-installer.js';
 import { WizardStore } from './store.js';
 import { initialTuiState, type TuiState } from './tui-state.js';
 
 /** What a mounted screen reads from the machine, which a test may replace. */
-export type MountServices = {
-  mcpInstaller?: McpInstaller;
-  hogInstaller?: HogInstaller;
-};
+export type MountServices = { mcpInstaller?: McpInstaller };
 
 /** The screens on a test terminal. */
 export type MountedScreens = {

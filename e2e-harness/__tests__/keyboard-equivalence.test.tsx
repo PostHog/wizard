@@ -30,11 +30,10 @@ import {
   ScreenId,
   SelfDrivingScreenId,
   SourceMapsScreenId,
-  type HogInstaller,
   type McpInstaller,
   type WizardStore,
 } from '@tui';
-import { HogInstallMethod } from '@shared/hog-project/hog-install';
+import { HogInstallMethod, hogMachine } from '@shared/hog-install';
 import { ACTION_REGISTRY } from '../action-registry';
 
 vi.mock('ink', () => vi.importActual('ink-actual'));
@@ -126,16 +125,21 @@ const fakeInstaller = {
 } as unknown as McpInstaller;
 
 // hog isn't installed, so its offer shows; nothing here installs it.
-const hogNotInstalled: HogInstaller = {
-  plan: () => ({
+vi.spyOn(hogMachine, 'check').mockReturnValue({
+  hog: null,
+  plan: {
     method: HogInstallMethod.InstallScript,
     command: 'curl -fsSL https://posthog.com/install.sh | sh',
     executable: '/bin/sh',
     args: [],
     env: {},
-  }),
-  install: () => Promise.resolve({ ok: true, output: '' }),
-};
+  },
+});
+vi.spyOn(hogMachine, 'install').mockResolvedValue({
+  ok: true,
+  output: '',
+  hog: null,
+});
 
 interface Pair {
   name: string;
@@ -432,10 +436,7 @@ const settled = (s: WizardStore) =>
 
 async function driveKeyboard(pair: Pair): Promise<Record<string, unknown>> {
   const store = await makeStore(pair);
-  const screens = await mountScreens(store, {
-    mcpInstaller: fakeInstaller,
-    hogInstaller: hogNotInstalled,
-  });
+  const screens = await mountScreens(store, { mcpInstaller: fakeInstaller });
   try {
     // Ink attaches the stdin listener from useInput's effect, so keys written
     // before it exists are dropped.

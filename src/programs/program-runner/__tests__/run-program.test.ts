@@ -1,7 +1,12 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { DEFAULT_BINDING, runAgent, RunOutcome } from '@agent';
+import {
+  DEFAULT_BINDING,
+  runAgent,
+  RunOutcome,
+  WIZARD_TOOL_NAMES,
+} from '@agent';
 import {
   Harness,
   Integration,
@@ -36,11 +41,8 @@ import {
   oauthCredentials,
   resetOAuthSession,
 } from '@shared/oauth-session';
-import { warnWithoutHogOnce } from '@programs/shared/hog-check';
-import {
-  HOG_OFFER_CONTEXT_KEY,
-  HogOfferAnswer,
-} from '@shared/hog-project/hog-install';
+import { warnWithoutHog } from '@programs/shared/hog-check';
+import { HOG_OFFER_CONTEXT_KEY, HogOfferAnswer } from '@shared/hog-install';
 import type { ResolvedProgramCredentials } from '../credentials';
 import type {
   ProgramInput,
@@ -127,7 +129,7 @@ vi.mock(import('@shared/health-checks/readiness'), async (importOriginal) => ({
   evaluateWizardReadiness: vi.fn(),
 }));
 vi.mock(import('@programs/shared/hog-check'), () => ({
-  warnWithoutHogOnce: vi.fn(),
+  warnWithoutHog: vi.fn(),
 }));
 vi.mock(import('@shared/claude-settings'), async (importOriginal) => ({
   ...(await importOriginal()),
@@ -357,20 +359,30 @@ describe('runProgram', () => {
     expect(config.closingTasks).toBe(closingTasks);
   });
 
-  it("hands the agent the person's answer to the hog install offer, so install_hog keeps to it", async () => {
-    vi.mocked(runAgent).mockResolvedValueOnce({
-      outcome: RunOutcome.Success,
-      snapshot,
-    } as RunResult);
-    const s = store({
-      frameworkContext: { [HOG_OFFER_CONTEXT_KEY]: HogOfferAnswer.Declined },
-    });
+  it.each([HogOfferAnswer.Declined, HogOfferAnswer.Failed])(
+    'leaves install_hog out of a run after the install was %s, and keeps it otherwise',
+    async (answer) => {
+      vi.mocked(runAgent).mockResolvedValue({
+        outcome: RunOutcome.Success,
+        snapshot,
+      } as RunResult);
+      const allowedTools = ['Bash', WIZARD_TOOL_NAMES.installHog];
+      const config = { run, appliesTo: undefined, allowedTools };
+      const refused = store({
+        frameworkContext: { [HOG_OFFER_CONTEXT_KEY]: answer },
+      });
 
-    await runProgram('metrics', input({ store: s, credentials }));
+      await runProgram(
+        'metrics',
+        input({ store: refused, credentials, config }),
+      );
+      await runProgram('metrics', input({ credentials, config }));
 
-    const [config] = vi.mocked(runAgent).mock.calls[0];
-    expect(config.hogInstallAnswer?.()).toBe(HogOfferAnswer.Declined);
-  });
+      const [[afterRefusal], [offered]] = vi.mocked(runAgent).mock.calls;
+      expect(afterRefusal.allowedTools).toEqual(['Bash']);
+      expect(offered.allowedTools).toEqual(allowedTools);
+    },
+  );
 
   it('a composed run ends completed and leaves the outro to its caller', async () => {
     vi.mocked(runAgent).mockImplementationOnce((_config, _input, options) => {
@@ -1462,10 +1474,10 @@ describe('runProgram', () => {
       { workflow: workflow() },
     );
 
-    expect(warnWithoutHogOnce).toHaveBeenCalledWith(
+    expect(warnWithoutHog).toHaveBeenCalledWith(
+      expect.objectContaining({ installDir: '/project' }),
       'error tracking hog missing',
       { integration: Integration.swift },
-      '/project',
       expect.anything(),
     );
     expect(runAgent).toHaveBeenCalledOnce();

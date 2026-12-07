@@ -1,14 +1,8 @@
 const {
-  mockCliAddHogIsInstalled,
-  mockCliAddPlanHogInstall,
-  mockCliAddRunHogInstall,
   mockCliAddInstallSteeringSnippet,
   mockCliAddWizardCapture,
   mockCliAddLog,
 } = vi.hoisted(() => ({
-  mockCliAddHogIsInstalled: vi.fn(),
-  mockCliAddPlanHogInstall: vi.fn(),
-  mockCliAddRunHogInstall: vi.fn(),
   mockCliAddInstallSteeringSnippet: vi.fn(),
   mockCliAddWizardCapture: vi.fn(),
   mockCliAddLog: {
@@ -44,12 +38,6 @@ vi.mock(import('@shared/install-cli-steering'), () => ({
   })),
   installSteeringSnippet: mockCliAddInstallSteeringSnippet,
 }));
-vi.mock(import('@shared/hog-project/hog-install'), async (importOriginal) => ({
-  ...(await importOriginal()),
-  hogIsInstalled: mockCliAddHogIsInstalled,
-  planHogInstall: mockCliAddPlanHogInstall,
-  runHogInstall: mockCliAddRunHogInstall,
-}));
 vi.mock('@utils/analytics', () => ({
   analytics: {
     wizardCapture: mockCliAddWizardCapture,
@@ -57,22 +45,31 @@ vi.mock('@utils/analytics', () => ({
   } as never,
 }));
 
+import {
+  HogInstallMethod,
+  hogMachine,
+  type HogInstallPlan,
+} from '@shared/hog-install';
 import { runCliAdd } from '..';
 
 const SCRIPT = 'curl -fsSL https://posthog.com/install.sh | sh';
 
+const PLAN: HogInstallPlan = {
+  method: HogInstallMethod.InstallScript,
+  command: SCRIPT,
+  executable: '/bin/sh',
+  args: ['-c', SCRIPT],
+  env: {},
+};
+
+const check = vi.spyOn(hogMachine, 'check');
+const install = vi.spyOn(hogMachine, 'install');
+
 describe('cli add', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockCliAddHogIsInstalled.mockReturnValue(false);
-    mockCliAddPlanHogInstall.mockReturnValue({
-      method: 'install-script',
-      command: SCRIPT,
-      executable: '/bin/sh',
-      args: ['-c', SCRIPT],
-      env: {},
-    });
-    mockCliAddRunHogInstall.mockResolvedValue({ ok: true, output: '' });
+    check.mockReturnValue({ hog: null, plan: PLAN });
+    install.mockResolvedValue({ ok: true, output: '', hog: null });
     mockCliAddInstallSteeringSnippet.mockReturnValue({
       success: true,
       filePath: '/home/user/.codex/AGENTS.md',
@@ -84,18 +81,16 @@ describe('cli add', () => {
   it('installs hog on the machine, showing the command first, before writing the instructions', async () => {
     const code = await run();
 
-    expect(mockCliAddPlanHogInstall).toHaveBeenCalledWith(
-      expect.any(String),
-      process.platform,
-      true,
-    );
+    expect(check).toHaveBeenCalledWith(expect.any(String), {
+      machineOnly: true,
+    });
     expect(mockCliAddLog.log.info).toHaveBeenCalledWith(
       `Installing hog: ${SCRIPT}`,
     );
     expect(mockCliAddLog.log.info.mock.invocationCallOrder.at(-1)).toBeLessThan(
-      mockCliAddRunHogInstall.mock.invocationCallOrder[0],
+      install.mock.invocationCallOrder[0],
     );
-    expect(mockCliAddRunHogInstall.mock.invocationCallOrder[0]).toBeLessThan(
+    expect(install.mock.invocationCallOrder[0]).toBeLessThan(
       mockCliAddInstallSteeringSnippet.mock.invocationCallOrder[0],
     );
     expect(mockCliAddInstallSteeringSnippet).toHaveBeenCalledWith(
@@ -105,19 +100,23 @@ describe('cli add', () => {
   });
 
   it('installs nothing when hog is there already', async () => {
-    mockCliAddHogIsInstalled.mockReturnValue(true);
+    check.mockReturnValue({
+      hog: { path: '/usr/local/bin/hog', binFolder: null, command: null },
+      plan: null,
+    });
 
     const code = await run();
 
-    expect(mockCliAddRunHogInstall).not.toHaveBeenCalled();
+    expect(install).not.toHaveBeenCalled();
     expect(mockCliAddInstallSteeringSnippet).toHaveBeenCalledOnce();
     expect(code).toBe(0);
   });
 
   it('writes no instructions when the install fails, and names the command to run by hand', async () => {
-    mockCliAddRunHogInstall.mockResolvedValue({
+    install.mockResolvedValue({
       ok: false,
       output: 'curl: (6) Could not resolve host',
+      hog: null,
     });
 
     const code = await run();

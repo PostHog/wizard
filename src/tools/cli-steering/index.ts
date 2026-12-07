@@ -2,12 +2,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as readline from 'node:readline/promises';
 import type { ConsoleLog } from '@shared/console-log';
-import {
-  HOG_INSTALL_SCRIPT_COMMAND,
-  hogIsInstalled,
-  planHogInstall,
-  runHogInstall,
-} from '@shared/hog-project/hog-install';
+import { HOG_INSTALL_SCRIPT_COMMAND, hogMachine } from '@shared/hog-install';
 import {
   CLI_STEERING_TARGETS,
   type CliSteeringTarget,
@@ -24,18 +19,18 @@ const SHOWN_OUTPUT_LINES = 5;
 /** Install hog on this machine unless it is there. Resolves the error to show, or null. */
 async function installHog(ui: ConsoleLog): Promise<string | null> {
   const home = os.homedir();
-  if (hogIsInstalled(home)) {
+  const { hog, plan } = hogMachine.check(home, { machineOnly: true });
+  if (hog) {
     ui.log.info('hog is installed.');
     return null;
   }
 
-  const plan = planHogInstall(home, process.platform, true);
   if (!plan) {
     return `Could not find a way to install hog here. To install it yourself, run: ${HOG_INSTALL_SCRIPT_COMMAND}`;
   }
 
   ui.log.info(`Installing hog: ${plan.command}`);
-  const result = await runHogInstall(plan, home);
+  const result = await hogMachine.install(plan, home);
   if (!result.ok) {
     const output = result.output.split('\n').slice(-SHOWN_OUTPUT_LINES);
     return [

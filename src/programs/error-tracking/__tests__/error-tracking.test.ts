@@ -5,7 +5,7 @@ import { Integration } from '@shared/constants';
 import { detectFramework } from '@services/detection/framework';
 import { ErrorCodes } from '@shared/errors';
 import { config as errorTracking } from '@programs/error-tracking';
-import { warnWithoutHogOnce } from '@programs/shared/hog-check';
+import { warnWithoutHog } from '@programs/shared/hog-check';
 import {
   testCiRunnerContext,
   testRunnerContext,
@@ -19,7 +19,7 @@ vi.mock(import('@services/detection/framework'), async (importOriginal) => ({
   detectFramework: vi.fn(),
 }));
 vi.mock('@programs/shared/hog-check', () => ({
-  warnWithoutHogOnce: vi.fn(),
+  warnWithoutHog: vi.fn(),
 }));
 
 beforeEach(() => {
@@ -134,7 +134,7 @@ describe('error-tracking hog check', () => {
 
     // A `--discovery-only` run stops after ciPreRun, so it must not warn about hog.
     expect(session.integration).toBe(Integration.swift);
-    expect(warnWithoutHogOnce).not.toHaveBeenCalled();
+    expect(warnWithoutHog).not.toHaveBeenCalled();
   });
 
   test('checks for hog in the run prep, after the pick', async () => {
@@ -149,10 +149,10 @@ describe('error-tracking hog check', () => {
       log,
     );
 
-    expect(warnWithoutHogOnce).toHaveBeenCalledWith(
+    expect(warnWithoutHog).toHaveBeenCalledWith(
+      expect.objectContaining({ installDir: '/app' }),
       'error tracking hog missing',
       { integration: Integration.swift },
-      '/app',
       log,
     );
   });
@@ -166,6 +166,6 @@ describe('error-tracking hog check', () => {
       testRunnerContext().log,
     );
 
-    expect(warnWithoutHogOnce).not.toHaveBeenCalled();
+    expect(warnWithoutHog).not.toHaveBeenCalled();
   });
 });

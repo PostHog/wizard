@@ -15,17 +15,18 @@ import { useDismissOnAnyKey } from '@tui/hooks/useDismissOnAnyKey';
 import { useScreenVisible } from '@tui/hooks/useScreenVisible';
 import { analytics } from '@utils/analytics';
 import {
+  HOG_FOUND_CONTEXT_KEY,
   HOG_OFFER_CONTEXT_KEY,
   HogInstallMethod,
   HogOfferAnswer,
+  hogMachine,
+  toHogFound,
+  type HogInstallOutcome,
   type HogInstallPlan,
-  type HogInstallResult,
-} from '@shared/hog-project/hog-install';
-import type { HogInstaller } from '@tui/services/hog-installer';
+} from '@shared/hog-install';
 
 interface HogInstallScreenProps {
   store: WizardStore;
-  installer: HogInstaller;
 }
 
 enum Answer {
@@ -43,34 +44,31 @@ const CHOICES = [
   { label: 'Not now', value: Answer.Skip },
 ];
 
-export const HogInstallScreen = ({
-  store,
-  installer,
-}: HogInstallScreenProps) => {
-  const [plan] = useState(() =>
-    store.session.ci ? null : installer.plan(store.session.installDir),
+export const HogInstallScreen = ({ store }: HogInstallScreenProps) => {
+  const [{ hog, plan }] = useState(() =>
+    hogMachine.check(store.session.installDir),
   );
 
   useEffect(() => {
+    // The run's readers take the hog found here rather than look again.
+    if (hog) store.setFrameworkContext(HOG_FOUND_CONTEXT_KEY, toHogFound(hog));
     if (!plan) store.setHogInstallDone();
-  }, [plan, store]);
+  }, [hog, plan, store]);
 
   if (!plan) return null;
-  return <Offer plan={plan} store={store} installer={installer} />;
+  return <Offer plan={plan} store={store} />;
 };
 
 const Offer = ({
   plan,
   store,
-  installer,
 }: {
   plan: HogInstallPlan;
   store: WizardStore;
-  installer: HogInstaller;
 }) => {
   const visible = useScreenVisible();
   const [installing, setInstalling] = useState(false);
-  const [result, setResult] = useState<HogInstallResult | null>(null);
+  const [result, setResult] = useState<HogInstallOutcome | null>(null);
   const shown = useRef(false);
   const answered = useRef(false);
   const quietSince = useRef(Date.now());
@@ -98,11 +96,15 @@ const Offer = ({
     }
 
     setInstalling(true);
-    void installer.install(plan, store.session.installDir).then((done) => {
+    void hogMachine.install(plan, store.session.installDir).then((done) => {
       analytics.wizardCapture('hog install finished', {
         method: plan.method,
         success: done.ok,
       });
+      store.setFrameworkContext(
+        HOG_FOUND_CONTEXT_KEY,
+        done.hog && toHogFound(done.hog),
+      );
       store.setFrameworkContext(
         HOG_OFFER_CONTEXT_KEY,
         done.ok ? HogOfferAnswer.Installed : HogOfferAnswer.Failed,
@@ -193,7 +195,7 @@ const Outcome = ({
   onContinue,
 }: {
   plan: HogInstallPlan;
-  result: HogInstallResult;
+  result: HogInstallOutcome;
   visible: boolean;
   onContinue: () => void;
 }) => {

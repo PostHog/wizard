@@ -10,7 +10,7 @@ import {
 import type { ProgramConfig } from '@programs/program-contract';
 import type { ProgramSession } from '@programs/program-contract';
 import type { RunnerContext } from '@programs/program-contract';
-import { warnWithoutHogOnce } from '../shared/hog-check';
+import { warnWithoutHog } from '../shared/hog-check';
 import { analytics } from '@utils/analytics';
 import { abortNoFrameworkDetected } from '../shared/abort-no-framework';
 import {
@@ -63,8 +63,7 @@ function abortUnsupportedPlatform(integration: Integration): never {
 
 /**
  * Prepare the run once the project is known: warn when the framework's symbol
- * upload runs hog and hog is missing, then gather the framework context. See
- * `warnWithoutHogOnce` for the once-per-process guard.
+ * upload runs hog and hog is missing, then gather the framework context.
  */
 async function prepareErrorTrackingRun(
   session: ProgramSession,
@@ -72,12 +71,7 @@ async function prepareErrorTrackingRun(
 ): Promise<void> {
   const { integration } = session;
   if (integration && SYMBOL_UPLOAD_HOG_FRAMEWORKS.has(integration)) {
-    warnWithoutHogOnce(
-      'error tracking hog missing',
-      { integration },
-      session.installDir,
-      log,
-    );
+    warnWithoutHog(session, 'error tracking hog missing', { integration }, log);
   }
   await gatherErrorTrackingContext(session, log);
 }

@@ -13,14 +13,16 @@ import { ScreenId } from '@tui/screen-ids';
 import { KeyboardHintsProvider } from '@tui/hooks/useKeyboardHints';
 import { ScreenVisibleContext } from '@tui/hooks/useScreenVisible';
 import { HogInstallScreen } from '@tui/screens/HogInstallScreen';
-import type { HogInstaller } from '@tui/services/hog-installer';
 import {
+  HOG_FOUND_CONTEXT_KEY,
   HOG_OFFER_CONTEXT_KEY,
   HogInstallMethod,
   HogOfferAnswer,
+  hogMachine,
+  type HogInstallOutcome,
   type HogInstallPlan,
-  type HogInstallResult,
-} from '@shared/hog-project/hog-install';
+  type InstalledHog,
+} from '@shared/hog-install';
 import { HostResolution } from '@shared/host-resolution';
 import { OutroKind } from '@shared/outro';
 import { RunPhase } from '@shared/run-state';
@@ -36,6 +38,12 @@ const PLAN: HogInstallPlan = {
   executable: '/opt/homebrew/bin/brew',
   args: ['install', 'posthog/tap/hog'],
   env: {},
+};
+
+const HOG: InstalledHog = {
+  path: '/opt/homebrew/bin/hog',
+  binFolder: '/opt/homebrew/bin',
+  command: { executable: '/opt/homebrew/bin/hog', prefixArgs: [], env: {} },
 };
 
 const DOWN = '\u001B[B';
@@ -70,18 +78,19 @@ function storeAtHogInstall(ci = false): WizardStore {
 
 function setup(
   plan: HogInstallPlan | null,
-  result: HogInstallResult = { ok: true, output: '' },
-  ci = false,
+  result: HogInstallOutcome = { ok: true, output: '', hog: HOG },
 ) {
-  const store = storeAtHogInstall(ci);
+  const store = storeAtHogInstall();
   const installer = {
-    plan: vi.fn<HogInstaller['plan']>(() => plan),
-    install: vi.fn<HogInstaller['install']>(() => Promise.resolve(result)),
+    check: vi
+      .spyOn(hogMachine, 'check')
+      .mockReturnValue(plan ? { hog: null, plan } : { hog: HOG, plan: null }),
+    install: vi.spyOn(hogMachine, 'install').mockResolvedValue(result),
   };
   const app = render(
     <KeyboardHintsProvider>
       <ScreenVisibleContext.Provider value>
-        <HogInstallScreen store={store} installer={installer} />
+        <HogInstallScreen store={store} />
       </ScreenVisibleContext.Provider>
     </KeyboardHintsProvider>,
   );
@@ -133,10 +142,14 @@ describe('the hog install offer', () => {
       method: HogInstallMethod.Homebrew,
       success: true,
     });
-    // The run's agent reads the answer, so it never offers hog again.
+    // The run reads the answer and the hog found, so it never offers or looks for hog again.
     expect(store.session.frameworkContext[HOG_OFFER_CONTEXT_KEY]).toBe(
       HogOfferAnswer.Installed,
     );
+    expect(store.session.frameworkContext[HOG_FOUND_CONTEXT_KEY]).toEqual({
+      path: HOG.path,
+      shellCommand: 'hog',
+    });
   });
 
   it('installs nothing on Not now', async () => {
@@ -155,6 +168,7 @@ describe('the hog install offer', () => {
     const { store, press, frame } = setup(PLAN, {
       ok: false,
       output: 'Error: permission denied',
+      hog: null,
     });
 
     await press(ENTER);
@@ -168,18 +182,21 @@ describe('the hog install offer', () => {
     );
   });
 
-  it('moves on without asking when hog is installed already, and never plans in a CI run', async () => {
-    const installed = setup(null);
+  it('moves on without asking when hog is installed already, keeping the hog it found', async () => {
+    const { store, frame } = setup(null);
     await delay();
 
-    expect(installed.store.hogInstallDone).toBe(true);
-    expect(installed.frame()).toBe('');
+    expect(store.hogInstallDone).toBe(true);
+    expect(frame()).toBe('');
+    expect(store.session.frameworkContext[HOG_FOUND_CONTEXT_KEY]).toEqual({
+      path: HOG.path,
+      shellCommand: 'hog',
+    });
+  });
 
-    cleanup();
-    const ci = setup(PLAN, undefined, true);
-    await delay();
+  it('never shows in a CI run', () => {
+    const store = storeAtHogInstall(true);
 
-    expect(ci.installer.plan).not.toHaveBeenCalled();
-    expect(ci.store.hogInstallDone).toBe(true);
+    expect(store.router.resolve(store)).not.toBe(ScreenId.HogInstall);
   });
 });

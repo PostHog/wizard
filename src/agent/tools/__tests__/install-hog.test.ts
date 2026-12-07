@@ -3,17 +3,13 @@ import type { LLMProvider } from '@posthog/warlock';
 import { createWizardPiTools } from '@agent/runner/harness/pi/tools';
 import {
   HogInstallMethod,
-  HogOfferAnswer,
+  hogMachine,
   type HogInstallPlan,
   type InstalledHog,
-} from '@shared/hog-project/hog-install';
+} from '@shared/hog-install';
 import { createWizardToolsServer } from '../mcp';
 import { WIZARD_TOOL_NAMES } from '../tools';
-import {
-  INSTALL_HOG_TOOL_NAME,
-  installHog,
-  type HogInstallBoundary,
-} from '../install-hog';
+import { INSTALL_HOG_TOOL_NAME, installHog } from '../install-hog';
 
 // The MCP server's tool list and handlers, without the SDK's transport around it.
 vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
@@ -26,12 +22,6 @@ vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
 vi.mock('../tools', async (original) => ({
   ...(await original<typeof import('../tools')>()),
   fetchSkillMenu: vi.fn().mockResolvedValue(null),
-}));
-// The harness tools run on the real machine, so it has no hog and no way to install one.
-vi.mock('@shared/hog-project/hog-install', async (original) => ({
-  ...(await original<typeof import('@shared/hog-project/hog-install')>()),
-  locateHog: () => null,
-  planHogInstall: () => null,
 }));
 
 const PROJECT = '/projects/example-app';
@@ -51,93 +41,75 @@ const HOG: InstalledHog = {
   command: { executable: path.join(BIN, 'hog'), prefixArgs: [], env: {} },
 };
 
-function fakeMachine(
-  overrides: Partial<HogInstallBoundary> = {},
-): HogInstallBoundary {
-  return {
-    locate: vi.fn(() => null),
-    plan: vi.fn(() => SCRIPT_PLAN),
-    install: vi.fn(() => Promise.resolve({ ok: true, output: '' })),
-    version: vi.fn(() => Promise.resolve('hog 1.2.0')),
-    ...overrides,
-  };
-}
+const check = vi.spyOn(hogMachine, 'check');
+const install = vi.spyOn(hogMachine, 'install');
+vi.spyOn(hogMachine, 'version').mockResolvedValue('hog 1.2.0');
 
 describe('installHog', () => {
   const originalPath = process.env.PATH;
 
+  beforeEach(() => {
+    check.mockReturnValue({ hog: null, plan: SCRIPT_PLAN });
+    install.mockResolvedValue({ ok: true, output: '', hog: HOG });
+  });
+
   afterEach(() => {
     process.env.PATH = originalPath;
+    vi.clearAllMocks();
   });
 
-  it('returns declined without installing when the person turned the offer down', async () => {
-    const machine = fakeMachine();
-
-    const result = await installHog(PROJECT, HogOfferAnswer.Declined, machine);
-
-    expect(result).toEqual({ status: 'declined' });
-    expect(machine.install).not.toHaveBeenCalled();
-  });
-
-  it('reports an installed hog without installing, even after a declined offer', async () => {
+  it('reports an installed hog without installing, and puts its folder at the end of the PATH', async () => {
     process.env.PATH = '/usr/bin';
-    const machine = fakeMachine({ locate: vi.fn(() => HOG) });
+    check.mockReturnValue({ hog: HOG, plan: null });
 
-    const result = await installHog(PROJECT, HogOfferAnswer.Declined, machine);
+    const result = await installHog(PROJECT);
 
     expect(result).toEqual({
       status: 'already_installed',
       path: HOG.path,
       version: 'hog 1.2.0',
     });
-    expect(machine.install).not.toHaveBeenCalled();
+    expect(install).not.toHaveBeenCalled();
     expect(process.env.PATH).toBe(`/usr/bin${path.delimiter}${BIN}`);
   });
 
-  it('installs hog and puts its folder at the end of the PATH', async () => {
-    process.env.PATH = '/usr/bin';
-    const locate = vi
-      .fn<HogInstallBoundary['locate']>()
-      .mockReturnValueOnce(null)
-      .mockReturnValueOnce(HOG);
-    const machine = fakeMachine({ locate });
+  it('installs hog with the plan and reports what it left', async () => {
+    const result = await installHog(PROJECT);
 
-    const result = await installHog(PROJECT, undefined, machine);
-
-    expect(machine.install).toHaveBeenCalledWith(SCRIPT_PLAN, PROJECT);
+    expect(install).toHaveBeenCalledWith(SCRIPT_PLAN, PROJECT);
     expect(result).toEqual({
       status: 'installed',
       method: HogInstallMethod.InstallScript,
       path: HOG.path,
       version: 'hog 1.2.0',
     });
-    expect(process.env.PATH).toBe(`/usr/bin${path.delimiter}${BIN}`);
   });
 
   it.each([
     [
       'nothing here can install it',
-      { plan: vi.fn(() => null) },
+      () => check.mockReturnValue({ hog: null, plan: null }),
       'Found no way to install hog',
     ],
     [
       'the install command fails',
-      {
-        install: vi.fn(() =>
-          Promise.resolve({ ok: false, output: 'curl: (6) could not resolve' }),
-        ),
-      },
+      () =>
+        install.mockResolvedValue({
+          ok: false,
+          output: 'curl: (6) could not resolve',
+          hog: null,
+        }),
       `\`${SCRIPT_PLAN.command}\` failed: curl: (6) could not resolve`,
     ],
     [
       'the install leaves no hog to find',
-      {},
+      () => install.mockResolvedValue({ ok: true, output: '', hog: null }),
       "finished, but hog isn't where this run looks for it",
     ],
-  ])('fails with the reason when %s', async (_label, overrides, reason) => {
-    const machine = fakeMachine(overrides);
+  ])('fails with the reason when %s', async (_label, arrange, reason) => {
+    arrange();
 
-    const result = await installHog(PROJECT, undefined, machine);
+    const result = await installHog(PROJECT);
 
     expect(result).toEqual({
       status: 'failed',
@@ -147,12 +119,15 @@ describe('installHog', () => {
 });
 
 describe('install_hog on the harnesses', () => {
+  beforeEach(() => {
+    check.mockReturnValue({ hog: HOG, plan: null });
+  });
+
   const runPi = async (allowedTools: readonly string[]) => {
     const tool = createWizardPiTools({
       workingDirectory: PROJECT,
       skillsBaseUrl: 'http://localhost:0',
       allowedTools,
-      hogInstallAnswer: () => HogOfferAnswer.Declined,
     }).find((t) => t.name === INSTALL_HOG_TOOL_NAME);
     if (!tool) return null;
     const output = (await (
@@ -168,7 +143,6 @@ describe('install_hog on the harnesses', () => {
       skillsBaseUrl: 'http://localhost:0',
       triageProvider: {} as LLMProvider,
       allowedTools,
-      hogInstallAnswer: () => HogOfferAnswer.Declined,
     })) as unknown as {
       tools: {
         name: string;
@@ -185,15 +159,15 @@ describe('install_hog on the harnesses', () => {
     ['Pi', runPi],
     ['MCP', runMcp],
   ])(
-    'the %s tool registers only when allowed and keeps the saved answer',
+    'the %s tool registers only when the allow list names it, by either name',
     async (_label, run) => {
       const unlisted = await run(['Read']);
       const short = await run([INSTALL_HOG_TOOL_NAME]);
       const qualified = await run([WIZARD_TOOL_NAMES.installHog]);
 
       expect(unlisted).toBeNull();
-      expect(short).toEqual({ status: 'declined' });
-      expect(qualified).toEqual({ status: 'declined' });
+      expect(short).toMatchObject({ status: 'already_installed' });
+      expect(qualified).toMatchObject({ status: 'already_installed' });
     },
   );
 });
