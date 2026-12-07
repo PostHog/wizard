@@ -24,7 +24,7 @@ export function hogFact(
     case HogOfferAnswer.Failed:
       return "hog, the PostHog command line, isn't installed: installing it before this run failed. Don't try again.";
     case HogOfferAnswer.Installed:
-      return "hog, the PostHog command line, was installed before this run, but not where this shell can run it. Don't install it again.";
+      return 'hog, the PostHog command line, was installed before this run, but not where this shell finds it. Call install_hog to put it on the PATH without installing it again.';
     default:
       return "hog, the PostHog command line, isn't installed, and the person hasn't been offered it in this run.";
   }

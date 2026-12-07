@@ -1,3 +1,5 @@
+import { WIZARD_TOOL_NAMES } from '@agent';
+import { config } from '@programs/error-tracking-upload-source-maps';
 import { buildSourceMapsUploadPrompt } from '@programs/error-tracking-upload-source-maps/prompt';
 
 const baseParams = {
@@ -166,6 +168,9 @@ describe('buildSourceMapsUploadPrompt native uploads', () => {
     expect(native('https://us.posthog.com')).toContain(
       '`hog ci setup -o json --scope error_tracking:write`',
     );
+    expect(native('https://us.posthog.com')).toContain('call install_hog');
+    expect(native('https://us.posthog.com')).not.toContain('install.sh');
+    expect(config.allowedTools).toContain(WIZARD_TOOL_NAMES.installHog);
     expect(
       buildSourceMapsUploadPrompt({ ...baseParams, hogFact: fact }),
     ).not.toContain('hog auth login');

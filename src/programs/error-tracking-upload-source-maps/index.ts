@@ -18,6 +18,7 @@ import {
 import { detectSourceMapsProjects } from './detect-agentic.js';
 import { warnWithoutHogOnce } from '../shared/hog-check';
 import { hogFact } from '../shared/hog-fact';
+import { WIZARD_TOOL_NAMES } from '@agent';
 import {
   NEEDS_POSTHOG,
   UNSUPPORTED_PLATFORM,
@@ -99,6 +100,8 @@ export const config: ProgramConfig = {
   description: 'Upload source maps to PostHog Error Tracking',
   id: 'error-tracking-upload-source-maps',
   recordsHogProject: true,
+  // The native CI step installs hog through the tool, once the person agreed.
+  allowedTools: [WIZARD_TOOL_NAMES.installHog],
   // No health-check screen in the TUI flow; the run skips the readiness check.
   healthCheck: false,
   reportFile: REPORT_FILE,

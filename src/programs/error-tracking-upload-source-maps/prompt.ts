@@ -1,9 +1,5 @@
 import { AgentSignals } from '@agent';
 import { VARIANTS_REQUIRING_HOG, type SkillVariant } from './detect.js';
-import {
-  HOG_INSTALL_SCRIPT_COMMAND,
-  HOG_SCRIPT_COMMAND,
-} from '@shared/hog-project/hog-install';
 
 export type SourceMapsUploadPromptParams = {
   displayName: string | undefined;
@@ -180,10 +176,11 @@ screen by the time the list renders:
    a. hog. When it's installed, run it as the line above says. When the
       person declined it or an install failed before this run, don't offer
       it again: go to the follow-up. When it was never offered, ask once
-      with wizard_ask (single: "Install hog" / "Not now"), saying the
-      install runs \`${HOG_INSTALL_SCRIPT_COMMAND}\` and puts hog in
-      ~/.local/bin. On yes, run exactly that command, then run hog as
-      \`${HOG_SCRIPT_COMMAND}\`.
+      with wizard_ask (single: "Install hog" / "Not now"), saying PostHog's
+      install script puts it in ~/.local/bin. On yes, call install_hog. On
+      "installed" or "already_installed", run hog as \`hog\` from then on;
+      on "declined" or "failed", go to the follow-up with its reason. Never
+      install hog any other way.
    b. Log in. Run \`${hogLoginCommand(uiHost)}\`. It returns a pending \`url\`
       and \`code\`. Ask once with wizard_ask (single: "I approved it" /
       "Skip") with the url to open, the code to check, and project

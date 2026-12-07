@@ -183,4 +183,12 @@ describe('error-tracking CI trust request', () => {
     expect(excluded(true)).toContain('trust-ci');
     expect(excluded(false)).not.toContain('trust-ci');
   });
+
+  test('may install hog through install_hog, never through its own shell', async () => {
+    const prompts = (await errorTracking.agentPrompts?.()) ?? {};
+    const trustCi = prompts['trust-ci'];
+
+    expect(trustCi).toMatch(/^allowedTools: \[.*\binstall_hog\b.*\]$/m);
+    expect(trustCi).not.toContain('install.sh');
+  });
 });

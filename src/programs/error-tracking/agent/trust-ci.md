@@ -4,7 +4,7 @@ flow: error-tracking
 label: Let CI upload without a key
 optional: true
 skills: []
-allowedTools: [Read, Edit, Glob, Grep, Bash, wizard_ask]
+allowedTools: [Read, Edit, Glob, Grep, Bash, wizard_ask, install_hog]
 disallowedTools: [enqueue_task]
 dependsOn: [wire-ci]
 ---
@@ -30,16 +30,21 @@ The project context says whether hog is installed and how to run it.
 
 - **Installed.** Run it as the project context says: `hog` or
   `~/.local/bin/hog`.
+- **Installed before this run, but not where this shell finds it.** Call
+  `install_hog`. It puts that hog on the PATH without installing it again.
 - **The person declined it, or an install failed, before this run.** Don't
   offer it again. Hand the report the follow-up below and stop.
 - **Not installed, and never offered.** Ask once with `wizard_ask`, `single`:
   say that hog, the PostHog command line, lets this repository's CI upload
-  without an API key, and that installing it runs
-  `curl -fsSL https://posthog.com/install.sh | sh`, which puts it in
-  `~/.local/bin`. Options: "Install hog" (`install`) and "Not now" (`skip`). On
-  `install`, run exactly `curl -fsSL https://posthog.com/install.sh | sh`, then
-  run hog as `~/.local/bin/hog`. On any other answer, or when the install
-  fails, hand the report the follow-up below and stop.
+  without an API key, and that installing it runs PostHog's install script,
+  which puts it in `~/.local/bin`. Options: "Install hog" (`install`) and "Not
+  now" (`skip`). On `install`, call `install_hog`. On any other answer, hand
+  the report the follow-up below and stop.
+
+`install_hog` returns JSON. On `"status": "installed"` or
+`"already_installed"`, run hog as `hog` from then on. On `"declined"` or
+`"failed"`, hand the report the follow-up below, with the `reason` when there
+is one, and stop. Never install hog any other way.
 
 ## Log hog in
 
