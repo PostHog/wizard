@@ -68,6 +68,7 @@ import {
 import {
   DECISIONS_USE_KEY,
   decisionsUse,
+  getDecisions,
   questionFacts,
   runDecisionsSource,
   type QuestionKey,
@@ -574,6 +575,11 @@ async function invokeProgram(
         : null;
       // The selection reads the ranking, so one built without it would pass for the real one.
       if (projectSelection && decisionsAsTraits && ranked !== true) {
+        // A refused token is the account's limit, not the repo's: report the mint's own message.
+        const { mintRefusal } = getDecisions(store.session) ?? {};
+        if (mintRefusal) {
+          return fail(mintRefusal, ErrorCodes.GatewayMintRefused);
+        }
         return fail(
           'Decisions could not rank the projects of this repo, so the project selection was not built. The log has the cause.',
           ErrorCodes.DetectIncomplete,

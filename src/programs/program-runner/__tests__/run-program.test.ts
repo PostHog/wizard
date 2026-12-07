@@ -26,7 +26,10 @@ import {
   type WizardReadinessResult,
 } from '@shared/health-checks/readiness';
 import { ServiceHealthStatus } from '@shared/health-checks/types';
-import { runDecisionsSource } from '@services/detection/decisions';
+import {
+  DECISIONS_KEY,
+  runDecisionsSource,
+} from '@services/detection/decisions';
 import { analytics } from '@utils/analytics';
 import { registerCleanup } from '@utils/cleanup';
 import { logToFile } from '@utils/debug';
@@ -1931,6 +1934,30 @@ describe('runProgram', () => {
         expect(refused.outcome).toBe(RunOutcome.Failed);
         expect(refused.failure?.code).toBe(ErrorCodes.DetectIncomplete);
         expect(refused.discovery).toBeUndefined();
+      });
+
+      it("fails with the mint's refusal when Decisions had no token", async () => {
+        const ranked = { ...everyProject, rankWith: ['decisions' as const] };
+        vi.mocked(runDecisionsSource).mockImplementationOnce((_keys, ctx) => {
+          ctx.setFrameworkContext(DECISIONS_KEY, {
+            mintRefusal: 'This account has used its weekly wizard run limit.',
+          });
+          ctx.onRanked?.(false);
+          return Promise.resolve(null);
+        });
+
+        const result = await discovered({
+          config: ranked,
+          wizardFlags: { 'wizard-decisions-detection': 'traits' },
+          discoveryOnly: true,
+        });
+
+        expect(result.outcome).toBe(RunOutcome.Failed);
+        expect(result.failure).toMatchObject({
+          code: ErrorCodes.GatewayMintRefused,
+          message: 'This account has used its weekly wizard run limit.',
+        });
+        expect(result.discovery).toBeUndefined();
       });
 
       it('has no selection for a program that picks no project', async () => {

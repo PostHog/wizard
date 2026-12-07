@@ -3,6 +3,7 @@ import { analytics } from '@utils/analytics';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { Integration } from '@shared/constants';
+import { ErrorCodes, WizardError } from '@shared/errors';
 import { DiscoveryConsent } from '@shared/run-state';
 
 vi.mock('@agent', async (importOriginal) => ({
@@ -398,6 +399,42 @@ describe('runProgramDecisions', () => {
     expect(
       (sess.frameworkContext[DECISIONS_KEY] as { error: string }).error,
     ).toMatch(/no gateway token/);
+  });
+
+  it("keeps the mint's message when it refused the token, and only then", async () => {
+    const fetchImpl = fakeGateway();
+    const login = {
+      accessToken: 'pha_oauth',
+      host: { region: 'us', apiHost: 'https://us.posthog.com' },
+    };
+    vi.mocked(gatewayAuth)
+      .mockRejectedValueOnce(
+        new WizardError(
+          'Try again next week.',
+          undefined,
+          ErrorCodes.GatewayMintRefused,
+        ),
+      )
+      .mockRejectedValueOnce(new Error('could not reach the gateway'));
+
+    const refused = await runDecisionSpecs(
+      specs,
+      ctx(
+        session({ credentials: login } as Partial<ProgramSession>),
+        fetchImpl,
+      ),
+    );
+    const unreachable = await runDecisionSpecs(
+      specs,
+      ctx(
+        session({ credentials: login } as Partial<ProgramSession>),
+        fetchImpl,
+      ),
+    );
+
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(refused?.mintRefusal).toBe('Try again next week.');
+    expect(unreachable?.mintRefusal).toBeUndefined();
   });
 
   describe('as a trait source', () => {

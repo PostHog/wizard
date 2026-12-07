@@ -7,6 +7,7 @@
 
 import { gatewayAuth, isTrustedGatewayUrl } from '@agent';
 import { WIZARD_DECISIONS_DETECTION_FLAG_KEY } from '@shared/constants';
+import { ErrorCodes, WizardError } from '@shared/errors';
 import { analytics } from '@utils/analytics';
 import { logToFile } from '@utils/debug';
 import type { ProgramSession } from '@programs/program-contract';
@@ -70,18 +71,26 @@ export async function decisionsTransport(
   session: ProgramSession,
   programId: string,
 ): Promise<DecisionsTransport | null> {
-  if (getDecisionsUse(session) === 'off') return null;
+  return (await resolveTransport(session, programId)).transport;
+}
+
+/** {@link decisionsTransport}, and the mint's message when it refused the token. */
+async function resolveTransport(
+  session: ProgramSession,
+  programId: string,
+): Promise<{ transport: DecisionsTransport | null; mintRefusal?: string }> {
+  if (getDecisionsUse(session) === 'off') return { transport: null };
   const { credentials } = session;
-  if (!credentials) return null;
+  if (!credentials) return { transport: null };
   if (credentials.gateway?.token.trim()) {
     // The agent run checks this origin later. The repo summary must not reach an origin it would refuse.
     const { url } = credentials.gateway;
     // The same check the agent run applies to a pre-issued gateway.
     if (!/^https?:\/\//.test(url) || !isTrustedGatewayUrl(url, '')) {
       logToFile('[decisions] the pre-issued gateway is no trusted origin');
-      return null;
+      return { transport: null };
     }
-    return { gateway: credentials.gateway };
+    return { transport: { gateway: credentials.gateway } };
   }
   try {
     const auth = await gatewayAuth(
@@ -89,12 +98,17 @@ export async function decisionsTransport(
       credentials.accessToken,
       programId,
     );
-    return auth.token.trim()
-      ? { gateway: { token: auth.token, url: auth.gatewayUrl } }
-      : null;
+    return {
+      transport: auth.token.trim()
+        ? { gateway: { token: auth.token, url: auth.gatewayUrl } }
+        : null,
+    };
   } catch (error) {
     logToFile(`[decisions] no gateway token: ${String(error)}`);
-    return null;
+    const refused =
+      error instanceof WizardError &&
+      error.code === ErrorCodes.GatewayMintRefused;
+    return { transport: null, ...(refused && { mintRefusal: error.message }) };
   }
 }
 
@@ -133,7 +147,10 @@ export async function runDecisionSpecs(
   const specs = questions.filter((spec) => sharing || !spec.shared);
   if (specs.length === 0) return null;
 
-  const transport = await decisionsTransport(ctx.session, ctx.programId);
+  const { transport, mintRefusal } = await resolveTransport(
+    ctx.session,
+    ctx.programId,
+  );
   let result: DecisionsResult;
   if (!transport) {
     result = {
@@ -145,6 +162,7 @@ export async function runDecisionSpecs(
       inputTokens: 0,
       redactedLines: 0,
       error: 'no gateway token for this run',
+      ...(mintRefusal && { mintRefusal }),
     };
   } else {
     const input = renderDecisionState(
