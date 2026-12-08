@@ -10,6 +10,7 @@ import {
   parsePubspecYaml,
   parsePackageSwift,
   parsePyprojectToml,
+  parseRequirementsTxt,
 } from '@services/project-discovery/manifests';
 
 describe('manifest parsers', () => {
@@ -29,6 +30,22 @@ unrelated = ["not-a-dependency"]`;
       'posthog',
       'openai',
     ]);
+  });
+
+  it('requirements.txt: a URL or a path is no package, and a direct reference keeps only its name', () => {
+    const content = [
+      'posthog>=7.40',
+      'git+https://user:secret@git.example.com/org/private.git',
+      'https://user:secret@pkgs.example.com/private-1.0-py3-none-any.whl',
+      './vendor/local-package',
+      'internal @ git+https://user:secret@git.example.com/org/internal.git',
+      'tools@https://user:secret@pkgs.example.com/tools-2.0.tar.gz',
+    ].join('\n');
+    expect(parseRequirementsTxt(content)).toEqual({
+      posthog: '>=7.40',
+      internal: '',
+      tools: '',
+    });
   });
 
   it('pyproject.toml: a dependencies array that never closes is not read', () => {

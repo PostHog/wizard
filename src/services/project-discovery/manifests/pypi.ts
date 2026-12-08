@@ -5,14 +5,21 @@ function normalizePyName(name: string): string {
   return name.toLowerCase().replace(/_/g, '-');
 }
 
+/** A PEP 508 distribution name. */
+const PY_NAME = /^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$/i;
+
 /** A PEP 508 requirement as name and specifier: `posthog[sentry]>=7.40,<8; python_version>"3"` is `posthog`, `>=7.40,<8`. */
 function requirement(spec: string): Array<[string, string]> {
   const bare = spec
     .replace(/\[[^\]\n]{0,200}\]/, '')
     .split(';')[0]
     .trim();
-  const name = bare.split(/[<>=!~\s]/)[0];
-  return name ? [[normalizePyName(name), bare.slice(name.length).trim()]] : [];
+  const name = bare.split(/[<>=!~@\s]/)[0];
+  // A bare URL or path is no package name, and a URL can hold a credential.
+  if (!PY_NAME.test(name)) return [];
+  const specifier = bare.slice(name.length).trim();
+  // A direct reference's URL is no version either.
+  return [[normalizePyName(name), specifier.startsWith('@') ? '' : specifier]];
 }
 
 export function parseRequirementsTxt(content: string): Record<string, string> {
