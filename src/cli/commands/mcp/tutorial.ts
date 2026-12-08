@@ -5,6 +5,7 @@ import { Tool } from '@tools';
 import { endWith, exitWith, underSignals } from '@cli/runners';
 import { mcpTutorialCommandLine, withoutClaudeCode } from '@shared/launcher';
 import type { Command } from '../command';
+import { resolveNoTelemetry } from '../../runners/resolve-no-telemetry';
 
 export const mcpTutorialCommand: Command = {
   name: 'tutorial',
@@ -25,7 +26,7 @@ function runMcpTutorial(argv: Arguments): void {
   if (withoutClaudeCode()) {
     consoleLog.log.error(
       "The MCP tutorial runs on Claude Code, which this copy of Wizard doesn't include. Run it with:\n" +
-        `  ${mcpTutorialCommandLine()}` +
+        `  ${mcpTutorialCommandLine(resolveNoTelemetry(argv))}` +
         (argv.baseUrl ? '\nAdd the same --base-url you passed here.' : ''),
     );
     emitWizardError({
@@ -44,6 +45,7 @@ function runMcpTutorial(argv: Arguments): void {
             debug: argv.debug as boolean | undefined,
             localMcp: argv.local as boolean | undefined,
             baseUrl: argv.baseUrl as string | undefined,
+            noTelemetry: resolveNoTelemetry(argv),
           },
           signal,
         }),

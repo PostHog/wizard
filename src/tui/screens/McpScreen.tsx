@@ -835,7 +835,9 @@ export const McpScreen = ({
               <>
                 <Text dimColor>
                   Take the guided tour anytime with{' '}
-                  <Text bold>{mcpTutorialCommandLine()}</Text>
+                  <Text bold>
+                    {mcpTutorialCommandLine(store.session.noTelemetry)}
+                  </Text>
                 </Text>
                 <Text dimColor>
                   To remove it, exit and run{' '}
