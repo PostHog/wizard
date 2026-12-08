@@ -6,9 +6,10 @@
  * and `listCommands`) plus the files the bundle reads from disk at run time:
  * warlock's rules, the YARA-X, QuickJS and photon WASM files, opn's xdg-open
  * script and the MCP adapter. The build fails when a bundle still names a path
- * on the build machine. The manifest names the version, the archive's sha256 and the commands `run`
- * accepts. `--smoke` also bundles scripts/hog-archive/smoke-entry.no-jest.mjs,
- * outside the archive, for CI to copy next to an unpacked `wizard.js`.
+ * on the build machine. The manifest names the version, the archive's sha256
+ * and the commands `run` accepts. `--smoke` also bundles
+ * scripts/hog-archive/smoke-entry.no-jest.mjs, outside the archive, for CI to
+ * copy next to an unpacked `wizard.js`.
  *
  * Writes hog-archive/posthog-wizard.zip and hog-archive/posthog-wizard.json.
  */
