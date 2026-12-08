@@ -1,7 +1,7 @@
 import { IS_PRODUCTION_BUILD } from '@env';
 import type { ProgramConfig } from '@programs/types';
 import { consoleLog } from '@shared/console-log';
-import { detectCodingAgent } from '@shared/coding-agent';
+import { detectCodingAgent, KNOWN_CODING_AGENTS } from '@shared/coding-agent';
 import { ErrorCodes, emitWizardError } from '@shared/errors';
 import { commandLine } from '@shared/command-line';
 import { getLauncher, wizardCommand } from '@shared/launcher';
@@ -29,14 +29,19 @@ const HOG_INSTALL_WINDOWS =
 
 /**
  * The person supplies these. A key in the printed line, even one the agent
- * passed as a shell variable, would land in the agent's transcript, and an
- * agent-chosen base URL would receive the person's OAuth code.
+ * passed as a shell variable, would land in the agent's transcript, an
+ * agent-chosen base URL would receive the person's OAuth code, and an
+ * agent-chosen log or output file could be anywhere on the machine.
  */
 const PERSON_SUPPLIED_FLAGS: ReadonlySet<string> = new Set([
   '--api-key',
   '--apiKey',
   '--base-url',
   '--baseUrl',
+  '--log-file',
+  '--logFile',
+  '--discovery-out',
+  '--discoveryOut',
 ]);
 
 function withoutPersonSuppliedFlags(args: readonly string[]): string[] {
@@ -71,9 +76,22 @@ function argumentsForPerson(command: string): string {
   return args.map(shellArgument).join(' ');
 }
 
-/** AI_AGENT is free text the caller chose, so only a name-shaped value reaches analytics. */
+/** AI_AGENT is free text the caller chose, so analytics gets only a name from the marker list. */
 function agentForAnalytics(agent: string): string {
-  return /^[a-z0-9][a-z0-9._-]{0,39}$/i.test(agent) ? agent : 'other';
+  return KNOWN_CODING_AGENTS.has(agent) || agent === 'unknown'
+    ? agent
+    : 'other';
+}
+
+/**
+ * Skill ids are lowercase words joined by dashes. A `skill` run reaches here
+ * with an unchecked name when the registry is down, so anything else, such as
+ * a key, a path or a URL, is left out.
+ */
+function skillForAnalytics(skillId: string | undefined): string | undefined {
+  return skillId !== undefined && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(skillId)
+    ? skillId
+    : undefined;
 }
 
 /** Counts the redirect by program and agent, then ends the run once the event is sent. */
@@ -119,7 +137,7 @@ export async function pointAgentToHog(config?: ProgramConfig): Promise<void> {
   const intro = `Wizard needs a person at the terminal, and a coding agent is running it (${reason}).\n`;
   const event = {
     program: command ?? 'default',
-    skill_id: config?.skillId,
+    skill_id: skillForAnalytics(config?.skillId),
     agent: agentForAnalytics(agent),
     interactive_required: product === undefined,
     hog_product: product || undefined,

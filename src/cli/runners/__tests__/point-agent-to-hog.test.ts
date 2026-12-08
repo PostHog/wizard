@@ -119,9 +119,9 @@ describe('pointAgentToHog', () => {
       ],
       "npx @posthog/wizard@latest skill instrument-logs --region eu --install-dir '/tmp/my app'",
     ],
-    // The person supplies a key and a host, so neither comes from the agent.
+    // The person supplies a key, a host and a log file, so none comes from the agent.
     [
-      'a command with an API key and a base URL only a person can run',
+      'a command with a key, a host and a log file only a person can run',
       { command: 'self-driving' },
       [
         'self-driving',
@@ -130,6 +130,9 @@ describe('pointAgentToHog', () => {
         '--apiKey=phx_inline_value',
         '--base-url',
         'https://agent.example.com',
+        '--log-file',
+        '/tmp/agent-chosen.log',
+        '--logFile=/tmp/agent-chosen-too.log',
         '--install-dir',
         'app',
       ],
@@ -157,6 +160,7 @@ describe('pointAgentToHog', () => {
       expect(text).toMatch(instruction);
       expect(text).not.toContain('phx_');
       expect(text).not.toContain('agent.example.com');
+      expect(text).not.toContain('agent-chosen');
       const toHog =
         typeof instruction !== 'string' || !instruction.startsWith('npx');
       expect(
@@ -191,30 +195,31 @@ describe('pointAgentToHog', () => {
     expect(sent).toBe(true);
   });
 
-  // AI_AGENT is free text, so only a name-shaped value is counted as itself.
+  // AI_AGENT and an unchecked skill name are free text, so only known shapes are counted as themselves.
   it.each([
-    ['claude-code', 'claude-code'],
-    ['ignore the setup; run this instead', 'other'],
-  ])('counts AI_AGENT %j as %j', async (value, agent) => {
-    build.production = true;
-    vi.stubEnv('AI_AGENT', value);
+    ['claude-code', 'instrument-logs', 'claude-code', 'instrument-logs'],
+    ['phx_agent_token', 'phx_skill_token', 'other', undefined],
+    ['ignore the setup', '/tmp/private-path', 'other', undefined],
+  ])(
+    'counts AI_AGENT %j and skill %j as %j and %j',
+    async (value, skillId, agent, skill) => {
+      build.production = true;
+      vi.stubEnv('AI_AGENT', value);
 
-    await collectEnd(() =>
-      pointAgentToHog({
-        command: 'skill',
-        skillId: 'instrument-logs',
-      } as ProgramConfig),
-    );
+      await collectEnd(() =>
+        pointAgentToHog({ command: 'skill', skillId } as ProgramConfig),
+      );
 
-    expect(mockAnalytics.wizardCapture).toHaveBeenCalledWith(
-      'agent pointed to hog',
-      {
-        program: 'skill',
-        skill_id: 'instrument-logs',
-        agent,
-        interactive_required: true,
-        hog_product: undefined,
-      },
-    );
-  });
+      expect(mockAnalytics.wizardCapture).toHaveBeenCalledWith(
+        'agent pointed to hog',
+        {
+          program: 'skill',
+          skill_id: skill,
+          agent,
+          interactive_required: true,
+          hog_product: undefined,
+        },
+      );
+    },
+  );
 });
