@@ -65,6 +65,8 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.2
+          # Other workflows can write the shared cache, and this job publishes.
+          no-cache: true
 
       # Before the npm publish, so a bundle that fails to build stops the release
       # before either channel ships.
@@ -130,4 +132,10 @@ jobs:
             echo "Waiting for release $TAG ($attempt/60)"
             sleep 10
           done
+          # A manual run can build another ref, so attach only to the release of the commit built.
+          tagged=$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)
+          if [ "$tagged" != "$GITHUB_SHA" ]; then
+            echo "::error::$TAG points to $tagged, but this run built $GITHUB_SHA"
+            exit 1
+          fi
           gh release upload "$TAG" posthog-wizard.zip posthog-wizard.json --clobber
