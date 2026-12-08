@@ -26,6 +26,28 @@ const HOG_INSTALL = 'Set up PostHog with https://posthog.com/install.sh';
 const HOG_INSTALL_WINDOWS =
   'On Windows, set up PostHog with https://posthog.com/install.ps1';
 
+/**
+ * The person logs in on their own, and a key in the printed line, even one the
+ * agent passed as a shell variable, would land in the agent's transcript.
+ */
+const CREDENTIAL_FLAGS: ReadonlySet<string> = new Set([
+  '--api-key',
+  '--apiKey',
+]);
+
+function withoutCredentials(args: readonly string[]): string[] {
+  const kept: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const [flag] = args[i].split('=', 1);
+    if (!CREDENTIAL_FLAGS.has(flag)) {
+      kept.push(args[i]);
+    } else if (!args[i].includes('=')) {
+      i++;
+    }
+  }
+  return kept;
+}
+
 /** Quotes an argument a shell would split or expand, so the person can paste the line as is. */
 function shellArgument(arg: string): string {
   return /^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'"'"'`)}'`;
@@ -58,7 +80,7 @@ export function pointAgentToHog(config?: ProgramConfig): void {
   consoleLog.intro('PostHog Wizard');
   if (product === undefined) {
     // From the run's own arguments, so `skill instrument-logs` or `--region eu` survive.
-    const args = commandLine().map(shellArgument).join(' ');
+    const args = withoutCredentials(commandLine()).map(shellArgument).join(' ');
     consoleLog.log.error(
       intro +
         `\`${command}\` is an interactive command: it asks the person questions as it runs.\n` +

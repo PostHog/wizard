@@ -95,6 +95,20 @@ describe('pointAgentToHog', () => {
       ],
       "npx @posthog/wizard@latest skill instrument-logs --region eu --install-dir '/tmp/my app'",
     ],
+    // The person logs in on their own, so no key reaches the agent's transcript.
+    [
+      'a command with an API key only a person can run',
+      { command: 'self-driving' },
+      [
+        'self-driving',
+        '--api-key',
+        'phx_split_value',
+        '--apiKey=phx_inline_value',
+        '--install-dir',
+        'app',
+      ],
+      'npx @posthog/wizard@latest self-driving --install-dir app\n',
+    ],
   ])(
     'tells the agent what to do for %s',
     async (_, config, args, instruction) => {
@@ -108,6 +122,7 @@ describe('pointAgentToHog', () => {
       expect(result).toBe(1);
       const text = printed.join('\n');
       expect(text).toMatch(instruction);
+      expect(text).not.toContain('phx_');
       expect(
         text.includes('Set up PostHog with https://posthog.com/install.sh'),
       ).toBe(typeof instruction !== 'string' || !instruction.startsWith('npx'));
