@@ -1004,6 +1004,33 @@ describe('read-only runs', () => {
   });
 });
 
+describe('pi-security: PostHog MCP tool denylist', () => {
+  const deniedPosthogTools = ['external-data-sources-create'];
+
+  test.each([
+    ['posthog_exec', { command: 'call external-data-sources-create {}' }],
+    [
+      'posthog_exec',
+      { command: 'call --json external-data-sources-create {}' },
+    ],
+    ['mcp', { tool: 'external-data-sources-create', args: '{}' }],
+  ])('refuses a denied tool through %s', async (toolName, input) => {
+    const decision = await evaluateToolCall(toolName, input, {
+      deniedPosthogTools,
+    });
+    expect(decision.block).toBe(true);
+  });
+
+  test('refuses a call of a denied tool and allows discovery of it', async () => {
+    const decide = (command: string) =>
+      evaluateToolCall('posthog_exec', { command }, { deniedPosthogTools });
+    expect([
+      (await decide('info external-data-sources-create')).block,
+      (await decide('call external-data-sources-create {}')).block,
+    ]).toEqual([false, true]);
+  });
+});
+
 describe('pi-security: PostHog MCP tool allowlist', () => {
   const POSTHOG_TOOLS = ['batch-export-get', 'batch-export-create'];
   const execCall = (command: unknown, posthogTools = POSTHOG_TOOLS) =>

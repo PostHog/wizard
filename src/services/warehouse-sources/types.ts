@@ -11,9 +11,9 @@
 /**
  * How the wizard sets up a detected source.
  *
- * - `in-cli`: the agent collects credentials interactively and creates the
- *   source via the PostHog MCP (`external-data-sources-create`). Suitable for
- *   databases and API-key SaaS. Requires an interactive session.
+ * - `in-cli`: the agent sends the user to PostHog's connect page, which takes
+ *   the credentials and creates the source. Suitable for databases and
+ *   API-key SaaS. Requires an interactive session.
  * - `deep-link`: the wizard opens the app's pre-filled new-source flow in the
  *   browser. Used for OAuth SaaS and anything we can't safely create from a
  *   terminal. Works for every source type.

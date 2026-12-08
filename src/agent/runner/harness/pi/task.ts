@@ -48,6 +48,7 @@ import {
 import { createStreamStallWatcher } from './stream-stall';
 import { runErrorType, setupSignalFailure } from './completion';
 import { bindPiCancellation } from './cancellation';
+import { redactSecrets } from '@shared/mcp-clients/results';
 import type { SecurityState } from './security';
 import { classifyRunFailure, ErrorCodes } from '@shared/errors';
 import { assembleCommandments } from '../../switchboard/commandments';
@@ -317,6 +318,7 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
       signal: inputs.signal,
       disallowedTools: fenceDisallowList(disallowedTools),
       posthogTools: config.posthogTools,
+      deniedPosthogTools: config.deniedPosthogTools,
       triageProvider: boot.triageProvider,
       getWizardAskPending: () => askState.pending,
       workingDirectory: input.installDir,
@@ -530,7 +532,9 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
               typeof command === 'string' ? command : undefined,
             );
           }
-          const args = JSON.stringify(event.args ?? {}).slice(0, 200);
+          const args = redactSecrets(
+            JSON.stringify(event.args ?? {}).slice(0, 2000),
+          ).slice(0, 200);
           logToFile(`[pi-task] → ${event.toolName} ${args}`);
           break;
         }

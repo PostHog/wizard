@@ -17,11 +17,15 @@ instruments. The wizard found them in the project; your job is to turn each one
 into a real connection, or into a link the user can finish in the browser.
 
 You are the only step that stops to ask the user for anything, so make the ask
-count: send the user to that source's secure connect page in one `wizard_ask`
-call, tagged with that source's kind as its `subject`. The user enters the
-credentials on that page, so no secret passes through you. A decline answers
-that one source. Move on to the next source rather than re-asking or ending the
-round.
+count. For each source, call `data-warehouse-source-connect-link` with its
+`source_type` and append `&return_to=index` to the `connect_url` it returns.
+With that parameter the page creates the source when the user saves it. Share
+every one of those links in one `wizard_ask` call, plus the `index_url` as the
+place to connect several in a row. No secret passes through you and you create
+no source with a tool call: the tools that take a credential are refused,
+whatever your skill says. When the user answers that they are done, call
+`external-data-sources-list` to see which sources now exist. A decline ends the
+ask. Do not re-ask.
 
 Touch no project code. This step connects data; it does not edit the app.
 

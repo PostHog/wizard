@@ -47,7 +47,7 @@ import { withUtm } from '@utils/links';
 import type { HostResolution } from '@shared/host-resolution';
 import { getDetectedWarehouseSources } from '@services/warehouse-sources';
 import { buildCodingAgentPrompt } from './handoff.js';
-import { EVENT_PLAN_FILE } from './constants.js';
+import { EVENT_PLAN_FILE, RAW_CREDENTIAL_SOURCE_TOOLS } from './constants.js';
 import { WAREHOUSE_SOURCE_SCOPE_ADDITIONS } from '../shared/program-scopes';
 
 const WAREHOUSE_SOURCES_DOCS_URL =
@@ -289,7 +289,7 @@ const warehouseSeedTasks: NonNullable<ProgramConfig['seedTasks']> = (sess) => {
         // it, minutes later. So this must not read as "expect a prompt any
         // moment now", and equally must not read as "walk away for the run".
         body: [
-          'We detected some warehouse sources we can connect to enrich your PostHog data. Answer now, and we connect them at the end of the run, after your code changes. We will ask you for the credentials at that point, and beep when we do.',
+          'We detected some warehouse sources we can connect to enrich your PostHog data. Answer now, and we connect them at the end of the run, after your code changes. We will send you a secure PostHog link to connect them at that point, and beep when we do.',
           ...(deferred > 0
             ? [
                 `We found ${deferred} more we can connect. Those are listed with a link each at the end, so this step stays short.`,
@@ -340,10 +340,10 @@ export const config: ProgramConfig = {
   // list to the general-purpose subagent as well, so dispatched subagents
   // can't reach around the parent and ask either.
   disallowedTools: [WIZARD_TOOL_NAMES.wizardAsk],
-  // When detection finds data sources, the orchestrator's warehouse task
-  // creates them through `external-data-sources-create`. Without the
-  // warehouse pair that call 403s on a token the user already granted.
+  // The orchestrator's warehouse task gets a connect link and lists sources; without the warehouse pair those calls 403.
   oauthScopeAdditions: [...WAREHOUSE_SOURCE_SCOPE_ADDITIONS],
+  // PostHog's connect page takes the credentials and creates the source.
+  deniedPosthogTools: () => RAW_CREDENTIAL_SOURCE_TOOLS,
 
   seedTasks: warehouseSeedTasks,
   decisions: [

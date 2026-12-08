@@ -25,6 +25,7 @@ import type { LLMProvider, ScanMatch } from '@posthog/warlock';
 import { wizardCanUseTool } from '../../../agent-interface';
 import { POSTHOG_MCP_TOOL } from '../../../agent-prompt-loader';
 import {
+  posthogDeniedToolReason,
   posthogExecBlockReason,
   posthogToolNotAllowed,
 } from '../../../posthog-tool-policy';
@@ -115,6 +116,8 @@ export interface ToolGateContext {
   disallowedTools?: readonly string[];
   /** When set, the agent may `call` only these PostHog MCP tools. */
   posthogTools?: readonly string[];
+  /** PostHog MCP tools the agent may never `call`. Use it when the program has no `posthogTools` list. */
+  deniedPosthogTools?: readonly string[];
   /** True while a wizard_ask overlay is open (interactive); blocks Write/Edit. */
   getWizardAskPending?: () => boolean;
   /** Scan-triage classifier, resolved once in bootstrap. Absent → every flagged match is acted on. */
@@ -143,18 +146,21 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 // The pi-mcp-adapter proxy tool, registered when `posthog_exec` fails to resolve; it can call any MCP tool.
 const MCP_PROXY_TOOL = 'mcp';
 
-/** Why a PostHog MCP call is refused under the program's allowlist, or undefined. */
+/** Why a PostHog MCP call is refused under the program's allowlist or denylist, or undefined. */
 function posthogToolBlock(
   toolName: string,
   input: Record<string, unknown>,
-  allowed: readonly string[] | undefined,
+  ctx: ToolGateContext,
 ): string | undefined {
-  if (!allowed) return undefined;
+  const { posthogTools: allowed, deniedPosthogTools: denied = [] } = ctx;
+  const reachesPosthog =
+    toolName === MCP_PROXY_TOOL || toolName.startsWith('posthog_');
+  if (!reachesPosthog) return undefined;
+  const deniedReason = posthogDeniedToolReason(toolName, input, denied);
+  if (deniedReason || !allowed) return deniedReason;
   if (toolName === POSTHOG_MCP_TOOL)
     return posthogExecBlockReason(input, allowed);
-  if (toolName === MCP_PROXY_TOOL || toolName.startsWith('posthog_'))
-    return posthogToolNotAllowed(toolName);
-  return undefined;
+  return posthogToolNotAllowed(toolName);
 }
 
 /** A pi tool path as pi opens it: its `resolveToCwd` strips a leading `@` and decodes `file://`. */
@@ -438,7 +444,7 @@ export async function evaluateToolCall(
         reason: `Tool ${toolName} is disabled for read-only runs.`,
       };
     }
-    const posthogReason = posthogToolBlock(toolName, input, ctx.posthogTools);
+    const posthogReason = posthogToolBlock(toolName, input, ctx);
     if (posthogReason) return { block: true, reason: posthogReason };
     const policy = toClaudePolicyCall(toolName, input);
     const decision = wizardCanUseTool(policy.name, policy.input, {

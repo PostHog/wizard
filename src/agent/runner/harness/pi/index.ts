@@ -58,6 +58,7 @@ import {
   setupSignalFailure,
 } from './completion';
 import { bindPiCancellation } from './cancellation';
+import { redactSecrets } from '@shared/mcp-clients/results';
 import { structuredOutputExtension } from './structured-output';
 import { classifyRunFailure, ErrorCodes } from '@shared/errors';
 
@@ -462,6 +463,7 @@ export const piBackend: AgentHarness = {
         readOnly: config.readOnly,
         disallowedTools: runConfig.disallowedTools,
         posthogTools: runConfig.posthogTools,
+        deniedPosthogTools: runConfig.deniedPosthogTools,
         getWizardAskPending: () => askState.pending,
         triageProvider: boot.triageProvider,
         // Where pi's bash runs; the rm allowance is confined to this tree.
@@ -736,7 +738,9 @@ export const piBackend: AgentHarness = {
           }
           case 'tool_execution_start': {
             toolCalls += 1;
-            const args = JSON.stringify(event.args ?? {}).slice(0, 200);
+            const args = redactSecrets(
+              JSON.stringify(event.args ?? {}).slice(0, 2000),
+            ).slice(0, 200);
             logToFile(`[pi] → ${event.toolName} ${args}`);
             if (structured) {
               inputs.middleware?.onMessage({

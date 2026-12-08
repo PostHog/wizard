@@ -33,6 +33,36 @@ export function posthogExecBlockReason(
   return 'This PostHog command is not allowed for this program. Use `tools`, `search`, `info`, `schema` or `call <tool> <json>`.';
 }
 
+/** The proxy tool takes its arguments as an object or as a JSON string, where an escape can hide a name. */
+function decodeArgs(args: unknown): unknown {
+  if (typeof args !== 'string') return args;
+  try {
+    return JSON.parse(args);
+  } catch {
+    return args; // the proxy refuses it too
+  }
+}
+
+/**
+ * Why a call is refused because it names a denied tool. Without an allowlist
+ * every other command passes, so the name counts anywhere in the call.
+ */
+export function posthogDeniedToolReason(
+  toolName: string,
+  input: Record<string, unknown>,
+  denied: readonly string[],
+): string | undefined {
+  // Only `exec` runs `command`. On another tool the field is free text.
+  if (/(^|_)exec$/.test(toolName) && typeof input.command === 'string') {
+    const [verb] = input.command.trim().split(/\s+/);
+    if (DISCOVERY_VERBS.has(verb)) return undefined;
+  }
+  const decoded = { ...input, args: decodeArgs(input.args) };
+  const call = `${toolName} ${JSON.stringify(decoded)}`;
+  const tool = denied.find((name) => call.includes(name));
+  return tool && posthogToolNotAllowed(tool);
+}
+
 /** SDK PreToolUse hook; it fires for every call, subagents included, in any permission mode. */
 export function createPostHogToolHook(
   allowed: readonly string[],
