@@ -18,15 +18,22 @@ Never install hog any other way.
 
 **Log hog in.**
 
-1. Run the `loginCommand`, with hog's path in place of `hog`. hog can't open
+1. Read the closest `posthog.json`, in the project directory or a parent
+   folder up to the repository root. hog's login writes the host and project
+   the person picks to that file, or creates one in the project directory.
+   When the file names a different `host` or `projectId` than this run's,
+   don't log in: go to the follow-up, and say the file names another project.
+2. Run the `loginCommand`, with hog's path in place of `hog`. hog can't open
    a browser from here, so it returns `"status": "pending"` with a `url` and a
    `code`.
-2. Ask once with `wizard_ask`, `single`: say that hog needs the person to log
+3. Ask once with `wizard_ask`, `single`: say that hog needs the person to log
    in once so it can ask PostHog to trust this repository's CI, then give the
    `url` to open, the `code` to check, and the project to pick, this run's
    project ID. Options: "I approved it" (`done`) and "Skip" (`skip`).
-3. On `done`, run `hog auth login --wait -o json`. On any other answer, or when
-   the login doesn't end approved, go to the follow-up.
+4. On `done`, run `hog auth login --wait -o json`. On any other answer, or when
+   the login doesn't end approved, go to the follow-up. When the login names
+   another project than this run's, go to the follow-up and say which project
+   the person picked.
 
 **Ask PostHog to trust the repository.**
 

@@ -234,6 +234,9 @@ describe('error-tracking CI trust request', () => {
     expect(trustCi).toContain(
       '`posthog.json` follows the rule about recording the project for hog',
     );
+    expect(trustCi).toMatch(
+      /When the file names a different `host` or `projectId` than this run's,\s+don't log in: go to the follow-up/,
+    );
   });
 });
 
