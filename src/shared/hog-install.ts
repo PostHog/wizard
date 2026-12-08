@@ -162,6 +162,11 @@ function homebrewPlan(installDir: string): HogInstallPlan | null {
   };
 }
 
+/** `value` as one shell word, so a path with spaces or shell characters stays literal. */
+function shellQuote(value: string): string {
+  return /^[\w./-]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
 function scriptPlan(
   installDir: string,
   platform: NodeJS.Platform,
@@ -181,13 +186,18 @@ function scriptPlan(
   }
 
   const sh = findTrustedBinary('sh', installDir);
-  if (!sh || !findTrustedBinary('curl', installDir)) return null;
+  const curl = findTrustedBinary('curl', installDir);
+  if (!sh || !curl) return null;
 
+  // The checked binaries by absolute path: inside the pipeline, bare names would be looked up through PATH again.
+  const script = `${shellQuote(
+    curl,
+  )} -fsSL ${HOG_INSTALL_SCRIPT_URL} | ${shellQuote(sh)}`;
   return {
     method: HogInstallMethod.InstallScript,
-    command: HOG_INSTALL_SCRIPT_COMMAND,
+    command: script,
     executable: sh,
-    args: ['-c', HOG_INSTALL_SCRIPT_COMMAND],
+    args: ['-c', script],
     env: childEnv(installDir),
   };
 }

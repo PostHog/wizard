@@ -49,10 +49,22 @@ describe('hogMachine.check', () => {
 
     expect(plan('linux')).toMatchObject({
       method: HogInstallMethod.InstallScript,
-      command: 'curl -fsSL https://posthog.com/install.sh | sh',
+      command:
+        '/trusted/curl -fsSL https://posthog.com/install.sh | /trusted/sh',
       executable: '/trusted/sh',
-      args: ['-c', 'curl -fsSL https://posthog.com/install.sh | sh'],
+      args: [
+        '-c',
+        '/trusted/curl -fsSL https://posthog.com/install.sh | /trusted/sh',
+      ],
     });
+
+    vi.mocked(findTrustedBinary).mockImplementation((name) =>
+      name === 'curl' ? "/opt/it's here/curl" : `/trusted/${name}`,
+    );
+
+    expect(plan('linux')?.args[1]).toBe(
+      "'/opt/it'\\''s here/curl' -fsSL https://posthog.com/install.sh | /trusted/sh",
+    );
 
     machineHas('powershell', 'brew');
 
