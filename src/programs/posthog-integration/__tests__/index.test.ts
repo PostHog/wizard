@@ -6,7 +6,11 @@
  * state, so the value rides on every later capture either way.
  */
 
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import { config as posthogIntegration } from '@programs/posthog-integration';
+import { WIZARD_DEFAULT_AIO_LOGS_FLAG_KEY } from '@shared/constants';
 import { buildSession } from '@services/session';
 import type { WizardSession } from '@services/session';
 import { analytics } from '@utils/analytics';
@@ -42,8 +46,8 @@ const FRAMEWORK_CONFIG = {
   prompts: { projectTypeDetection: 'app router' },
 };
 
-function sessionWithFramework(): WizardSession {
-  const s = buildSession({ installDir: '/tmp/app' });
+function sessionWithFramework(installDir = '/tmp/app'): WizardSession {
+  const s = buildSession({ installDir });
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   s.frameworkConfig = FRAMEWORK_CONFIG as any;
   return s;
@@ -78,5 +82,28 @@ describe('posthog-integration run() — typescript tag', () => {
 
     expect(session.typescript).toBe(false);
     expect(analytics.setTag).toHaveBeenCalledWith('typescript', false);
+  });
+
+  it('pre-installs an unambiguous AIO skill only while AIO is enabled', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-aio-skill-'));
+    try {
+      fs.writeFileSync(
+        path.join(dir, 'package.json'),
+        JSON.stringify({ dependencies: { ai: '^6.0.0' } }),
+      );
+
+      const enabled = await resolveRun(sessionWithFramework(dir));
+      expect(enabled.optionalTaskSkills).toEqual({
+        'ai-observability': ['ai-observability-vercel-ai'],
+      });
+
+      vi.mocked(analytics.getAllFlagsForWizard).mockResolvedValueOnce({
+        [WIZARD_DEFAULT_AIO_LOGS_FLAG_KEY]: 'false',
+      });
+      const disabled = await resolveRun(sessionWithFramework(dir));
+      expect(disabled.optionalTaskSkills).toBeUndefined();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
