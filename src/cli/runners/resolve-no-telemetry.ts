@@ -1,14 +1,12 @@
-import { envOptsOut, telemetryOptedOut } from '@shared/telemetry-opt-out';
-
 /**
- * Whether the run sends no telemetry: `--no-telemetry` (yargs negation turns
- * it into `telemetry: false`), `POSTHOG_WIZARD_NO_TELEMETRY`, `DO_NOT_TRACK`,
- * or the launcher's opt-out, which `runCli` already applied.
+ * `--no-telemetry` flips `telemetry: false` via yargs negation;
+ * `POSTHOG_WIZARD_NO_TELEMETRY` is honoured separately so the env-var
+ * form documented in the README keeps working.
  */
 export function resolveNoTelemetry(options: Record<string, unknown>): boolean {
-  return (
-    options.telemetry === false ||
-    telemetryOptedOut() ||
-    envOptsOut(process.env)
-  );
+  if (options.telemetry === false) return true;
+  const env = process.env.POSTHOG_WIZARD_NO_TELEMETRY;
+  if (env == null || env === '') return false;
+  const norm = env.toLowerCase();
+  return norm !== '0' && norm !== 'false';
 }
