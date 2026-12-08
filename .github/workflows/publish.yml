@@ -145,11 +145,14 @@ jobs:
             exit 1
           fi
 
-      # hog can check with `gh attestation verify` that the zip came from this workflow.
+      # hog can check with `gh attestation verify` that both files came from
+      # this workflow. The manifest names the zip and its sha256, so it is signed too.
       - name: Attest the archive's build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: posthog-wizard.zip
+          subject-path: |
+            posthog-wizard.zip
+            posthog-wizard.json
 
       - name: Attach the archive and its manifest to the release
         env:
