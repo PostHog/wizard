@@ -1338,7 +1338,7 @@ const GoodbyePhase = ({
       <Box marginBottom={1}>
         <Text dimColor>
           Re-run this tutorial anytime with{' '}
-          <Text bold>{mcpTutorialCommandLine()}</Text>.
+          <Text bold>{mcpTutorialCommandLine()}</Text>
         </Text>
       </Box>
 
