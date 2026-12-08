@@ -98,6 +98,10 @@ jobs:
     needs: [release-please, build-hog-archive]
     # Only main is reviewed, so another ref signs and publishes nothing.
     if: needs.release-please.outputs.release-created == 'true' && github.ref == 'refs/heads/main'
+    # One release at a time, so two runs never race to mark theirs latest.
+    concurrency:
+      group: publish-release
+      cancel-in-progress: false
     permissions:
       contents: write
       id-token: write
@@ -136,6 +140,16 @@ jobs:
         run: gh release upload "$TAG" posthog-wizard.zip posthog-wizard.json --clobber
 
       # With GITHUB_TOKEN, so publishing starts no other workflow. None in this
-      # repo runs on a published release.
+      # repo runs on a published release. A draft older than the latest release,
+      # such as one re-run after a newer release, is published without becoming
+      # latest, so hog keeps downloading the newest archive.
       - name: Publish the release
-        run: gh release edit "$TAG" --draft=false --latest
+        run: |
+          latest=$(gh release view --json tagName --jq .tagName 2>/dev/null || true)
+          newest=$(printf '%s\n%s\n' "${latest#v}" "${TAG#v}" | sort -V | tail -n 1)
+          if [ -n "$latest" ] && [ "$newest" != "${TAG#v}" ]; then
+            echo "::warning::$TAG is older than the latest release $latest, so it is published without becoming latest"
+            gh release edit "$TAG" --draft=false --latest=false
+          else
+            gh release edit "$TAG" --draft=false --latest
+          fi
