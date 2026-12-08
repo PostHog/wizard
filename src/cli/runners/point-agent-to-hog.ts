@@ -5,6 +5,7 @@ import { detectCodingAgent, KNOWN_CODING_AGENTS } from '@shared/coding-agent';
 import { ErrorCodes, emitWizardError } from '@shared/errors';
 import { commandLine } from '@shared/command-line';
 import { getLauncher, wizardCommand } from '@shared/launcher';
+import { argsOptOut, telemetryOptedOut } from '@shared/telemetry-opt-out';
 import { analytics } from '@utils/analytics';
 import { endWith } from './signals';
 
@@ -76,8 +77,24 @@ function hasControlCharacter(arg: string): boolean {
  */
 function argumentsForPerson(command: string): string {
   const args = withoutPersonSuppliedFlags(commandLine());
-  if (args.some(hasControlCharacter)) return command;
-  return args.map(shellArgument).join(' ');
+  if (args.some(hasControlCharacter)) return withOptOut(command);
+  return withOptOut(args.map(shellArgument).join(' '), args);
+}
+
+/**
+ * Adds `--no-telemetry` when this run opted out another way, such as
+ * `DO_NOT_TRACK`, which the person's own terminal may not set.
+ */
+function withOptOut(line: string, args: readonly string[] = []): string {
+  if (!telemetryOptedOut() || argsOptOut(args)) return line;
+  const end = args.indexOf('--');
+  if (end === -1) return `${line} --no-telemetry`.trim();
+  // Before `--`, where the words after it are data.
+  return [
+    ...args.slice(0, end).map(shellArgument),
+    '--no-telemetry',
+    ...args.slice(end).map(shellArgument),
+  ].join(' ');
 }
 
 /** AI_AGENT is free text the caller chose, so analytics gets only a name from the marker list. */
@@ -102,11 +119,13 @@ function skillForAnalytics(skillId: string | undefined): string | undefined {
 async function endPointedRun(
   properties: Record<string, unknown>,
 ): Promise<never> {
-  analytics.wizardCapture('agent pointed to hog', properties);
-  try {
-    await analytics.flush();
-  } catch {
-    // The person still gets the instructions when PostHog is unreachable.
+  if (!telemetryOptedOut()) {
+    analytics.wizardCapture('agent pointed to hog', properties);
+    try {
+      await analytics.flush();
+    } catch {
+      // The person still gets the instructions when PostHog is unreachable.
+    }
   }
   return endWith(1);
 }
@@ -163,17 +182,22 @@ export async function pointAgentToHog(config?: ProgramConfig): Promise<void> {
     return endPointedRun(event);
   }
 
+  // hog reads its own opt-out, so the run's carries over in the command.
+  const noTelemetry = telemetryOptedOut();
   consoleLog.log.error(
     intro +
       "Coding agents set up PostHog with hog, PostHog's CLI.\n" +
       `${HOG_INSTALL}\n` +
       `${HOG_INSTALL_WINDOWS}\n` +
       'Then run setup in the project folder:\n' +
-      `  hog setup${
+      `  hog setup${noTelemetry ? ' --no-telemetry' : ''}${
         product
           ? ` --reason "<what the project uses PostHog for>" --products ${product}`
           : ''
-      }`,
+      }` +
+      (noTelemetry
+        ? '\nKeep --no-telemetry on every hog command you run for this setup.'
+        : ''),
   );
   emitWizardError({
     code: ErrorCodes.CliAgentUseHog,
