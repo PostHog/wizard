@@ -32,7 +32,7 @@ export { exitWith } from './runners/signals';
 export function runCli(args: readonly string[]): Promise<number> {
   return collectEnd(() => {
     const wizard = buildCli(args);
-    setCommandLine(args, wizard.flagNames());
+    setCommandLine(args, wizard.grammar());
     wizard.init();
   });
 }
