@@ -4,6 +4,7 @@
  * exits 1 when one is missing.
  */
 import { loadQuickJSWasm } from '@earendil-works/pi-codemode';
+import { resizeImage } from '@earendil-works/pi-coding-agent';
 import { scan } from '@posthog/warlock';
 import { createJiti } from 'jiti';
 
@@ -26,3 +27,18 @@ if (typeof adapter.createMcpAdapter !== 'function') {
   process.exit(1);
 }
 console.log('pi-mcp-adapter: loaded');
+
+// resizeImage resolves null, not an error, when photon cannot read its WASM file.
+const png = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAT0lEQVR42u3PQQkAAAgEsLN/DjP6NYJvYbACy3S9FgEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQGBywIQMtF4QPhwwQAAAABJRU5ErkJggg==',
+  'base64',
+);
+const resized = await resizeImage(png, 'image/png', {
+  maxWidth: 16,
+  maxHeight: 16,
+});
+if (resized?.width !== 16) {
+  console.error(`photon: expected a 16px wide PNG, got ${resized?.width}`);
+  process.exit(1);
+}
+console.log(`photon: resized 64x64 to ${resized.width}x${resized.height}`);

@@ -316,7 +316,10 @@ it; see
   disk at run time (a WASM file, scanner rules, a package loaded by path) is
   missing from it unless `scripts/hog-archive/build.no-jest.mjs` copies it in.
   Add each such file there and load it in `smoke-entry.no-jest.mjs`, which the
-  hog archive workflow runs on every platform. Bump `LAYOUT` in the build
+  hog archive workflow runs on every platform. A bundled CommonJS file that
+  reads a file beside it through `__dirname` gets an entry in `siblingFiles`
+  there, since Bun inlines `__dirname` as the build machine's path; the build
+  fails while a bundle still holds that path. Bump `LAYOUT` in the build
   script when the archive's files or entry change shape.
 - The hog archive leaves out the Claude Agent SDK, and a run from it or under
   a launcher resolves every role to the pi harness. Code that needs the SDK,
