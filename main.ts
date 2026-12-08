@@ -1,7 +1,6 @@
 import { hideBin } from 'yargs/helpers';
 import { setLauncher, type Launcher } from '@shared/launcher';
 import { claimProcess } from '@shared/process-owner';
-import { runOptsOut, setTelemetryOptOut } from '@shared/telemetry-opt-out';
 import { withoutProjectBins } from '@shared/project-bin-path';
 
 export type { Launcher };
@@ -9,12 +8,6 @@ export type { Launcher };
 export interface RunOptions {
   /** The program running the Wizard in its own process. Leave it out for the `wizard` binary. */
   launcher?: Launcher;
-  /**
-   * The launcher's own telemetry opt-out, such as hog's `--no-telemetry`,
-   * `HOG_NO_TELEMETRY` or `DO_NOT_TRACK`. It stops every analytics event and
-   * the run-state upload, as `--no-telemetry` does.
-   */
-  noTelemetry?: boolean;
 }
 
 /**
@@ -34,8 +27,6 @@ export async function run(
 ): Promise<number> {
   // Before any module that builds text naming the Wizard's command loads.
   setLauncher(options.launcher);
-  // Before prepareProcess loads the analytics client, so a failure there sends nothing either.
-  setTelemetryOptOut(runOptsOut(args, options.noTelemetry === true));
   await prepareProcess();
 
   const [{ recoverOrphanedSettingsBackups }, { runCli }] = await Promise.all([
@@ -49,13 +40,12 @@ export async function run(
   // read directly from the arguments because yargs hasn't parsed yet.
   recoverOrphanedSettingsBackups(resolveInstallDir(args));
 
-  return runCli(args, { noTelemetry: options.noTelemetry });
+  return runCli(args);
 }
 
 /** The `wizard` binary: run `process.argv` and exit with its code. */
 export async function runFromProcessArgv(): Promise<void> {
   claimProcess();
-  setTelemetryOptOut(runOptsOut(hideBin(process.argv)));
   await prepareProcess();
   const { exitWith } = await import('@cli');
   exitWith(() => run(hideBin(process.argv)));

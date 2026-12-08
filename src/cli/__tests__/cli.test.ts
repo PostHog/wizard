@@ -314,31 +314,6 @@ describe('CLI argument parsing', () => {
       expect(analytics.setTag).toHaveBeenCalledWith('launcher', undefined);
     });
 
-    // Read before yargs parses, so an error that ends the run before any command sends nothing.
-    test.each([
-      ['the launcher', [], { noTelemetry: true }, {}],
-      ['--no-telemetry', ['audit', '--no-telemetry'], {}, {}],
-      ['DO_NOT_TRACK', [], {}, { DO_NOT_TRACK: '1' }],
-    ])(
-      'opts the run out of telemetry from %s, and the next run back in',
-      async (_case, args, options, env) => {
-        const { runCli } = await import('../index');
-        const { telemetryOptedOut } = await import('@shared/telemetry-opt-out');
-        for (const [name, value] of Object.entries(env)) {
-          vi.stubEnv(name, value);
-        }
-
-        await runCli([...args, '--unknown-flag'], options);
-
-        expect(telemetryOptedOut()).toBe(true);
-
-        vi.unstubAllEnvs();
-        await runCli(['--help']);
-
-        expect(telemetryOptedOut()).toBe(false);
-      },
-    );
-
     // A person reading these under hog types hog's command, not npx's.
     test.each([
       ['cli add help', ['cli', 'add', '--help'], 'hog wizard cli add --all'],

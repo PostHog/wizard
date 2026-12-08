@@ -57,12 +57,7 @@ export interface ProgramSession {
    * asked sends nothing rather than everything.
    */
   discoveryConsent: DiscoveryConsent;
-  /**
-   * `--no-telemetry`, `POSTHOG_WIZARD_NO_TELEMETRY`, `DO_NOT_TRACK` or the
-   * launcher's opt-out: no run state, discovery report, analytics event or
-   * exception leaves the machine, whatever the consent. Feature flags still
-   * evaluate.
-   */
+  /** `--no-telemetry`: nothing about the run leaves the machine, whatever the consent. */
   noTelemetry: boolean;
   /** Guards against reporting twice; consent resolves from two paths. */
   warehouseSourcesReported: boolean;
