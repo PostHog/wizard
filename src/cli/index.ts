@@ -70,7 +70,7 @@ export function runCli(args: readonly string[]): Promise<number> {
   analytics.setTag('launcher_run_id', launcher?.runId);
   return collectEnd(() => {
     const wizard = Wizard.for(args).use(...COMMANDS);
-    setCommandLine(args, wizard.flagNames());
+    setCommandLine(args, wizard.grammar());
     wizard.init();
   });
 }

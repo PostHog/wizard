@@ -31,6 +31,11 @@ const AGENT_ENV_MARKERS: ReadonlyArray<
   ['COPILOT_ALLOW_ALL', 'github-copilot'],
 ];
 
+/** The agent names the markers give, for a caller that reports only a fixed set. */
+export const KNOWN_CODING_AGENTS: ReadonlySet<string> = new Set(
+  AGENT_ENV_MARKERS.map(([, agent]) => agent),
+);
+
 /** Every variable `detectCodingAgent` reads, for a test that has to start from none. */
 export const AGENT_ENV_KEYS: readonly MarkerKey[] = [
   'HOG_AGENT',
