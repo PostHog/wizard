@@ -27,25 +27,47 @@ const HOG_INSTALL_WINDOWS =
   'On Windows, set up PostHog with https://posthog.com/install.ps1';
 
 /**
- * The person logs in on their own, and a key in the printed line, even one the
- * agent passed as a shell variable, would land in the agent's transcript.
+ * The person supplies these. A key in the printed line, even one the agent
+ * passed as a shell variable, would land in the agent's transcript, and an
+ * agent-chosen base URL would receive the person's OAuth code.
  */
-const CREDENTIAL_FLAGS: ReadonlySet<string> = new Set([
+const PERSON_SUPPLIED_FLAGS: ReadonlySet<string> = new Set([
   '--api-key',
   '--apiKey',
+  '--base-url',
+  '--baseUrl',
 ]);
 
-function withoutCredentials(args: readonly string[]): string[] {
+function withoutPersonSuppliedFlags(args: readonly string[]): string[] {
   const kept: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const [flag] = args[i].split('=', 1);
-    if (!CREDENTIAL_FLAGS.has(flag)) {
+    if (!PERSON_SUPPLIED_FLAGS.has(flag)) {
       kept.push(args[i]);
     } else if (!args[i].includes('=')) {
       i++;
     }
   }
   return kept;
+}
+
+/** C0, DEL and C1 characters, which can move the cursor or rewrite the terminal around the printed line. */
+function hasControlCharacter(arg: string): boolean {
+  return [...arg].some((char) => {
+    const code = char.charCodeAt(0);
+    return code < 0x20 || (code >= 0x7f && code <= 0x9f);
+  });
+}
+
+/**
+ * The arguments to hand the person, from the run's own command line, so
+ * `skill instrument-logs` or `--region eu` survive. An argument with a control
+ * character leaves only `command`.
+ */
+function argumentsForPerson(command: string): string {
+  const args = withoutPersonSuppliedFlags(commandLine());
+  if (args.some(hasControlCharacter)) return command;
+  return args.map(shellArgument).join(' ');
 }
 
 /** Quotes an argument a shell would split or expand, so the person can paste the line as is. */
@@ -79,8 +101,7 @@ export function pointAgentToHog(config?: ProgramConfig): void {
 
   consoleLog.intro('PostHog Wizard');
   if (product === undefined) {
-    // From the run's own arguments, so `skill instrument-logs` or `--region eu` survive.
-    const args = withoutCredentials(commandLine()).map(shellArgument).join(' ');
+    const args = argumentsForPerson(command ?? '');
     consoleLog.log.error(
       intro +
         `\`${command}\` is an interactive command: it asks the person questions as it runs.\n` +
