@@ -3,6 +3,7 @@ import type { ProgramConfig } from '@programs/types';
 import { consoleLog } from '@shared/console-log';
 import { detectCodingAgent } from '@shared/coding-agent';
 import { ErrorCodes, emitWizardError } from '@shared/errors';
+import { commandLine } from '@shared/command-line';
 import { getLauncher, wizardCommand } from '@shared/launcher';
 import { endWith } from './signals';
 
@@ -21,6 +22,11 @@ const HOG_SETUP_PRODUCTS: ReadonlyMap<string, string> = new Map([
 
 const HOG_INSTALL = 'curl -fsSL https://posthog.com/install.sh | sh';
 const HOG_INSTALL_WINDOWS = 'irm https://posthog.com/install.ps1 | iex';
+
+/** Quotes an argument a shell would split or expand, so the person can paste the line as is. */
+function shellArgument(arg: string): string {
+  return /^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'"'"'`)}'`;
+}
 
 /**
  * Ends the run with 1 when a coding agent starts an interactive setup. The
@@ -48,11 +54,13 @@ export function pointAgentToHog(config?: ProgramConfig): void {
 
   consoleLog.intro('PostHog Wizard');
   if (product === undefined) {
+    // From the run's own arguments, so `skill instrument-logs` or `--region eu` survive.
+    const args = commandLine().map(shellArgument).join(' ');
     consoleLog.log.error(
       intro +
         `\`${command}\` is an interactive command: it asks the person questions as it runs.\n` +
         'Ask the person to run it in their own terminal:\n' +
-        `  ${wizardCommand({ latest: true })} ${command}`,
+        `  ${wizardCommand({ latest: true })} ${args}`,
     );
     emitWizardError({
       code: ErrorCodes.CliInteractiveRequired,

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AGENT_ENV_KEYS } from '@shared/coding-agent';
 import type { ProgramConfig } from '@programs/types';
+import { setCommandLine } from '@shared/command-line';
 import { setLauncher } from '@shared/launcher';
 import { drainedWrite } from '../../__tests__/helpers/drained-write.no-jest';
 import { collectEnd } from '../signals';
@@ -20,6 +21,7 @@ beforeEach(() => {
 
 afterEach(() => {
   setLauncher(undefined);
+  setCommandLine(undefined as unknown as string[]);
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
@@ -60,33 +62,55 @@ describe('pointAgentToHog', () => {
 
   // hog setup covers some programs; the agent hands the rest to the person.
   it.each([
-    ['the default setup', undefined, '  hog setup\n'],
+    ['the default setup', undefined, [], / {2}hog setup$/m],
     [
       'a program hog setup covers',
       { command: 'error-tracking' },
+      ['error-tracking'],
       '--products error-tracking',
     ],
     [
       'a program only a person can run',
       { command: 'self-driving' },
+      ['self-driving'],
       'npx @posthog/wizard@latest self-driving',
     ],
     [
       'a subcommand only a person can run',
       { command: 'spend', parentCommand: 'audit' },
+      ['audit', 'spend'],
       'npx @posthog/wizard@latest audit spend',
     ],
-  ])('tells the agent what to do for %s', async (_, config, instruction) => {
-    vi.stubEnv('HOG_AGENT', '1');
+    // The person gets the whole command line, quoted where a shell would split it.
+    [
+      'a command with arguments only a person can run',
+      { command: 'skill' },
+      [
+        'skill',
+        'instrument-logs',
+        '--region',
+        'eu',
+        '--install-dir',
+        '/tmp/my app',
+      ],
+      "npx @posthog/wizard@latest skill instrument-logs --region eu --install-dir '/tmp/my app'",
+    ],
+  ])(
+    'tells the agent what to do for %s',
+    async (_, config, args, instruction) => {
+      vi.stubEnv('HOG_AGENT', '1');
+      setCommandLine(args);
 
-    const result = await collectEnd(() =>
-      pointAgentToHog(config as ProgramConfig | undefined),
-    );
+      const result = await collectEnd(() =>
+        pointAgentToHog(config as ProgramConfig | undefined),
+      );
 
-    expect(result).toBe(1);
-    expect(printed.join('\n')).toContain(instruction);
-    expect(printed.join('\n').includes('install.sh')).toBe(
-      !instruction.startsWith('npx'),
-    );
-  });
+      expect(result).toBe(1);
+      const text = printed.join('\n');
+      expect(text).toMatch(instruction);
+      expect(text.includes('install.sh')).toBe(
+        typeof instruction !== 'string' || !instruction.startsWith('npx'),
+      );
+    },
+  );
 });
