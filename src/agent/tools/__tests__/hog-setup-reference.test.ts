@@ -30,6 +30,9 @@ describe('the hog setup reference', () => {
       /"Keep it" \(`keep`\) and "Switch to this project"/,
     );
     expect(reference).toMatch(
+      /name both\s+projects and the path of the `posthog.json` that would change/,
+    );
+    expect(reference).toMatch(
       /then in each parent\s+folder up to the repository root, the folder that holds `\.git`\. Stop at\s+the first one you find: that is the existing file/,
     );
     expect(reference).toMatch(

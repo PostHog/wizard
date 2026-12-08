@@ -44,7 +44,9 @@ repository.
    indentation.
 4. When its \`"host"\` or \`"projectId"\` names a different PostHog project than
    this run's, ask the person once with \`wizard_ask\`, \`single\`: name both
-   projects, and ask whether to switch \`posthog.json\` to this run's project.
+   projects and the path of the \`posthog.json\` that would change, and say
+   that every folder under it uses that file. Ask whether to switch it to this
+   run's project.
    Options, in this order: "Keep it" (\`keep\`) and "Switch to this project"
    (\`switch\`). On \`switch\`, set \`"host"\` and \`"projectId"\` to this
    run's values. On any other answer, or when you can't ask, leave the file as
