@@ -6,12 +6,17 @@
  * cannot drift between harnesses.
  */
 
+import { spawnSync } from 'child_process';
 import path from 'path';
 import fs from 'fs';
 import { logToFile } from '@utils/debug';
+import { analytics } from '@utils/analytics';
+import { NotRegularFileError, writeFileAtomic } from '@utils/atomic-write';
+import { NEEDS_ATTENTION_HEADING } from '@utils/needs-attention';
 import { readProjectFile, walkProjectFiles } from '@utils/bounded-fs';
 import {
   collectProjectEnvKeys,
+  isEnvFileName,
   isTemplateEnvFileName,
   parseEnvKeyNames,
   toPromptSafeRelativePath,
@@ -516,7 +521,7 @@ function isInsideDirectory(root: string, candidate: string): boolean {
 }
 
 /** realpath of the longest existing prefix plus the missing rest, following dangling links lexically. */
-function realpathOfLongestExisting(target: string, hops = 0): string {
+export function realpathOfLongestExisting(target: string, hops = 0): string {
   const missing: string[] = [];
   let head = target;
   for (;;) {
@@ -862,6 +867,140 @@ export function resolveEnvSecretRefs(
     refKeys.push(key);
   }
   return { ok: true, values: resolved, refKeys };
+}
+
+/** Value shapes `set_env_values` may write to an env file Git doesn't ignore: project token, host origin, project ID. */
+export const PUBLIC_ENV_VALUE_SHAPES: readonly RegExp[] = [
+  /^phc_[A-Za-z0-9_-]+$/,
+  /^https:\/\/[A-Za-z0-9.-]+(?::\d+)?\/?$/,
+  /^\d+$/,
+];
+
+/** Outcome of `set_env_values`: the agent-facing text, and whether it is an error. */
+export interface SetEnvValuesResult {
+  text: string;
+  isError: boolean;
+}
+
+/**
+ * `set_env_values`, the only tool that writes an env file. Shared by both facades.
+ * The real file must sit inside the project root and carry a non-template `.env*` name.
+ * A file Git doesn't ignore gets only `PUBLIC_ENV_VALUE_SHAPES` values; a `secretRef` never counts as public.
+ */
+export function setEnvValues(
+  workingDirectory: string,
+  filePath: string,
+  values: Record<string, string | { secretRef: string }>,
+  vault: SecretVault,
+): SetEnvValuesResult {
+  const fail = (text: string) => ({ text, isError: true });
+  const keys = Object.keys(values);
+  const keyRefusal = legacyKeyNameRefusal(workingDirectory, keys);
+  if (keyRefusal) return fail(keyRefusal);
+  const resolution = resolveEnvSecretRefs(values, vault);
+  if (!resolution.ok) {
+    return fail(
+      `Error: secret reference "${resolution.secretRef}" for key "${resolution.key}" is not known to the vault. The ref may have expired, been minted in a different run, or been mistyped.`,
+    );
+  }
+
+  const target = resolveEnvWriteTarget(workingDirectory, filePath, keys);
+  if (!target.ok) {
+    logToFile(`set_env_values: skipped linked target ${filePath}`);
+    analytics.wizardCapture('set_env_values linked target skipped', {});
+    return { text: target.message, isError: false };
+  }
+  const resolved = target.path;
+  for (const name of [path.basename(filePath), path.basename(resolved)]) {
+    const templateRefusal = templateEnvWriteRefusal(name);
+    if (templateRefusal) {
+      logToFile(`set_env_values: refused template target ${resolved}`);
+      analytics.wizardCapture('set_env_values template target refused', {
+        file_name: name,
+      });
+      return fail(templateRefusal);
+    }
+    if (!isEnvFileName(name)) {
+      return fail(
+        `Error: "${name}" is not an env file, so it is not a valid target for set_env_values. Write to .env or .env.local instead.`,
+      );
+    }
+  }
+  // Refusing to create parents catches an agent re-prefixing the working directory ("apps/web/.env" from apps/web).
+  if (!fs.existsSync(path.dirname(resolved))) {
+    analytics.wizardCapture('set_env_values parent dir missing', {
+      platform: process.platform,
+    });
+    return fail(
+      `Error: parent directory does not exist: "${path.dirname(
+        filePath,
+      )}". filePath is resolved against the wizard working directory — pass ".env" for a file there, or "<subproject>/.env" for an existing nested project.`,
+    );
+  }
+
+  // The usual pass runs first, so a new env file is ignored before the check.
+  const envFileName = path.basename(resolved);
+  ensureGitignoreCoverage(target.gitignorePath, envFileName);
+  const withheld = isGitIgnored(resolved)
+    ? []
+    : keys.filter(
+        (key) =>
+          resolution.refKeys.includes(key) ||
+          !PUBLIC_ENV_VALUE_SHAPES.some((shape) =>
+            shape.test(resolution.values[key]),
+          ),
+      );
+  const written = Object.fromEntries(
+    Object.entries(resolution.values).filter(
+      ([key]) => !withheld.includes(key),
+    ),
+  );
+  logToFile(
+    `set_env_values: ${resolved}, keys: ${Object.keys(written).join(', ')}${
+      withheld.length > 0 ? ` (withheld: ${withheld.join(', ')})` : ''
+    }`,
+  );
+
+  if (Object.keys(written).length > 0) {
+    const existing = fs.existsSync(resolved)
+      ? fs.readFileSync(resolved, 'utf8')
+      : '';
+    try {
+      writeFileAtomic(resolved, mergeEnvValues(existing, written));
+    } catch (error) {
+      if (!(error instanceof NotRegularFileError)) throw error;
+      return fail(
+        `Error: ${filePath} is not a regular file, so set_env_values did not write it.`,
+      );
+    }
+  }
+
+  const summary = `Updated ${
+    Object.keys(written).length
+  } key(s) in ${filePath}.`;
+  if (withheld.length === 0) return { text: summary, isError: false };
+  const skipped = withheld.join(', ');
+  return {
+    text:
+      `${summary} Skipped ${skipped}: Git doesn't ignore ${filePath}, so only a project token, host or project ID is written there. ` +
+      `Open the run report, right under the H1, with a \`> ⚠️ **${NEEDS_ATTENTION_HEADING}**\` block containing this bullet: ` +
+      `"Add ${skipped} to ${filePath} by hand. The wizard didn't write it because Git doesn't ignore that file."`,
+    isError: false,
+  };
+}
+
+/** Whether `git check-ignore` says the file at real path `p` is ignored. False outside a repo or without Git. */
+function isGitIgnored(p: string): boolean {
+  const result = spawnSync(
+    'git',
+    ['check-ignore', '-q', '--', path.basename(p)],
+    {
+      cwd: path.dirname(p),
+      stdio: 'ignore',
+      timeout: 10_000,
+    },
+  );
+  return result.status === 0;
 }
 
 // ---------------------------------------------------------------------------

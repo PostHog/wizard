@@ -3,7 +3,7 @@
  * so the tools the wizard prompt depends on — skill discovery/install and
  * fenced `.env` edits — are exposed to pi as native `defineTool` tools backed
  * by the same helpers the claude-agent-sdk path uses (`fetchSkillMenu`,
- * `installToolSkill`, `checkEnvKeys`, `mergeEnvValues`). Same tool names as the
+ * `installToolSkill`, `checkEnvKeys`, `setEnvValues`). Same tool names as the
  * MCP server so the shared prompt is unchanged. `wizard_ask` is wired here too
  * (same schema, caps, and askBridge as the MCP tool) so interactive programs
  * can interview the user on pi; without a bridge (CI) it errors on call.
@@ -11,7 +11,6 @@
  * set_env_values — the raw value never enters the model conversation.
  */
 
-import fs from 'fs';
 import path from 'path';
 import { Type } from 'typebox';
 import { defineTool } from '@earendil-works/pi-coding-agent';
@@ -38,14 +37,9 @@ import {
   seedAuditChecks,
   createAskAccounting,
   describeAskCancellation,
-  ensureGitignoreCoverage,
-  mergeEnvValues,
   normaliseAskSubject,
   resolveAskQuestionKinds,
-  resolveEnvWriteTarget,
-  resolveEnvSecretRefs,
-  templateEnvWriteRefusal,
-  legacyKeyNameRefusal,
+  setEnvValues as setEnvValuesCore,
   vaultSensitiveAnswers,
   WIZARD_ASK_KIND_DESCRIPTION,
   WIZARD_ASK_SENSITIVE_DESCRIPTION,
@@ -266,58 +260,16 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
         },
       ),
     }),
+    // `async` so a thrown path-traversal refusal arrives as a rejection, as for check_env_keys.
+    // eslint-disable-next-line @typescript-eslint/require-await
     async execute(_id, args) {
-      const keyRefusal = legacyKeyNameRefusal(
-        workingDirectory,
-        Object.keys(args.values),
-      );
-      if (keyRefusal) return text(keyRefusal);
-      // Resolve secret refs host-side; the value never reaches the agent.
-      const resolution = resolveEnvSecretRefs(args.values, secretVault);
-      if (!resolution.ok) {
-        return text(
-          `Error: secret reference "${resolution.secretRef}" for key "${resolution.key}" is not known to the vault. The ref may have expired, been minted in a different run, or been mistyped.`,
-        );
-      }
-      const target = resolveEnvWriteTarget(
-        workingDirectory,
-        args.filePath,
-        Object.keys(args.values),
-      );
-      if (!target.ok) {
-        logToFile(
-          `[pi] set_env_values: skipped linked target ${args.filePath}`,
-        );
-        analytics.wizardCapture('set_env_values linked target skipped', {});
-        return text(target.message);
-      }
-      const resolved = target.path;
-      const templateRefusal = templateEnvWriteRefusal(resolved);
-      if (templateRefusal) {
-        logToFile(`[pi] set_env_values: refused template target ${resolved}`);
-        analytics.wizardCapture('set_env_values template target refused', {
-          file_name: path.basename(resolved),
-        });
-        return text(templateRefusal);
-      }
-      const existing = fs.existsSync(resolved)
-        ? await fs.promises.readFile(resolved, 'utf8')
-        : '';
-      const merged = mergeEnvValues(existing, resolution.values);
-      const dir = path.dirname(resolved);
-      if (!fs.existsSync(dir))
-        await fs.promises.mkdir(dir, { recursive: true });
-      await fs.promises.writeFile(resolved, merged, 'utf8');
-      // Same post-write pass as the MCP facade: a credential file the
-      // project does not ignore yet gets committed by the next `git add`.
-      ensureGitignoreCoverage(target.gitignorePath, path.basename(resolved));
-      logToFile(
-        `[pi] set_env_values: ${resolved} keys=${Object.keys(args.values).join(
-          ',',
-        )}`,
-      );
       return text(
-        `Wrote ${Object.keys(args.values).length} key(s) to ${args.filePath}.`,
+        setEnvValuesCore(
+          workingDirectory,
+          args.filePath,
+          args.values,
+          secretVault,
+        ).text,
       );
     },
   });

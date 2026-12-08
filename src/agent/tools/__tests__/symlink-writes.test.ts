@@ -245,18 +245,32 @@ describe.each([
   it('ignores the real file name beside the real file', async () => {
     fs.mkdirSync(path.join(repo, 'config'));
     fs.symlinkSync(
-      path.join('..', '..', 'config', 'secrets.env'),
+      path.join('..', '..', 'config', '.env.shared'),
       path.join(app, '.env'),
     );
 
     expect(await setEnv()).not.toMatch(SKIPPED);
 
     expect(
-      fs.readFileSync(path.join(repo, 'config', 'secrets.env'), 'utf8'),
+      fs.readFileSync(path.join(repo, 'config', '.env.shared'), 'utf8'),
     ).toBe('POSTHOG_HOST=https://us.posthog.com\n');
     expect(
       fs.readFileSync(path.join(repo, 'config', '.gitignore'), 'utf8'),
-    ).toBe('secrets.env\n');
+    ).toBe('.env.shared\n');
+  });
+
+  it('refuses a link to a file whose real name is not an env file', async () => {
+    fs.mkdirSync(path.join(repo, 'config'));
+    const config = path.join(repo, 'config', 'settings.json');
+    fs.writeFileSync(config, '{}\n');
+    fs.symlinkSync(
+      path.join('..', '..', 'config', 'settings.json'),
+      path.join(app, '.env'),
+    );
+
+    expect(await setEnv()).toMatch(/is not an env file/);
+
+    expect(fs.readFileSync(config, 'utf8')).toBe('{}\n');
   });
 
   it('skips when the .gitignore beside the real file links out of the repo', async () => {

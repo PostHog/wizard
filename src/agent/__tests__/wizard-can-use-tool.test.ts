@@ -92,6 +92,30 @@ describe('wizardCanUseTool — .env guard ignores case', () => {
     }
   });
 
+  it('denies MultiEdit and NotebookEdit of .env', () => {
+    expect(wizardCanUseTool('MultiEdit', { file_path: '.env' }).behavior).toBe(
+      'deny',
+    );
+    expect(
+      wizardCanUseTool('NotebookEdit', { notebook_path: '.env.local' })
+        .behavior,
+    ).toBe('deny');
+  });
+
+  it('denies a write through a link whose real file is .env, and allows a real template', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'can-use-env-link-'));
+    fs.writeFileSync(path.join(dir, '.env.example'), 'A=\n');
+    fs.symlinkSync('.env', path.join(dir, 'notes.txt'));
+    fs.symlinkSync('.env', path.join(dir, '.env.sample'));
+    const decide = (tool: string, file_path: string) =>
+      wizardCanUseTool(tool, { file_path }, { workingDirectory: dir }).behavior;
+
+    expect(decide('Write', 'notes.txt')).toBe('deny');
+    expect(decide('Edit', path.join(dir, '.env.sample'))).toBe('deny');
+    expect(decide('Write', '.env.example')).toBe('allow');
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
   it('still allows an env template in any case', () => {
     expect(
       wizardCanUseTool('Write', { file_path: '.ENV.EXAMPLE' }).behavior,
