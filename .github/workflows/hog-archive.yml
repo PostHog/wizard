@@ -81,7 +81,7 @@ jobs:
       run:
         shell: bash
     steps:
-      # By ID, as the publish workflow downloads it.
+      # By ID, as the release workflow downloads it.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.build.outputs.artifact-id }}

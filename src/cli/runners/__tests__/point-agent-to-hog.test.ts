@@ -3,6 +3,7 @@ import { AGENT_ENV_KEYS } from '@shared/coding-agent';
 import type { ProgramConfig } from '@programs/types';
 import { setCommandLine } from '@shared/command-line';
 import { setLauncher } from '@shared/launcher';
+import { setTelemetryOptOut } from '@shared/telemetry-opt-out';
 import { drainedWrite } from '../../__tests__/helpers/drained-write.no-jest';
 import { collectEnd } from '../signals';
 import { pointAgentToHog } from '../point-agent-to-hog';
@@ -45,6 +46,7 @@ afterEach(() => {
   mockAnalytics.wizardCapture.mockClear();
   mockAnalytics.flush.mockReset().mockResolvedValue(undefined);
   setLauncher(undefined);
+  setTelemetryOptOut(false);
   setCommandLine(undefined as unknown as string[]);
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
@@ -185,6 +187,52 @@ describe('pointAgentToHog', () => {
       );
     },
   );
+
+  // The run's opt-out reaches the next command, and the redirect itself sends nothing.
+  it.each([
+    ['the default setup', undefined, [], / {2}hog setup --no-telemetry$/m],
+    [
+      'a program hog setup covers',
+      { command: 'error-tracking' },
+      ['error-tracking'],
+      'hog setup --no-telemetry --reason',
+    ],
+    [
+      'a program only a person can run, opted out by the environment',
+      { command: 'self-driving' },
+      ['self-driving'],
+      'npx @posthog/wizard@latest self-driving --no-telemetry\n',
+    ],
+    [
+      'a program only a person can run, opted out by the flag',
+      { command: 'self-driving' },
+      ['self-driving', '--no-telemetry'],
+      'npx @posthog/wizard@latest self-driving --no-telemetry\n',
+    ],
+    [
+      'a command with a double dash only a person can run',
+      { command: 'self-driving' },
+      ['self-driving', '--', '--integrate'],
+      'npx @posthog/wizard@latest self-driving --no-telemetry -- --integrate\n',
+    ],
+  ])('keeps the opt-out for %s', async (_, config, args, instruction) => {
+    vi.stubEnv('HOG_AGENT', '1');
+    setCommandLine(args);
+    setTelemetryOptOut(true);
+
+    const result = await collectEnd(() =>
+      pointAgentToHog(config as ProgramConfig | undefined),
+    );
+
+    expect(result).toBe(1);
+    const text = printed.join('\n');
+    expect(text).toMatch(instruction);
+    expect(text.match(/--no-telemetry/g)).toHaveLength(
+      text.includes('hog setup') ? 2 : 1,
+    );
+    expect(mockAnalytics.wizardCapture).not.toHaveBeenCalled();
+    expect(mockAnalytics.flush).not.toHaveBeenCalled();
+  });
 
   // A process that exits first loses the event.
   it('sends the event before the run ends', async () => {
