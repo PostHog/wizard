@@ -1,8 +1,24 @@
 import type { ProgramConfig } from '@programs/program-contract';
 import { WIZARD_TOOL_NAMES } from '@agent';
 import { detectRevenuePrerequisites, REVENUE_ABORT_CASES } from './detect.js';
+import {
+  firstEligible,
+  hasPostHog,
+  NEEDS_POSTHOG,
+} from '../shared/project-exclusions';
+
+const hasStripe = (traits: { installedSdks?: readonly string[] }): boolean =>
+  traits.installedSdks?.includes('stripe') === true;
 
 export const config: ProgramConfig = {
+  // A project with both PostHog and Stripe: revenue events come from where Stripe is.
+  appliesTo: (traits) => hasPostHog(traits) && hasStripe(traits),
+  exclusion: (traits) =>
+    hasPostHog(traits)
+      ? { reason: 'needs-stripe', label: 'no Stripe SDK found' }
+      : NEEDS_POSTHOG,
+  defaultProject: firstEligible,
+  rankWith: ['decisions'],
   decisions: ['billing_code'],
   command: 'revenue-analytics',
   description: 'Set up PostHog for Revenue Analytics',

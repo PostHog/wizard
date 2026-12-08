@@ -7,11 +7,11 @@ performs, and its settings. The screens the TUI walks for it live in the TUI. A
 command that runs no agent, such as `mcp add` or `doctor`, is a tool, in
 [`src/tools`](../tools/README.md); no program imports it.
 
-The program layer has three parts, which import in one direction: the
-program contract ([`program-contract`](program-contract/index.ts)), the
+The program layer has three parts, which import in one direction: the program
+contract ([`program-contract`](program-contract/index.ts)), the
 [services](../services/README.md) and the programs.
-[`program-runner`](program-runner/run-program.ts) runs them: `runProgram`, the registry,
-detection lookup, the run's input and outcome types, and login.
+[`program-runner`](program-runner/run-program.ts) runs them: `runProgram`, the
+registry, detection lookup, the run's input and outcome types, and login.
 
 To run a program from code, call `runProgram`. The
 [developer interfaces](../../docs/developer-interfaces.md) cover it.
@@ -45,8 +45,8 @@ folders:
 The lines outside them:
 
 - **Registry.** The program's import and its entry in `PROGRAM_REGISTRY`, in
-  [`program-registry.ts`](program-runner/program-registry.ts), and `{ "path": "<id>" }` in
-  `references` in [`tsconfig.json`](tsconfig.json).
+  [`program-registry.ts`](program-runner/program-registry.ts), and
+  `{ "path": "<id>" }` in `references` in [`tsconfig.json`](tsconfig.json).
 - **TUI registry.** Its import and spread in
   [`src/tui/programs/index.ts`](../tui/programs/index.ts), and
   `{ "path": "programs/<id>" }` in `references` in
@@ -77,9 +77,13 @@ the registry:
   proceed, for a program that creates no event definitions.
 - **Route.** `binding` sets the sequence, harness and model; without one the
   program runs on `DEFAULT_BINDING`.
+- **Account owner.** `accountOwnerContext` adds the account owner from
+  `POSTHOG_ACCOUNT_OWNER_NAME` and `POSTHOG_ACCOUNT_OWNER_EMAIL` to each
+  orchestrator task's project context. Only a program whose report names a
+  contact sets it.
 - **Rollout gate.** `rolloutGate` names a feature flag that must be `'true'`.
-  The runner reads it after login and fails the run before any agent starts
-  when it is off.
+  The runner reads it after login and fails the run before any agent starts when
+  it is off.
 - **PostHog tools.** `posthogTools` lists the only PostHog MCP tools the agent
   may call. The harness blocks every other call.
 
@@ -98,17 +102,18 @@ reaches the UI.
 
 ## Where things live
 
-| What                                          | Where                                                                             |
-| --------------------------------------------- | --------------------------------------------------------------------------------- |
-| One program's config, detection and prompt    | Its own folder, such as [`metrics`](metrics/index.ts)                             |
-| One program's flow, deck and screens          | `src/tui/programs/<id>/`, registered in [`src/tui/programs/index.ts`](../tui/programs/index.ts) |
-| One program's e2e test definition             | Its folder's `test/e2e.json`, read by [`e2e-harness/profiles.ts`](../../e2e-harness/profiles.ts) |
-| Code several programs share                   | [`shared`](shared/skill-program.ts): program builders and [`program-scopes.ts`](shared/program-scopes.ts) |
-| The list of every program                     | [`program-registry.ts`](program-runner/program-registry.ts)                                      |
-| Running one program, and its input and outcome | [`run-program.ts`](program-runner/run-program.ts), [`detect-program.ts`](program-runner/detect-program.ts) and [`program-input.ts`](program-runner/program-input.ts) |
-| Commands that pick a program by skill         | [`dispatch-family.ts`](../cli/commands/dispatch-family.ts)                        |
-| The program contract: `ProgramConfig`, `ProgramSession`, `RunnerContext`, `FrameworkConfig` | [`program-contract`](program-contract/index.ts), its own project below the services |
-| The session store, detection, frameworks, codebase scan and tool catalog | [`src/services`](../services/README.md) |
+| What                                                                                        | Where                                                                                                                                                                |
+| ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| One program's config, detection and prompt                                                  | Its own folder, such as [`metrics`](metrics/index.ts)                                                                                                                |
+| One program's flow, deck and screens                                                        | `src/tui/programs/<id>/`, registered in [`src/tui/programs/index.ts`](../tui/programs/index.ts)                                                                      |
+| One program's e2e test definition                                                           | Its folder's `test/e2e.json`, read by [`e2e-harness/profiles.ts`](../../e2e-harness/profiles.ts)                                                                     |
+| One orchestrator program's task prompts and graph                                           | Its folder's `agent/<type>.md`; see [agent prompts](#agent-prompts)                                                                                                  |
+| Code several programs share                                                                 | [`shared`](shared/skill-program.ts): program builders and [`program-scopes.ts`](shared/program-scopes.ts)                                                            |
+| The list of every program                                                                   | [`program-registry.ts`](program-runner/program-registry.ts)                                                                                                          |
+| Running one program, and its input and outcome                                              | [`run-program.ts`](program-runner/run-program.ts), [`detect-program.ts`](program-runner/detect-program.ts) and [`program-input.ts`](program-runner/program-input.ts) |
+| Commands that pick a program by skill                                                       | [`dispatch-family.ts`](../cli/commands/dispatch-family.ts)                                                                                                           |
+| The program contract: `ProgramConfig`, `ProgramSession`, `RunnerContext`, `FrameworkConfig` | [`program-contract`](program-contract/index.ts), its own project below the services                                                                                  |
+| The session store, detection, frameworks, project discovery and tool catalog                | [`src/services`](../services/README.md)                                                                                                                              |
 
 Other layers import runtime values from `@programs` and types from
 `@programs/types`, which re-exports the program contract. `@programs` exports
@@ -119,24 +124,225 @@ from a personal API key) and `apiKeyCredentials` (a credentials provider that
 makes one), `logIn`, `TASK_OUTCOMES_KEY`, the task stream, the registry lookups,
 and the shared program code the hosts call. Program code may import `@env`,
 `@shared/*`, `@utils/*`, `@agent`, `@agent/types`, the program contract,
-`@programs/program-contract`, and the service entries, `@services/<service>`. A program folder also imports the shared program code, by
-relative path, and only the registry's entry files import every program. Every
-programs project extends `tsconfig.no-tui.json`, which maps `@programs/*`. A
-program's project references only the shared program code, so an import of a
-sibling program or the registry fails with TS6307; see
+`@programs/program-contract`, and the service entries, `@services/<service>`. A
+program folder also imports the shared program code, by relative path, and only
+the registry's entry files import every program. Every programs project extends
+`tsconfig.no-tui.json`, which maps `@programs/*`. A program's project references
+only the shared program code, so an import of a sibling program or the registry
+fails with TS6307; see
 [layer boundaries](../../.claude/skills/wizard-development/references/ARCHITECTURE.md#layer-boundaries).
+
+## Programs and projects
+
+A run is one `(program, project)` pair. `runProgram` takes the pair's project in
+`input.project`, as a path from the workspace root. It discovers the repo,
+points the session at that project's directory, and runs the program's own
+detection there. Without `input.project` the pair's project is the one the run
+started in, `session.runProject`; a run launched below that project, such as in
+`apps/web/src`, moves up to it. `scopeToProject` stops the run on a path
+discovery did not find, and on one whose real directory is outside the
+workspace. The pair's skills resolve from its own project's traits: `matchKeys`
+and `traitKeys` both read `getTraits(session)`, the session's run project. A
+composed step runs in the same project, on its own copy of the session.
+
+### The project a run works in
+
+A program with `appliesTo` picks its project after login. Discovery always walks
+from the workspace root, so the project selection lists every project in the
+repo. `runProgram` builds the selection, and when the run can end on more than
+one project in a repo that holds several apps, it asks the host through the
+`project-selection` workflow step. A repo holds several apps when static
+discovery finds a workspace, when a model source calls it a monorepo or names a
+main app other than the run project, or when two of those projects sit side by
+side, neither inside the other. A single app is one project, whatever manifests
+sit below it.
+
+Every program states its rules through the program contract
+([`program-step.ts`](program-contract/program-step.ts)):
+
+| Hook                       | What it says                                                                                                                                                                                                                                                  |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `appliesTo(traits)`        | Whether the program applies to a project, from its settled traits. Without it the program picks no project.                                                                                                                                                   |
+| `exclusion(traits)`        | Why a project is left out: a kebab-case `reason`, the `label` a picker row shows, `blocking` when the program cannot run there, and `guess` when the reason rests on a guess. Without an answer the shared reasons apply: `workspace-root`, `not-applicable`. |
+| `defaultProject(eligible)` | The project a run ends on when it cannot stay where it started. Without it: the main app a source named, else the first app in the list's order.                                                                                                              |
+| `rankWith`                 | The model sources that rank the projects: `decisions`, or none.                                                                                                                                                                                               |
+
+A project is `eligible` when the program's rule accepts it. A project that is
+not eligible stays `pickable` in two cases: the run started in it, or its reason
+is a `guess`. Neither holds for a folder that only holds the apps, or for a
+`blocking` exclusion. The folder the run started in is marked `isRunProject`,
+and a person or a caller can always pick it: the picker keeps its row enabled. A
+run with nobody to ask still ends there only when it is eligible or pickable,
+and a pick the program cannot run in ends with that reason. What a project is
+comes before the program's own reason: `tooling` and `library`, which come from
+a package or folder name, and `not-checked` for a project detection did not
+reach or one that has only a project marker such as an Nx `project.json`. All
+three are guesses, and so is `needs-posthog`, because the scan reads a project's
+own manifests only. Programs share their rules in
+[`shared/project-exclusions.ts`](shared/project-exclusions.ts).
+
+| Program                                              | Applies to                                         | Its own reasons                                 |
+| ---------------------------------------------------- | -------------------------------------------------- | ----------------------------------------------- |
+| posthog-integration                                  | an app with a supported framework and no PostHog   | `has-posthog`, `unsupported-framework`          |
+| error-tracking, feature-flags                        | an app with a framework the flow has a variant for | `unsupported-framework`, `unsupported-platform` |
+| support, replay-vision                               | an app on a platform the product runs on           | `unsupported-framework`, `unsupported-platform` |
+| error-tracking-upload-source-maps                    | an app that has PostHog or is getting it           | `needs-posthog`                                 |
+| self-driving, metrics                                | an app                                             |                                                 |
+| web-analytics-doctor                                 | an app with a web frontend and PostHog             | `no-web-frontend`, `needs-posthog`              |
+| revenue-analytics                                    | a project with PostHog and a Stripe SDK            | `needs-stripe`, `needs-posthog`                 |
+| ai-observability                                     | a project that calls an LLM API                    | `no-llm-calls`                                  |
+| mcp-analytics                                        | a project that holds an MCP server                 | `no-mcp-server`                                 |
+| transactional-email                                  | a project with an email provider                   | `no-email-provider`                             |
+| migration                                            | a project with another analytics SDK               | `no-analytics-sdk`                              |
+| audit family, agent-skill                            | a project with PostHog                             | `needs-posthog`                                 |
+| warehouse-source, warehouse-destination, spend-audit | the whole repo: they pick no project               |                                                 |
+
+The TUI shows the shared project picker
+([`ProjectPickerScreen`](../tui/screens/ProjectPickerScreen.tsx)) after login in
+every flow. The folder the run started in is the first row. The eligible
+projects follow, the selected one ahead of the others, and the cursor starts on
+it, so Enter keeps the default. The pickable ones follow with their reason, and
+the rest stay listed, greyed, with theirs. A run with no screens asks nobody: it
+takes `--project <path>`, a path from the workspace root, else the default. That
+default keeps a run where it started when the project is eligible or pickable. A
+run that started in a folder that only holds the apps ends on a project the rule
+accepts: the program's `defaultProject`, the main app, else the first app in the
+list's order. A program's `rankWith: ['decisions']` has Decisions rank the
+projects after login, so the main app is marked and starts selected. A pick
+other than the run project points the session at it and runs the program's
+detection again there.
+
+The project the run started in can be one the program cannot run in, such as a
+workspace root with no framework of its own. While the selection offers another
+project, what stops the run there waits for the pick: a failed detection, an
+unmet prerequisite or a run that does not resolve. A run that moves resolves in
+the picked project. A run that stays ends with the stop it had.
+
+A host that shows the selection can read `pickLeavesRunProject` before login:
+the selection does not offer the project the run started in, and it asks for a
+pick or its default is another project. The TUI's integration and feature flags
+intros then ask for no framework there.
+
+### Discovery only
+
+A caller that starts a run for someone else can ask for its discovery first: a
+non-interactive run with `--discovery-only`. It does what a run does up to its
+project selection, with the same login, flags and Decisions call, then stops. No
+agent runs, no file changes, and no report or run state is sent. `runProgram`
+takes `input.discoveryOnly` and returns the selection as `discovery` on its
+outcome.
+
+The host prints the discovery result as one line, `phw-discovery: <JSON>`, or
+saves it with `--discovery-out <file>`. PostHog calls a project an app, so its
+keys say app. Its `selection` lists the projects as `apps`, under the discovery
+cap, the default first, each as PostHog reads an option plus `pickable`,
+`exclusion_label` and `is_run_app`. It carries `default_app`, the project a run
+works in when nobody picks, and `has_choice`, whether there is a choice to put
+to a person. The project the run started in is always in the list, right after
+the default. `selection` is null for a program that picks no project.
+`ranked_by` names the model source that ranked the projects, `decisions` or
+null. When the program ranks with Decisions and its flag makes the answers
+traits, a call that gets no answer fails the command with
+`PHW_DETECT_INCOMPLETE`: a selection built without the ranking would pass for
+the real one. When the gateway mint refused the ranking's token, the command
+fails with the refusal's code instead: `PHW_GATEWAY_RUN_LIMIT` when the account
+has used its Wizard runs, else `PHW_GATEWAY_MINT_REFUSED`. The log has the
+mint's reason. `nothing_to_set_up` holds the reason and message when a run with
+nobody to pick would find nothing to set up, and the command still exits 0. The
+caller then starts the run with `--project <path>`.
+
+### Nothing to set up
+
+A run that finds no project it can work in ends with
+`PHW_DETECT_NOTHING_TO_SET_UP` and a reason. It is an ending, not a failure: the
+outcome is `aborted`, the failure's `detail.reason` holds the reason, and its
+outro is of kind `nothing-to-set-up`.
+
+- The runner raises it from the selection when the run can end on no project, or
+  when the pick is left out for a `blocking` reason. A pick left out on a guess
+  is the person's or the caller's to make, and the run goes on. A program no
+  model source ranks for stops before login; the others stop after the pick. The
+  reason is the one most of the repo's apps share, or `no-projects` for a repo
+  with no manifest.
+- A program raises it for its own stop by throwing
+  `nothingToSetUp({ reason, label, help })` from `@programs/program-contract`.
+- A detect step's `unsupported-platform`, `no-posthog-sdk`, `no-sdks` and
+  `missing-stripe` kinds become the reasons `unsupported-platform`,
+  `needs-posthog`, `no-sdks` and `needs-stripe`.
+- When no project is found and discovery could not check the whole repo, the run
+  fails with `PHW_DETECT_INCOMPLETE` instead.
+
+Every host reports the ending under its own name: the `nothing_to_set_up` status
+on `setup wizard finished`, a `nothing to set up` event with the reason, and
+exit code 0. A run row that is open ends `completed`, and a run that started no
+agent opens none. A headless run prints the `phw-error:` line with
+`detail.reason`.
+
+### Discovery data
+
+Once the project is picked, the runner hands the discovery data to the task
+stream, under discovery consent: the repo type, at most 25 projects with their
+settled traits and what each source said, and the selection with its default,
+the picked project and who picked it. Under the cap the picked project goes
+first, then the eligible ones. It rides the discovery report
+(`POST wizard/discovery/`), which is the one place it is sent. A failed send
+never fails a run.
+
+## Agent prompts
+
+An orchestrator program keeps one prompt per task in `agent/<type>.md`. The body
+is the job to be done, and the skills the frontmatter names carry the
+implementation detail. The frontmatter also declares the task graph: `dependsOn`
+names the task types a task runs after, `sink` marks the task that runs last,
+`optional` a task whose failure never fails the run, `runnerSeeded` a task only
+the program's `seedTasks` queues, and `skipWhen` the project traits that drop
+the task, such as `skipWhen: [callsLlmApi:no]`. Read
+[the task metadata](../agent/runner/sequence/README.md#task-metadata) for every
+field.
+
+The program's `agent-prompts.ts` imports each file as text, and the config's
+`agentPrompts` loads that module on first use. The build inlines the files with
+tsdown's `.md` loader, tests load them through a Vitest plugin, and a run from
+source loads them through a Node hook,
+[`markdown-loader.no-jest.mjs`](../../scripts/markdown-loader.no-jest.mjs).
+
+The orchestrator reads these prompts, and a program that runs the orchestrator
+must bundle them. A folder with a `seed: true` prompt keeps its planner. A
+folder without one, such as posthog-integration's, is queued from the graph its
+frontmatter declares, and the program's `excludedTaskTypes` and `seedTasks` and
+each task's `skipWhen` decide which tasks a run leaves out or adds. A local
+context-mill (`--local-context-mill`) and a release pinned with
+`--context-mill-version` serve the skills, never the prompts.
+
+Four checks hold the prompts in place:
+
+- [`agent-prompts.test.ts`](__tests__/agent-prompts.test.ts) fails when a file
+  in `agent/` isn't imported, when a prompt's frontmatter is missing or has a
+  flag that is neither `true` nor `false`, or when a `skipWhen` condition names
+  a trait the registry does not hold.
+- [`flow-graphs.test.ts`](../agent/runner/sequence/orchestrator/__tests__/flow-graphs.test.ts)
+  fails when a `dependsOn` names a task outside the folder, when a folder has no
+  single sink or cannot be ordered, or when a `skills` entry is missing from the
+  recorded menu.
+- `pnpm test:warlock`, which every build runs, scans each `agent/` folder as a
+  fetched skill is scanned.
+- `pnpm test:smoke`, which every build also runs, fails when the bundle holds a
+  name that must not ship. The prompts are in the bundle, so it reads them too.
+
+`pnpm visual-dags` draws every program's graph from its frontmatter.
 
 ## Session store and task streams
 
 The session store and the task stream that pushes it to PostHog are services.
-See [session store and task streams](../services/README.md#session-store-and-task-streams).
+See
+[session store and task streams](../services/README.md#session-store-and-task-streams).
 
-## Login and signup
+## Login
 
-[`login.ts`](program-runner/login.ts) logs in once per store. The root README covers
-[scopes](../../README.md#required-api-key-scopes), the
+[`login.ts`](program-runner/login.ts) logs in once per store. The root README
+covers [scopes](../../README.md#required-api-key-scopes), the
 [OAuth app scope ceiling](../../README.md#oauth-app-scope-ceiling), and
-[signup](../../README.md#headless-signup--install-agents--ci).
+[what happens without an account](../../README.md#no-posthog-account-yet).
 
 ## Add a program
 

@@ -34,7 +34,7 @@ New codes follow the pattern `PHW_<GROUP>_<NAME>` (see `ERROR_CODE_PATTERN` in
    the run ends:
 
    ```
-   phw-error: {"code":"PHW_DETECT_NO_FRAMEWORK","message":"Could not auto-detect your framework for this project.","detail":{"reason":"no matches"}}
+   phw-error: {"code":"PHW_DETECT_NOTHING_TO_SET_UP","message":"Nothing to set up: no supported framework was found","detail":{"reason":"unsupported-framework"}}
    ```
 
    Sandboxes should scrape the last `phw-error:` line on stderr. It is the only
@@ -61,6 +61,39 @@ boundaries — the `phw-error:` stderr line and the task-stream push — so fiel
 like filesystem paths never reach remote telemetry. Local surfaces (TUI error
 screen, debug log) keep the full detail.
 
+## Nothing to set up
+
+`PHW_DETECT_NOTHING_TO_SET_UP` is an ending, not a failure. The run looked at
+the repo and found no project its program can work in. It travels the same
+channels as a failure so a host can read it, and each channel marks it apart:
+
+- **stderr**: the `phw-error:` line carries `detail.reason`.
+- **Exit code**: 0.
+- **Run row**: a row that is open ends `completed`. A run that started no agent
+  opens no row.
+- **Analytics**: `setup wizard finished` has the status `nothing_to_set_up`, a
+  `nothing to set up` event carries the program and the reason, and no exception
+  is captured.
+- **TUI**: the outro shows the reason and how to go on, without the error state.
+
+`detail.reason` is kebab-case, at most 50 characters:
+
+| Reason                  | What the run found                                                  |
+| ----------------------- | ------------------------------------------------------------------- |
+| `no-projects`           | the repo has no manifest, so no app to set up                       |
+| `unsupported-framework` | no supported framework                                              |
+| `has-posthog`           | PostHog is already installed                                        |
+| `library`, `tooling`    | only libraries or tooling, no app                                   |
+| `unsupported-platform`  | a framework the program does not run on; `detail.detected` names it |
+| `needs-posthog`         | the program needs PostHog installed first                           |
+| `needs-stripe`          | no Stripe SDK                                                       |
+| `no-sdks`               | none of the SDKs the program needs                                  |
+| a program's own         | such as `no-mcp-server`, `no-llm-calls`, `no-email-provider`        |
+
+`PHW_DETECT_INCOMPLETE` is a failure. No project was found, and discovery hit a
+cap or ran out of time before it checked the whole repo, so the project to work
+in may be in the part it missed.
+
 ## Catalog
 
 | Code                                           | Group    | Fires when                                                                                                                                                                                                   | Retry        |
@@ -71,8 +104,8 @@ screen, debug log) keep the full detail.
 | `PHW_CLI_INTERACTIVE_REQUIRED`                 | cli      | command needs an interactive terminal and has no non-interactive fallback                                                                                                                                    | no           |
 | `PHW_ARGS_MISSING_API_KEY`                     | args     | non-interactive run without `--api-key`                                                                                                                                                                      | no           |
 | `PHW_ARGS_MISSING_INSTALL_DIR`                 | args     | non-interactive run without `--install-dir`                                                                                                                                                                  | no           |
-| `PHW_ARGS_MISSING_EMAIL`                       | args     | `--signup` without `--email`                                                                                                                                                                                 | no           |
-| `PHW_ARGS_SIGNUP_PROVISION_FAILED`             | args     | account provisioning failed during signup install                                                                                                                                                            | yes          |
+| `PHW_ARGS_MISSING_EMAIL`                       | args     | no longer emitted: `--signup` without `--email`, before account provisioning was removed                                                                                                                     | no           |
+| `PHW_ARGS_SIGNUP_PROVISION_FAILED`             | args     | no longer emitted: account provisioning failed during signup install, before it was removed                                                                                                                  | yes          |
 | `PHW_AUTH_KEY_TYPE`                            | auth     | key with the wrong type/prefix for the mode (`phc_` project key, unknown prefix)                                                                                                                             | no           |
 | `PHW_AUTH_MISSING_SCOPE`                       | auth     | key or OAuth grant lacks a required scope                                                                                                                                                                    | no           |
 | `PHW_AUTH_REGION_MISMATCH`                     | auth     | resolved gateway region disagrees with the session region                                                                                                                                                    | no           |
@@ -80,19 +113,24 @@ screen, debug log) keep the full detail.
 | `PHW_AUTH_SETTINGS_CONFLICT`                   | auth     | Claude settings file overrides the gateway credential                                                                                                                                                        | no           |
 | `PHW_AUTH_STORED_LOGIN_CONFLICT`               | auth     | SDK authenticated from a stored Claude login instead of the gateway token                                                                                                                                    | no           |
 | `PHW_AUTH_PROJECT_FETCH_FAILED`                | auth     | user/project data fetch from the PostHog API failed                                                                                                                                                          | yes          |
+| `PHW_AUTH_LOGIN_FAILED`                        | auth     | OAuth login failed for a reason other than a timeout or a denial                                                                                                                                             | yes          |
+| `PHW_AUTH_ACCESS_DENIED`                       | auth     | access denied on the OAuth consent screen                                                                                                                                                                    | no           |
 | `PHW_ENV_LOCAL_SERVICES_DOWN`                  | env      | a local dev target (`--local-*`) is not running                                                                                                                                                              | yes          |
 | `PHW_ENV_SERVICE_OUTAGE`                       | env      | blocking external services down (interactive abort; non-interactive continues)                                                                                                                               | yes          |
 | `PHW_DETECT_BAD_DIRECTORY`                     | detect   | install dir missing, not a directory, or unreadable                                                                                                                                                          | no           |
-| `PHW_DETECT_NO_FRAMEWORK`                      | detect   | framework auto-detection found nothing (`ciPreRun` headless abort)                                                                                                                                           | no           |
+| `PHW_DETECT_NO_FRAMEWORK`                      | detect   | no longer emitted; a run with no supported framework ends with `PHW_DETECT_NOTHING_TO_SET_UP` and the reason `unsupported-framework`                                                                         | no           |
 | `PHW_DETECT_UNSUPPORTED_VERSION`               | detect   | detected framework version below the supported minimum                                                                                                                                                       | no           |
 | `PHW_DETECT_UNSUPPORTED_PLATFORM`              | detect   | platform has no matching skill variant (e.g. replay vision on backend-only)                                                                                                                                  | no           |
 | `PHW_DETECT_NO_POSTHOG_SDK`                    | detect   | program requires an installed PostHog SDK; none found                                                                                                                                                        | no           |
+| `PHW_DETECT_SDK_TOO_OLD`                       | detect   | installed PostHog SDK below the program's minimum version                                                                                                                                                    | no           |
 | `PHW_DETECT_NO_PROJECT_FILES`                  | detect   | no project files for the program to work on                                                                                                                                                                  | no           |
 | `PHW_DETECT_NO_SOURCES`                        | detect   | no data warehouse sources detected                                                                                                                                                                           | no           |
 | `PHW_DETECT_NO_PACKAGE_JSON`                   | detect   | no `package.json` anywhere in the project to scan                                                                                                                                                            | no           |
 | `PHW_DETECT_NO_SDKS`                           | detect   | none of the SDKs the program needs are installed                                                                                                                                                             | no           |
 | `PHW_DETECT_MISSING_STRIPE`                    | detect   | revenue analytics found PostHog but no Stripe SDK                                                                                                                                                            | no           |
 | `PHW_DETECT_UNCLASSIFIED`                      | detect   | detect step failed with a `kind` this catalog has no code for                                                                                                                                                | no           |
+| `PHW_DETECT_NOTHING_TO_SET_UP`                 | detect   | not a failure: the run found no project it can work in; `detail.reason` says why (see [nothing to set up](#nothing-to-set-up))                                                                               | no           |
+| `PHW_DETECT_INCOMPLETE`                        | detect   | no project to work in was found, and discovery could not check the whole repo                                                                                                                                | no           |
 | `PHW_SKILL_MENU_FETCH_FAILED`                  | skill    | context-mill menu fetch failed                                                                                                                                                                               | yes          |
 | `PHW_SKILL_NOT_FOUND`                          | skill    | skill id absent from the context-mill menu                                                                                                                                                                   | no           |
 | `PHW_SKILL_DOWNLOAD_FAILED`                    | skill    | skill download/extraction failed                                                                                                                                                                             | yes          |
@@ -109,10 +147,13 @@ screen, debug log) keep the full detail.
 | `PHW_AGENT_ORCHESTRATOR_TASKS_FAILED`          | agent    | orchestrator queue drained with failed required tasks                                                                                                                                                        | case-by-case |
 | `PHW_AGENT_ORCHESTRATOR_TASKS_BLOCKED`         | agent    | orchestrator queue drained with blocked tasks that never ran, none failed                                                                                                                                    | case-by-case |
 | `PHW_AGENT_ORCHESTRATOR_SINK_INVARIANT`        | agent    | orchestrator plan violates sink coverage invariant                                                                                                                                                           | no           |
+| `PHW_AGENT_ORCHESTRATOR_TASK_GRAPH`            | agent    | orchestrator could not queue the graph a flow's frontmatter declares                                                                                                                                         | no           |
+| `PHW_AGENT_ORCHESTRATOR_NO_PLANNER`            | agent    | the flow the orchestrator fetched has no planner prompt                                                                                                                                                      | no           |
 | `PHW_SETTINGS_UNFIXABLE_CONFLICT`              | settings | Claude settings conflict that cannot be auto-neutralized (managed/unwritable)                                                                                                                                | no           |
 | `PHW_INTERNAL_UNHANDLED`                       | internal | catch-all: an unexpected error escaped the pipeline                                                                                                                                                          | yes          |
-| `PHW_GATEWAY_MINT_REFUSED`                      | gateway  | the gateway-token mint refused this run (blocked, throttled, unlisted program); the server's reason is shown | no |
-| `PHW_GATEWAY_MINT_FAILED`                       | gateway  | the gateway-token mint could not be reached or answered unusably | yes |
+| `PHW_GATEWAY_MINT_REFUSED`                     | gateway  | the gateway-token mint refused this run (blocked, expired login, unlisted program); the server's reason is shown                                                                                             | no           |
+| `PHW_GATEWAY_RUN_LIMIT`                        | gateway  | the gateway-token mint refused this run because the account has used its Wizard runs for now (HTTP 429); the server's reason is shown                                                                        | no           |
+| `PHW_GATEWAY_MINT_FAILED`                      | gateway  | the gateway-token mint could not be reached or answered unusably                                                                                                                                             | yes          |
 
 Retry advice is guidance for automated hosts (sandbox re-run policies), not a
 guarantee.
@@ -121,8 +162,8 @@ guarantee.
 
 Program detect steps write `{ kind, ...detail }` into
 `session.frameworkContext.detectError`. `detectErrorCode()`
-([`src/programs/program-runner/detect-map.ts`](../src/programs/program-runner/detect-map.ts)) maps `kind`
-→ code, and the whole object — `kind` included — rides along as
+([`src/programs/program-runner/detect-map.ts`](../src/programs/program-runner/detect-map.ts))
+maps `kind` → code, and the whole object — `kind` included — rides along as
 `OutroData.errorDetail`.
 
 `DETECT_CODES` is keyed on `DetectErrorKind`, a union assembled from the
@@ -166,9 +207,9 @@ no distinguishing signal is available. The Pi harness reports every 401 as
 
 1. Add the code to `ErrorCodes` (`codes.ts`) and an entry to `ERROR_CATALOG`
    (`catalog.ts`) — the unit test enforces catalog completeness.
-2. Pass it to `wizardAbort(host, { code })` or `new WizardError(msg, ctx,
-   code)` at the failure site. Prefer explicit `code` over inference so call
-   sites stay greppable. For agent-emitted `[ABORT] <reason>` preconditions,
-   declare `errorCode` on the program's `abortCases` entry so the generic
+2. Pass it to `wizardAbort(host, { code })` or `new WizardError(msg, ctx, code)`
+   at the failure site. Prefer explicit `code` over inference so call sites stay
+   greppable. For agent-emitted `[ABORT] <reason>` preconditions, declare
+   `errorCode` on the program's `abortCases` entry so the generic
    `PHW_AGENT_ABORT` is overridden with the specific class.
 3. Add the row here.

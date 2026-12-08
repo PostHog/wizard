@@ -2,10 +2,11 @@ import { getOrAskForProjectData } from '@tui/auth/project-data';
 import { detectRegion } from '@utils/urls';
 import { fetchProjectData, fetchUserData } from '@shared/api';
 import { performOAuthFlow } from '../oauth';
-import { provisionNewAccount } from '@utils/provisioning';
 import type { WizardStore } from '@tui/store';
 import { WIZARD_OAUTH_SCOPES } from '@shared/constants';
+import { getOAuthScopesForProgram } from '@programs';
 import { CONNECT_SLACK_SCOPE_ADDITIONS } from '@shared/oauth-scopes';
+import { abortOnScreens } from '@tui/abort';
 
 vi.mock('@utils/urls', () => ({
   detectRegion: vi.fn(),
@@ -25,14 +26,13 @@ vi.mock('@utils/analytics', () => ({
     setTag: vi.fn(),
   },
 }));
+vi.mock(import('@tui/abort'), () => ({
+  abortOnScreens: vi.fn(() => Promise.reject(new Error('aborted'))),
+}));
 vi.mock(import('../oauth'), () => ({
   performOAuthFlow: vi.fn(),
   assertWizardCompletionScope: vi.fn(),
   missingOAuthScopes: vi.fn(() => []),
-}));
-vi.mock(import('@utils/provisioning'), async (importOriginal) => ({
-  ...(await importOriginal()),
-  provisionNewAccount: vi.fn(),
 }));
 
 const mockedDetect = detectRegion as unknown as ReturnType<typeof vi.fn>;
@@ -72,7 +72,6 @@ describe('getOrAskForProjectData OAuth login region', () => {
 
     const result = await getOrAskForProjectData({
       store,
-      signup: false,
       projectId: 123,
     });
 
@@ -95,7 +94,6 @@ describe('getOrAskForProjectData OAuth login region', () => {
 
     await getOrAskForProjectData({
       store,
-      signup: false,
       projectId: 123,
     });
 
@@ -128,7 +126,6 @@ describe('getOrAskForProjectData OAuth scopes', () => {
   it("asks for the base set widened by the login's scope additions", async () => {
     await getOrAskForProjectData({
       store,
-      signup: false,
       projectId: 123,
       scopeAdditions: CONNECT_SLACK_SCOPE_ADDITIONS,
     });
@@ -140,13 +137,9 @@ describe('getOrAskForProjectData OAuth scopes', () => {
   });
 });
 
-describe('getOrAskForProjectData signup fallback', () => {
-  // An existing account falls back to login, which must keep the run's scopes and project.
-  it('logs in with the scope additions and project id when the email already has an account', async () => {
+describe('getOrAskForProjectData program login', () => {
+  beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(provisionNewAccount).mockRejectedValue(
-      new Error('Email is already associated with an account'),
-    );
     mockedFetchProject.mockResolvedValue(project);
     mockedFetchUser.mockResolvedValue({
       distinct_id: 'user-1',
@@ -158,21 +151,59 @@ describe('getOrAskForProjectData signup fallback', () => {
       scoped_teams: [123],
       posthog_region: 'us',
     });
+  });
 
-    await getOrAskForProjectData({
+  it("logs in with the program's scopes and the requested project", async () => {
+    const result = await getOrAskForProjectData({
       store,
-      signup: true,
-      email: 'dev@example.com',
       projectId: 123,
-      scopeAdditions: CONNECT_SLACK_SCOPE_ADDITIONS,
+      programId: 'self-driving',
     });
 
     expect(mockedOAuthFlow).toHaveBeenCalledWith(
-      expect.objectContaining({
-        scopes: [...WIZARD_OAUTH_SCOPES, 'integration:read'],
+      {
+        scopes: [...getOAuthScopesForProgram('self-driving')],
         projectId: 123,
-      }),
+        baseUrl: undefined,
+      },
       store,
     );
+    expect(result.projectApiKey).toBe('phc_test');
   });
+});
+
+// A failure after the browser login must end the run as failed: the TUI host reads a missing login as a finished run.
+describe('getOrAskForProjectData after a failed fetch', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockedFetchProject.mockResolvedValue(project);
+    mockedFetchUser.mockResolvedValue({
+      distinct_id: 'user-1',
+      role_at_organization: null,
+    });
+    mockedOAuthFlow.mockResolvedValue({
+      access_token: 'pha_test',
+      scope: 'event_definition:write',
+      scoped_teams: [123],
+      posthog_region: 'us',
+    });
+  });
+
+  it.each([
+    ['project', mockedFetchProject],
+    ['user', mockedFetchUser],
+  ])(
+    'throws the coded fetch error for its caller when the %s fetch fails',
+    async (_, fetch) => {
+      fetch.mockRejectedValue(new Error('Request failed with status code 503'));
+
+      await expect(
+        getOrAskForProjectData({ store, projectId: 123 }),
+      ).rejects.toMatchObject({
+        code: 'PHW_AUTH_PROJECT_FETCH_FAILED',
+        message: expect.stringContaining('status code 503'),
+      });
+      expect(abortOnScreens).not.toHaveBeenCalled();
+    },
+  );
 });

@@ -1,19 +1,17 @@
 /**
  * Agent-prompt loader + registry.
  *
- * Agent prompts are the WHAT of a task: a markdown file per type, served from
- * context-mill as the `agents` content type (parallel to skills). The frontmatter
- * carries the artifacts the executor needs — model, the mini-skills to load (the
- * HOW), the tools the task may use, and its dependencies — and the body is the
- * instruction the agent reads.
+ * Agent prompts are the WHAT of a task: a markdown file per type, bundled in
+ * its program's `agent/` folder. The frontmatter carries the artifacts the
+ * executor needs — model, the mini-skills to load (the HOW), the tools the task
+ * may use, and its dependencies — and the body is the instruction the agent
+ * reads.
  *
- * The registry is fetched once at startup and scoped to one flow — agents
+ * The registry is built once at startup and scoped to one flow — agents
  * declare `flow` and (for the planner) `seed: true` in frontmatter, so each
- * program (integration, audit, migration, ...) ships its own agent set and the
- * loader stays generic. Every prompt is downloaded and parsed up front, so
- * resolving a task to its run config is synchronous and adds no mid-drain
- * network latency. The registry's type list also drives `enqueue_task`
- * validation.
+ * program ships its own agent set and the loader stays generic. Every prompt
+ * is parsed up front, so resolving a task to its run config is synchronous.
+ * The registry's type list also drives `enqueue_task` validation.
  */
 import type {
   QueueStore,
@@ -30,8 +28,9 @@ import {
 } from './runner/switchboard/models';
 import { logToFile } from '@utils/debug';
 import { analytics } from '@utils/analytics';
-import { fetchWithRetry } from '@shared/fetch-retry';
 import { WIZARD_TOOL_NAMES } from './tools/tools';
+import { runtimeEnv } from '@env';
+import { readPromptFrontmatter } from './prompt-frontmatter';
 
 /**
  * The basics the client injects around every agent-prompt body. The `/agents/`
@@ -47,8 +46,36 @@ export interface OrchestratorPromptContext {
   examplePath?: string;
   /** Path to the framework's rules (COMMANDMENTS.md), if available. */
   commandmentsPath?: string;
+  /** The SKILL.md of each SDK skill installed for the major the project declares. */
+  sdkSkillPaths?: readonly string[];
   /** Detected facts about the project, one line each. */
   facts?: readonly string[];
+  /** The organization's PostHog account owner, when the host knows one. */
+  accountOwner?: AccountOwner;
+}
+
+export interface AccountOwner {
+  name: string;
+  email: string;
+}
+
+/**
+ * The account owner the sandbox passed in, or undefined. A cloud run's host
+ * sets both variables from the organization's billing record; a local run has
+ * neither. Half a record (a name with no email) is treated as none.
+ */
+export function accountOwnerFromEnv(): AccountOwner | undefined {
+  const name = runtimeEnv('POSTHOG_ACCOUNT_OWNER_NAME')?.trim();
+  const email = runtimeEnv('POSTHOG_ACCOUNT_OWNER_EMAIL')?.trim();
+  if (!name || !email) return undefined;
+  return { name, email };
+}
+
+/** A line a report can turn into a contact card; absent when the host named no one. */
+function accountOwnerContext(owner: AccountOwner | undefined): string {
+  if (!owner) return '';
+  return `
+- PostHog account owner (the user's PostHog contact; a report may name them with this name and email only): ${owner.name} <${owner.email}>`;
 }
 
 function projectContext(ctx: OrchestratorPromptContext): string {
@@ -64,7 +91,7 @@ Project context:
 - PostHog Host: ${ctx.host.apiHost}
 - PostHog app URL (base for any link you show the user in a browser): ${
     ctx.host.appHost
-  }${detectedFacts(ctx.facts)}`;
+  }${accountOwnerContext(ctx.accountOwner)}${detectedFacts(ctx.facts)}`;
 }
 
 /** Facts from the wizard's pre-run scan; a model judged them, so agents confirm before acting. */
@@ -86,6 +113,15 @@ function exampleReference(ctx: OrchestratorPromptContext): string | null {
 function commandmentsReference(ctx: OrchestratorPromptContext): string | null {
   if (!ctx.commandmentsPath) return null;
   return `Framework rules for this integration are at \`${ctx.commandmentsPath}\`. Read them before you edit and follow them.`;
+}
+
+/** The SDK skill for the installed major outranks task skills, examples, and framework rules. */
+export function sdkSkillReference(
+  paths: readonly string[] | undefined,
+): string | null {
+  if (!paths?.length) return null;
+  const list = paths.map((p) => `\`${p}\``).join(', ');
+  return `This project declared its PostHog SDK before this run started, and the SDK skill for that version is at ${list}. Read it (and its \`api-notes.md\` reference) before you write PostHog SDK code or touch any dependency manifest or lockfile, and follow it over any task skill, example, or framework rule: keep the declared major and keep any exact pin unchanged.`;
 }
 
 /**
@@ -164,6 +200,7 @@ export function assembleTaskPrompt(
     projectContext(ctx),
     exampleReference(ctx),
     commandmentsReference(ctx),
+    sdkSkillReference(ctx.sdkSkillPaths),
     skillReference(skillPaths),
     TASK_BASICS,
     body,
@@ -263,6 +300,8 @@ export interface AgentPrompt {
   modelSdk?: string;
   effortSdk?: ThinkingLevel;
   skills: string[];
+  /** `key:value` conditions on the project's traits; the task is dropped when one holds. A key the project has no value for drops nothing. */
+  skipWhen?: string[];
   allowedTools: string[];
   disallowedTools: string[];
   /**
@@ -275,6 +314,9 @@ export interface AgentPrompt {
    *   planner runs, so it cannot name ids; the runner resolves these types to
    *   the ids the planner produced and applies them (see `seeded-deps.ts`).
    *   Empty means "after everything that is not the sink".
+   *
+   * In a flow with no planner, every task's list is authoritative: the runner
+   * queues the graph they declare (see `task-graph.ts`).
    */
   dependsOn: string[];
   body: string;
@@ -312,42 +354,36 @@ export interface AgentRegistry {
   readonly excludedTypes: string[];
   /** The flow's planner, the one prompt marked `seed: true` in its frontmatter. */
   readonly seed?: AgentPrompt;
+  /** The graph the flow's frontmatter declares: every task, excluded ones included, with what it runs after. */
+  readonly graph: readonly GraphTask[];
   get(type: string): AgentPrompt | undefined;
 }
 
-/** The registry for one flow's prompts. Pure; the loader feeds it the fetched set. */
+/** One task of a flow's declared graph. */
+export type GraphTask = Pick<
+  AgentPrompt,
+  'type' | 'dependsOn' | 'sink' | 'skipWhen'
+>;
+
+/** The registry for one flow's prompts. Pure. */
 export function buildRegistry(
   prompts: readonly AgentPrompt[],
   flow: string,
   opts?: {
     exclude?: readonly string[];
-    /** Per-stage pi model/effort overlays, keyed by task type ('seed' for the planner). Applied here — the one place prompts enter the wizard — so every downstream read sees the effective spec. */
-    overrides?: Record<
-      string,
-      { model?: string; effort?: ThinkingLevel } | undefined
-    >;
   },
 ): AgentRegistry {
   // The harness can exclude task types (CI excludes dashboards). An excluded
   // type does not exist for the run: the seed cannot enqueue it and no agent
   // is ever spun up for it.
   const excluded = new Set(opts?.exclude ?? []);
-  const inFlow = prompts
-    .filter((p) => p.flow === flow && !excluded.has(p.type))
-    .map((p) => {
-      const o = opts?.overrides?.[p.seed ? 'seed' : p.type];
-      if (!o) return p;
-      return {
-        ...p,
-        modelPi: o.model ?? p.modelPi,
-        effortPi: o.effort ?? p.effortPi,
-      };
-    });
+  const inFlow = prompts.filter(
+    (p) => p.flow === flow && !excluded.has(p.type),
+  );
   const byType = new Map(inFlow.map((p) => [p.type, p]));
   const tasks = inFlow.filter((p) => !p.seed);
-  const flowTypes = new Set(
-    prompts.filter((p) => p.flow === flow && !p.seed).map((p) => p.type),
-  );
+  const flowTasks = prompts.filter((p) => p.flow === flow && !p.seed);
+  const flowTypes = new Set(flowTasks.map((p) => p.type));
   return {
     types: tasks.map((p) => p.type),
     enqueueableTypes: tasks.filter((p) => !p.runnerSeeded).map((p) => p.type),
@@ -356,13 +392,14 @@ export function buildRegistry(
     optionalTypes: tasks.filter((p) => p.optional).map((p) => p.type),
     excludedTypes: [...excluded].filter((t) => flowTypes.has(t)),
     seed: inFlow.find((p) => p.seed),
+    graph: flowTasks.map(({ type, dependsOn, sink, skipWhen }) => ({
+      type,
+      dependsOn,
+      sink,
+      skipWhen,
+    })),
     get: (type) => byType.get(type),
   };
-}
-
-interface AgentMenu {
-  /** `flow` arrived with context-mill's flow-scoped agents folder; older menus omit it. */
-  agents: { id: string; flow?: string; downloadUrl: string }[];
 }
 
 /** A native tool passes through; an MCP tool gets its fully-qualified name. */
@@ -394,9 +431,7 @@ function toStringArray(value: unknown): string[] {
 
 /**
  * Parse the leading `---` frontmatter block and the markdown body. The
- * frontmatter is a small, known schema (scalars and inline `[a, b]` arrays), so
- * a tiny parser covers it without a YAML dependency. Inline `# comments` after a
- * value are stripped. `fallbackType` (the menu id) and `fallbackFlow` (the
+ * frontmatter is read by `readPromptFrontmatter`. `fallbackType` (the menu id) and `fallbackFlow` (the
  * menu entry's flow) apply when the frontmatter omits `type:`/`flow:`.
  */
 export function parseAgentPrompt(
@@ -404,27 +439,7 @@ export function parseAgentPrompt(
   fallbackType: string,
   fallbackFlow?: string,
 ): AgentPrompt {
-  const match = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
-  const frontmatter = match ? match[1] : '';
-  const body = (match ? match[2] : text).trim();
-
-  const fields: Record<string, unknown> = {};
-  for (const rawLine of frontmatter.split(/\r?\n/)) {
-    const line = rawLine.replace(/\s+#.*$/, '').trim();
-    if (!line || line.startsWith('#')) continue;
-    const kv = line.match(/^([\w-]+):\s*(.*)$/);
-    if (!kv) continue;
-    const [, key, raw] = kv;
-    if (raw.startsWith('[') && raw.endsWith(']')) {
-      fields[key] = raw
-        .slice(1, -1)
-        .split(',')
-        .map((s) => s.trim().replace(/^['"]|['"]$/g, ''))
-        .filter(Boolean);
-    } else {
-      fields[key] = raw.replace(/^['"]|['"]$/g, '');
-    }
-  }
+  const { fields, body } = readPromptFrontmatter(text);
 
   const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
   const timeoutSeconds = fields.timeoutSeconds;
@@ -500,6 +515,7 @@ export function parseAgentPrompt(
     modelSdk: str(fields.model_sdk),
     effortSdk: effort(fields.effort_sdk, 'effort_sdk'),
     skills: toStringArray(fields.skills),
+    skipWhen: toStringArray(fields.skipWhen),
     allowedTools: toStringArray(fields.allowedTools),
     disallowedTools: toStringArray(fields.disallowedTools),
     dependsOn: toStringArray(fields.dependsOn),
@@ -507,38 +523,19 @@ export function parseAgentPrompt(
   };
 }
 
-async function fetchText(url: string): Promise<string> {
-  const res = await fetchWithRetry(url);
-  return res.text();
-}
-
-/**
- * Fetch the agent menu and every agent prompt it lists, parse them, and build
- * the registry for one flow. Throws if the menu cannot be fetched — the
- * orchestrator cannot run without its prompts.
- */
-export async function loadAgentRegistry(
-  skillsBaseUrl: string,
+/** The registry for one flow from the prompts a program bundles, keyed by task type. */
+export function bundledRegistry(
+  prompts: Readonly<Record<string, string>>,
   flow: string,
   opts?: Parameters<typeof buildRegistry>[2],
-): Promise<AgentRegistry> {
-  const menuRaw = await fetchText(`${skillsBaseUrl}/agent-menu.json`);
-  const menu = JSON.parse(menuRaw) as AgentMenu;
-
-  // Menus that carry a flow per entry let us skip other flows' prompts before
-  // fetching them; entries without one are fetched and filtered by their
-  // frontmatter in buildRegistry, as before.
-  const entries = (menu.agents ?? []).filter(
-    (entry) => !entry.flow || entry.flow === flow,
+): AgentRegistry {
+  return buildRegistry(
+    Object.entries(prompts).map(([type, text]) =>
+      parseAgentPrompt(text, type, flow),
+    ),
+    flow,
+    opts,
   );
-  const prompts = await Promise.all(
-    entries.map(async (entry) => {
-      const text = await fetchText(entry.downloadUrl);
-      return parseAgentPrompt(text, entry.id, entry.flow);
-    }),
-  );
-
-  return buildRegistry(prompts, flow, opts);
 }
 
 /**
@@ -646,22 +643,3 @@ export function resolveTask(
     onTimeout: prompt.onTimeout,
   };
 }
-
-/** The model + effort a task runs on for a harness: enqueue override, then the
- * prompt's per-profile frontmatter; the caller's switchboard pick is the fallback. */
-export function taskModelSpec(
-  registry: AgentRegistry,
-  task: QueuedTask,
-  harness: string,
-): { model?: string; effort?: ThinkingLevel } {
-  const picked = promptModelFor(
-    registry.get(task.type) ?? EMPTY_PROMPT,
-    harness,
-  );
-  return {
-    model: task.model ?? picked.model,
-    effort: picked.effort,
-  };
-}
-
-const EMPTY_PROMPT = {} as AgentPrompt;

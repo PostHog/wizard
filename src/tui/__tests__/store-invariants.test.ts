@@ -13,7 +13,7 @@ import {
 } from '@tui/store';
 import { McpOutcome, RunPhase } from '@shared/run-state';
 import { TaskStatus } from '@shared/task-status';
-import type { WizardSession } from '@programs/types';
+import type { ProjectSelection, WizardSession } from '@programs/types';
 import {
   tuiView,
   type TestTuiView,
@@ -45,6 +45,9 @@ vi.mock('@utils/analytics.js', () => ({
     captureException: vi.fn(),
     setTag: vi.fn(),
     shutdown: vi.fn().mockResolvedValue(undefined),
+    getCachedWizardFlags: vi.fn(() => ({
+      'wizard-email-provider-offer': 'true',
+    })),
   },
   sessionProperties: vi.fn(() => ({})),
 }));
@@ -61,8 +64,6 @@ vi.mock('@shared/health-checks/readiness.js', () => ({
     YesWithWarnings: 'yes-with-warnings',
   },
   SERVICE_LABELS: {},
-  // Generated signup sessions reach the branch that reads this config.
-  SIGNUP_WIZARD_READINESS_CONFIG: {},
   getBlockingServiceKeys: vi.fn(() => []),
 }));
 
@@ -143,6 +144,13 @@ interface MutationCase {
   emits: number;
 }
 
+const PLAN_OFFER: ProjectSelection = {
+  repoType: 'single',
+  projects: [{ path: '.', eligible: true, isMainApp: false }],
+  selectedProjectPath: '.',
+  isDiscoveryComplete: true,
+};
+
 const MUTATIONS: MutationCase[] = [
   {
     name: 'setCurrentStage',
@@ -212,6 +220,19 @@ const MUTATIONS: MutationCase[] = [
     name: 'setSpellbook',
     invoke: (s) => s.setSpellbook({ path: '/app/skill', skillsIncluded: true }),
     emits: 1,
+  },
+  {
+    name: 'showProjectPicker',
+    invoke: (s) => s.showProjectPicker(PLAN_OFFER),
+    emits: 1,
+  },
+  {
+    name: 'confirmProjectPick',
+    invoke: (s) => {
+      s.showProjectPicker(PLAN_OFFER);
+      s.confirmProjectPick('.');
+    },
+    emits: 2,
   },
   {
     name: 'setMintHandoff',
@@ -302,6 +323,12 @@ const MUTATIONS: MutationCase[] = [
     emits: 1,
   },
   {
+    name: 'closeManualAuthCode',
+    prepare: (s) => s.showManualAuthCode(),
+    invoke: (s) => s.closeManualAuthCode(),
+    emits: 1,
+  },
+  {
     name: 'submitManualAuthCode',
     prepare: (s) => s.showManualAuthCode(),
     invoke: (s) => s.submitManualAuthCode('code'),
@@ -384,11 +411,6 @@ const MUTATIONS: MutationCase[] = [
     emits: 1,
   },
   {
-    name: 'chooseProvisionAccount',
-    invoke: (s) => s.chooseProvisionAccount('a@b.com', 'us'),
-    emits: 1,
-  },
-  {
     name: 'confirmSelfDrivingHandoff',
     invoke: (s) => s.confirmSelfDrivingHandoff(),
     emits: 1,
@@ -404,6 +426,21 @@ const MUTATIONS: MutationCase[] = [
     emits: 1,
   },
   { name: 'setOutroDismissed', invoke: (s) => s.setOutroDismissed(), emits: 1 },
+  {
+    name: 'setEmailProviderOfferDone',
+    invoke: (s) => s.setEmailProviderOfferDone(),
+    emits: 1,
+  },
+  {
+    name: 'setEmailSetup',
+    invoke: (s) =>
+      s.setEmailSetup({
+        lead: 'Run this:',
+        command: 'npx @posthog/wizard@latest email',
+        workflowsUrl: 'https://us.posthog.com/project/1/workflows',
+      }),
+    emits: 1,
+  },
   {
     name: 'setOutroData',
     invoke: (s) => s.setOutroData({ kind: OutroKind.Success, message: 'done' }),
@@ -514,6 +551,8 @@ const NON_MUTATING = [
   'noteAskProgress',
   // Captures the MCP outcome; holds no session state.
   'reportMcpOutcome',
+  // Captures the failure report; holds no session state.
+  'sendFailureReport',
   'getSnapshot',
   'getVersion',
   'runInitHooks',
@@ -793,7 +832,6 @@ describe('store invariants', () => {
       if (flip()) view.session.frameworkContext = { postHogPresent: flip() };
       view.completedRuns = flip() ? ['integrate-run'] : [];
       view.session.detectionComplete = flip();
-      view.session.signup = flip();
       return view;
     }
 

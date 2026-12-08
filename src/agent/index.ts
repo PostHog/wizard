@@ -15,10 +15,17 @@ import type { LLMProvider } from '@posthog/warlock';
 export type * from './types';
 export { runAgent, RunOutcome } from './runner';
 export { AgentSignals } from './agent-interface';
+export { gatewayAuth, isTrustedGatewayUrl } from './gateway-session';
 export { WIZARD_TOOL_NAMES } from './tools';
 
 /** The binding a program gets when it declares none. */
 export { DEFAULT_BINDING } from './runner';
+/** Whether a model or effort set in code is one the wizard accepts, and the reader that finds them in a prompt. */
+export {
+  isRegisteredModel,
+  isSendableEffort,
+} from './runner/switchboard/models';
+export { readPromptFrontmatter } from './prompt-frontmatter';
 
 /** What a scan's matches decide: end the session or only warn. The Warlock release gate reads it. */
 export { scanVerdict } from './yara-policy';

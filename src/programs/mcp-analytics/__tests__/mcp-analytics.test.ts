@@ -72,7 +72,7 @@ describe('MCP_ANALYTICS_ABORT_CASES', () => {
 
   it('frames the unsupported-language abort as TypeScript, Python, Go, Ruby, and Rust supported', () => {
     // Python (`posthog.mcp`), Go (`posthogmcpsdk`), Ruby (`PostHog::MCP`), and
-    // Rust (`posthog_rs::mcp`)
+    // Rust (`posthog::mcp`)
     // have shipped — the copy must name every supported language and not call
     // any of them "on the roadmap".
     const [langCase] = MCP_ANALYTICS_ABORT_CASES.filter((c) =>
@@ -88,10 +88,23 @@ describe('MCP_ANALYTICS_ABORT_CASES', () => {
       'posthog.mcp',
       'posthogmcpsdk',
       'PostHog::MCP',
-      'posthog_rs::mcp',
+      'posthog::mcp',
     ]) {
       expect(copy).toContain(sdk);
     }
+  });
+
+  it('names posthog::mcp and the posthog crate across Rust abort cases', () => {
+    const rmcpCase = MCP_ANALYTICS_ABORT_CASES.find((c) =>
+      c.match.test('rmcp older than 3.7'),
+    );
+    const rustCase = MCP_ANALYTICS_ABORT_CASES.find((c) =>
+      c.match.test('rust toolchain older than 1.88'),
+    );
+    expect(rmcpCase?.body).toContain('`posthog::mcp`');
+    expect(rmcpCase?.body).not.toContain('posthog_rs');
+    expect(rustCase?.body).toContain('`posthog`');
+    expect(rustCase?.body).not.toContain('posthog-rs');
   });
 });
 
@@ -100,16 +113,22 @@ describe('mcp-analytics config', () => {
     expect((await runConfig()).abortCases).toBe(MCP_ANALYTICS_ABORT_CASES);
   });
 
-  it('runs the agent in the selected server directory', () => {
-    const targetDir = mcpAnalytics.runSteps?.run?.targetDir;
+  it('applies to a project that holds an MCP server, and starts on the first one', () => {
+    expect(mcpAnalytics.appliesTo?.({ mcpServers: ['src/server.ts'] })).toBe(
+      true,
+    );
+    expect(mcpAnalytics.appliesTo?.({})).toBe(false);
+    expect(mcpAnalytics.exclusion?.({})?.reason).toBe('no-mcp-server');
     expect(
-      targetDir?.(
-        sessionWith({
-          [MCP_TARGET_KEY]: { directory: '/example/apps/search' },
-        }),
-      ),
-    ).toBe('/example/apps/search');
-    expect(targetDir?.(sessionWith({}))).toBe('/example/server');
+      mcpAnalytics.defaultProject?.([
+        { path: 'apps/search', traits: {} },
+        { path: 'apps/chat', traits: {} },
+      ]),
+    ).toBe('apps/search');
+  });
+
+  it('runs in the run directory, with no directory of its own', () => {
+    expect(mcpAnalytics.runSteps).toBeUndefined();
   });
 
   it.each([
@@ -131,7 +150,10 @@ describe('mcp-analytics config', () => {
           entryPoint: '/example/server/apps/search/src/server.ts',
         },
       },
-      ['"src/server.ts"'],
+      [
+        '"apps/search/src/server.ts"',
+        'The server\'s application directory is "apps/search"',
+      ],
     ],
     [
       'a selected application',
@@ -182,26 +204,15 @@ describe('mcp-analytics config', () => {
     expect(prompt).not.toContain('The user selected');
   });
 
-  it.each([
-    ['the wizard directory', {}, 'posthog-mcp-analytics-report.md'],
-    [
-      'a selected app',
-      { [MCP_TARGET_KEY]: { directory: '/example/server/apps/search' } },
-      'apps/search/posthog-mcp-analytics-report.md',
-    ],
-  ])(
-    'points the outro at the report in %s',
-    async (_case, context, reportFile) => {
-      const session = sessionWith(context);
-      const run = await runConfig(session);
-      const targetDir = mcpAnalytics.runSteps?.run?.targetDir;
-      // The runner hands buildOutroData the run's session, scoped to targetDir.
-      const scoped = { ...session, installDir: targetDir!(session) };
-      expect(run.buildOutroData?.(scoped, credentials)?.reportFile).toBe(
-        reportFile,
-      );
-    },
-  );
+  it('keeps the report beside the run, whichever server is selected', async () => {
+    const session = sessionWith({
+      [MCP_TARGET_KEY]: { directory: '/example/server/apps/search' },
+    });
+    const run = await runConfig(session);
+    expect(run.buildOutroData?.(session, credentials)?.reportFile).toBe(
+      'posthog-mcp-analytics-report.md',
+    );
+  });
 
   // The runner calls ciPreRun instead of onReady in CI, where no screen shows the scan.
   it.each([

@@ -30,6 +30,7 @@ import {
   type DecisionsTransport,
 } from '@programs';
 import { readCiGatewayCredential } from '@shared/ci-gateway';
+import { walkRepo } from '@services/project-discovery';
 
 type DecisionsService = NonNullable<
   Awaited<ReturnType<typeof loadDecisionsService>>
@@ -140,14 +141,7 @@ function printRow(row: Row): void {
 }
 
 async function main(): Promise<void> {
-  const loaded = await loadDecisionsService();
-  if (!loaded) {
-    console.error(
-      'The Decisions service is not in production builds. Run this script from source.',
-    );
-    process.exit(1);
-  }
-  svc = loaded;
+  svc = await loadDecisionsService();
   specs = [...askedBy.keys()].map(
     (key) => svc.QUESTIONS[key as keyof typeof svc.QUESTIONS],
   );
@@ -172,7 +166,7 @@ async function main(): Promise<void> {
 
   if (flags.has('--state') || flags.has('--request')) {
     for (const dir of dirs) {
-      const scan = svc.collectDecisionsScan(dir);
+      const scan = walkRepo(dir);
       if (flags.has('--state')) {
         console.log(svc.renderDecisionInput(scan));
         continue;
@@ -205,7 +199,7 @@ async function main(): Promise<void> {
   const compare = flags.has('--compare') || dirs.length > 1;
   const rows: Row[] = [];
   for (const dir of dirs) {
-    const scan = svc.collectDecisionsScan(dir);
+    const scan = walkRepo(dir);
     const [result, projects] = await Promise.all([
       svc.askDecisions(svc.renderDecisionState(scan), specs, {
         transport: resolved.transport,

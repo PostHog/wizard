@@ -590,6 +590,20 @@ describe('gatewayAuth', () => {
       outcome: 'blocked',
     });
 
+    // The run limit has its own code, so a caller can tell "try later" from "can't run".
+    fetchMock.mockResolvedValueOnce({
+      ok: false,
+      status: 429,
+      json: () => Promise.resolve({ outcome: 'throttled' }),
+    });
+    const limited: unknown = await gatewayAuth(
+      host,
+      'pha_oauth',
+      'integration',
+    ).catch((e: unknown) => e);
+    expect(limited).toBeInstanceOf(GatewayMintRefused);
+    expect((limited as WizardError).code).toBe(ErrorCodes.GatewayRunLimit);
+
     fetchMock.mockResolvedValueOnce({ ok: false, status: 503 });
     const failed: unknown = await gatewayAuth(
       host,
@@ -658,6 +672,10 @@ describe('gatewayAuth', () => {
 
     // A token is pinned to one program's node at mint, so reusing it across
     // programs would bill the wrong budget.
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    // Each program keeps its token, so going back to the first mints nothing.
+    await gatewayAuth(host, 'pha_oauth', 'audit');
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
@@ -836,7 +854,7 @@ describe('buildWizardPropertiesBlob', () => {
     const blob = JSON.parse(
       buildWizardPropertiesBlob(
         { run_id: 'r1', 'X-POSTHOG-PROPERTY-integration': 'nextjs' },
-        { 'wizard-orchestrator': 'test', 'unrelated-flag': 'x' },
+        { 'wizard-default-aio-logs': 'test', 'unrelated-flag': 'x' },
         42,
       ),
     );
@@ -845,7 +863,7 @@ describe('buildWizardPropertiesBlob', () => {
       team_id: 42,
       run_id: 'r1',
       integration: 'nextjs',
-      'wizard_flag_wizard-orchestrator': 'test',
+      'wizard_flag_wizard-default-aio-logs': 'test',
     });
   });
 

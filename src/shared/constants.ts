@@ -7,7 +7,7 @@ import { VERSION } from './version';
 // ── Models ──────────────────────────────────────────────────────────
 // Coordinate IDs/efforts with the mint allowlists and gateway transport/required prompt policy; see agent/runner/README.md.
 
-/** Next sonnet generation (a `MODEL_FLAG_VARIANTS` key in the switchboard). */
+/** Next sonnet generation. */
 export const SONNET_5_MODEL = 'claude-sonnet-5';
 
 /**
@@ -30,6 +30,13 @@ export const GPT5_6_LUNA_MODEL = 'openai/gpt-5.6-luna';
 export const GPT5_6_TERRA_MODEL = 'openai/gpt-5.6-terra';
 export const GPT5_6_SOL_MODEL = 'openai/gpt-5.6-sol';
 export const GPT6_SOL_MODEL = 'openai/gpt-6-sol';
+export const GPT6_1_TERRA_MODEL = 'openai/gpt-6.1-terra';
+export const GPT6_2_SOL_MODEL = 'openai/gpt-6.2-sol';
+export const SONNET_5_5_MODEL = 'claude-sonnet-5-5';
+
+/** The model and effort a task runs on when no flag entry, prompt or binding sets one. */
+export const DEFAULT_RUN_MODEL = SONNET_5_5_MODEL;
+export const DEFAULT_RUN_EFFORT = 'high' as const;
 
 // ── Agent runner routing axes ────────────────────────────────────────
 
@@ -44,6 +51,7 @@ export const GPT6_SOL_MODEL = 'openai/gpt-6-sol';
  * and `src/agent/runner/sequence/`.
  */
 export enum Harness {
+  /** Deprecated and unused for now: no program binds it and no run falls back to it. */
   anthropic = 'anthropic',
   pi = 'pi',
 }
@@ -166,6 +174,7 @@ import {
   getLocalDev,
   POSTHOG_LOCAL_URL,
 } from './local-dev';
+import { getContextMillVersion } from './context-mill-version';
 export { IS_DEV };
 export const DEBUG = false;
 
@@ -200,6 +209,7 @@ export const CONTEXT_MILL_URL = 'https://github.com/PostHog/context-mill';
 export const CONTEXT_MILL_RELEASES_URL =
   'https://github.com/PostHog/context-mill/releases/latest';
 export const POSTHOG_DOCS_URL = 'https://posthog.com/docs';
+export const POSTHOG_INSTALL_DOCS_URL = `${POSTHOG_DOCS_URL}/getting-started/install`;
 export const POSTHOG_WIZARD_REPO_URL = 'https://github.com/PostHog/wizard';
 export const POSTHOG_TERMS_URL = 'https://posthog.com/terms';
 export const POSTHOG_PRIVACY_URL = 'https://posthog.com/privacy';
@@ -220,10 +230,13 @@ export const LOCAL_SKILLS_BASE_URL = CONTEXT_MILL_LOCAL_URL;
 /**
  * Driven by `--local-context-mill`, NOT `--local-mcp` (which used to select
  * both). Takes no argument on purpose: callers can't pass the wrong flag.
+ * `--context-mill-version` selects that release's assets instead of the latest.
  */
 export function getSkillsBaseUrl(): string {
-  return getLocalDev().localContextMill
-    ? LOCAL_SKILLS_BASE_URL
+  if (getLocalDev().localContextMill) return LOCAL_SKILLS_BASE_URL;
+  const version = getContextMillVersion();
+  return version
+    ? `${CONTEXT_MILL_URL}/releases/download/${version}`
     : GITHUB_SKILLS_BASE_URL;
 }
 
@@ -237,23 +250,20 @@ export const ANALYTICS_TEAM_TAG = 'docs-and-wizard';
 
 export const OAUTH_PORTS = [8239, 8238, 8240, 8237, 8236, 8235] as const;
 export const POSTHOG_US_CLIENT_ID = 'c4Rdw8DIxgtQfA80IiSnGKlNX8QN00cFWF00QQhM';
-export const POSTHOG_EU_CLIENT_ID = 'bx2C5sZRN03TkdjraCcetvQFPGH6N2Y9vRLkcKEy';
 export const POSTHOG_DEV_CLIENT_ID = 'DC5uRLVbGI02YQ82grxgnK6Qn12SXWpCqdPb60oZ';
 export const POSTHOG_PROXY_CLIENT_ID = POSTHOG_US_CLIENT_ID;
 export const DUMMY_PROJECT_API_KEY = '_YOUR_POSTHOG_PROJECT_TOKEN_';
 
 /**
- * Scopes the wizard requests during the agentic provisioning signup flow.
- *
- * Each entry is justified by what the wizard's agent step does after signup:
+ * Scopes the wizard requests during the OAuth login flow:
  * - user:read         identify the user for analytics + agent context
- * - project:read      look up the freshly-provisioned project
+ * - project:read      look up the project the user granted
  * - llm_gateway:read  authenticate to gateway.{us,eu}.posthog.com/wizard
  *                     (the agent's LLM calls — without this scope, every
  *                     agent message returns 401)
- * - query:read        run HogQL queries when the agent needs data
  * - dashboard:write   create the onboarding dashboard during setup
  * - insight:write     create the onboarding insights during setup
+ * - query:read        run HogQL queries when the agent needs data
  * - notebook:write    upload the events-audit report as a PostHog notebook
  *                     in step 6 of the events-audit skill (notebooks-create
  *                     MCP tool requires this scope), and mirror the handoff
@@ -261,30 +271,10 @@ export const DUMMY_PROJECT_API_KEY = '_YOUR_POSTHOG_PROJECT_TOKEN_';
  * - event_definition:write
  *                     create event definitions from the completed wizard
  *                     session's event plan
- *
- * Must be a subset of `ALLOWED_PROVISIONING_SCOPES` in
- * `ee/api/agentic_provisioning/views.py` on the backend.
- */
-export const WIZARD_PROVISIONING_SCOPES = [
-  'user:read',
-  'project:read',
-  'llm_gateway:read',
-  'dashboard:write',
-  'insight:write',
-  'query:read',
-  'notebook:write',
-  'event_definition:write',
-] as const;
-
-/**
- * Scopes the wizard requests during the OAuth login flow. Superset of
- * `WIZARD_PROVISIONING_SCOPES` with scopes that only apply to the login
- * path and are not in the provisioning allowlist:
  * - health_issue:read     used by `wizard doctor`
  * - wizard_session:read   list / retrieve / stream sessions
  * - wizard_session:write  stream run state to /api/projects/{id}/wizard/sessions/
- * - event_definition:write
- *                          create event definitions when a session completes
+ * - wizard_run:write      publish run state to the project's wizard runs
  * - organization:read     read `organization.is_ai_data_processing_approved`
  *                         from /api/users/@me/ for the AI opt-in gate
  *
@@ -303,7 +293,14 @@ export const WIZARD_PROVISIONING_SCOPES = [
  * list changes.
  */
 export const WIZARD_OAUTH_SCOPES = [
-  ...WIZARD_PROVISIONING_SCOPES,
+  'user:read',
+  'project:read',
+  'llm_gateway:read',
+  'dashboard:write',
+  'insight:write',
+  'query:read',
+  'notebook:write',
+  'event_definition:write',
   'health_issue:read',
   'wizard_session:read',
   'wizard_session:write',
@@ -311,49 +308,53 @@ export const WIZARD_OAUTH_SCOPES = [
   'organization:read',
 ] as const;
 
+/** Login scopes no setup task needs, so a grant without one never explains a failed setup. */
+export const WIZARD_NON_SETUP_SCOPES = [
+  'health_issue:read',
+  'wizard_session:read',
+  'wizard_session:write',
+  'wizard_run:write',
+  'organization:read',
+] as const satisfies readonly (typeof WIZARD_OAUTH_SCOPES)[number][];
+
 // ── Wizard run / variants ───────────────────────────────────────────
 
 export const WIZARD_INTERACTION_EVENT_NAME = 'wizard interaction';
 export const WIZARD_REMARK_EVENT_NAME = 'wizard remark';
 /** Multivariate flag: `wizard-run` publishes to WizardRun, anything else to WizardSession. */
 export const WIZARD_RUN_SYNC_FLAG_KEY = 'wizard-run-sync';
-/** Boolean feature flag that routes a run to the experimental orchestrator runner. */
-export const WIZARD_ORCHESTRATOR_FLAG_KEY = 'wizard-orchestrator';
-/** Multivariate flag: per-stage orchestrator overrides ride each variant's JSON payload (`{stage: {model?, effort?}}`). */
-export const WIZARD_ORCHESTRATOR_OVERRIDE_FLAG_KEY =
-  'wizard-orchestrator-override';
-/** Boolean flag: on → pi for self-driving. Payload carries `{model, effort?, harness?, sequence?}` (model = a `MODEL_FLAG_VARIANTS` key); missing/invalid payload keeps the non-flagged default. */
-export const WIZARD_SELF_DRIVING_USE_PI_HARNESS_FLAG_KEY =
-  'wizard-self-driving-use-pi-harness';
-/** Boolean flag: agentic project scoping for non-interactive basic-integration runs. */
-export const WIZARD_BASIC_INTEGRATION_AGENTIC_DETECTION_FLAG_KEY =
-  'wizard-basic-integration-agentic-detection';
-/** Boolean flag: the orchestrator queues the program's runner-seeded tasks (the warehouse step). Off, no task is queued and the run is byte-identical to a no-sources project. */
-export const WIZARD_ORCHESTRATOR_SEEDED_TASKS_FLAG_KEY =
-  'wizard-orchestrator-seeded-tasks';
+/** Multivariate flag: each variant's JSON payload sets models and efforts for the whole wizard, a program or one task (see `switchboard/flags/model-overrides.ts`). */
+export const WIZARD_MODEL_OVERRIDES_FLAG_KEY = 'wizard-model-overrides';
+/** Boolean flag read by posthog's mint: its payload lists the models, efforts and programs each gateway token admits. The wizard reads it to reject overrides the gateway would refuse. */
+export const WIZARD_GATEWAY_ALLOWLIST_FLAG_KEY = 'wizard-gateway-allowlist';
 /** Kill switch over a shipped default: ONLY an explicit 'false' excludes the AI Observability and Logs tasks from default integration runs — absent or fetch-failed means include, so the default never vanishes on a network hiccup. */
 export const WIZARD_DEFAULT_AIO_LOGS_FLAG_KEY = 'wizard-default-aio-logs';
 /** Launch flag: ONLY an explicit 'true' includes the MCP analytics task in default integration runs — absent or fetch-failed means exclude. */
 export const WIZARD_DEFAULT_MCP_ANALYTICS_FLAG_KEY =
   'wizard-default-mcp-analytics';
-/** Boolean flag: true runs the Decisions judgment service in shadow (ask and log, never act). */
+/** Multivariate flag for the Decisions service. `compare`, or `true`, asks and only logs the answers. `traits` also writes them as traits. Anything else, a failed read included, makes no request. */
 export const WIZARD_DECISIONS_DETECTION_FLAG_KEY = 'wizard-decisions-detection';
 /** Boolean flag: true lets the warehouse-destination program run. */
 export const WIZARD_WAREHOUSE_DESTINATIONS_FLAG_KEY =
   'wizard-warehouse-destinations';
+/** Boolean flag: ONLY an explicit 'true' asks the email provider question after a successful interactive install. */
+export const WIZARD_EMAIL_PROVIDER_OFFER_FLAG_KEY =
+  'wizard-email-provider-offer';
+/** Boolean flag: ONLY an explicit 'true' reads declared PostHog SDK majors as traits and loads the matching SDK skill. */
+export const WIZARD_VERSIONED_SDK_SKILLS_FLAG_KEY =
+  'wizard-versioned-sdk-skills';
 // Reading a flag enters this run into that flag's experiment, so a closed set — not a
 // `wizard-` prefix anyone can name into — decides what a run evaluates. Test-pinned exhaustive.
 export const WIZARD_FLAG_KEYS = [
   WIZARD_RUN_SYNC_FLAG_KEY,
-  WIZARD_ORCHESTRATOR_FLAG_KEY,
-  WIZARD_ORCHESTRATOR_OVERRIDE_FLAG_KEY,
-  WIZARD_ORCHESTRATOR_SEEDED_TASKS_FLAG_KEY,
-  WIZARD_SELF_DRIVING_USE_PI_HARNESS_FLAG_KEY,
-  WIZARD_BASIC_INTEGRATION_AGENTIC_DETECTION_FLAG_KEY,
+  WIZARD_MODEL_OVERRIDES_FLAG_KEY,
+  WIZARD_GATEWAY_ALLOWLIST_FLAG_KEY,
   WIZARD_DEFAULT_AIO_LOGS_FLAG_KEY,
   WIZARD_DEFAULT_MCP_ANALYTICS_FLAG_KEY,
   WIZARD_DECISIONS_DETECTION_FLAG_KEY,
   WIZARD_WAREHOUSE_DESTINATIONS_FLAG_KEY,
+  WIZARD_EMAIL_PROVIDER_OFFER_FLAG_KEY,
+  WIZARD_VERSIONED_SDK_SKILLS_FLAG_KEY,
 ] as const;
 /** User-Agent for wizard HTTP requests and MCP server identification. */
 export const WIZARD_USER_AGENT = `posthog/wizard; version: ${VERSION}`;
@@ -377,6 +378,8 @@ export const DETECTION_TIMEOUT_MS = 10_000;
 
 /** Timeout for the agentic project scan (ms); past it the run falls back to root detection. */
 export const AGENTIC_DETECTION_FIRST_ATTEMPT_TIMEOUT_MS = 60_000;
+/** Base pause before a timed-out scan's retry (ms); the scan adds up to as much again as jitter. */
+export const AGENTIC_DETECTION_RETRY_BACKOFF_MS = 1_000;
 export const AGENTIC_DETECTION_RETRY_TIMEOUT_MS = 90_000;
 
 /**

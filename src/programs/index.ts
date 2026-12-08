@@ -1,11 +1,21 @@
 /** Public runtime entry for the programs surface. */
-import { IS_PRODUCTION_BUILD } from '@env';
 export type * from './types';
 export { runProgram, TASK_OUTCOMES_KEY } from './program-runner/run-program';
-export { reportCodebaseScan, scanCodebaseFor } from '@services/codebase-scan';
+export { testDiscovery } from './program-runner/discovery-test';
+export { buildDiscoveryResult } from '@services/project-discovery';
+export { scopeToProject } from './program-runner/detect-program';
+export {
+  buildProjectSelection,
+  getDiscovery,
+  pickLeavesRunProject,
+  reportDiscovery,
+  runDiscovery,
+  settleProjects,
+} from '@services/project-discovery';
 /** How a run ended; `ProgramRunOutcome.outcome` holds one. */
 export { RunOutcome } from '@shared/run-state';
-export { ProgramAbort } from '@programs/program-contract';
+export { nothingToSetUp, ProgramAbort } from '@programs/program-contract';
+export { noFrameworkOutro } from './shared/abort-no-framework';
 export { buildSession } from '@services/session';
 export { SessionStore, applyAgentProgress } from '@services/session';
 export { storeInteraction } from '@services/session';
@@ -28,7 +38,6 @@ export {
 export {
   /** OAuth scopes a program's login asks for. */
   getOAuthScopesForProgram,
-  getProvisioningScopesForProgram,
   Program,
   PROGRAM_REGISTRY,
   getProgramConfig,
@@ -46,14 +55,11 @@ export type {
   DecisionsResult,
   DecisionsTransport,
 } from '@services/detection/decisions';
-/**
- * The Decisions service, for the decisions-detect script. Null in production
- * builds, which drop the import and don't bundle the service.
- */
-export async function loadDecisionsService(): Promise<
-  typeof import('@services/detection/decisions') | null
+/** The Decisions service, for the decisions-detect script. */
+export function loadDecisionsService(): Promise<
+  typeof import('@services/detection/decisions')
 > {
-  return IS_PRODUCTION_BUILD ? null : import('@services/detection/decisions');
+  return import('@services/detection/decisions');
 }
 export { createSkillProgram } from './shared/skill-program';
 /** The audit ledger's checks as the session holds them, for a host's task stream. */

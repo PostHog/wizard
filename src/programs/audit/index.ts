@@ -15,6 +15,7 @@ import {
 import { AUDIT_SEED_CHECKS, seedAuditLedger } from './seed.js';
 import { config as eventsAudit } from './events/config.js';
 import { AUDIT_SCOPE_ADDITIONS } from './scopes.js';
+import { hasPostHog, NEEDS_POSTHOG } from '../shared/project-exclusions';
 
 const seedBeforeAuditRun = (session: ProgramSession): void => {
   seedAuditLedger(session.installDir);
@@ -59,12 +60,7 @@ const auditRun = async (
     // Override the default outro so the dashboard + notebook URLs the
     // agent emits via `[DASHBOARD_URL]` / `[NOTEBOOK_URL]` are surfaced
     // on the post-run screen.
-    buildOutroData: (sess, credentials) => {
-      const cloudUrl = credentials.host.appHost;
-      const continueUrl = sess.signup
-        ? `${cloudUrl}/products?source=wizard`
-        : undefined;
-
+    buildOutroData: () => {
       // The session store lays any URL the agent emitted during the run over
       // this outro, so dashboardUrl/notebookUrl may stay undefined here.
       return {
@@ -72,7 +68,6 @@ const auditRun = async (
         message: baseRun.successMessage,
         reportFile: baseRun.reportFile,
         docsUrl: baseRun.docsUrl,
-        continueUrl,
         dashboardUrl: session.dashboardUrl ?? undefined,
         notebookUrl: session.notebookUrl ?? undefined,
       };
@@ -82,6 +77,9 @@ const auditRun = async (
 
 const audit: ProgramConfig = {
   ...baseConfig,
+  // A project PostHog is in: the audit reads an existing setup.
+  appliesTo: hasPostHog,
+  exclusion: () => NEEDS_POSTHOG,
   run: auditRun,
   auditLedgerFile: AUDIT_CHECKS_FILE,
   // Ledger tools are opt-in per program; pi matches on the short name.

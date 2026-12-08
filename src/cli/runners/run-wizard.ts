@@ -4,6 +4,8 @@ import type { Harness, Sequence } from '@shared/constants';
 import { resolve } from 'node:path';
 import { runtimeEnv } from '@env';
 import { resolveNoTelemetry } from './resolve-no-telemetry';
+import { ErrorCodes, emitWizardError } from '@shared/errors';
+import { runDiscoveryTest, wantsDiscoveryTest } from './run-discovery-test';
 import { withSignals } from './signals';
 
 /** The TUI session a command's parsed options launch: a program's run or a tool's screens. */
@@ -17,10 +19,8 @@ export function tuiSessionArgs(
     localPosthog: options.localPosthog as boolean | undefined,
     installDir: resolve((options.installDir as string) || process.cwd()),
     ci: false,
-    signup: options.signup as boolean | undefined,
     apiKey: options.apiKey as string | undefined,
     projectId: options.projectId as string | undefined,
-    email: options.email as string | undefined,
     baseUrl: options.baseUrl as string | undefined,
     benchmark: options.benchmark as boolean | undefined,
     yaraReport: options.yaraReport as boolean | undefined,
@@ -38,6 +38,15 @@ export function runWizard(
   config: ProgramConfig,
   options: Record<string, unknown>,
 ): void {
+  if (wantsDiscoveryTest(options)) return runDiscoveryTest(config, options);
+  // Discovery only has no screens: it is a non-interactive run that stops at its project selection.
+  if (options.discoveryOnly === true) {
+    const message =
+      '--discovery-only needs a non-interactive run: pass it with --api-key and --install-dir in headless or CI mode.';
+    process.stderr.write(`${message}\n`);
+    emitWizardError({ code: ErrorCodes.CliBadArgs, message });
+    process.exit(1);
+  }
   withSignals(async (signal) => {
     // Loaded here, not at startup: a headless run never loads the TUI.
     const { runTui } = await import('@tui');

@@ -2,12 +2,10 @@ import {
   assertWizardCompletionScope,
   extractOAuthCode,
   isAuthorizationTimeout,
+  isPortUnavailableError,
 } from '../oauth';
 import { parseOAuthScopes, getOAuthScopesForProgram } from '@programs';
-import {
-  WIZARD_OAUTH_SCOPES,
-  WIZARD_PROVISIONING_SCOPES,
-} from '@shared/constants';
+import { WIZARD_OAUTH_SCOPES } from '@shared/constants';
 
 describe('extractOAuthCode', () => {
   it('extracts the code from a full callback URL', () => {
@@ -56,6 +54,23 @@ describe('extractOAuthCode', () => {
   });
 });
 
+describe('isPortUnavailableError', () => {
+  const errnoError = (code: string) =>
+    Object.assign(new Error(`listen ${code}`), { code });
+
+  it.each(['EADDRINUSE', 'EACCES', 'EPERM'])(
+    'treats %s as unavailable',
+    (code) => {
+      expect(isPortUnavailableError(errnoError(code))).toBe(true);
+    },
+  );
+
+  it('returns false for other listen errors', () => {
+    expect(isPortUnavailableError(errnoError('EINVAL'))).toBe(false);
+    expect(isPortUnavailableError(new Error('boom'))).toBe(false);
+  });
+});
+
 describe('isAuthorizationTimeout', () => {
   it('matches the authorization timeout error', () => {
     expect(isAuthorizationTimeout(new Error('Authorization timed out'))).toBe(
@@ -77,8 +92,18 @@ describe('wizard OAuth scopes', () => {
 
     expect(scopes).toContain('wizard_session:write');
     expect(scopes).toContain('event_definition:write');
+    // The agent's setup calls: without one, a step of the run 401s or 403s.
     expect(WIZARD_OAUTH_SCOPES).toEqual(
-      expect.arrayContaining([...WIZARD_PROVISIONING_SCOPES]),
+      expect.arrayContaining([
+        'user:read',
+        'project:read',
+        'llm_gateway:read',
+        'dashboard:write',
+        'insight:write',
+        'query:read',
+        'notebook:write',
+        'event_definition:write',
+      ]),
     );
   });
 

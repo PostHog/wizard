@@ -22,7 +22,18 @@ const MIGRATION_ABORT_CASES: AbortCase[] = [
 // programmatic uses of this config directly).
 const DEFAULT_MIGRATE_SKILL_ID = 'migrate-statsig';
 
+/** The analytics SDKs a migration moves a project off, by their `installedSdks` id. */
+const MIGRATION_SOURCE_SDKS = ['amplitude', 'mixpanel', 'segment', 'statsig'];
+
 export const config: ProgramConfig = {
+  // A project that depends on another analytics SDK.
+  appliesTo: (traits) =>
+    traits.installedSdks?.some((sdk) => MIGRATION_SOURCE_SDKS.includes(sdk)) ===
+    true,
+  exclusion: () => ({
+    reason: 'no-analytics-sdk',
+    label: 'no other analytics SDK found',
+  }),
   command: 'migrate',
   description: 'Migrate to PostHog from another analytics provider',
   id: 'migration',

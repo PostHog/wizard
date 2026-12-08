@@ -59,6 +59,9 @@ export interface FrameworkMetadata<
    */
   unsupportedVersionDocsUrl?: string;
 
+  /** The framework serves a web UI in the browser; sets the `webFrontend` trait. */
+  webFrontend?: true;
+
   /** If true, shows a beta notice before running the wizard. */
   beta?: boolean;
 
@@ -74,6 +77,9 @@ export interface FrameworkMetadata<
 
   /** Label for the gathered variant, if gathering found a more specific name. */
   getDetectedFrameworkLabel?: (context: TContext) => string | undefined;
+
+  /** The gathered variant as a stable id, such as `pages-router` or `expo`; undefined when the context settles none. */
+  getVariant?: (context: TContext) => string | undefined;
 
   /** Optional additional MCP servers for this framework (e.g., Svelte MCP). */
   additionalMcpServers?: Record<string, { url: string }>;

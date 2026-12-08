@@ -60,6 +60,10 @@ export function buildGatewayHeaders(
       wizardFlags,
       teamId,
     ),
+    // One provider per run: only the issuer can read its encrypted reasoning.
+    ...(wizardMetadata.run_id
+      ? { 'X-PostHog-Session-Id': wizardMetadata.run_id }
+      : {}),
   };
 }
 
@@ -98,7 +102,12 @@ export function buildGatewayModel(inputs: GatewayProviderInputs) {
     reasoning: modelCapabilities(modelId).reasoning,
     // The gateway refuses `developer` messages on pinned tokens, so pi sends `system`.
     // It also sizes a scoped token's hold from max_output_tokens, so omit it, as pi 0.79 did.
-    compat: { supportsDeveloperRole: false, supportsMaxOutputTokens: false },
+    // Claude takes the run's effort only through adaptive thinking; budget thinking drops it.
+    compat: {
+      supportsDeveloperRole: false,
+      supportsMaxOutputTokens: false,
+      ...(api === 'anthropic-messages' ? { forceAdaptiveThinking: true } : {}),
+    },
     input: ['text' as const],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow: 1_000_000,

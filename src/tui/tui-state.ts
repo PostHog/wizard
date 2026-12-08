@@ -3,7 +3,7 @@
 import type { AuthErrorDetail } from '@agent/types';
 import type { SettingsConflict } from '@shared/claude-settings';
 import type { McpOutcome } from '@shared/run-state';
-import type { WizardSession } from '@programs/types';
+import type { ProjectSelection, WizardSession } from '@programs/types';
 
 /** The launch choices only the TUI takes. */
 export type TuiLaunchChoices = {
@@ -42,6 +42,9 @@ export type TuiState = {
   /** Whether the project already has a Slack integration; `null` until detected. */
   slackConnected: boolean | null;
   outroDismissed: boolean;
+  emailProviderOfferDone: boolean;
+  /** The email setup the user said yes to, echoed at exit because the alternate screen is wiped. */
+  emailSetup: { lead: string; command: string; workflowsUrl: string } | null;
 
   /**
    * Self-driving only: whether to integrate PostHog as part of this run.
@@ -72,6 +75,15 @@ export type TuiState = {
   spellbook: { path: string; skillsIncluded: boolean } | null;
   /** How the user left the mint-failure screen; null until then. */
   mintHandoff: 'continue' | 'exit' | null;
+  /** The project picker's state; null until the run offers several projects. */
+  projectSelection: ProjectPickerView | null;
+};
+
+/** What the project picker shows: the projects offered, and the person's pick once they confirm. */
+export type ProjectPickerView = {
+  selection: ProjectSelection;
+  /** The project the person confirmed; null until they do. */
+  confirmedProjectPath: string | null;
 };
 
 /** What a step predicate reads: the shared session and the TUI's own state. A `WizardStore` is one. */
@@ -96,6 +108,8 @@ export function initialTuiState(
     slackStepDismissed: false,
     slackConnected: null,
     outroDismissed: false,
+    emailProviderOfferDone: false,
+    emailSetup: null,
     // `--integrate` forces integration (skip the question); otherwise the
     // integration-check screen resolves it from null.
     integrate: choices.integrate === true ? true : null,
@@ -110,5 +124,6 @@ export function initialTuiState(
     portConflictProcess: null,
     spellbook: null,
     mintHandoff: null,
+    projectSelection: null,
   };
 }

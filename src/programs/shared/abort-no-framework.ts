@@ -1,32 +1,46 @@
-import { ErrorCodes } from '@shared/errors';
+import { POSTHOG_INSTALL_DOCS_URL } from '@shared/constants';
 import { OutroKind, type OutroData } from '@shared/outro';
-import { ProgramAbort } from '@programs/program-contract';
+import {
+  nothingToSetUp,
+  type NothingToSetUpHelp,
+} from '@programs/program-contract';
 
-type NoFrameworkGuidance = Pick<OutroData, 'message' | 'docsLabel' | 'docsUrl'>;
+export type NoFrameworkGuidance = Pick<
+  NothingToSetUpHelp,
+  'message' | 'docsLabel' | 'docsUrl'
+>;
 
-export function abortNoFrameworkDetected(
+/** What a person reads when no supported framework was found: where to run the wizard, and the manual setup link. */
+export function noFrameworkHelp(
   overrides: NoFrameworkGuidance = {},
-): never {
-  const message = overrides.message ?? 'Could not detect a framework';
-  const outroData: OutroData = {
-    kind: OutroKind.Error,
-    message,
+): NothingToSetUpHelp {
+  return {
+    message: 'Nothing to set up: no supported framework was found',
     instruction: 'Run the wizard from an app root directory.',
     body: "That's the folder containing package.json or an equivalent project file.",
     docsLabel: 'Supported frameworks and manual setup:',
-    docsUrl: 'https://posthog.com/docs/libraries',
+    docsUrl: POSTHOG_INSTALL_DOCS_URL,
     ...overrides,
   };
-  // Hosts without an outro screen (CI) only see the message, so it carries the
-  // recovery guidance too.
-  throw new ProgramAbort({
-    code: ErrorCodes.DetectNoFramework,
-    message: [
-      message,
-      outroData.instruction,
-      outroData.body,
-      `${outroData.docsLabel} ${outroData.docsUrl}`,
-    ].join('\n\n'),
-    outroData,
+}
+
+/** The outro of a run that ends with no supported framework, for a screen that ends the run itself. */
+export function noFrameworkOutro(
+  overrides: NoFrameworkGuidance = {},
+): OutroData {
+  const stop = nothingToSetUp({
+    reason: 'unsupported-framework',
+    help: noFrameworkHelp(overrides),
+  });
+  return stop.outroData ?? { kind: OutroKind.NothingToSetUp };
+}
+
+/** Stop a run in a project with no supported framework: nothing to set up, not a failure. */
+export function abortNoFrameworkDetected(
+  overrides: NoFrameworkGuidance = {},
+): never {
+  throw nothingToSetUp({
+    reason: 'unsupported-framework',
+    help: noFrameworkHelp(overrides),
   });
 }

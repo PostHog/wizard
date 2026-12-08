@@ -20,6 +20,9 @@ vi.mock('@utils/analytics', () => ({
     captureException: vi.fn(),
     setTag: vi.fn(),
     shutdown: vi.fn().mockResolvedValue(undefined),
+    getCachedWizardFlags: vi.fn(() => ({
+      'wizard-email-provider-offer': 'true',
+    })),
   },
   sessionProperties: vi.fn(() => ({})),
 }));
@@ -117,6 +120,7 @@ import { listTuiTools } from '@tui/tools/index';
 import { ScreenId, Overlay } from '@tui/router';
 import { createServices, type ScreenServices } from '@tui/screen-registry';
 import { OutroKind } from '@shared/outro';
+import { ErrorCodes } from '@shared/errors';
 import { RunPhase } from '@shared/run-state';
 import { HostResolution } from '@shared/host-resolution';
 import { Integration } from '@shared/constants';
@@ -126,7 +130,7 @@ import {
   Program,
   type ProgramId,
 } from '@programs';
-import type { FrameworkConfig } from '@programs/types';
+import type { FrameworkConfig, ProjectSelection } from '@programs/types';
 import {
   WizardReadiness,
   type WizardReadinessResult,
@@ -158,6 +162,7 @@ import { SourceMapsScreenId } from '@tui/programs/error-tracking-upload-source-m
 import { WarehouseSourceScreenId } from '@tui/programs/warehouse-source';
 import { WarehouseDestinationScreenId } from '@tui/programs/warehouse-destination';
 import { Tool } from '@tools';
+import { DISCOVERY_KEY } from '@services/project-discovery';
 
 // 80x28 is the ScreenContainer minimum. Anything smaller renders the
 // viewport guard instead of the screen, which the last describe pins once.
@@ -222,6 +227,7 @@ const fakeClients = () =>
       kind: 'local' as const,
       supportsPlugin: true,
       pluginBundlesMcp: false,
+      pluginInstalled: true,
     },
     {
       name: 'Cursor',
@@ -268,6 +274,53 @@ interface Fixture {
   program: ProgramId;
   arrange?: (store: WizardStore) => void;
 }
+
+/** A pnpm monorepo's project selection: two apps eligible, the rest listed with a reason. */
+const PLAN_OFFER: ProjectSelection = {
+  repoType: 'monorepo',
+  workspaceTool: 'pnpm',
+  isDiscoveryComplete: true,
+  selectedProjectPath: 'apps/web',
+  projects: [
+    {
+      path: '.',
+      eligible: false,
+      exclusionReason: 'workspace-root',
+      exclusionLabel: 'workspace root',
+      isMainApp: false,
+    },
+    {
+      path: 'apps/web',
+      framework: Integration.nextjs,
+      frameworkName: 'Next.js',
+      eligible: true,
+      isMainApp: true,
+    },
+    {
+      path: 'apps/docs',
+      framework: Integration.vue,
+      frameworkName: 'Vue',
+      eligible: false,
+      exclusionReason: 'has-posthog',
+      exclusionLabel: 'already has PostHog',
+      isMainApp: false,
+    },
+    {
+      path: 'apps/api',
+      framework: Integration.javascriptNode,
+      frameworkName: 'Node.js',
+      eligible: true,
+      isMainApp: false,
+    },
+    {
+      path: 'packages/ui',
+      eligible: false,
+      exclusionReason: 'library',
+      exclusionLabel: 'library',
+      isMainApp: false,
+    },
+  ],
+};
 
 const FIXTURES: Record<string, Fixture> = {
   // ── Overlays ───────────────────────────────────────────────────
@@ -399,13 +452,6 @@ const FIXTURES: Record<string, Fixture> = {
   [SourceMapsScreenId.Intro]: {
     program: Program.ErrorTrackingUploadSourceMaps,
   },
-  [SourceMapsScreenId.Detect]: {
-    program: Program.ErrorTrackingUploadSourceMaps,
-    arrange: (s) => {
-      s.completeSetup();
-      s.setCredentials(CREDENTIALS);
-    },
-  },
   [SourceMapsScreenId.Outro]: {
     program: Program.ErrorTrackingUploadSourceMaps,
     arrange: (s) => {
@@ -442,21 +488,10 @@ const FIXTURES: Record<string, Fixture> = {
       s.setDetectionComplete();
     },
   },
-  [ErrorTrackingScreenId.Detect]: {
-    program: Program.ErrorTracking,
-    arrange: authed,
-  },
   [SelfDrivingScreenId.Intro]: { program: Program.SelfDriving },
   [SelfDrivingScreenId.IntegrationCheck]: {
     program: Program.SelfDriving,
     arrange: (s) => s.completeSetup(),
-  },
-  [SelfDrivingScreenId.IntegrationDetect]: {
-    program: Program.SelfDriving,
-    arrange: (s) => {
-      s.setIntegrate(true);
-      authed(s);
-    },
   },
   [SelfDrivingScreenId.Handoff]: {
     program: Program.SelfDriving,
@@ -530,6 +565,13 @@ const FIXTURES: Record<string, Fixture> = {
       s.setApiUser(apiUser(false));
     },
   },
+  [ScreenId.ProjectPicker]: {
+    program: Program.PostHogIntegration,
+    arrange: (s) => {
+      authed(s);
+      s.showProjectPicker(PLAN_OFFER);
+    },
+  },
   [ScreenId.Run]: {
     program: Program.PostHogIntegration,
     arrange: (s) => {
@@ -575,6 +617,42 @@ const FIXTURES: Record<string, Fixture> = {
       s.setDashboardUrl('https://us.posthog.com/project/42/dashboard/7');
     },
   },
+  [PostHogIntegrationScreenId.EmailProviderOffer]: {
+    program: Program.PostHogIntegration,
+    arrange: (s) => {
+      s.grantSharing();
+      authed(s);
+      s.setApiUser(apiUser(true));
+      s.setFrameworkContext(DISCOVERY_KEY, {
+        program: Program.PostHogIntegration,
+        discoveredAt: '2026-10-26T09:30:00.000Z',
+        rootDir: '/app',
+        files: {
+          dir: '/app',
+          files: [],
+          manifests: [],
+          lockfiles: [],
+          envKeys: [],
+        },
+        tools: {
+          complete: true,
+          tools: [
+            {
+              kind: 'Resend',
+              label: 'Resend',
+              warehouseSourceType: null,
+              mode: null,
+              matchedSignal: 'package resend',
+              signals: [],
+            },
+          ],
+        },
+      });
+      ranSuccessfully(s);
+      s.setOutroDismissed();
+      s.setMcpComplete();
+    },
+  },
   [ScreenId.MintFailure]: {
     program: Program.PostHogIntegration,
     arrange: (s) => {
@@ -583,6 +661,7 @@ const FIXTURES: Record<string, Fixture> = {
       s.setOutroData({
         kind: OutroKind.Error,
         message: 'The agent run failed',
+        errorCode: ErrorCodes.AgentRateLimit,
       });
     },
   },

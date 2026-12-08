@@ -5,10 +5,7 @@
  */
 
 import type { ProgramConfig, ProgramId } from '@programs/program-contract';
-import {
-  WIZARD_OAUTH_SCOPES,
-  WIZARD_PROVISIONING_SCOPES,
-} from '@shared/constants';
+import { WIZARD_OAUTH_SCOPES } from '@shared/constants';
 import { withScopeAdditions } from '@shared/oauth-scopes';
 import { config as posthogIntegration } from '@programs/posthog-integration';
 import { config as mcpAnalytics } from '@programs/mcp-analytics';
@@ -26,6 +23,9 @@ import { config as sourceMaps } from '@programs/error-tracking-upload-source-map
 import { config as errorTracking } from '@programs/error-tracking';
 import { config as featureFlags } from '@programs/feature-flags';
 import { config as agentSkill } from '@programs/agent-skill';
+import { config as spendAudit } from '@programs/spend-audit';
+import { config as transactionalEmail } from '@programs/transactional-email';
+import { config as support } from '@programs/support';
 
 const [audit, eventsAudit] = auditPrograms;
 
@@ -40,6 +40,7 @@ export const PROGRAM_REGISTRY = [
   featureFlags,
   ...auditPrograms,
   webAnalyticsDoctor,
+  spendAudit,
   migration,
   selfDriving,
   agentSkill,
@@ -47,6 +48,8 @@ export const PROGRAM_REGISTRY = [
   replayVision,
   aiObservability,
   metrics,
+  transactionalEmail,
+  support,
 ] as const satisfies readonly ProgramConfig[];
 
 /**
@@ -66,12 +69,15 @@ export const Program = {
   Audit: audit.id,
   EventsAudit: eventsAudit.id,
   WebAnalyticsDoctor: webAnalyticsDoctor.id,
+  SpendAudit: spendAudit.id,
   SelfDriving: selfDriving.id,
   AgentSkill: agentSkill.id,
   McpAnalytics: mcpAnalytics.id,
   ReplayVision: replayVision.id,
   AiObservability: aiObservability.id,
   Metrics: metrics.id,
+  TransactionalEmail: transactionalEmail.id,
+  Support: support.id,
 } as const;
 
 /**
@@ -133,20 +139,6 @@ export function getOAuthScopesForProgram(
 ): readonly string[] {
   return withScopeAdditions(
     WIZARD_OAUTH_SCOPES,
-    findProgramConfig(programId)?.oauthScopeAdditions,
-  );
-}
-
-/**
- * The scopes for the signup provisioning path. Same shape as
- * `getOAuthScopesForProgram`, on `WIZARD_PROVISIONING_SCOPES`, so a
- * program's extra scopes only reach tokens provisioned for that program.
- */
-export function getProvisioningScopesForProgram(
-  programId: ProgramId | null | undefined,
-): readonly string[] {
-  return withScopeAdditions(
-    WIZARD_PROVISIONING_SCOPES,
     findProgramConfig(programId)?.oauthScopeAdditions,
   );
 }

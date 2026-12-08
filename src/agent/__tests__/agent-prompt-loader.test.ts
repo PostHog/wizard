@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import {
+  accountOwnerFromEnv,
   agentRunTools,
   allowsPostHogMcp,
   assembleSeedPrompt,
@@ -12,7 +13,6 @@ import {
   queueTools,
   renderToolInventory,
   resolveTask,
-  taskModelSpec,
   type AgentPrompt,
   type AgentRegistry,
   type OrchestratorPromptContext,
@@ -32,6 +32,20 @@ function registryOf(prompts: AgentPrompt[]): AgentRegistry {
 }
 
 describe('parseAgentPrompt', () => {
+  it('reads skipWhen as key:value conditions, from a list or an inline map', () => {
+    const list = parseAgentPrompt(
+      '---\ntype: install\nskipWhen: [posthogInstalled:yes]\n---\nbody',
+      'install',
+    );
+    const map = parseAgentPrompt(
+      "---\ntype: ai\nskipWhen: { callsLlmApi: 'no' }  # an absent trait skips nothing\n---\nbody",
+      'ai',
+    );
+    expect(list.skipWhen).toEqual(['posthogInstalled:yes']);
+    expect(map.skipWhen).toEqual(['callsLlmApi:no']);
+    expect(parseAgentPrompt('body', 'review').skipWhen).toEqual([]);
+  });
+
   it('carries a task budget through resolution and ignores an unbounded or invalid budget', () => {
     const prompt = parseAgentPrompt(
       '---\ntimeoutSeconds: 600\n---\nreview',
@@ -332,42 +346,6 @@ describe('buildRegistry', () => {
     expect(registry.excludedTypes).toEqual(['logs']);
     expect(buildRegistry(prompts, 'f').excludedTypes).toEqual([]);
   });
-
-  it('bakes stage overrides into the pi frontmatter at load; unnamed stages and sdk fields untouched', () => {
-    const prompts = [
-      prompt({
-        type: 'plan',
-        flow: 'f',
-        seed: true,
-        modelPi: 'openai/gpt-5.6-terra',
-        effortPi: 'medium',
-      }),
-      prompt({
-        type: 'review',
-        flow: 'f',
-        modelPi: 'openai/gpt-5.6-terra',
-        effortPi: 'medium',
-        modelSdk: 'claude-sonnet-5',
-      }),
-      prompt({ type: 'install', flow: 'f', modelPi: 'openai/gpt-5.6-luna' }),
-    ];
-    const registry = buildRegistry(prompts, 'f', {
-      overrides: {
-        review: { model: 'openai/gpt-5.6-sol' },
-        seed: { effort: 'high' },
-      },
-    });
-    expect(registry.get('review')).toMatchObject({
-      modelPi: 'openai/gpt-5.6-sol',
-      effortPi: 'medium',
-      modelSdk: 'claude-sonnet-5',
-    });
-    expect(registry.seed).toMatchObject({
-      modelPi: 'openai/gpt-5.6-terra',
-      effortPi: 'high',
-    });
-    expect(registry.get('install')?.modelPi).toBe('openai/gpt-5.6-luna');
-  });
 });
 
 describe('resolveTask', () => {
@@ -415,22 +393,14 @@ describe('resolveTask', () => {
     ]);
   });
 
-  it('resolves per-harness model + effort from the prompt', () => {
+  it('reads per-harness model + effort from the prompt', () => {
     const registry = registryOf([prompt]);
-    const task = store.enqueue({ type: 'capture' });
-    expect(taskModelSpec(registry, task, 'pi')).toEqual({
+    const capture = registry.get('capture') as AgentPrompt;
+    expect(promptModelFor(capture, 'pi')).toEqual({
       model: 'openai/gpt-5.6-luna',
       effort: 'low',
     });
-    expect(taskModelSpec(registry, task, 'anthropic').model).toBe(
-      'claude-haiku-4-5',
-    );
-  });
-
-  it('prefers the enqueue model override over the prompt model', () => {
-    const registry = registryOf([prompt]);
-    const task = store.enqueue({ type: 'capture', model: 'override-x' });
-    expect(taskModelSpec(registry, task, 'pi').model).toBe('override-x');
+    expect(promptModelFor(capture, 'anthropic').model).toBe('claude-haiku-4-5');
   });
 
   it("appends upstream dependencies' handoffs as context", () => {
@@ -545,32 +515,6 @@ describe('queueTools', () => {
   });
 });
 
-describe('taskModelSpec', () => {
-  const prompt = parseAgentPrompt(
-    '---\nmodel_pi: prompt-model\n---\nx',
-    'capture',
-  );
-
-  it('prefers the enqueue override, then the prompt; the switchboard pick is the caller fallback', () => {
-    const registry = registryOf([prompt]);
-    const task = { type: 'capture' };
-    expect(
-      taskModelSpec(registry, { ...task, model: 'override' } as never, 'pi')
-        .model,
-    ).toBe('override');
-    expect(taskModelSpec(registry, task as never, 'pi').model).toBe(
-      'prompt-model',
-    );
-    // An empty column stays undefined — the caller falls back to its switchboard pick.
-    expect(
-      taskModelSpec(registry, task as never, 'anthropic').model,
-    ).toBeUndefined();
-    expect(
-      taskModelSpec(registryOf([]), task as never, 'pi').model,
-    ).toBeUndefined();
-  });
-});
-
 describe('assembleTaskPrompt', () => {
   const ctx: OrchestratorPromptContext = {
     projectId: 1,
@@ -609,6 +553,46 @@ describe('assembleTaskPrompt', () => {
     expect(assembled).toContain('PostHog Host: https://eu.i.posthog.com');
     expect(assembled).toContain('PostHog app URL');
     expect(assembled).toContain('https://eu.posthog.com');
+  });
+});
+
+describe('account owner in the project context', () => {
+  const owner = { name: 'Sam Example', email: 'sam@example.com' };
+  const base: OrchestratorPromptContext = {
+    projectId: 1,
+    projectApiKey: 'phc_x',
+    host: HostResolution.fromApiHost('https://us.posthog.com'),
+  };
+
+  it('names the account owner when the host passed one, and nobody otherwise', () => {
+    const named = assembleTaskPrompt({ ...base, accountOwner: owner }, 'go');
+    expect(named).toContain('PostHog account owner');
+    expect(named).toContain('Sam Example <sam@example.com>');
+    expect(assembleTaskPrompt(base, 'go')).not.toContain('account owner');
+  });
+
+  it('reads a whole record from the environment, and treats half of one as none', () => {
+    const saved = {
+      name: process.env.POSTHOG_ACCOUNT_OWNER_NAME,
+      email: process.env.POSTHOG_ACCOUNT_OWNER_EMAIL,
+    };
+    try {
+      process.env.POSTHOG_ACCOUNT_OWNER_NAME = ' Sam Example ';
+      process.env.POSTHOG_ACCOUNT_OWNER_EMAIL = 'sam@example.com';
+      expect(accountOwnerFromEnv()).toEqual(owner);
+      delete process.env.POSTHOG_ACCOUNT_OWNER_EMAIL;
+      expect(accountOwnerFromEnv()).toBeUndefined();
+      delete process.env.POSTHOG_ACCOUNT_OWNER_NAME;
+      expect(accountOwnerFromEnv()).toBeUndefined();
+    } finally {
+      for (const [key, value] of [
+        ['POSTHOG_ACCOUNT_OWNER_NAME', saved.name],
+        ['POSTHOG_ACCOUNT_OWNER_EMAIL', saved.email],
+      ] as const) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
   });
 });
 

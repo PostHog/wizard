@@ -19,16 +19,19 @@ import { Tool } from '@tools';
 
 const streamShutdown = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 
-vi.mock(import('@programs'), async (original) => ({
-  ...(await original()),
-  runProgram: vi.fn(),
-  TaskStreamPush: class {
-    attach = vi.fn();
-    finishRun = vi.fn().mockResolvedValue(undefined);
-    shutdown = streamShutdown;
-  } as never,
-  PostHogDestination: class {} as never,
-}));
+vi.mock(import('@programs'), async (original) => {
+  const real = await original();
+  return {
+    ...real,
+    runProgram: vi.fn(),
+    TaskStreamPush: class {
+      attach = vi.fn();
+      finishRun = vi.fn().mockResolvedValue(undefined);
+      shutdown = streamShutdown;
+    } as never,
+    PostHogDestination: class {} as never,
+  };
+});
 vi.mock(import('@tui/start-tui'), () => ({ startTUI: vi.fn() }));
 vi.mock(import('@shared/local-dev'), async (original) => ({
   ...(await original()),

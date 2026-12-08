@@ -1,22 +1,14 @@
 /**
  * Error tracking source maps upload program step list.
  *
- * Flow: a static intro (no detection yet) → login → an agentic detect+pick
- * screen that scans the repo on Haiku and lets the user choose a project →
- * agent run → outro. Detection runs after auth because the detection agent
- * needs credentials.
+ * Flow: a static intro → login → the shared project picker, when the repo
+ * offers several projects → agent run → outro. The run's prep classifies the
+ * picked project after login, because that scan needs credentials.
  */
 
 import type { FlowStep } from '@tui/flow';
-import type { TuiView } from '@tui/tui-state';
 import { RunPhase } from '@shared/run-state';
-import { SOURCE_MAPS_CONTEXT_KEYS } from '@programs/error-tracking-upload-source-maps';
-
-function projectSelected({ session }: TuiView): boolean {
-  return (
-    session.frameworkContext[SOURCE_MAPS_CONTEXT_KEYS.selectedVariant] != null
-  );
-}
+import { PROJECT_SELECTION_STEP } from '@tui/programs/shared/project-selection-step';
 
 export const ERROR_TRACKING_UPLOAD_SOURCE_MAPS_FLOW: FlowStep[] = [
   {
@@ -31,18 +23,7 @@ export const ERROR_TRACKING_UPLOAD_SOURCE_MAPS_FLOW: FlowStep[] = [
     screenId: 'auth',
     isComplete: ({ session }) => session.credentials !== null,
   },
-  {
-    id: 'detect',
-    label: 'Detecting projects',
-    // The Haiku agent scans the repo, surfaces an instrumentable / not-yet map,
-    // and the user picks the project to wire up. Advances once a project is
-    // chosen (its variant is written to frameworkContext). The gate lets the
-    // agent runner park after auth until the pick lands, so the run prompt sees
-    // the chosen variant.
-    screenId: 'source-maps-detect',
-    isComplete: projectSelected,
-    gate: projectSelected,
-  },
+  PROJECT_SELECTION_STEP,
   {
     id: 'run',
     label: 'Upload source maps',

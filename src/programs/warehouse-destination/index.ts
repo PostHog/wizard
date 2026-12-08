@@ -1,5 +1,4 @@
 import {
-  DEFAULT_AGENT_MODEL,
   Harness,
   Sequence,
   WIZARD_WAREHOUSE_DESTINATIONS_FLAG_KEY,
@@ -81,11 +80,10 @@ export const config: ProgramConfig = {
   binding: {
     sequence: Sequence.linear,
     harness: Harness.pi,
-    model: DEFAULT_AGENT_MODEL,
   },
   skillId: SKILL_ID,
+  rankWith: ['decisions'],
   decisions: ['runs_data_warehouse'],
-  scansCodebase: true,
   onReady: (ctx) =>
     detectWarehouseDestinationPrerequisites(
       ctx.session,

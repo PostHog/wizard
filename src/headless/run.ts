@@ -6,10 +6,12 @@
 import { join } from 'node:path';
 import {
   apiKeyCredentials,
+  buildDiscoveryResult,
   buildSession,
   createFileDestination,
   createWizardRunSync,
   getAuditChecks,
+  getDiscovery,
   PostHogDestination,
   RunOutcome,
   runProgram,
@@ -18,6 +20,7 @@ import {
 } from '@programs';
 import { loadWizardFlags } from '@shared/wizard-flags';
 import type {
+  DiscoveryResult,
   ProgramConfig,
   SessionArgs,
   TaskStreamOutcome,
@@ -60,7 +63,12 @@ export type HeadlessLaunch = {
   mode: NonInteractiveMode;
   session: SessionArgs; // launch values, flags already merged over the environment
   taskStreamLog?: string; // --task-stream-log: a path, or '' for the default one
+  project?: string; // --project: the project the run works in, as a path from the workspace root
   runId?: string; // the cloud WizardRun this run reports under
+  discoveryOnly?: (
+    result: DiscoveryResult,
+    rootDir: string,
+  ) => void | Promise<void>; // `--discovery-only`: stop once the project selection is built and hand it over with the repo root; no agent runs, nothing is streamed
   signal: AbortSignal; // the CLI aborts it on SIGINT, SIGTERM or SIGHUP, with the signal name as the reason
 };
 
@@ -82,13 +90,19 @@ async function main(
   const log = new LoggingUI();
   const abortHost = { present: printAbortOutro, exit };
   analytics.setTag('build', launch.mode);
+  // A discovery-only run sets nothing up, so every event it sends says so.
+  if (launch.discoveryOnly) analytics.setTag('discovery_only', true);
 
   const store = new SessionStore(buildSession({ ...launch.session, ci: true }));
   if (config.skillId) store.update({ skillId: config.skillId });
   const { session } = store;
 
   log.intro('Welcome to the PostHog setup wizard');
-  log.log.info(`Running ${config.id} in ${modeLabel(launch.mode)} mode`);
+  log.log.info(
+    `Running ${launch.discoveryOnly ? 'discovery only for ' : ''}${
+      config.id
+    } in ${modeLabel(launch.mode)} mode`,
+  );
 
   // Before auth: a dead local PostHog otherwise surfaces as "Failed to fetch
   // user data". Aborts even non-interactively — a CI run pointed at a local
@@ -113,9 +127,12 @@ async function main(
   // `''` resolves to the default path, so `--ci` always dumps.
   const logTarget =
     launch.mode === 'ci' ? launch.taskStreamLog ?? '' : launch.taskStreamLog;
-  const fileDestination = createFileDestination(logTarget);
+  // A discovery-only run streams nothing: the run that follows it has the row and the session.
+  const fileDestination = launch.discoveryOnly
+    ? null
+    : createFileDestination(logTarget);
   const posthogDestination =
-    launch.mode === 'headless' && !session.noTelemetry
+    !launch.discoveryOnly && launch.mode === 'headless' && !session.noTelemetry
       ? new PostHogDestination({
           getCredentials: () => store.session.credentials,
           onError: (e) => logToFile('[headless task-stream]', e.message),
@@ -129,16 +146,19 @@ async function main(
     store,
     getFlags: () => analytics.getCachedWizardFlags(),
     programId: config.streamWorkflowId ?? config.id,
-    runSync: createWizardRunSync({
-      mode: launch.mode,
-      programId: config.id,
-      assignedId: launch.runId,
-      noTelemetry: session.noTelemetry,
-      getSession: () => store.session,
-    }),
+    runSync: launch.discoveryOnly
+      ? undefined
+      : createWizardRunSync({
+          mode: launch.mode,
+          programId: config.id,
+          assignedId: launch.runId,
+          noTelemetry: session.noTelemetry,
+          getSession: () => store.session,
+        }),
     destinations,
     eventPlanPath: config.eventPlanFile
-      ? join(session.installDir, config.eventPlanFile)
+      ? // Read from the live session: the project pick can move the run to another project.
+        () => join(store.session.installDir, config.eventPlanFile ?? '')
       : undefined,
     auditChecks: config.auditLedgerFile
       ? () => getAuditChecks(store.session)
@@ -193,7 +213,12 @@ async function main(
 
     const result = await runProgram(
       config.id,
-      { store, config },
+      {
+        store,
+        config,
+        project: launch.project,
+        discoveryOnly: launch.discoveryOnly !== undefined,
+      },
       {
         credentials,
         onProgress: logProgress(log),
@@ -203,6 +228,28 @@ async function main(
     );
     // A signal cancelled the run; its handler settles and ends it.
     if (runAbort.signal.aborted) return;
+
+    // A discovery-only run ends here with exit code 0, also when it found nothing to set up: that is its answer.
+    if (launch.discoveryOnly && result.discovery) {
+      await launch.discoveryOnly(
+        buildDiscoveryResult(store.session, config.id, {
+          ...result.discovery,
+          requestedProjectPath: launch.project,
+        }),
+        getDiscovery(store.session)?.rootDir ?? store.session.installDir,
+      );
+      try {
+        await analytics.shutdown(
+          result.discovery.nothingToSetUp ? 'nothing_to_set_up' : 'success',
+        );
+      } catch (error) {
+        logToFile('[agent-runner] analytics shutdown failed:', error);
+      }
+      unregisterShutdown();
+      launch.signal.removeEventListener('abort', onSignal);
+      exit.end(0);
+      return;
+    }
 
     if (result.outcome === RunOutcome.Crashed) throw result.failure?.error;
     if (result.outcome !== RunOutcome.Success) {
@@ -236,6 +283,7 @@ async function main(
       store.session.debug && errorStack ? `\n\n${errorStack}` : '';
     const docsUrl =
       store.session.frameworkConfig?.metadata.docsUrl ??
+      config.docsUrl ??
       (typeof config.run === 'object' ? config.run.docsUrl : undefined) ??
       POSTHOG_DOCS_URL;
     // A coded failure is a decision with its own message; anything else is

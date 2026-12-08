@@ -6,7 +6,7 @@ import {
   Overlay,
 } from '@tui/store';
 import { OutroKind } from '@shared/outro';
-import { McpOutcome, RunPhase, ScanConsent } from '@shared/run-state';
+import { McpOutcome, RunPhase, DiscoveryConsent } from '@shared/run-state';
 import { TaskStatus } from '@shared/task-status';
 import {
   WizardReadiness,
@@ -256,25 +256,25 @@ describe('WizardStore', () => {
       expect(cb).toHaveBeenCalled();
     });
 
-    it('grantSharing sets scanConsent to granted and emits a change', () => {
+    it('grantSharing sets discoveryConsent to granted and emits a change', () => {
       const store = createStore();
       const cb = vi.fn();
       store.subscribe(cb);
 
       store.grantSharing();
 
-      expect(store.session.scanConsent).toBe(ScanConsent.Granted);
+      expect(store.session.discoveryConsent).toBe(DiscoveryConsent.Granted);
       expect(cb).toHaveBeenCalled();
     });
 
-    it('declineSharing sets scanConsent to declined and emits a change', () => {
+    it('declineSharing sets discoveryConsent to declined and emits a change', () => {
       const store = createStore();
       const cb = vi.fn();
       store.subscribe(cb);
 
       store.declineSharing();
 
-      expect(store.session.scanConsent).toBe(ScanConsent.Declined);
+      expect(store.session.discoveryConsent).toBe(DiscoveryConsent.Declined);
       expect(cb).toHaveBeenCalled();
     });
 
@@ -293,7 +293,7 @@ describe('WizardStore', () => {
       // A granted run with a scan behind it, which is when tags get set.
       store.session = {
         ...store.session,
-        scanConsent: ScanConsent.Granted,
+        discoveryConsent: DiscoveryConsent.Granted,
         frameworkContext: {
           warehouseScanState: 'ok',
           detectedWarehouseSources: [
@@ -348,7 +348,7 @@ describe('WizardStore', () => {
       store.grantSharing();
       store.completeSetup();
 
-      expect(store.session.scanConsent).toBe(ScanConsent.Granted);
+      expect(store.session.discoveryConsent).toBe(DiscoveryConsent.Granted);
       expect(store.session.warehouseSourcesReported).toBe(true);
     });
 
@@ -541,6 +541,27 @@ describe('WizardStore', () => {
   });
 
   // ── wizard_ask overlay ───────────────────────────────────────────
+
+  describe('closeManualAuthCode', () => {
+    it('closes the paste-code overlay once the login settles', () => {
+      const store = createStore();
+      store.showManualAuthCode();
+
+      store.closeManualAuthCode();
+
+      expect(store.currentScreen).not.toBe(Overlay.ManualAuthCode);
+    });
+
+    it('leaves an overlay opened after it, such as the session timeout', () => {
+      const store = createStore();
+      store.showManualAuthCode();
+      store.showSessionTimeout();
+
+      store.closeManualAuthCode();
+
+      expect(store.currentScreen).toBe(Overlay.SessionTimeout);
+    });
+  });
 
   describe('requestQuestion / resolvePendingQuestion', () => {
     const pending = {
@@ -1310,31 +1331,6 @@ describe('WizardStore', () => {
       const store = createStore(Program.SelfDriving);
       store.launch(buildSession({}), { integrate: true });
       expect(store.integrate).toBe(true);
-    });
-  });
-
-  describe('chooseProvisionAccount (self-driving "no account" branch)', () => {
-    it('flips signup and records email + region, and integrates', () => {
-      const store = createStore(Program.SelfDriving);
-      store.session = buildSession({});
-
-      store.chooseProvisionAccount('dev@example.com', 'eu');
-
-      expect(store.session.signup).toBe(true);
-      expect(store.session.email).toBe('dev@example.com');
-      expect(store.session.region).toBe('eu');
-      expect(store.integrate).toBe(true);
-    });
-
-    it('emits exactly one change event', () => {
-      const store = createStore(Program.SelfDriving);
-      store.session = buildSession({});
-      const cb = vi.fn();
-      store.subscribe(cb);
-
-      store.chooseProvisionAccount('dev@example.com', 'us');
-
-      expect(cb).toHaveBeenCalledTimes(1);
     });
   });
 });

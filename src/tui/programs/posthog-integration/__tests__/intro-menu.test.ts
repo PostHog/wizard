@@ -6,7 +6,9 @@ import {
   introEntries,
   introHeadline,
   introMenuOptions,
+  introProjectsRow,
 } from '@tui/programs/posthog-integration/intro-menu';
+import type { ProjectSelection } from '@programs/types';
 
 const valuesFor = (args: {
   view?: 'default' | 'more-info' | 'commands';
@@ -132,6 +134,7 @@ describe('introEntries', () => {
       'ai-observability',
       'metrics',
       'revenue-analytics-setup',
+      'transactional-email',
     ]);
   });
 
@@ -146,5 +149,50 @@ describe('introEntries', () => {
       .map((entry) => `${entry.id} (${entry.description.length})`);
 
     expect(tooLong).toEqual([]);
+  });
+});
+
+describe('a run that picks its project after login', () => {
+  const selection = (eligible: string[]): ProjectSelection => ({
+    repoType: 'monorepo',
+    selectedProjectPath: eligible[0],
+    isDiscoveryComplete: true,
+    projects: [
+      {
+        path: '.',
+        eligible: false,
+        exclusionReason: 'workspace-root',
+        isMainApp: false,
+      },
+      ...eligible.map((path) => ({ path, eligible: true, isMainApp: false })),
+    ],
+  });
+
+  it('offers no change of framework for a project the run leaves', () => {
+    const values = (
+      introMenuOptions({
+        view: 'default',
+        showContinue: true,
+        posthogSdkDetected: false,
+        changeFramework: false,
+      }) ?? []
+    ).map((option) => option.value);
+    expect(values).toEqual(['continue', 'more-info', 'cancel']);
+  });
+
+  it('names the one project the run takes', () => {
+    expect(introProjectsRow(selection(['apps/web']))).toEqual({
+      label: 'Project',
+      value: 'apps/web',
+    });
+  });
+
+  it('counts the eligible projects when there are several', () => {
+    expect(
+      introProjectsRow(selection(['apps/web', 'apps/admin'])),
+    ).toMatchObject({
+      label: 'Projects',
+      value: '2 found',
+    });
   });
 });
