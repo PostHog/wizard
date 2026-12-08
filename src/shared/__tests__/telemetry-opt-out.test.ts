@@ -13,8 +13,13 @@ describe('envOptsOut', () => {
     ['DO_NOT_TRACK', 'no', false],
     ['DO_NOT_TRACK', '', false],
     ['POSTHOG_WIZARD_NO_TELEMETRY', '1', true],
-    ['POSTHOG_WIZARD_NO_TELEMETRY', 'false', false],
+    // The Wizard's own variable keeps its reading: only 0 and false keep telemetry on.
+    ['POSTHOG_WIZARD_NO_TELEMETRY', 'off', true],
+    ['POSTHOG_WIZARD_NO_TELEMETRY', 'no', true],
+    ['POSTHOG_WIZARD_NO_TELEMETRY', 'FALSE', false],
+    ['POSTHOG_WIZARD_NO_TELEMETRY', '', false],
     ['POSTHOG_WIZARD_TELEMETRY', 'false', true],
+    ['POSTHOG_WIZARD_TELEMETRY', '0', true],
     ['POSTHOG_WIZARD_TELEMETRY', 'true', false],
   ])('%s=%j opts out: %s', (name, value, expected) => {
     expect(envOptsOut({ [name]: value })).toBe(expected);
@@ -34,7 +39,12 @@ describe('argsOptOut', () => {
     [['audit', '--no-telemetry'], true],
     [['--telemetry=false'], true],
     [['--telemetry', 'false', 'audit'], true],
-    [['--no-telemetry=false'], false],
+    // yargs turns telemetry off for any value but `true`.
+    [['--telemetry=0'], true],
+    [['--telemetry=yes'], true],
+    [['--telemetry=true'], false],
+    // yargs reads a value here differently by form, so any one opts out.
+    [['--no-telemetry=false'], true],
     [['--telemetry', 'audit'], false],
     [['--no-telemetry', '--telemetry'], false],
     [['--telemetry', '--no-telemetry'], true],
