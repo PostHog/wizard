@@ -15,13 +15,20 @@ without a trailing slash, and \`{{projectId}}\` for the PostHog project ID from
 it. Put the real values in their place.
 
 Existing content wins. hog may have written these files already, and what it
-wrote stays. Work in the project directory only: never write a file in a parent
-or sibling directory.
+wrote stays. Write in the project directory only. The one exception is an
+existing \`posthog.json\` in a parent folder of the same repository, found as
+step 1 below says. Never write a file in a sibling directory or outside the
+repository.
 
 ## posthog.json
 
-1. Look for \`posthog.json\` in the project directory. When there is none,
-   create it there.
+1. Look for \`posthog.json\` in the project directory, then in each parent
+   folder up to the repository root, the folder that holds \`.git\`. Stop at
+   the first one you find: that is the existing file, because hog uses the
+   closest \`posthog.json\`, and a new file in the project directory would
+   shadow it. When the project isn't inside a git repository, look in the
+   project directory only. When you find none, create it in the project
+   directory.
 2. A new file is exactly:
 
    \`\`\`json
@@ -38,11 +45,11 @@ or sibling directory.
 4. When its \`"host"\` or \`"projectId"\` names a different PostHog project than
    this run's, ask the person once with \`wizard_ask\`, \`single\`: name both
    projects, and ask whether to switch \`posthog.json\` to this run's project.
-   Options: "Switch to this project" (\`switch\`) and "Keep it" (\`keep\`). On
-   \`switch\`, set \`"host"\` and \`"projectId"\` to this run's values. On any
-   other answer, or when you can't ask, leave the file as it is and name the
-   mismatch in your report: hog and every build that uploads with it would use
-   the project the file names.
+   Options, in this order: "Keep it" (\`keep\`) and "Switch to this project"
+   (\`switch\`). On \`switch\`, set \`"host"\` and \`"projectId"\` to this
+   run's values. On any other answer, or when you can't ask, leave the file as
+   it is and name the mismatch in your report: hog and every build that uploads
+   with it would use the project the file names.
 5. When the file isn't a JSON object, leave it alone and say so in your report.
 
 Never put a token or an API key in \`posthog.json\`.

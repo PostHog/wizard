@@ -67,7 +67,9 @@ describe('commandments by axis', () => {
         const text = prompt(harness, sequence);
 
         expect(text).toContain('call the `hog_setup_reference` tool');
-        expect(text).toContain('Write in the project directory only.');
+        expect(text).toContain(
+          'Write in the project directory only, except for an existing `posthog.json` in a parent folder of the same repository',
+        );
         expect(text).toContain(
           'ask the person with `wizard_ask` before you switch it',
         );
