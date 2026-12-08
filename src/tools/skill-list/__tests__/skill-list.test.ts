@@ -13,6 +13,7 @@ vi.mock(import('@utils/analytics'), () => ({
   analytics: { wizardCapture: vi.fn(), flush: vi.fn() } as never,
 }));
 
+import { setLauncher } from '@shared/launcher';
 import { listSkills } from '../index';
 
 // `skill list` ends through exitWith, so the code is what a script sees.
@@ -41,5 +42,24 @@ describe('listSkills', () => {
       ],
     });
     await expect(listSkills()).resolves.toBe(0);
+  });
+
+  // A person who reads the list under hog types hog's command.
+  it("names each skill's command through the launcher", async () => {
+    mockFetchSkillMenu.mockResolvedValue({
+      cliEntries: [
+        { skillId: 'audit-events', role: 'skill', description: 'Audit' },
+      ],
+    });
+    setLauncher({ name: 'hog', command: 'hog wizard' });
+
+    try {
+      await listSkills();
+    } finally {
+      setLauncher(undefined);
+    }
+
+    const printed = vi.mocked(process.stdout.write).mock.calls.join('');
+    expect(printed).toContain('hog wizard skill audit-events');
   });
 });

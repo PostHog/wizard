@@ -36,6 +36,8 @@ jobs:
     permissions:
       id-token: write
       contents: read
+    outputs:
+      hog-archive-artifact-id: ${{ steps.hand-archive.outputs.artifact-id }}
     env:
       COMMITTED_VERSION: ${{ needs.check-package-version.outputs.committed-version }}
       PUBLISHED_VERSION: ${{ needs.check-package-version.outputs.published-version }}
@@ -79,6 +81,7 @@ jobs:
         run: bun scripts/hog-archive/build.no-jest.mjs
 
       - name: Hand the archive to the upload job
+        id: hand-archive
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: hog-archive
@@ -90,7 +93,10 @@ jobs:
       - name: Publish the package in the npm registry
         run: pnpm publish --access public
 
+      # The version is already on npm, so a failed message must not skip the
+      # archive attach: a rerun would stop at `pnpm publish`.
       - name: Notify Slack of npm publish
+        continue-on-error: true
         uses: slackapi/slack-github-action@485a9d42d3a73031f12ec201c457e2162c45d02d # v2.0.0
         with:
           webhook: ${{ secrets.SLACK_WEBHOOK_WIZARD_RELEASES }}
@@ -115,10 +121,29 @@ jobs:
       id-token: write
       attestations: write
     steps:
+      # By ID, so only the upload from the release job can be signed and attached.
       - name: Download the archive
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: hog-archive
+          artifact-ids: ${{ needs.release.outputs.hog-archive-artifact-id }}
+
+      # Before the attestation, so a manual run of another ref signs nothing.
+      - name: Wait for the release of the commit built
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: v${{ needs.check-package-version.outputs.committed-version }}
+        run: |
+          for attempt in $(seq 1 60); do
+            gh release view "$TAG" > /dev/null 2>&1 && break
+            echo "Waiting for release $TAG ($attempt/60)"
+            sleep 10
+          done
+          tagged=$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)
+          if [ "$tagged" != "$GITHUB_SHA" ]; then
+            echo "::error::$TAG points to $tagged, but this run built $GITHUB_SHA"
+            exit 1
+          fi
 
       # hog can check with `gh attestation verify` that the zip came from this workflow.
       - name: Attest the archive's build provenance
@@ -132,15 +157,4 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: v${{ needs.check-package-version.outputs.committed-version }}
         run: |
-          for attempt in $(seq 1 60); do
-            gh release view "$TAG" > /dev/null 2>&1 && break
-            echo "Waiting for release $TAG ($attempt/60)"
-            sleep 10
-          done
-          # A manual run can build another ref, so attach only to the release of the commit built.
-          tagged=$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)
-          if [ "$tagged" != "$GITHUB_SHA" ]; then
-            echo "::error::$TAG points to $tagged, but this run built $GITHUB_SHA"
-            exit 1
-          fi
           gh release upload "$TAG" posthog-wizard.zip posthog-wizard.json --clobber
