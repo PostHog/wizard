@@ -81,9 +81,6 @@ describe('cli add', () => {
   it('installs hog on the machine, showing the command first, before writing the instructions', async () => {
     const code = await run();
 
-    expect(check).toHaveBeenCalledWith(expect.any(String), {
-      machineOnly: true,
-    });
     expect(mockCliAddLog.log.info).toHaveBeenCalledWith(
       `Installing hog: ${SCRIPT}`,
     );
@@ -101,7 +98,11 @@ describe('cli add', () => {
 
   it('installs nothing when hog is there already', async () => {
     check.mockReturnValue({
-      hog: { path: '/usr/local/bin/hog', binFolder: null, command: null },
+      hog: {
+        path: '/usr/local/bin/hog',
+        binFolder: null,
+        command: { executable: '/usr/local/bin/hog', prefixArgs: [], env: {} },
+      },
       plan: null,
     });
 

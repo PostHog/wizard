@@ -123,6 +123,8 @@ export interface PiToolsContext {
   disallowedTools?: readonly string[];
   /** Program or task allow list; opt-in tools such as `publish_program_result` register only when it names them. */
   allowedTools?: readonly string[];
+  /** Tools the run never registers, whatever an allow list says, such as `install_hog` after a person refused it. */
+  deniedTools?: readonly string[];
   /** Scan-triage classifier, resolved once in bootstrap. Absent → scans fail closed. */
   triageProvider?: LLMProvider;
   /** The run's match keys, which pick the framework's pack for a skill `install_skill` completes from it. */
@@ -660,17 +662,17 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
     tools.push(withMode(publishProgramResultTool, 'sequential'));
   }
   // Opt-in, and sequential: it changes the machine and this run's PATH.
-  if (allowsInstallHog(ctx.allowedTools)) {
+  if (allowsInstallHog(ctx.allowedTools, ctx.deniedTools)) {
     // Native mirror of the MCP `install_hog` tool (shared description, so no drift).
     const installHogTool = defineTool({
       name: INSTALL_HOG_TOOL_NAME,
       label: 'Install hog',
       description: INSTALL_HOG_TOOL_DESCRIPTION,
       promptSnippet:
-        'install_hog() - install the PostHog command line once the person agreed through wizard_ask',
+        'install_hog() - install the PostHog command line; the Wizard asks the person first',
       parameters: Type.Object({}),
       async execute() {
-        const result = await installHog(workingDirectory);
+        const result = await installHog(workingDirectory, askBridge);
         logToFile(`[pi] install_hog: ${result.status}`);
         return text(JSON.stringify(result, null, 2));
       },

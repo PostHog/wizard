@@ -45,10 +45,11 @@ copy-pasteable:
    ID variable (such as `POSTHOG_PROJECT_ID`), add it with the value
    `<PROJECT_ID>`, and say where each goes in the CI provider's settings.
 3. Any other manual follow-up the handoffs carry (an env file nothing loads,
-   an untraceable deploy path, provider-side settings, installing a missing
-   hog with `curl -fsSL https://posthog.com/install.sh | sh`, running
-   `hog auth login` once so builds on this machine can upload, an SDK upgrade
-   across a major version).
+   an untraceable deploy path, provider-side settings, a machine without hog,
+   given as "Set up PostHog with https://posthog.com/install.sh", running
+   `hog auth login` once so builds on this machine can upload, a
+   `posthog.json` that still names another project, an SDK upgrade across a
+   major version).
 4. When a CI workflow runs hog: the approval the `trust-ci` handoff left
    pending, with its link and who can approve it. When that task stopped early
    or didn't run, running `hog ci setup --scope error_tracking:write` in the

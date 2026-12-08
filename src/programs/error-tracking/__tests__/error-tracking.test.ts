@@ -5,6 +5,7 @@ import { Integration } from '@shared/constants';
 import { detectFramework } from '@services/detection/framework';
 import { ErrorCodes } from '@shared/errors';
 import { config as errorTracking } from '@programs/error-tracking';
+import { AGENT_PROMPTS } from '@programs/error-tracking/agent-prompts';
 import { warnWithoutHog } from '@programs/shared/hog-check';
 import {
   testCiRunnerContext,
@@ -232,5 +233,27 @@ describe('error-tracking CI trust request', () => {
     expect(trustCi).toContain(
       '`posthog.json` follows the rule about recording the project for hog',
     );
+  });
+});
+
+describe('error-tracking task prompts about hog', () => {
+  const INSTALL_PHRASE =
+    'Set up PostHog with\\s+https://posthog\\.com/install\\.sh';
+
+  test('give a machine without hog the install phrase, never a command to pipe into sh', () => {
+    const prompts = [AGENT_PROMPTS.configure, AGENT_PROMPTS.report];
+
+    for (const prompt of prompts) {
+      expect(prompt).toMatch(new RegExp(INSTALL_PHRASE));
+      expect(prompt).not.toContain('| sh');
+    }
+  });
+
+  test('hold uploads while posthog.json names another project, and let configure ask', () => {
+    const { configure, verify } = AGENT_PROMPTS;
+
+    expect(configure).toMatch(/allowedTools: \[[^\]]*wizard_ask/);
+    expect(configure).toMatch(/run no build that uploads/);
+    expect(verify).toMatch(/run\s+no build that uploads/);
   });
 });

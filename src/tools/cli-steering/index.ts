@@ -19,7 +19,7 @@ const SHOWN_OUTPUT_LINES = 5;
 /** Install hog on this machine unless it is there. Resolves the error to show, or null. */
 async function installHog(ui: ConsoleLog): Promise<string | null> {
   const home = os.homedir();
-  const { hog, plan } = hogMachine.check(home, { machineOnly: true });
+  const { hog, plan } = hogMachine.check(home);
   if (hog) {
     ui.log.info('hog is installed.');
     return null;

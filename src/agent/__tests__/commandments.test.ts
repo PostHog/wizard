@@ -67,7 +67,10 @@ describe('commandments by axis', () => {
         const text = prompt(harness, sequence);
 
         expect(text).toContain('call the `hog_setup_reference` tool');
-        expect(text).toContain('keep its `host` and `projectId`');
+        expect(text).toContain('Write in the project directory only.');
+        expect(text).toContain(
+          'ask the person with `wizard_ask` before you switch it',
+        );
         expect(text).toContain(
           '`posthog:setup:start` / `posthog:setup:end` section, leave it alone',
         );

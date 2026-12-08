@@ -1,14 +1,13 @@
 /**
  * Installing hog, the PostHog command line, on a person's request. The install
- * script puts it on the machine; Homebrew, then a dev dependency of a
- * JavaScript project, stand in where the script can't run.
+ * script puts it on the machine, and Homebrew stands in where the script can't
+ * run. hog is only ever installed on the machine, never into a project.
  *
  * `hogMachine` is the one boundary every caller goes through: the install
  * screen, the agent's `install_hog` tool and `wizard cli add`. Tests replace
  * its methods.
  */
 import { spawn } from 'node:child_process';
-import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
@@ -18,13 +17,6 @@ import {
   trustedCommandEnv,
   type TrustedCommand,
 } from '@shared/trusted-command';
-import {
-  getInstalledPackageVersion,
-  hasDeclaredDependency,
-  parsePackageJson,
-  type PackageJson,
-} from '@utils/package-json';
-import { nodePackageManagerFor } from '@utils/package-manager';
 
 export const HOG_PACKAGE = 'hog';
 const HOG_HOMEBREW_FORMULA = 'posthog/tap/hog';
@@ -53,7 +45,6 @@ export enum HogOfferAnswer {
 }
 
 export enum HogInstallMethod {
-  DevDependency = 'dev-dependency',
   Homebrew = 'homebrew',
   InstallScript = 'install-script',
 }
@@ -68,12 +59,12 @@ export type HogInstallPlan = {
 };
 
 export interface InstalledHog {
-  /** The hog executable, or the project's hog shim. */
+  /** The hog executable on the machine. */
   path: string;
   /** The folder holding it, for the agent's PATH. Null for a hog the PATH has already. */
   binFolder: string | null;
-  /** How the setup agent runs this hog itself. Null for a project's hog, which it never runs. */
-  command: TrustedCommand | null;
+  /** How the setup agent runs this hog itself. */
+  command: TrustedCommand;
 }
 
 /** What `check` finds: the installed hog, or how to install it, which is null when nothing here can. */
@@ -82,6 +73,7 @@ export type HogCheck =
   | { hog: null; plan: HogInstallPlan | null };
 
 export type HogInstallOutcome = {
+  /** True only when the install command succeeded and left a hog to find. */
   ok: boolean;
   /** The end of the command's output, for a failure message. */
   output: string;
@@ -92,87 +84,73 @@ export type HogInstallOutcome = {
 /** The hog a session keeps: where it is and how a shell runs it. */
 export type HogFound = {
   path: string;
-  /** `hog`, or the install script's path when a new shell's PATH lacks it. Null for a project's hog. */
-  shellCommand: string | null;
+  /** `hog`, or the install script's path when a new shell's PATH lacks it. */
+  shellCommand: string;
 };
 
-const DEV_FLAG: Record<string, string> = {
-  bun: '-d',
-  yarn: '-D',
-  pnpm: '-D',
-  npm: '--save-dev',
-};
+/**
+ * The only variables an installer or a version probe sees. A copy of this
+ * process's environment would hand them the gateway token and every other
+ * secret the run holds. Windows names match in any case.
+ */
+const CHILD_ENV_KEYS = new Set([
+  'PATH',
+  'HOME',
+  'USER',
+  'LOGNAME',
+  'TMPDIR',
+  'TMP',
+  'TEMP',
+  'LANG',
+  'LC_ALL',
+  'LC_CTYPE',
+  'USERPROFILE',
+  'APPDATA',
+  'LOCALAPPDATA',
+  'SYSTEMROOT',
+  'SYSTEMDRIVE',
+  'WINDIR',
+  'COMSPEC',
+  'PATHEXT',
+  'HOMEDRIVE',
+  'HOMEPATH',
+  'PROGRAMDATA',
+  'PROGRAMFILES',
+]);
+
+/** This process's allowlisted variables, with a PATH that skips project folders. */
+export function childEnv(installDir: string): NodeJS.ProcessEnv {
+  const allowed = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) =>
+      CHILD_ENV_KEYS.has(key.toUpperCase()),
+    ),
+  );
+  return trustedCommandEnv(installDir, allowed);
+}
+
+/** A version hog printed, such as `1.2.0`, and nothing else from its output. */
+const VERSION = /\b\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\b/;
 
 const OUTPUT_LIMIT = 4000;
 
 const VERSION_TIMEOUT_MS = 10_000;
 
-function readManifest(installDir: string): PackageJson | null {
-  try {
-    return parsePackageJson(
-      fs.readFileSync(path.join(installDir, 'package.json'), 'utf8'),
-    );
-  } catch {
-    return null;
-  }
-}
-
-/** The machine's hog, then the one the project lists as a dependency, which may not be installed yet. */
-function locate(
-  installDir: string,
-  manifest: PackageJson | null,
-): InstalledHog | null {
+/** The machine's hog: the install script's folder first, then the trusted PATH. */
+function locate(installDir: string): InstalledHog | null {
   const machine = findTrustedCommand(HOG_PACKAGE, installDir, [
     path.join(SCRIPT_BIN_DIR, HOG_PACKAGE),
   ]);
-  if (machine) {
-    // A JavaScript hog runs through node, so its folder is no bin folder; it came off the PATH.
-    const script = machine.prefixArgs[0];
-    return script
-      ? { path: script, binFolder: null, command: machine }
-      : {
-          path: machine.executable,
-          binFolder: path.dirname(machine.executable),
-          command: machine,
-        };
-  }
+  if (!machine) return null;
 
-  if (!manifest || !hasDeclaredDependency(HOG_PACKAGE, manifest)) return null;
-  const shim = path.join(
-    installDir,
-    'node_modules',
-    '.bin',
-    process.platform === 'win32' ? `${HOG_PACKAGE}.cmd` : HOG_PACKAGE,
-  );
-  return { path: shim, binFolder: path.dirname(shim), command: null };
-}
-
-function devDependencyPlan(
-  installDir: string,
-  manifest: PackageJson,
-): HogInstallPlan | null {
-  const manager = nodePackageManagerFor(installDir);
-  const found = findTrustedCommand(manager.name, installDir);
-  if (!found) return null;
-
-  // A workspace root refuses a plain add without the manager's root flag.
-  const workspaceRoot =
-    'workspaces' in manifest ||
-    fs.existsSync(path.join(installDir, 'pnpm-workspace.yaml'));
-  const [, ...addArgs] = manager.installCommand.split(' ');
-  const args = [
-    ...addArgs,
-    DEV_FLAG[manager.name],
-    HOG_PACKAGE,
-    ...(workspaceRoot && manager.flags ? [manager.flags] : []),
-  ];
-  return {
-    method: HogInstallMethod.DevDependency,
-    command: [manager.name, ...args].join(' '),
-    executable: found.executable,
-    args: [...found.prefixArgs, ...args],
-    env: found.env,
-  };
+  // A JavaScript hog runs through node, so its folder is no bin folder; it came off the PATH.
+  const script = machine.prefixArgs[0];
+  return script
+    ? { path: script, binFolder: null, command: machine }
+    : {
+        path: machine.executable,
+        binFolder: path.dirname(machine.executable),
+        command: machine,
+      };
 }
 
 function homebrewPlan(installDir: string): HogInstallPlan | null {
@@ -185,7 +163,7 @@ function homebrewPlan(installDir: string): HogInstallPlan | null {
     command: ['brew', ...args].join(' '),
     executable: brew,
     args,
-    env: trustedCommandEnv(installDir),
+    env: childEnv(installDir),
   };
 }
 
@@ -203,7 +181,7 @@ function scriptPlan(
       command: `powershell -c "${script}"`,
       executable: powershell,
       args: ['-NoProfile', '-Command', script],
-      env: trustedCommandEnv(installDir),
+      env: childEnv(installDir),
     };
   }
 
@@ -215,11 +193,11 @@ function scriptPlan(
     command: HOG_INSTALL_SCRIPT_COMMAND,
     executable: sh,
     args: ['-c', HOG_INSTALL_SCRIPT_COMMAND],
-    env: trustedCommandEnv(installDir),
+    env: childEnv(installDir),
   };
 }
 
-/** Puts hog's folder at the end of this process's PATH, so the agent's commands find hog without it shadowing anything. */
+/** Puts the machine hog's folder at the end of this process's PATH, so the agent's commands find hog without it shadowing anything. */
 export function putHogOnPath(hog: InstalledHog): void {
   if (!hog.binFolder) return;
   const entries = (process.env.PATH ?? '').split(path.delimiter);
@@ -259,32 +237,25 @@ function run(
 }
 
 export const hogMachine = {
-  /**
-   * The installed hog, or how to install it. The install script comes first,
-   * so hog stays on the machine for every project. `machineOnly` rules out
-   * adding it to a project.
-   */
+  /** The installed hog, or how to install it on the machine: the install script first, then Homebrew. */
   check(
     installDir: string,
-    {
-      platform = process.platform,
-      machineOnly = false,
-    }: { platform?: NodeJS.Platform; machineOnly?: boolean } = {},
+    { platform = process.platform }: { platform?: NodeJS.Platform } = {},
   ): HogCheck {
-    const manifest = machineOnly ? null : readManifest(installDir);
-    const hog = locate(installDir, manifest);
+    const hog = locate(installDir);
     if (hog) return { hog, plan: null };
 
     return {
       hog: null,
-      plan:
-        scriptPlan(installDir, platform) ??
-        homebrewPlan(installDir) ??
-        (manifest ? devDependencyPlan(installDir, manifest) : null),
+      plan: scriptPlan(installDir, platform) ?? homebrewPlan(installDir),
     };
   },
 
-  /** Run the plan in the project, then find the hog it left and put its folder on this process's PATH. */
+  /**
+   * Run the plan, then find the hog it left and put its folder on this
+   * process's PATH. A pipe into `sh` exits 0 even when the download gave it no
+   * script, so only a hog found afterwards counts as installed.
+   */
   async install(
     plan: HogInstallPlan,
     installDir: string,
@@ -293,29 +264,32 @@ export const hogMachine = {
       cwd: installDir,
       env: plan.env,
     });
-    const hog = done.ok ? locate(installDir, readManifest(installDir)) : null;
+    const hog = done.ok ? locate(installDir) : null;
     if (hog) putHogOnPath(hog);
-    return { ...done, hog };
+    return { ok: hog !== null, output: done.output, hog };
   },
 
-  /** The hog's version, from hog itself, or from the installed package for a project's hog, which nothing here runs. */
+  /** The version hog reports, as a bare version number, or null when it reports none. */
   async version(hog: InstalledHog, installDir: string): Promise<string | null> {
-    if (!hog.command) {
-      return getInstalledPackageVersion(HOG_PACKAGE, installDir) ?? null;
-    }
-    const { executable, prefixArgs, env } = hog.command;
+    const { executable, prefixArgs } = hog.command;
     const done = await run(executable, [...prefixArgs, '--version'], {
-      env,
+      env: childEnv(installDir),
       timeout: VERSION_TIMEOUT_MS,
     });
-    return done.ok ? done.output.split('\n')[0] || null : null;
+    return done.ok ? VERSION.exec(done.output)?.[0] ?? null : null;
   },
 };
 
-/** Whether the person turned the hog install down before the run, or it failed: either way, nothing offers it again. */
+/**
+ * Whether the run must not install hog: in CI, or when the person turned the
+ * install down before the run, or it failed. Nothing offers it again then.
+ */
 export function hogInstallRefused(session: {
+  ci: boolean;
   frameworkContext: Record<string, unknown>;
 }): boolean {
+  if (session.ci) return true;
+
   const answer = session.frameworkContext[HOG_OFFER_CONTEXT_KEY];
   return answer === HogOfferAnswer.Declined || answer === HogOfferAnswer.Failed;
 }
@@ -336,7 +310,6 @@ export function foundHog(session: {
 
 /** What a session keeps of a hog: no command, so no environment ends up in it. */
 export function toHogFound(hog: InstalledHog): HogFound {
-  if (!hog.command) return { path: hog.path, shellCommand: null };
   return {
     path: hog.path,
     shellCommand:

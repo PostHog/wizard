@@ -3,7 +3,7 @@ type: configure
 flow: error-tracking
 label: Apply build-config changes
 skills: []
-allowedTools: [Read, Write, Edit, Glob, Grep, Bash, load_skill_menu, install_skill, check_env_keys]
+allowedTools: [Read, Write, Edit, Glob, Grep, Bash, load_skill_menu, install_skill, check_env_keys, wizard_ask]
 disallowedTools: [enqueue_task]
 dependsOn: [capture-exceptions]
 ---
@@ -57,13 +57,19 @@ compiler, or a new `build` or `start` script to create one. When this project
 has no production build to attach an upload to, report this task as
 `not needed` and say why in your handoff.
 
-When the upload step you wire runs hog, the PostHog command line, from the
-machine rather than from the project's own dependencies, do not try to install
-it or check for it: a global install and `command -v` are blocked for you, and
-the person already chose whether to install hog before your task. Name it in
-your handoff as a follow-up for every other machine that runs the release
-build (`curl -fsSL https://posthog.com/install.sh | sh`), because without it
-the upload step cannot run.
+When the upload step you wire runs hog, the PostHog command line, do not try
+to install it or check for it: a global install and `command -v` are blocked
+for you, and the person already chose whether to install hog before your task.
+Name it in your handoff as a follow-up for every other machine that runs the
+release build, in these words: "Set up PostHog with
+https://posthog.com/install.sh". Without hog the upload step cannot run.
+
+hog uploads to the project that `posthog.json` names. When the project
+directory already has a `posthog.json` whose `host` or `projectId` differs
+from this run's, call `hog_setup_reference` and follow it to ask the person
+with `wizard_ask` whether to switch the file to this run's project. Until the
+file names this run's project, run no build that uploads, and say in your
+handoff that uploads wait on that switch.
 
 When your changes make the build emit a bundle to a new directory (`dist/`,
 `build/`), check that some script actually runs that output. A project whose

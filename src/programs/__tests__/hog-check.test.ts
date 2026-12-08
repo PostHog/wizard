@@ -13,7 +13,11 @@ vi.mock('@utils/analytics', () => ({
 const log = { info: vi.fn(), warn: vi.fn() };
 const check = vi.spyOn(hogMachine, 'check');
 
-const HOG = { path: '/usr/local/bin/hog', binFolder: null, command: null };
+const HOG = {
+  path: '/usr/local/bin/hog',
+  binFolder: null,
+  command: { executable: '/usr/local/bin/hog', prefixArgs: [], env: {} },
+};
 
 const session = (frameworkContext: Record<string, unknown> = {}) => ({
   installDir: '/app',

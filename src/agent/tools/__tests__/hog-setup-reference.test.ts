@@ -22,9 +22,17 @@ describe('the hog setup reference', () => {
   it('keeps what hog already wrote and takes the values from the project context', () => {
     const reference = HOG_SETUP_REFERENCE_TOOL.text;
 
+    expect(reference).toContain('keep every key as it is');
     expect(reference).toContain(
-      'keep its `"host"` and `"projectId"`, and\n   every other key, as they are',
+      "names a different PostHog project than\n   this run's, ask the person once with `wizard_ask`",
     );
+    expect(reference).toContain(
+      'never write a file in a parent\nor sibling directory',
+    );
+    expect(reference).not.toContain(
+      'parent\n   directory up to the repository root',
+    );
+    expect(reference).toContain('`hog query run - < query.sql`');
     expect(reference).toContain('marker stays as it is: hog owns that section');
     expect(reference).toContain(
       'the PostHog app URL from your project context',

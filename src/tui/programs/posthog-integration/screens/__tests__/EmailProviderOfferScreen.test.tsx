@@ -153,7 +153,11 @@ function setup(visible = true, run?: Run) {
 function setupInContainer(store = storeAfterInstallWithResend()) {
   // hog is installed already, so the hog offer after this screen completes at once.
   vi.spyOn(hogMachine, 'check').mockReturnValue({
-    hog: { path: '/usr/local/bin/hog', binFolder: null, command: null },
+    hog: {
+      path: '/usr/local/bin/hog',
+      binFolder: null,
+      command: { executable: '/usr/local/bin/hog', prefixArgs: [], env: {} },
+    },
     plan: null,
   });
   const app = render(

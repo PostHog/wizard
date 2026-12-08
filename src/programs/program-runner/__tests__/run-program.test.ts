@@ -340,27 +340,41 @@ describe('runProgram', () => {
     expect(s.statusMessages).toContain('Installing');
   });
 
-  it.each([HogOfferAnswer.Declined, HogOfferAnswer.Failed])(
-    'leaves install_hog out of a run after the install was %s, and keeps it otherwise',
-    async (answer) => {
+  it.each([
+    [
+      'declined',
+      {
+        frameworkContext: { [HOG_OFFER_CONTEXT_KEY]: HogOfferAnswer.Declined },
+      },
+    ],
+    [
+      'failed',
+      { frameworkContext: { [HOG_OFFER_CONTEXT_KEY]: HogOfferAnswer.Failed } },
+    ],
+    ['a CI run', { ci: true }],
+  ])(
+    'denies install_hog to the whole run, tasks included, after the install was %s, and keeps it otherwise',
+    async (_label, refusal) => {
       vi.mocked(runAgent).mockResolvedValue({
         outcome: RunOutcome.Success,
         snapshot,
       } as RunResult);
       const allowedTools = ['Bash', WIZARD_TOOL_NAMES.installHog];
       const config = { run, appliesTo: undefined, allowedTools };
-      const refused = store({
-        frameworkContext: { [HOG_OFFER_CONTEXT_KEY]: answer },
-      });
 
       await runProgram(
         'metrics',
-        input({ store: refused, credentials, config }),
+        input({ store: store(refusal), credentials, config }),
       );
       await runProgram('metrics', input({ credentials, config }));
 
       const [[afterRefusal], [offered]] = vi.mocked(runAgent).mock.calls;
-      expect(afterRefusal.allowedTools).toEqual(['Bash']);
+      expect(afterRefusal.disallowedTools).toContain(
+        WIZARD_TOOL_NAMES.installHog,
+      );
+      expect(offered.disallowedTools ?? []).not.toContain(
+        WIZARD_TOOL_NAMES.installHog,
+      );
       expect(offered.allowedTools).toEqual(allowedTools);
     },
   );
