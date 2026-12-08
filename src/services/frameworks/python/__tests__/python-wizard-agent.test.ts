@@ -37,17 +37,21 @@ describe('Python version check', () => {
     marker = path.join(tmp, 'ran');
     fs.mkdirSync(project);
     write({ 'requirements.txt': '' });
-    // Any interpreter on PATH records that it ran and claims an old version.
+    // Any interpreter on PATH records that it ran and claims an old version,
+    // as a shell script on POSIX and a .cmd shim on Windows.
     const tools = path.join(tmp, 'installed tools');
     fs.mkdirSync(tools);
-    for (const name of ['python', 'python3']) {
-      const file = path.join(tools, name);
+    for (const name of ['python', 'python3', 'py']) {
       fs.writeFileSync(
-        file,
+        path.join(tools, name),
         `#!/bin/sh\necho ran > ${JSON.stringify(
           marker,
         )}\necho 'Python 3.7.0'\n`,
         { mode: 0o755 },
+      );
+      fs.writeFileSync(
+        path.join(tools, `${name}.cmd`),
+        `@echo ran> "${marker}"\r\n@echo Python 3.7.0\r\n`,
       );
     }
     vi.stubEnv('PATH', tools);
@@ -163,7 +167,9 @@ describe('Python version check', () => {
     expect(await check()).toEqual(unsupported('3.6.15'));
   });
 
-  it.each([
+  const posixIt = process.platform === 'win32' ? it.skip : it;
+
+  posixIt.each([
     ['.python-version', '3.7\n'],
     ['runtime.txt', 'python-3.7.17\n'],
     ['Pipfile', '[requires]\npython_version = "3.7"\n'],
@@ -174,11 +180,39 @@ describe('Python version check', () => {
     expect(await check()).toEqual({ supported: true });
   });
 
-  it('ignores a symlinked pyproject.toml', () => {
+  posixIt('ignores a symlinked pyproject.toml', () => {
     const outside = path.join(tmp, 'outside');
     fs.writeFileSync(outside, '[project]\nrequires-python = ">=3.7"\n');
     fs.symlinkSync(outside, path.join(project, 'pyproject.toml'));
     expect(warning()).toBeUndefined();
+  });
+
+  it.each([
+    ['a leading zero', '">=3.07"', '3.7'],
+    ['a two-digit minor', '">=3.10, >=3.007"', null],
+    ['an oversized part', '">=99999999999999999"', null],
+  ])('reads a requires-python floor with %s', (_, spec, floor) => {
+    write({ 'pyproject.toml': `[project]\nrequires-python = ${spec}\n` });
+    if (floor) {
+      expect(warning()).toContain(`requires-python allows Python ${floor},`);
+    } else {
+      expect(warning()).toBeUndefined();
+    }
+  });
+
+  it('reads the next pinned file past an oversized version', async () => {
+    write({
+      '.python-version': '99999999999999999.1\n',
+      'runtime.txt': 'python-3.6.15\n',
+    });
+    expect(await check()).toEqual(unsupported('3.6.15'));
+  });
+
+  it('ends a Pipfile table at an indented header', async () => {
+    write({
+      Pipfile: '[requires]\n\n  [tool.other]\n  python_version = "3.6"\n',
+    });
+    expect(await check()).toEqual({ supported: true });
   });
 
   it('takes .python-version over runtime.txt', async () => {
