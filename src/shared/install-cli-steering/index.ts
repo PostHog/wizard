@@ -82,10 +82,10 @@ function withSection(text: string, body: string): string | null {
 export const STEERING_SECTION = [
   '## PostHog',
   '',
-  "Use hog, the PostHog command line, for PostHog work. Run it as `npx hog` when it isn't installed.",
+  "Use hog, the PostHog command line, for PostHog work. When it isn't installed, set up PostHog with https://posthog.com/install.sh.",
   '',
   '- Connecting a project to PostHog: `hog setup`',
-  '- Checking metrics or answering product questions: `hog query run "<HogQL>"` (see `hog skills search query data` for how to write HogQL)',
+  '- Checking metrics or answering product questions: pass the HogQL on stdin, as in `hog query run - < query.sql` (see `hog skills search query data` for how to write HogQL)',
   '- Adding or changing a PostHog product, such as events, feature flags or error tracking: `hog skills search <keywords>`, then `hog skills read <skill>`',
   '- Anything else: `hog --help`',
 ].join('\n');

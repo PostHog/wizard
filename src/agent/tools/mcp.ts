@@ -181,6 +181,9 @@ export interface WizardToolsOptions {
 
   /** The run's allow list; opt-in tools such as `publish_program_result` register only when it names them. */
   allowedTools?: readonly string[];
+
+  /** Tools the run never registers, whatever an allow list says, such as `install_hog` after a person refused it. */
+  deniedTools?: readonly string[];
 }
 
 /** Default per-run cap on wizard_ask calls when no override is provided. */
@@ -206,6 +209,7 @@ export async function createWizardToolsServer(options: WizardToolsOptions) {
     programId,
     handoffNotebook,
     allowedTools,
+    deniedTools,
   } = options;
   const sdk = await getSDKModule();
   const { tool, createSdkMcpServer } = sdk;
@@ -862,7 +866,7 @@ export async function createWizardToolsServer(options: WizardToolsOptions) {
     INSTALL_HOG_TOOL_DESCRIPTION,
     {},
     async () => {
-      const result = await installHog(workingDirectory);
+      const result = await installHog(workingDirectory, askBridge);
       logToFile(`install_hog: ${result.status}`);
       return {
         content: [
@@ -898,7 +902,7 @@ export async function createWizardToolsServer(options: WizardToolsOptions) {
         ? [publishProgramResultTool]
         : []),
       // Opt-in: only a program or task whose allow list names it installs hog.
-      ...(allowsInstallHog(allowedTools) ? [installHogTool] : []),
+      ...(allowsInstallHog(allowedTools, deniedTools) ? [installHogTool] : []),
       ...orchestratorTools,
     ],
   });

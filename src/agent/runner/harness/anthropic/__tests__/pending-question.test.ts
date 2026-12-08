@@ -21,6 +21,7 @@ const questions = [{ id: 'q', prompt: 'Continue?', kind: 'text' as const }];
 async function initializeHarness(
   mode: 'linear' | 'task',
   askBridge: BackendRunInputs['askBridge'],
+  denied: { run?: string[]; task?: string[] } = {},
 ) {
   const credentials = {
     accessToken: 'test',
@@ -58,6 +59,7 @@ async function initializeHarness(
       wizardFlags: {},
       wizardFlagPayloads: {},
       wizardMetadata: {},
+      disallowedTools: denied.run,
     },
     input: {
       installDir: '/test',
@@ -103,6 +105,7 @@ async function initializeHarness(
       requestRemark: false,
       analyticsProperties: {},
       orchestrator: {} as TaskRunInputs['orchestrator'],
+      disallowedTools: denied.task,
     });
   }
   const call = vi.mocked(initializeAgent).mock.calls.at(-1);
@@ -328,6 +331,23 @@ describe('Anthropic runTask detectPackageManager forwarding', () => {
         detectPackageManager: detectNodePackageManagers,
       }),
       expect.anything(),
+    );
+  });
+});
+
+describe('Anthropic task tool lists', () => {
+  it("hands a task's wizard tools the run's deny list as well as its own, so a run-wide refusal holds in every task", async () => {
+    await initializeHarness('task', undefined, {
+      run: ['mcp__wizard-tools__install_hog'],
+      task: ['enqueue_task'],
+    });
+
+    const [config] = vi.mocked(initializeAgent).mock.calls.at(-1) ?? [];
+    expect(config?.disallowedTools).toEqual(
+      expect.arrayContaining([
+        'mcp__wizard-tools__install_hog',
+        'enqueue_task',
+      ]),
     );
   });
 });

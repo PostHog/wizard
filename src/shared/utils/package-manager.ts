@@ -191,15 +191,6 @@ function inferNodePackageManager(
   return undefined;
 }
 
-/** The project's package manager: its lockfile, then what `inferNodePackageManager` finds, then npm. */
-export function nodePackageManagerFor(installDir: string): PackageManager {
-  return (
-    detectAllPackageManagers({ installDir })[0] ??
-    inferNodePackageManager(installDir)?.manager ??
-    NPM
-  );
-}
-
 /**
  * Detect Node.js package managers via lockfiles.
  * Wraps detectAllPackageManagers() above.

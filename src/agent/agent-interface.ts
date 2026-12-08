@@ -719,6 +719,7 @@ export async function initializeAgent(
       programId: config.programId,
       handoffNotebook: config.handoffNotebook,
       allowedTools: config.allowedTools,
+      deniedTools: config.disallowedTools,
     });
     mcpServers['wizard-tools'] = wizardToolsServer;
 

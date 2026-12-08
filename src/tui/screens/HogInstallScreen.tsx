@@ -179,8 +179,6 @@ const Offer = ({
 /** What to tell a person about running the hog they just installed. */
 function runHint(method: HogInstallMethod): string {
   switch (method) {
-    case HogInstallMethod.DevDependency:
-      return 'Run it in this project with npx hog.';
     case HogInstallMethod.InstallScript:
       return "If your terminal can't find hog, open a new one or add ~/.local/bin to your PATH.";
     case HogInstallMethod.Homebrew:

@@ -431,6 +431,11 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
       programId: boot.programId,
       handoffNotebook: boot.handoffNotebook,
       allowedTools,
+      // The task's and the run's deny lists, so a run-wide refusal holds in every task.
+      deniedTools: [
+        ...(disallowedTools ?? []),
+        ...(config.disallowedTools ?? []),
+      ],
       // Present only for a task allowed to ask; without it wizard_ask errors
       // instead of hanging on a prompt nobody will ever see.
       askBridge,

@@ -75,6 +75,10 @@ describe('install-cli-steering', () => {
       expect(created).toMatch(
         /^<!-- posthog:hog:start -->\n## PostHog\n[\s\S]*`hog --help`\n<!-- posthog:hog:end -->\n$/,
       );
+      expect(created).toContain(
+        'set up PostHog with https://posthog.com/install.sh',
+      );
+      expect(created).not.toContain('npx');
 
       fs.writeFileSync(
         file,

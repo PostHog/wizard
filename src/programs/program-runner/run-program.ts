@@ -798,13 +798,14 @@ async function invokeProgram(
             skillsBaseUrl: getSkillsBaseUrl(),
             wizardFlags: { ...flags.flags },
             wizardFlagPayloads: { ...flags.payloads },
-            // A refused install leaves the agent no way to offer hog again.
-            allowedTools: hogInstallRefused(current)
-              ? planned.config.allowedTools?.filter(
-                  (tool) => tool !== WIZARD_TOOL_NAMES.installHog,
-                )
-              : planned.config.allowedTools,
-            disallowedTools: planned.config.disallowedTools,
+            allowedTools: planned.config.allowedTools,
+            // On the run's deny list, a refused install holds for every task too, whatever its own allow list says.
+            disallowedTools: hogInstallRefused(current)
+              ? [
+                  ...(planned.config.disallowedTools ?? []),
+                  WIZARD_TOOL_NAMES.installHog,
+                ]
+              : planned.config.disallowedTools,
             posthogTools: planned.config.posthogTools,
             handoffNotebook:
               agentRun.handoffNotebook ?? planned.config.handoffNotebook,
