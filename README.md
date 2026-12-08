@@ -30,7 +30,7 @@ The wizard uses **AI models from Anthropic or OpenAI**, routed through PostHog's
 
 - **Source files** are sent to the selected model provider as part of the agent's context.
 - **`.env*` files and secrets** stay on your machine. The wizard's security scanner blocks anything it identifies as a secret from being read by the agent.
-- **Telemetry** (run metadata — phase, task list, planned events) is sent to PostHog by default. Pass `--no-telemetry` (or set `POSTHOG_WIZARD_NO_TELEMETRY=1`) to disable.
+- **Telemetry** (usage analytics, errors, and run metadata such as the phase, task list and planned events) is sent to PostHog by default. Pass `--no-telemetry`, or set `POSTHOG_WIZARD_NO_TELEMETRY=1` or `DO_NOT_TRACK=1`, to send none of it. Feature flags still load, so the run behaves the same.
 - **AI opt-in**: for existing organizations in interactive runs, the wizard checks `is_ai_data_processing_approved` and waits for approval before agent work. CI runs bypass this interactive gate.
 - **Prefer your own AI?** The wizard's integration knowledge ships as a context-mill skill you can download and run inside your own agent.
 
@@ -205,7 +205,7 @@ The following CLI arguments are available:
 | `--install-dir`   | Directory to install PostHog in                                  | string  |         |                                                      | `POSTHOG_WIZARD_INSTALL_DIR`   |
 | `--ci`            | Enable CI mode for non-interactive execution (dev and test builds only) | boolean | `false` |                                                      | `POSTHOG_WIZARD_CI`            |
 | `--api-key`       | PostHog personal API key (phx_xxx) for authentication            | string  |         |                                                      | `POSTHOG_WIZARD_API_KEY`       |
-| `--no-telemetry`  | Disable wizard run-state telemetry                               | boolean | `false` |                                                      | `POSTHOG_WIZARD_NO_TELEMETRY`  |
+| `--no-telemetry`  | Send no usage analytics, errors or run state to PostHog          | boolean | `false` |                                                      | `POSTHOG_WIZARD_NO_TELEMETRY`, `DO_NOT_TRACK` |
 
 
 # CI Mode
@@ -479,7 +479,9 @@ the process, so a program can run the Wizard in its own process, as hog does.
 Such a program passes `{ launcher: { name, command, runId } }` as `run`'s
 second argument: help, errors and hints then name its command, such as
 `hog wizard`, instead of `npx @posthog/wizard`, and every analytics event
-carries `launcher` and `launcher_run_id`.
+carries `launcher` and `launcher_run_id`. It passes `noTelemetry: true` when
+its own telemetry is off, and the run then sends what `--no-telemetry` sends:
+nothing.
 
 ## Analytics
 
@@ -498,7 +500,10 @@ phase, task list, planned events — to `POST /api/projects/{id}/wizard/sessions
 so the PostHog web app can render real-time progress. Updates are debounced
 (250ms) with phase changes flushed immediately; failures fall back silently to
 the wizard's debug log without disturbing the TUI. Pass `--no-telemetry` (or
-set `POSTHOG_WIZARD_NO_TELEMETRY=1`) to disable either remote transport.
+set `POSTHOG_WIZARD_NO_TELEMETRY=1` or `DO_NOT_TRACK=1`) to disable either
+remote transport and every analytics event, exception and identify call. As
+in hog, any value of those variables but `0`, `false`, `no`, `off` or an empty
+one opts out. Feature flags still evaluate.
 
 ## Leave rules behind
 
