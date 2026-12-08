@@ -119,9 +119,9 @@ describe('pointAgentToHog', () => {
       ],
       "npx @posthog/wizard@latest skill instrument-logs --region eu --install-dir '/tmp/my app'",
     ],
-    // The person supplies a key, a host and a log file, so none comes from the agent.
+    // The person supplies a key, a host, a log file and a run, so none comes from the agent.
     [
-      'a command with a key, a host and a log file only a person can run',
+      'a command with a key, a host, a log file and a run only a person can run',
       { command: 'self-driving' },
       [
         'self-driving',
@@ -133,6 +133,9 @@ describe('pointAgentToHog', () => {
         '--log-file',
         '/tmp/agent-chosen.log',
         '--logFile=/tmp/agent-chosen-too.log',
+        '--run-id',
+        'agent-chosen-run',
+        '--runId=agent-chosen-run',
         '--install-dir',
         'app',
       ],

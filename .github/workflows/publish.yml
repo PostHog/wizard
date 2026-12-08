@@ -115,7 +115,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     needs: [check-package-version, release]
-    if: needs.check-package-version.outputs.is-new-version == 'true'
+    # Only main is reviewed, so a manual run of another branch signs nothing.
+    if: needs.check-package-version.outputs.is-new-version == 'true' && github.ref == 'refs/heads/main'
     permissions:
       contents: write
       id-token: write
