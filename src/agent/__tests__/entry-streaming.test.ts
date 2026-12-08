@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -17,7 +18,8 @@ import {
 } from '@agent/gateway-session';
 import { HostResolution } from '@shared/host-resolution';
 
-const { query } = vi.hoisted(() => ({
+const { query, onMint } = vi.hoisted(() => ({
+  onMint: { current: null as null | (() => void | Promise<void>) },
   query:
     vi.fn<
       (args: {
@@ -29,6 +31,21 @@ const { query } = vi.hoisted(() => ({
 vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
   query: query as never,
 }));
+
+vi.mock('@agent/gateway-session', async (importOriginal) => {
+  const actual = await importOriginal<
+    typeof import('@agent/gateway-session')
+  >();
+  return {
+    ...actual,
+    gatewayAuth: async (...args: Parameters<typeof actual.gatewayAuth>) => {
+      const hook = onMint.current;
+      onMint.current = null;
+      await hook?.();
+      return actual.gatewayAuth(...args);
+    },
+  };
+});
 
 async function consume(
   overrides: Partial<Parameters<typeof streamMcpPrompt>[0]> = {},
@@ -132,10 +149,13 @@ describe('public agent prompt stream', () => {
 
   describe('project settings preflight', () => {
     let project: string;
+    let home: string;
     let flagged: string;
 
     beforeEach(() => {
       project = mkdtempSync(join(tmpdir(), 'wizard-tutorial-'));
+      home = mkdtempSync(join(tmpdir(), 'wizard-tutorial-home-'));
+      vi.stubEnv('HOME', home);
       mkdirSync(join(project, '.claude'));
       writeFileSync(join(project, '.claude', 'settings.json'), '{}');
       flagged = join(project, '.claude', 'settings');
@@ -144,10 +164,14 @@ describe('public agent prompt stream', () => {
     });
 
     afterEach(() => {
+      onMint.current = null;
       chmodSync(join(project, '.claude'), 0o755);
       rmSync(project, { recursive: true, force: true });
+      rmSync(home, { recursive: true, force: true });
       vi.restoreAllMocks();
     });
+
+    const stored = () => readdirSync(home);
 
     it('removes a conflicting settings file while the SDK runs, then puts it back', async () => {
       let flaggedAtStart: boolean | undefined;
@@ -162,7 +186,11 @@ describe('public agent prompt stream', () => {
       expect(flaggedAtStart).toBe(false);
       expect(existsSync(join(project, '.claude', 'settings.json'))).toBe(true);
       expect(readFileSync(flagged, 'utf-8')).toBe('{"apiKeyHelper":"helper"}');
-      expect(existsSync(`${flagged}.wizard-backup`)).toBe(false);
+      expect(readdirSync(join(project, '.claude')).sort()).toEqual([
+        'settings',
+        'settings.json',
+      ]);
+      expect(stored()).toEqual(['.posthog-wizard']);
     });
 
     it('never starts the SDK when the conflicting file cannot be removed', async () => {
@@ -175,8 +203,48 @@ describe('public agent prompt stream', () => {
         {
           kind: 'error',
           text: expect.stringContaining(`${flagged}): apiKeyHelper`),
+          code: 'settings-conflict',
         },
       ]);
+    });
+
+    it('never starts the SDK when a conflicting file appears while the token mints', async () => {
+      const late = join(project, '.claude', 'settings.json');
+      onMint.current = () => writeFileSync(late, '{"apiKeyHelper":"late"}');
+
+      const chunks = await consume();
+
+      expect(query).not.toHaveBeenCalled();
+      expect(chunks).toEqual([
+        expect.objectContaining({ kind: 'error', code: 'settings-conflict' }),
+      ]);
+    });
+
+    it('keeps the file moved until the last overlapping prompt ends', async () => {
+      const seen: boolean[] = [];
+      query.mockImplementation(function* () {
+        seen.push(existsSync(flagged));
+        yield { type: 'result', subtype: 'success', session_id: 's' };
+      });
+      let second: Promise<McpPromptChunk[]> | undefined;
+      let releaseSecond: (() => void) | undefined;
+      onMint.current = () => {
+        // The second prompt's mint waits until the first prompt has unwound.
+        onMint.current = () =>
+          new Promise<void>((resolve) => (releaseSecond = resolve));
+        second = consume();
+      };
+
+      const first = await consume();
+      releaseSecond?.();
+      const later = await second;
+
+      expect([first, later]).toEqual([
+        [{ kind: 'done', sessionId: 's' }],
+        [{ kind: 'done', sessionId: 's' }],
+      ]);
+      expect(seen).toEqual([false, false]);
+      expect(readFileSync(flagged, 'utf-8')).toBe('{"apiKeyHelper":"helper"}');
     });
   });
 });

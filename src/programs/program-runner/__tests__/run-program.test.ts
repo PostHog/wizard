@@ -985,6 +985,32 @@ describe('runProgram', () => {
       expect(runAgent).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ['no host to ask', undefined],
+      ['the host declines', () => false],
+    ])(
+      'puts moved settings back when another conflict fails the run (%s)',
+      async (_label, answer) => {
+        vi.mocked(preflightClaudeSettings).mockReturnValueOnce(
+          preflight({
+            conflicts: [projectConflict, managedConflict],
+            neutralized: [projectConflict],
+            unfixable: [managedConflict],
+          }),
+        );
+
+        const result = await runProgram(
+          'metrics',
+          input({ credentials }),
+          answer ? { workflow: workflow(answer) } : {},
+        );
+
+        expect(result.outcome).toBe(RunOutcome.Failed);
+        expect(runAgent).not.toHaveBeenCalled();
+        expect(restoreClaudeSettings).toHaveBeenCalledWith('/project');
+      },
+    );
+
     it('hands an unfixable conflict to the host with a fix it can apply, then runs and puts the settings back', async () => {
       vi.mocked(preflightClaudeSettings)
         .mockReturnValueOnce(

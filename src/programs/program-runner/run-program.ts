@@ -1318,23 +1318,30 @@ async function checkSettingsConflicts(
     code: ErrorCodes.SettingsUnfixableConflict,
     message: unfixableSettingsMessage(unfixable),
   };
-  if (!context.workflow) return { failure };
-  const resolved = await context.park(
-    context.workflow.confirmStep(
-      {
-        kind: 'settings-conflict',
-        programId,
-        installDir,
-        conflicts: unfixable,
-        fix: () => {
-          const retry = preflightClaudeSettings(installDir);
-          backedUp ||= retry.neutralized.length > 0;
-          return retry.unfixable.length === 0;
-        },
-      },
-      { signal: context.signal },
-    ),
-  );
+  // The run owns the restore only once this returns success; until then, put moved files back here.
+  let resolved = false;
+  try {
+    if (context.workflow) {
+      resolved = await context.park(
+        context.workflow.confirmStep(
+          {
+            kind: 'settings-conflict',
+            programId,
+            installDir,
+            conflicts: unfixable,
+            fix: () => {
+              const retry = preflightClaudeSettings(installDir);
+              backedUp ||= retry.neutralized.length > 0;
+              return retry.unfixable.length === 0;
+            },
+          },
+          { signal: context.signal },
+        ),
+      );
+    }
+  } finally {
+    if (!resolved && backedUp) restoreClaudeSettings(installDir);
+  }
   if (!resolved) return { failure };
   logToFile('[agent-runner] settings override resolved');
   return { backedUp };

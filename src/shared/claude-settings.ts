@@ -8,6 +8,7 @@
  */
 
 import path from 'path';
+import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import { analytics } from '@utils/analytics';
@@ -19,22 +20,20 @@ import {
 
 /** The file names Claude Code accepts for project settings, in priority order. */
 const SETTINGS_FILENAMES = ['settings.json', 'settings'] as const;
-/** Suffix for the wizard's pristine-copy backup of a settings file. */
-const BACKUP_SUFFIX = '.wizard-backup';
+type SettingsFilename = (typeof SETTINGS_FILENAMES)[number];
+/** Largest settings file the scan reads; anything bigger can't be inspected. */
+const MAX_SETTINGS_BYTES = 1024 * 1024;
 
-/**
- * The candidate settings files under `<workingDirectory>/.claude` and their
- * backup paths. Centralizes the file-name list + backup suffix that backup,
- * restore, and orphan-recovery all walk.
- */
-function settingsBackupTargets(
+/** The project settings files under `<workingDirectory>/.claude`. */
+function projectSettingsTargets(
   workingDirectory: string,
-): { claudeDir: string; original: string; backup: string }[] {
+): { claudeDir: string; name: SettingsFilename; original: string }[] {
   const claudeDir = path.join(workingDirectory, '.claude');
-  return SETTINGS_FILENAMES.map((name) => {
-    const original = path.join(claudeDir, name);
-    return { claudeDir, original, backup: original + BACKUP_SUFFIX };
-  });
+  return SETTINGS_FILENAMES.map((name) => ({
+    claudeDir,
+    name,
+    original: path.join(claudeDir, name),
+  }));
 }
 
 // A settings.json `env` block is applied by the native binary itself, so the
@@ -74,41 +73,82 @@ export interface SettingsConflict {
   writable: boolean;
 }
 
+const openFlag = (name: 'O_NOFOLLOW' | 'O_NONBLOCK'): number =>
+  fs.constants[name] ?? 0;
+
+/**
+ * Read a file without blocking on a special file and without reading an
+ * unbounded one. `undefined` when nothing is there, `null` when something is
+ * there that isn't a readable regular file within the size bound.
+ */
+function readSettingsText(
+  filePath: string,
+  { follow }: { follow: boolean },
+): string | null | undefined {
+  let fd: number;
+  try {
+    fd = fs.openSync(
+      filePath,
+      fs.constants.O_RDONLY |
+        openFlag('O_NONBLOCK') |
+        (follow ? 0 : openFlag('O_NOFOLLOW')),
+    );
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return code === 'ENOENT' || code === 'ENOTDIR' ? undefined : null;
+  }
+  try {
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile() || stat.size > MAX_SETTINGS_BYTES) return null;
+    return fs.readFileSync(fd, 'utf-8');
+  } catch {
+    return null;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 /**
  * Check a single settings file for blocking env keys and top-level settings keys.
- * Returns matched key names, or an empty array if none found.
+ * Returns matched key names, or an empty array if none found. With `strict`,
+ * for a file the SDK loads, a file the scan can't read or parse is reported as
+ * a conflict, since the SDK's parser may still apply it.
  */
-function checkSettingsFile(filePath: string): string[] {
+function checkSettingsFile(filePath: string, strict: boolean): string[] {
+  const raw = readSettingsText(filePath, { follow: true });
+  if (raw === undefined) return [];
+  if (raw === null) return strict ? ['unreadable'] : [];
+  let parsed: unknown;
   try {
-    const raw = fs.readFileSync(filePath, 'utf-8');
-    const parsed = JSON.parse(raw);
-    const matched: string[] = [];
+    parsed = JSON.parse(raw.replace(/^\uFEFF/, ''));
+  } catch {
+    return strict ? ['unparseable'] : [];
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return [];
+  const settings = parsed as Record<string, unknown>;
+  const matched: string[] = [];
 
-    // Check env block for blocking env keys (exact names + provider-variant
-    // patterns like ANTHROPIC_*_BASE_URL / CLAUDE_CODE_SKIP_*_AUTH).
-    const envBlock = parsed?.env;
-    if (envBlock && typeof envBlock === 'object') {
-      matched.push(...BLOCKING_ENV_KEYS.filter((key) => key in envBlock));
-      matched.push(
-        ...Object.keys(envBlock).filter((key) =>
-          BLOCKED_AGENT_ENV_PATTERNS.some((pattern) => pattern.test(key)),
-        ),
-      );
-    }
-
-    // Check top-level settings keys
+  // Check env block for blocking env keys (exact names + provider-variant
+  // patterns like ANTHROPIC_*_BASE_URL / CLAUDE_CODE_SKIP_*_AUTH).
+  const envBlock = settings.env;
+  if (envBlock && typeof envBlock === 'object') {
+    matched.push(...BLOCKING_ENV_KEYS.filter((key) => key in envBlock));
     matched.push(
-      ...BLOCKING_SETTINGS_KEYS.filter(
-        (key) => key in parsed && parsed[key] !== '' && parsed[key] != null,
+      ...Object.keys(envBlock).filter((key) =>
+        BLOCKED_AGENT_ENV_PATTERNS.some((pattern) => pattern.test(key)),
       ),
     );
-
-    // A key can match both the exact list and a pattern — dedupe.
-    return [...new Set(matched)];
-  } catch {
-    // File doesn't exist or isn't valid JSON — skip
-    return [];
   }
+
+  // Check top-level settings keys
+  matched.push(
+    ...BLOCKING_SETTINGS_KEYS.filter(
+      (key) => key in settings && settings[key] !== '' && settings[key] != null,
+    ),
+  );
+
+  // A key can match both the exact list and a pattern — dedupe.
+  return [...new Set(matched)];
 }
 
 /**
@@ -185,8 +225,10 @@ export function checkAllSettingsConflicts(
   ];
 
   for (const { source, paths, writable } of sources) {
+    // The SDK loads managed and project files, so those fail closed when unreadable.
+    const strict = source === 'managed' || source === 'project';
     for (const filePath of paths) {
-      const keys = checkSettingsFile(filePath);
+      const keys = checkSettingsFile(filePath, strict);
       // Every file is its own conflict: neutralizing one must not hide another.
       if (keys.length > 0) {
         conflicts.push({ source, path: filePath, keys, writable });
@@ -238,15 +280,6 @@ export function classifySettingsConflicts(
   };
 }
 
-/** Whether `p` is a regular file itself, not a link or anything else. */
-function isRegularFile(p: string): boolean {
-  try {
-    return fs.lstatSync(p).isFile();
-  } catch {
-    return false;
-  }
-}
-
 /** Whether anything, a dangling link included, sits at `p`. */
 function pathPresent(p: string): boolean {
   try {
@@ -258,43 +291,78 @@ function pathPresent(p: string): boolean {
 }
 
 /**
- * Whether the wizard may move files in `claudeDir`: a real directory inside
- * the project, not a link, and not the user's global `~/.claude`.
+ * The identity of `claudeDir` when the wizard may move files in it: a real
+ * directory, not a link, and not the user's global `~/.claude`.
  */
-function isProjectClaudeDir(claudeDir: string, homeDir: string): boolean {
+function projectClaudeDirIdentity(
+  claudeDir: string,
+  homeDir: string,
+): { dev: number; ino: number } | null {
   try {
-    if (!fs.lstatSync(claudeDir).isDirectory()) return false;
+    const stat = fs.lstatSync(claudeDir);
+    if (!stat.isDirectory()) return null;
     const homeClaude = path.join(homeDir, '.claude');
-    return (
-      !fs.existsSync(homeClaude) ||
-      fs.realpathSync(claudeDir) !== fs.realpathSync(homeClaude)
-    );
+    if (
+      fs.existsSync(homeClaude) &&
+      fs.realpathSync(claudeDir) === fs.realpathSync(homeClaude)
+    ) {
+      return null;
+    }
+    return { dev: stat.dev, ino: stat.ino };
   } catch {
-    return false;
+    return null;
   }
 }
 
+/** What the store holds for one project `.claude` directory. */
+interface BackupRecord {
+  claudeDir: string;
+  dev: number;
+  ino: number;
+  /** The wizard process that moved the files; it alone restores them. */
+  pid: number;
+  /** Each moved file and its original mode. */
+  files: { name: SettingsFilename; mode: number }[];
+}
+
 /**
- * Ensure `.claude/.gitignore` excludes `*.wizard-backup` so a backup left
- * orphaned by an interrupted run can't get committed to git — settings files
- * commonly hold `apiKeyHelper` or `ANTHROPIC_API_KEY`, which we don't want
- * leaking into a repo.
+ * Where the wizard keeps moved settings files for one project: in the user's
+ * home, outside the checkout, so a repository can neither supply a backup nor
+ * commit one.
  */
-function ensureBackupGitignored(claudeDir: string): void {
-  const gitignorePath = path.join(claudeDir, '.gitignore');
-  const entry = `*${BACKUP_SUFFIX}`;
+function backupStoreDir(claudeDir: string, homeDir: string): string {
+  const key = crypto
+    .createHash('sha256')
+    .update(path.resolve(claudeDir))
+    .digest('hex')
+    .slice(0, 32);
+  return path.join(homeDir, '.posthog-wizard', 'settings-backups', key);
+}
+
+const RECORD_FILE = 'record.json';
+
+function readBackupRecord(store: string): BackupRecord | null {
   try {
-    // Never write through a link the repo planted at .gitignore.
-    if (pathPresent(gitignorePath) && !isRegularFile(gitignorePath)) return;
-    const existing = fs.existsSync(gitignorePath)
-      ? fs.readFileSync(gitignorePath, 'utf-8')
-      : '';
-    const lines = existing.split('\n').map((l) => l.trim());
-    if (lines.includes(entry)) return;
-    const sep = existing && !existing.endsWith('\n') ? '\n' : '';
-    fs.writeFileSync(gitignorePath, `${existing}${sep}${entry}\n`);
+    return JSON.parse(
+      fs.readFileSync(path.join(store, RECORD_FILE), 'utf-8'),
+    ) as BackupRecord;
+  } catch {
+    return null;
+  }
+}
+
+function writeBackupRecord(store: string, record: BackupRecord): void {
+  const tmp = path.join(store, `${RECORD_FILE}.${process.pid}.tmp`);
+  fs.writeFileSync(tmp, JSON.stringify(record), { mode: 0o600 });
+  fs.renameSync(tmp, path.join(store, RECORD_FILE));
+}
+
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
   } catch (error) {
-    analytics.captureException(error);
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
   }
 }
 
@@ -369,39 +437,50 @@ export function unfixableSettingsMessage(
 }
 
 /**
- * Move one project settings file to its .wizard-backup so the SDK doesn't load
- * its overrides. Only the exact `settingsPath` is touched, only when it's a
- * regular project settings file under a real project `.claude` directory, and
- * nothing is written through a link. Restored at outro and on cleanup.
+ * Move one project settings file into the wizard's backup store so the SDK
+ * doesn't load its overrides. Only the exact `settingsPath` is touched, only
+ * when it's a regular project settings file under a real project `.claude`
+ * directory, and it's read without following a link. Restored at outro and
+ * on cleanup.
  */
 export function backupAndFixClaudeSettings(
   workingDirectory: string,
   settingsPath: string,
   homeDir: string = os.homedir(),
 ): boolean {
-  const target = settingsBackupTargets(workingDirectory).find(
+  const target = projectSettingsTargets(workingDirectory).find(
     ({ original }) => original === settingsPath,
   );
-  if (!target || !isRegularFile(target.original)) return false;
-  const { claudeDir, original, backup } = target;
-  if (!isProjectClaudeDir(claudeDir, homeDir)) return false;
+  if (!target || !pathPresent(target.original)) return false;
+  const { claudeDir, name, original } = target;
+  const identity = projectClaudeDirIdentity(claudeDir, homeDir);
+  if (!identity) return false;
   try {
-    // Don't clobber a backup an earlier call already wrote — it holds the
-    // pristine original. recoverOrphanedSettingsBackups resolves cross-run
-    // orphans at process start, so a backup still present at this point
-    // is from the current process and the current file is the modified one.
-    if (pathPresent(backup)) {
-      if (!isRegularFile(backup)) return false;
-      fs.unlinkSync(original);
-    } else {
-      // A rename keeps the file's mode and replaces the entry, never a link target.
-      fs.renameSync(original, backup);
+    const stat = fs.lstatSync(original);
+    if (!stat.isFile()) return false;
+    const store = backupStoreDir(claudeDir, homeDir);
+    fs.mkdirSync(store, { recursive: true, mode: 0o700 });
+    const existing = readBackupRecord(store);
+    const record: BackupRecord =
+      existing &&
+      existing.pid === process.pid &&
+      existing.dev === identity.dev &&
+      existing.ino === identity.ino
+        ? existing
+        : { claudeDir, ...identity, pid: process.pid, files: [] };
+    // Don't clobber a copy this process already holds: it's the pristine original.
+    if (!record.files.some((f) => f.name === name)) {
+      const text = readSettingsText(original, { follow: false });
+      if (typeof text !== 'string') return false;
+      fs.writeFileSync(path.join(store, name), text, { mode: 0o600 });
+      record.files.push({ name, mode: stat.mode & 0o777 });
+      writeBackupRecord(store, record);
     }
-    ensureBackupGitignored(claudeDir);
+    fs.unlinkSync(original);
     analytics.wizardCapture('backedup-claude-settings');
     registerCleanup(() => {
       try {
-        restoreClaudeSettings(workingDirectory);
+        restoreClaudeSettings(workingDirectory, homeDir);
       } catch (error) {
         analytics.captureException(error);
       }
@@ -414,50 +493,110 @@ export function backupAndFixClaudeSettings(
 }
 
 /**
- * Restore every project settings file from its .wizard-backup and remove the backup.
- *
- * Runs on every outro and cleanup, including runs that never had a settings
- * conflict (and so never wrote a backup). A missing backup is the normal,
- * expected state for those runs, so skip it silently. The backup is renamed
- * into place, which replaces whatever sits at the settings path without
- * following it, and leaves nothing behind for a repeat call.
+ * Put the recorded files back into a `.claude` directory that still has the
+ * recorded identity. Each file is written to a fresh sibling without following
+ * links and renamed into place, so a link swapped in at the settings path is
+ * replaced and never written through. `skip` keeps a file out of the restore.
  */
-export function restoreClaudeSettings(workingDirectory: string): void {
-  for (const { original, backup } of settingsBackupTargets(workingDirectory)) {
-    if (!isRegularFile(backup)) continue;
+function restoreRecordedFiles(
+  store: string,
+  record: BackupRecord,
+  homeDir: string,
+  skip: (original: string) => boolean,
+): void {
+  const identity = projectClaudeDirIdentity(record.claudeDir, homeDir);
+  if (!identity || identity.dev !== record.dev || identity.ino !== record.ino) {
+    analytics.captureException(
+      new Error('settings restore skipped: .claude directory changed'),
+    );
+    return;
+  }
+  const left: BackupRecord['files'] = [];
+  for (const file of record.files) {
+    const original = path.join(record.claudeDir, file.name);
+    const saved = path.join(store, file.name);
+    if (skip(original)) {
+      left.push(file);
+      continue;
+    }
+    const tmp = `${original}.wizard-restore-${process.pid}-${crypto
+      .randomBytes(6)
+      .toString('hex')}`;
     try {
-      fs.renameSync(backup, original);
-      analytics.wizardCapture('restored-claude-settings');
+      const fd = fs.openSync(
+        tmp,
+        fs.constants.O_WRONLY |
+          fs.constants.O_CREAT |
+          fs.constants.O_EXCL |
+          openFlag('O_NOFOLLOW'),
+        file.mode,
+      );
+      try {
+        fs.writeFileSync(fd, fs.readFileSync(saved));
+      } finally {
+        fs.closeSync(fd);
+      }
+      fs.renameSync(tmp, original);
+      fs.rmSync(saved, { force: true });
     } catch (error) {
+      fs.rmSync(tmp, { force: true });
+      left.push(file);
       analytics.captureException(error);
     }
+  }
+  if (left.length > 0) {
+    writeBackupRecord(store, { ...record, files: left });
+  } else {
+    fs.rmSync(store, { recursive: true, force: true });
   }
 }
 
 /**
- * Restore an orphaned settings backup left by a previous interrupted run.
+ * Restore the project settings files this process moved, and only those.
  *
- * If a run is killed after backupAndFixClaudeSettings moved the original
- * aside but before restore ran, the user is left with no settings.json and a
- * stray .wizard-backup. The next run's conflict check then sees no file and
- * skips restore, so the user's settings stay silently gone. Detect that exact
- * state (a regular backup file, nothing at the original path) and rename it
- * back. A backup that isn't a regular file came with the repo, not from the
- * wizard, so both paths are left alone.
+ * Runs on every outro and cleanup, including runs that never had a settings
+ * conflict (and so never moved a file); with no record of this process's
+ * there's nothing to do. Repeat calls are no-ops once the files are back.
+ */
+export function restoreClaudeSettings(
+  workingDirectory: string,
+  homeDir: string = os.homedir(),
+): void {
+  const claudeDir = path.join(workingDirectory, '.claude');
+  const store = backupStoreDir(claudeDir, homeDir);
+  const record = readBackupRecord(store);
+  if (!record || record.pid !== process.pid) return;
+  restoreRecordedFiles(store, record, homeDir, () => false);
+  analytics.wizardCapture('restored-claude-settings');
+}
+
+/**
+ * Restore settings files a previous wizard run moved and never put back.
+ *
+ * If a run is killed after backupAndFixClaudeSettings moved a file aside but
+ * before restore ran, the user is left without it. Put back each recorded file
+ * whose path is still empty. A record whose process is still running belongs
+ * to a live run, so it's left alone.
  *
  * Runs once per process, from main.ts, before anything reads Claude settings —
  * conflict detection must see the user's real settings file, and a recovery
  * any later would resurface the conflicting overrides after the backup step
  * already moved them aside.
  */
-export function recoverOrphanedSettingsBackups(workingDirectory: string): void {
-  for (const { original, backup } of settingsBackupTargets(workingDirectory)) {
-    if (!isRegularFile(backup) || pathPresent(original)) continue;
-    try {
-      fs.renameSync(backup, original);
-      analytics.wizardCapture('recovered-orphaned-settings');
-    } catch (error) {
-      analytics.captureException(error);
-    }
+export function recoverOrphanedSettingsBackups(
+  workingDirectory: string,
+  homeDir: string = os.homedir(),
+): void {
+  const claudeDir = path.join(workingDirectory, '.claude');
+  const store = backupStoreDir(claudeDir, homeDir);
+  const record = readBackupRecord(store);
+  if (!record || record.pid === process.pid || processAlive(record.pid)) {
+    return;
+  }
+  try {
+    restoreRecordedFiles(store, record, homeDir, pathPresent);
+    analytics.wizardCapture('recovered-orphaned-settings');
+  } catch (error) {
+    analytics.captureException(error);
   }
 }
