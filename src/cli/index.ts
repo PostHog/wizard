@@ -1,7 +1,6 @@
 /** The CLI's one entry: `main.ts` runs the `wizard` command line through it. */
 import { setCommandLine } from '@shared/command-line';
 import { getLauncher } from '@shared/launcher';
-import { runOptsOut, setTelemetryOptOut } from '@shared/telemetry-opt-out';
 import { analytics } from '@utils/analytics';
 import { Wizard } from './wizard';
 import { commandKeys, type Command } from './commands/command';
@@ -30,7 +29,7 @@ import { supportCommand } from './commands/support';
 export { exitWith } from './runners/signals';
 
 export interface CliOptions {
-  /** The launcher's telemetry opt-out, such as hog's `--no-telemetry`. */
+  /** The launcher's own telemetry opt-out, such as hog's `--no-telemetry`. */
   noTelemetry?: boolean;
 }
 
@@ -73,17 +72,27 @@ export function runCli(
   args: readonly string[],
   options: CliOptions = {},
 ): Promise<number> {
-  // Before anything captures, so an error that ends the run early sends nothing either.
-  setTelemetryOptOut(runOptsOut(args, options.noTelemetry === true));
+  const line = options.noTelemetry ? withNoTelemetry(args) : args;
   // Set on every run, so a run without a launcher never carries the last run's.
   const launcher = getLauncher();
   analytics.setTag('launcher', launcher?.name);
   analytics.setTag('launcher_run_id', launcher?.runId);
   return collectEnd(() => {
-    const wizard = Wizard.for(args).use(...COMMANDS);
-    setCommandLine(args, wizard.grammar());
+    const wizard = Wizard.for(line).use(...COMMANDS);
+    setCommandLine(line, wizard.grammar());
     wizard.init();
   });
+}
+
+/**
+ * The launcher's opt-out as the flag a person would type, so it means what
+ * `--no-telemetry` means. Before `--`, where the words after it are data.
+ */
+function withNoTelemetry(args: readonly string[]): string[] {
+  const end = args.indexOf('--');
+  return end === -1
+    ? [...args, '--no-telemetry']
+    : [...args.slice(0, end), '--no-telemetry', ...args.slice(end)];
 }
 
 /** Every command `runCli` accepts, except the default one. Runs nothing. */

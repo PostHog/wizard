@@ -15,8 +15,6 @@ import {
 import { configureLogFile } from '@utils/debug';
 import { getLauncher, wizardCommand } from '@shared/launcher';
 import { VERSION } from '@shared/version';
-import { setTelemetryOptOut } from '@shared/telemetry-opt-out';
-import { resolveNoTelemetry } from './runners/resolve-no-telemetry';
 import { commandKeys, toCommandModule, type Command } from './commands/command';
 import type { CommandGrammar } from '@shared/command-line';
 import { endWith, RunEnded } from './runners/signals';
@@ -46,7 +44,7 @@ export const GLOBAL_OPTIONS = {
   telemetry: {
     default: true,
     describe:
-      'Send usage analytics, errors and run state to PostHog. Pass --no-telemetry to send none\nenv: POSTHOG_WIZARD_NO_TELEMETRY, DO_NOT_TRACK',
+      'Send wizard run state to PostHog (pass --no-telemetry to disable)\nenv: POSTHOG_WIZARD_TELEMETRY',
     type: 'boolean' as const,
   },
   'api-key': {
@@ -239,9 +237,6 @@ export class Wizard {
         // getLocalDev().
         initLocalDev(argv);
         initContextMillVersion(argv.contextMillVersion);
-        // runCli scanned the command line and the environment before yargs;
-        // this catches any other form of the opt-out yargs accepts.
-        if (resolveNoTelemetry(argv)) setTelemetryOptOut(true);
 
         // Temporary.
         const notice = localMcpSkillsNotice({
