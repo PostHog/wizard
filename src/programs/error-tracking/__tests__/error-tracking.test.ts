@@ -184,11 +184,17 @@ describe('error-tracking task prompts about hog', () => {
     }
   });
 
-  test('hold uploads while posthog.json names another project, and let configure ask', () => {
+  test("send uploads only to this run's project: configure writes a missing posthog.json first, and both hold uploads otherwise", () => {
     const { configure, verify } = AGENT_PROMPTS;
 
     expect(configure).toMatch(/allowedTools: \[[^\]]*wizard_ask/);
+    expect(configure).toMatch(
+      /When no `posthog.json` exists yet, write it with this run's host and\s+project ID/,
+    );
     expect(configure).toMatch(/run no build that uploads/);
-    expect(verify).toMatch(/run\s+no build that uploads/);
+    expect(verify).toMatch(
+      /When there is none, or it names a different `host` or\s+`projectId` than this run's/,
+    );
+    expect(verify).toMatch(/run no build that uploads/);
   });
 });

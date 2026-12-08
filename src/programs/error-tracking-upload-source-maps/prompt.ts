@@ -78,11 +78,12 @@ STEP 5 — Write the credentials to the env file. (skill: "Write credentials to 
   const usesHog = VARIANTS_REQUIRING_HOG.has(variant);
 
   const hogSteps = `STEP 4: no credentials to make readable. hog reads the host and project
-   from posthog.json, which the wizard writes when the run ends, and the
-   person's own hog login. Skip the skill's "Make credentials available at
-   build time" step. When posthog.json already names a different host or
-   project ID than this run's, run no build that uploads until it names this
-   run's project; hog_setup_reference says how to ask the person to switch it.
+   from the closest posthog.json, and the person's own hog login. Skip the
+   skill's "Make credentials available at build time" step. Before any build
+   that uploads, follow hog_setup_reference's posthog.json steps: write the
+   file with this run's host and project ID when none exists, and when one
+   names a different host or project ID, run no build that uploads until it
+   names this run's project.
 
 STEP 5: no env file to write. Skip the skill's "Write credentials to the
    env file" step: a native upload takes no key from the environment.`;

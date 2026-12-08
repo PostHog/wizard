@@ -139,6 +139,9 @@ describe('buildSourceMapsUploadPrompt native uploads', () => {
     expect(native).not.toContain('Write keys to .env');
     expect(native).toContain('hog ci setup');
     expect(native).toContain("posthog-ios's upload-symbols.sh from 4.2.4");
+    expect(native).toMatch(
+      /Before any build\s+that uploads, follow hog_setup_reference's posthog.json steps: write the\s+file with this run's host and project ID when none exists/,
+    );
     expect(web).toContain('id: "api-key"');
     expect(web).toContain('set_env_values');
   });
