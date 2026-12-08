@@ -5,8 +5,8 @@ import { detectCodingAgent, KNOWN_CODING_AGENTS } from '@shared/coding-agent';
 import { ErrorCodes, emitWizardError } from '@shared/errors';
 import { commandLine } from '@shared/command-line';
 import { getLauncher, wizardCommand } from '@shared/launcher';
-import { argsOptOut, telemetryOptedOut } from '@shared/telemetry-opt-out';
 import { analytics } from '@utils/analytics';
+import { resolveNoTelemetry } from './resolve-no-telemetry';
 import { endWith } from './signals';
 
 /**
@@ -75,19 +75,27 @@ function hasControlCharacter(arg: string): boolean {
  * `skill instrument-logs` or `--region eu` survive. An argument with a control
  * character leaves only `command`.
  */
-function argumentsForPerson(command: string): string {
+function argumentsForPerson(command: string, noTelemetry: boolean): string {
   const args = withoutPersonSuppliedFlags(commandLine());
-  if (args.some(hasControlCharacter)) return withOptOut(command);
-  return withOptOut(args.map(shellArgument).join(' '), args);
+  if (args.some(hasControlCharacter)) return withOptOut(command, noTelemetry);
+  return withOptOut(args.map(shellArgument).join(' '), noTelemetry, args);
 }
 
 /**
  * Adds `--no-telemetry` when this run opted out another way, such as
- * `DO_NOT_TRACK`, which the person's own terminal may not set.
+ * `POSTHOG_WIZARD_NO_TELEMETRY`, which the person's own terminal may not set.
  */
-function withOptOut(line: string, args: readonly string[] = []): string {
-  if (!telemetryOptedOut() || argsOptOut(args)) return line;
+function withOptOut(
+  line: string,
+  noTelemetry: boolean,
+  args: readonly string[] = [],
+): string {
   const end = args.indexOf('--');
+  const options = end === -1 ? args : args.slice(0, end);
+  const typed = options.some(
+    (arg) => arg.split('=', 1)[0] === '--no-telemetry',
+  );
+  if (!noTelemetry || typed) return line;
   if (end === -1) return `${line} --no-telemetry`.trim();
   // Before `--`, where the words after it are data.
   return [
@@ -119,13 +127,11 @@ function skillForAnalytics(skillId: string | undefined): string | undefined {
 async function endPointedRun(
   properties: Record<string, unknown>,
 ): Promise<never> {
-  if (!telemetryOptedOut()) {
-    analytics.wizardCapture('agent pointed to hog', properties);
-    try {
-      await analytics.flush();
-    } catch {
-      // The person still gets the instructions when PostHog is unreachable.
-    }
+  analytics.wizardCapture('agent pointed to hog', properties);
+  try {
+    await analytics.flush();
+  } catch {
+    // The person still gets the instructions when PostHog is unreachable.
   }
   return endWith(1);
 }
@@ -138,8 +144,9 @@ function shellArgument(arg: string): string {
 /**
  * Ends the run with 1 when a coding agent starts an interactive setup. The
  * agent is pointed to hog when `hog setup` covers the program, and is told to
- * ask the person to run any other program in their own terminal. `config` is
- * the program the agent started; leave it out for the default setup.
+ * ask the person to run any other program in their own terminal. `options` are
+ * the run's parsed options, and `config` is the program the agent started;
+ * leave it out for the default setup.
  *
  * A launcher such as hog already decided a person is at the keyboard, so the
  * check is skipped then, which also keeps the two tools from sending someone
@@ -147,7 +154,10 @@ function shellArgument(arg: string): string {
  * developers often run their checkout from a coding agent; HOG_AGENT forces
  * the check in any build.
  */
-export async function pointAgentToHog(config?: ProgramConfig): Promise<void> {
+export async function pointAgentToHog(
+  options: Record<string, unknown>,
+  config?: ProgramConfig,
+): Promise<void> {
   if (getLauncher()) return;
 
   const { agent, reason, forced } = detectCodingAgent();
@@ -166,9 +176,12 @@ export async function pointAgentToHog(config?: ProgramConfig): Promise<void> {
     hog_product: product || undefined,
   };
 
+  // A new process reads its own opt-out, so the run's carries over in the command.
+  const noTelemetry = resolveNoTelemetry(options);
+
   consoleLog.intro('PostHog Wizard');
   if (product === undefined) {
-    const args = argumentsForPerson(command ?? '');
+    const args = argumentsForPerson(command ?? '', noTelemetry);
     consoleLog.log.error(
       intro +
         `\`${command}\` is an interactive command: it asks the person questions as it runs.\n` +
@@ -182,8 +195,6 @@ export async function pointAgentToHog(config?: ProgramConfig): Promise<void> {
     return endPointedRun(event);
   }
 
-  // hog reads its own opt-out, so the run's carries over in the command.
-  const noTelemetry = telemetryOptedOut();
   consoleLog.log.error(
     intro +
       "Coding agents set up PostHog with hog, PostHog's CLI.\n" +

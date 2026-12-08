@@ -68,7 +68,7 @@ export const basicIntegrationCommand: Command = {
         const { runCIInstall } = await import('./ci-install');
         return runCIInstall(argv);
       }
-      await pointAgentToHog();
+      await pointAgentToHog(argv);
       if (isNonInteractiveEnvironment()) {
         const { failNonInteractive } = await import('./non-interactive');
         return failNonInteractive();

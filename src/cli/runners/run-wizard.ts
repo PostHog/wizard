@@ -49,7 +49,7 @@ export function runWizard(
     endWith(1);
   }
   withSignals(async (signal) => {
-    await pointAgentToHog(config);
+    await pointAgentToHog(options, config);
     // Loaded here, not at startup: a headless run never loads the TUI.
     const { runTui } = await import('@tui');
     return runTui(config, {

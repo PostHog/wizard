@@ -141,13 +141,16 @@ describe('CLI argument parsing', () => {
   /**
    * Helper to run the CLI with given arguments
    */
-  async function runCLI(args: string[]) {
+  async function runCLI(
+    args: string[],
+    options?: import('../index').CliOptions,
+  ) {
     process.argv = ['node', 'bin.ts', ...args];
 
     // vi.resetModules() (afterEach) clears the registry, so this builds the
     // command line fresh on every call, as bin.ts does.
     const { exitWith, runCli } = await import('../index');
-    exitWith(() => runCli(args));
+    exitWith(() => runCli(args, options));
 
     await settle();
   }
@@ -382,31 +385,6 @@ describe('CLI argument parsing', () => {
       },
     );
 
-    // Read before yargs parses, so an error that ends the run before any command sends nothing.
-    test.each([
-      ['the launcher', [], { noTelemetry: true }, {}],
-      ['--no-telemetry', ['audit', '--no-telemetry'], {}, {}],
-      ['DO_NOT_TRACK', [], {}, { DO_NOT_TRACK: '1' }],
-    ])(
-      'opts the run out of telemetry from %s, and the next run back in',
-      async (_case, args, options, env) => {
-        const { runCli } = await import('../index');
-        const { telemetryOptedOut } = await import('@shared/telemetry-opt-out');
-        for (const [name, value] of Object.entries(env)) {
-          vi.stubEnv(name, value);
-        }
-
-        await runCli([...args, '--unknown-flag'], options);
-
-        expect(telemetryOptedOut()).toBe(true);
-
-        vi.unstubAllEnvs();
-        await runCli(['--help']);
-
-        expect(telemetryOptedOut()).toBe(false);
-      },
-    );
-
     // A person reading these under hog types hog's command, not npx's.
     test.each([
       ['cli add help', ['cli', 'add', '--help'], 'hog wizard cli add --all'],
@@ -435,6 +413,19 @@ describe('CLI argument parsing', () => {
 
       expect(commandWord()).toBe('audit');
     });
+
+    // hog hands over its own opt-out, which has to mean what --no-telemetry means.
+    test.each([
+      ['with', { noTelemetry: true }, true],
+      ['without', {}, false],
+    ])(
+      "hands the session the launcher's opt-out %s it",
+      async (_case, options, noTelemetry) => {
+        await runCLI(['--install-dir', '/tmp/test'], options);
+
+        expect(getLastBuildSessionArgs().noTelemetry).toBe(noTelemetry);
+      },
+    );
   });
 
   describe('backward compatibility', () => {
