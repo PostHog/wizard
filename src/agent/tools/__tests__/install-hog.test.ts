@@ -23,8 +23,8 @@ vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
   }),
   createSdkMcpServer: (options: unknown) => options,
 }));
-vi.mock('../tools', async (original) => ({
-  ...(await original<typeof import('../tools')>()),
+vi.mock('@shared/skill-menu', async (original) => ({
+  ...(await original<typeof import('@shared/skill-menu')>()),
   fetchSkillMenu: vi.fn().mockResolvedValue(null),
 }));
 
