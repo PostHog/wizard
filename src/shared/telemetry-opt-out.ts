@@ -68,3 +68,11 @@ function splitOption(arg: string): [string, string | undefined] {
   const at = arg.indexOf('=');
   return at === -1 ? [arg, undefined] : [arg.slice(0, at), arg.slice(at + 1)];
 }
+
+/** The run's opt-out: the launcher's, the command line's or the environment's. */
+export function runOptsOut(
+  args: readonly string[],
+  launcherOptOut = false,
+): boolean {
+  return launcherOptOut || argsOptOut(args) || envOptsOut(process.env);
+}

@@ -1,11 +1,7 @@
 /** The CLI's one entry: `main.ts` runs the `wizard` command line through it. */
 import { setCommandLine } from '@shared/command-line';
 import { getLauncher } from '@shared/launcher';
-import {
-  argsOptOut,
-  envOptsOut,
-  setTelemetryOptOut,
-} from '@shared/telemetry-opt-out';
+import { runOptsOut, setTelemetryOptOut } from '@shared/telemetry-opt-out';
 import { analytics } from '@utils/analytics';
 import { Wizard } from './wizard';
 import { collectEnd } from './runners/signals';
@@ -46,9 +42,7 @@ export function runCli(
   options: CliOptions = {},
 ): Promise<number> {
   // Before anything captures, so an error that ends the run early sends nothing either.
-  setTelemetryOptOut(
-    options.noTelemetry === true || argsOptOut(args) || envOptsOut(process.env),
-  );
+  setTelemetryOptOut(runOptsOut(args, options.noTelemetry === true));
   // Set on every run, so a run without a launcher never carries the last run's.
   const launcher = getLauncher();
   analytics.setTag('launcher', launcher?.name);
