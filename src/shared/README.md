@@ -24,6 +24,9 @@ that imports it:
   person to run the Wizard.
 - `@shared/coding-agent`: `detectCodingAgent()`, whether a coding agent runs the
   Wizard, copied from hog's detection so both tools agree.
+- `@shared/telemetry-opt-out`: whether the run sends PostHog no analytics,
+  exceptions or run state (`setTelemetryOptOut`), from `--no-telemetry`,
+  `POSTHOG_WIZARD_NO_TELEMETRY`, `DO_NOT_TRACK` or the launcher.
 - `@shared/command-line`: the arguments the run parses (`setCommandLine`),
   which are not `process.argv` when another program runs the Wizard in its
   own process.

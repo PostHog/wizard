@@ -9,6 +9,12 @@ export type { CommandSummary, Launcher };
 export interface RunOptions {
   /** The program running the Wizard in its own process. Leave it out for the `wizard` binary. */
   launcher?: Launcher;
+  /**
+   * The launcher's own telemetry opt-out, such as hog's `--no-telemetry`,
+   * `HOG_NO_TELEMETRY` or `DO_NOT_TRACK`. It stops every analytics event and
+   * the run-state upload, as `--no-telemetry` does.
+   */
+  noTelemetry?: boolean;
 }
 
 /**
@@ -41,7 +47,7 @@ export async function run(
   // read directly from the arguments because yargs hasn't parsed yet.
   recoverOrphanedSettingsBackups(resolveInstallDir(args));
 
-  return runCli(args);
+  return runCli(args, { noTelemetry: options.noTelemetry });
 }
 
 /**
