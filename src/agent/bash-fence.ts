@@ -215,11 +215,15 @@ function isRunHost(value: string | undefined, appHost: string | undefined) {
   }
 }
 
+// Characters a shell reads literally. A path with any other, such as a glob's `[`, could expand to another file.
+const LITERAL_PATH = /^[\w./@+-]+$/;
+
 /** Whether `executable` is the machine's hog, by its exact absolute path. */
 function isMachineHog(executable: string, options: BashFenceOptions) {
   if (!path.isAbsolute(executable) || path.basename(executable) !== 'hog') {
     return false;
   }
+  if (!LITERAL_PATH.test(executable)) return false;
   return options.hogPath?.() === executable;
 }
 

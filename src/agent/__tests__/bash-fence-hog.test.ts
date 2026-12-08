@@ -76,6 +76,18 @@ describe('bash fence: hog for the CI trust request', () => {
     expect(ok(command)).toBe(false);
   });
 
+  it.each(['/home/ex[a]mple/.local/bin/hog', '/home/ex*mple/.local/bin/hog'])(
+    'denies a machine hog whose path the shell could expand to another file: %s',
+    (hog) => {
+      const decision = evaluateBashCommand(
+        `${hog} auth login --region us -o json`,
+        { hogPath: () => hog },
+      );
+
+      expect(decision.allowed).toBe(false);
+    },
+  );
+
   it("denies a login over http, even to the run's own app", () => {
     const local = evaluateBashCommand(
       `${HOG} auth login --host http://localhost:8010 -o json`,
