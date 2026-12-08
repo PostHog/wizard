@@ -2,6 +2,7 @@ import { hideBin } from 'yargs/helpers';
 import type { CommandSummary } from '@cli';
 import { setLauncher, type Launcher } from '@shared/launcher';
 import { claimProcess } from '@shared/process-owner';
+import { runOptsOut, setTelemetryOptOut } from '@shared/telemetry-opt-out';
 import { withoutProjectBins } from '@shared/project-bin-path';
 
 export type { CommandSummary, Launcher };
@@ -34,6 +35,8 @@ export async function run(
 ): Promise<number> {
   // Before any module that builds text naming the Wizard's command loads.
   setLauncher(options.launcher);
+  // Before prepareProcess loads the analytics client, so a failure there sends nothing either.
+  setTelemetryOptOut(runOptsOut(args, options.noTelemetry === true));
   await prepareProcess();
 
   const [{ recoverOrphanedSettingsBackups }, { runCli }] = await Promise.all([
@@ -62,6 +65,7 @@ export async function listCommands(): Promise<CommandSummary[]> {
 /** The `wizard` binary: run `process.argv` and exit with its code. */
 export async function runFromProcessArgv(): Promise<void> {
   claimProcess();
+  setTelemetryOptOut(runOptsOut(hideBin(process.argv)));
   await prepareProcess();
   const { exitWith } = await import('@cli');
   exitWith(() => run(hideBin(process.argv)));
