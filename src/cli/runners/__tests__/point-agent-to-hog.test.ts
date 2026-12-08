@@ -108,9 +108,9 @@ describe('pointAgentToHog', () => {
       expect(result).toBe(1);
       const text = printed.join('\n');
       expect(text).toMatch(instruction);
-      expect(text.includes('install.sh')).toBe(
-        typeof instruction !== 'string' || !instruction.startsWith('npx'),
-      );
+      expect(
+        text.includes('Set up PostHog with https://posthog.com/install.sh'),
+      ).toBe(typeof instruction !== 'string' || !instruction.startsWith('npx'));
     },
   );
 });

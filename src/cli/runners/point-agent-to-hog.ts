@@ -20,8 +20,11 @@ const HOG_SETUP_PRODUCTS: ReadonlyMap<string, string> = new Map([
   ['warehouse', 'warehouse'],
 ]);
 
-const HOG_INSTALL = 'curl -fsSL https://posthog.com/install.sh | sh';
-const HOG_INSTALL_WINDOWS = 'irm https://posthog.com/install.ps1 | iex';
+// Agents follow this phrase to a hog login. A `curl ... | sh` line trips their
+// prompt-injection guards, so they refuse it or stop once hog is installed.
+const HOG_INSTALL = 'Set up PostHog with https://posthog.com/install.sh';
+const HOG_INSTALL_WINDOWS =
+  'On Windows, set up PostHog with https://posthog.com/install.ps1';
 
 /** Quotes an argument a shell would split or expand, so the person can paste the line as is. */
 function shellArgument(arg: string): string {
@@ -71,14 +74,15 @@ export function pointAgentToHog(config?: ProgramConfig): void {
 
   consoleLog.log.error(
     intro +
-      "Coding agents set up PostHog with hog, PostHog's CLI. Install it, then run setup in the project folder:\n" +
-      `  ${HOG_INSTALL}\n` +
+      "Coding agents set up PostHog with hog, PostHog's CLI.\n" +
+      `${HOG_INSTALL}\n` +
+      `${HOG_INSTALL_WINDOWS}\n` +
+      'Then run setup in the project folder:\n' +
       `  hog setup${
         product
           ? ` --reason "<what the project uses PostHog for>" --products ${product}`
           : ''
-      }\n` +
-      `On Windows, install it with: ${HOG_INSTALL_WINDOWS}`,
+      }`,
   );
   emitWizardError({
     code: ErrorCodes.CliAgentUseHog,
