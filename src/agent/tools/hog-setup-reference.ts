@@ -15,14 +15,13 @@ without a trailing slash, and \`{{projectId}}\` for the PostHog project ID from
 it. Put the real values in their place.
 
 Existing content wins. hog may have written these files already, and what it
-wrote stays.
+wrote stays. Work in the project directory only: never write a file in a parent
+or sibling directory.
 
 ## posthog.json
 
-1. Look for \`posthog.json\` in the project directory, then in each parent
-   directory up to the repository root, the first directory that holds \`.git\`.
-   Use the first one you find. When there is none, create \`posthog.json\` in the
-   project directory.
+1. Look for \`posthog.json\` in the project directory. When there is none,
+   create it there.
 2. A new file is exactly:
 
    \`\`\`json
@@ -33,17 +32,25 @@ wrote stays.
    }
    \`\`\`
 
-3. In a file that already exists, keep its \`"host"\` and \`"projectId"\`, and
-   every other key, as they are. Add \`"$schema"\` with the URL above only when
-   the file has none, and keep the file's indentation.
-4. When the file isn't a JSON object, leave it alone and say so in your report.
+3. In a file that already exists, keep every key as it is. Add \`"$schema"\`
+   with the URL above only when the file has none, and keep the file's
+   indentation.
+4. When its \`"host"\` or \`"projectId"\` names a different PostHog project than
+   this run's, ask the person once with \`wizard_ask\`, \`single\`: name both
+   projects, and ask whether to switch \`posthog.json\` to this run's project.
+   Options: "Switch to this project" (\`switch\`) and "Keep it" (\`keep\`). On
+   \`switch\`, set \`"host"\` and \`"projectId"\` to this run's values. On any
+   other answer, or when you can't ask, leave the file as it is and name the
+   mismatch in your report: hog and every build that uploads with it would use
+   the project the file names.
+5. When the file isn't a JSON object, leave it alone and say so in your report.
 
 Never put a token or an API key in \`posthog.json\`.
 
 ## The PostHog section
 
-The section goes in the directory that holds the \`posthog.json\` from above. It
-is exactly these lines, the two marker comments included:
+The section goes in the project directory, next to \`posthog.json\`. It is
+exactly these lines, the two marker comments included:
 
 \`\`\`text
 <!-- posthog:setup:start -->
@@ -57,14 +64,14 @@ This folder sends data to PostHog project {{projectId}} on {{host}}, set in \`po
 - Logs, metrics, and tracing (APM): \`hog skills read instrument-logs\`, \`hog skills read instrument-metrics\`, \`hog skills read instrument-tracing\`
 - Querying data from other tools (data warehouse): \`hog skills read instrument-data-warehouse\`
 - Tracking how agents use an MCP server (MCP analytics): \`hog skills read instrument-mcp-analytics\`
-- Checking metrics or answering product questions: \`hog query run "<HogQL>"\` (see \`hog skills search query data\` for how to write HogQL)
+- Checking metrics or answering product questions: pass the HogQL on stdin, as in \`hog query run - < query.sql\` (see \`hog skills search query data\` for how to write HogQL)
 - Sending PostHog's browser requests through the app's own domain (reverse proxy): \`hog skills read instrument-reverse-proxy\`
 - Anything else: \`hog skills search <keywords>\`
 <!-- posthog:setup:end -->
 \`\`\`
 
-Copy it as it is, with the real host and project ID: \`<HogQL>\` and
-\`<keywords>\` stay as written.
+Copy it as it is, with the real host and project ID: \`<keywords>\` stays as
+written.
 
 1. A file that already has the \`posthog:setup:start\` or \`posthog:setup:end\`
    marker stays as it is: hog owns that section.
