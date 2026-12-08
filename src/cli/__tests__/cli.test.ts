@@ -139,13 +139,16 @@ describe('CLI argument parsing', () => {
   /**
    * Helper to run the CLI with given arguments
    */
-  async function runCLI(args: string[]) {
+  async function runCLI(
+    args: string[],
+    options?: import('../index').CliOptions,
+  ) {
     process.argv = ['node', 'bin.ts', ...args];
 
     // vi.resetModules() (afterEach) clears the registry, so this builds the
     // command line fresh on every call, as bin.ts does.
     const { exitWith, runCli } = await import('../index');
-    exitWith(() => runCli(args));
+    exitWith(() => runCli(args, options));
 
     await settle();
   }
@@ -342,6 +345,19 @@ describe('CLI argument parsing', () => {
 
       expect(commandWord()).toBe('audit');
     });
+
+    // hog hands over its own opt-out, which has to mean what --no-telemetry means.
+    test.each([
+      ['with', { noTelemetry: true }, true],
+      ['without', {}, false],
+    ])(
+      "hands the session the launcher's opt-out %s it",
+      async (_case, options, noTelemetry) => {
+        await runCLI(['--install-dir', '/tmp/test'], options);
+
+        expect(getLastBuildSessionArgs().noTelemetry).toBe(noTelemetry);
+      },
+    );
   });
 
   describe('backward compatibility', () => {

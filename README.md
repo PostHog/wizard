@@ -479,7 +479,8 @@ the process, so a program can run the Wizard in its own process, as hog does.
 Such a program passes `{ launcher: { name, command, runId } }` as `run`'s
 second argument: help, errors and hints then name its command, such as
 `hog wizard`, instead of `npx @posthog/wizard`, and every analytics event
-carries `launcher` and `launcher_run_id`.
+carries `launcher` and `launcher_run_id`. Its `noTelemetry: true` adds
+`--no-telemetry` to the run's arguments, the opt-out a person would type.
 
 ## Analytics
 
