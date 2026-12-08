@@ -18,6 +18,7 @@ import { dispatchProgram } from './factories/shared';
 import type { Command } from './command';
 import { ErrorCodes } from '@shared/errors';
 import { emitWizardError } from '@shared/errors';
+import { wizardCommand } from '@shared/launcher';
 
 /**
  * Capture a CLI dispatch error, flush analytics, and end the run. The wizard never
@@ -118,8 +119,8 @@ export async function dispatchFamily(
     return exitDispatchError(
       'missing subcommand',
       { family },
-      `\n\x1b[1;91m✖ \`wizard ${family}\` requires a subcommand.\x1b[0m\n` +
-        `  Pass one (e.g. \`wizard ${family} <subcommand>\`), or run it in an interactive terminal to pick from a menu.\n\n`,
+      `\n\x1b[1;91m✖ \`${wizardCommand()} ${family}\` requires a subcommand.\x1b[0m\n` +
+        `  Pass one (e.g. \`${wizardCommand()} ${family} <subcommand>\`), or run it in an interactive terminal to pick from a menu.\n\n`,
     );
   }
 

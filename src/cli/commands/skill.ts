@@ -86,7 +86,7 @@ export const skillCommand: Command = {
   check: (argv) => {
     if (!readSkillName(argv)) {
       throw new Error(
-        'skill needs a skill name, e.g. `wizard skill audit-events`',
+        `skill needs a skill name, e.g. \`${wizardCommand()} skill audit-events\``,
       );
     }
     return true;
