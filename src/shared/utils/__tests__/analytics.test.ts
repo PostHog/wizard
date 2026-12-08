@@ -5,6 +5,7 @@ import { ANALYTICS_TEAM_TAG, WIZARD_FLAG_KEYS } from '@shared/constants';
 import { VERSION } from '@shared/version';
 import type { ApiUser } from '@shared/api';
 import { ErrorCodes, WizardError } from '@shared/errors';
+import { setTelemetryOptOut } from '@shared/telemetry-opt-out';
 
 vi.mock('posthog-node');
 vi.mock('uuid');
@@ -645,6 +646,59 @@ describe('Analytics', () => {
       expect(finishedCalls[0][0].properties).toMatchObject({
         status: 'success',
       });
+    });
+  });
+
+  describe('telemetry opt-out', () => {
+    const user = {
+      distinct_id: 'user-123',
+      email: 'v@posthog.com',
+    } as unknown as ApiUser;
+
+    beforeEach(() => {
+      (mockPostHogInstance as any).evaluateFlags = vi.fn().mockResolvedValue({
+        getFlag: (key: string) =>
+          key === 'wizard-default-aio-logs' ? true : undefined,
+        getFlagPayload: () => undefined,
+      });
+      setTelemetryOptOut(true);
+    });
+
+    afterEach(() => {
+      setTelemetryOptOut(false);
+    });
+
+    it('sends no event, exception, person or group, and still evaluates flags as the user', async () => {
+      analytics.wizardCapture('cli dispatch error', { reason: 'unknown' });
+      analytics.captureException(new Error('boom'));
+      analytics.identifyUser(user);
+      analytics.groupIdentify('organization', 'org-1', { name: 'Org' });
+
+      const flags = await analytics.getAllFlagsForWizard();
+      await analytics.shutdown('error');
+
+      expect(mockPostHogInstance.capture).not.toHaveBeenCalled();
+      expect(mockPostHogInstance.captureException).not.toHaveBeenCalled();
+      expect(mockPostHogInstance.identify).not.toHaveBeenCalled();
+      expect(mockPostHogInstance.alias).not.toHaveBeenCalled();
+      expect(mockPostHogInstance.groupIdentify).not.toHaveBeenCalled();
+      expect(flags['wizard-default-aio-logs']).toBe('true');
+      expect((mockPostHogInstance as any).evaluateFlags.mock.calls[0][0]).toBe(
+        'user-123',
+      );
+      expect(mockPostHogInstance.shutdown).toHaveBeenCalled();
+    });
+
+    // The SDK captures exposures and autocaptured exceptions itself.
+    it('drops what the SDK captures on its own', () => {
+      const { beforeSend } = MockedPostHog.mock.calls[0][1] as {
+        beforeSend: (event: Record<string, unknown>) => unknown;
+      };
+
+      expect(
+        beforeSend({ event: '$feature_flag_called', properties: {} }),
+      ).toBeNull();
+      expect(beforeSend({ event: '$exception', properties: {} })).toBeNull();
     });
   });
 

@@ -20,6 +20,7 @@ import { VERSION } from '@shared/version';
 import { WizardError } from '@shared/errors';
 import { logToFile } from './debug';
 import { applyCiFlagOverrides } from './ci-flag-overrides';
+import { telemetryOptedOut } from '@shared/telemetry-opt-out';
 
 /**
  * The invocation, reduced to flag-safe strings: the command word (first
@@ -142,6 +143,8 @@ export class Analytics {
       enableExceptionAutocapture: true,
       beforeSend: (event) => {
         if (!event) return event;
+        // Also drops what the SDK captures itself: exposures and autocaptured exceptions.
+        if (telemetryOptedOut()) return null;
         if (Object.keys(this.groups).length > 0) {
           const existingGroups =
             event.properties?.$groups &&
@@ -267,11 +270,15 @@ export class Analytics {
       .trim();
     if (name) props.name = name;
     this.personProperties = props;
-    this.client.identify({ distinctId, properties: { $set: props } });
-    this.client.alias({
-      distinctId,
-      alias: this.anonymousId,
-    });
+    // Under the opt-out, flags still evaluate as this user, as hog's do, but
+    // PostHog records no person.
+    if (!telemetryOptedOut()) {
+      this.client.identify({ distinctId, properties: { $set: props } });
+      this.client.alias({
+        distinctId,
+        alias: this.anonymousId,
+      });
+    }
     // The flag snapshot is per identity. Anything evaluated before login (the
     // intro screen reads the tools-menu flag) was anonymous — drop it so the
     // next read re-evaluates as this user.
@@ -312,6 +319,7 @@ export class Analytics {
   }
 
   captureException(error: Error, properties: Record<string, unknown> = {}) {
+    if (telemetryOptedOut()) return;
     const code =
       (error instanceof WizardError && error.code) ||
       (typeof properties.error_code === 'string' ? properties.error_code : '');
@@ -329,6 +337,7 @@ export class Analytics {
   }
 
   capture(eventName: string, properties?: Record<string, unknown>) {
+    if (telemetryOptedOut()) return;
     this.client.capture({
       distinctId: this.distinctId ?? this.anonymousId,
       event: eventName,
@@ -346,6 +355,7 @@ export class Analytics {
     groupKey: string,
     properties: Record<string, unknown>,
   ) {
+    if (telemetryOptedOut()) return;
     this.client.groupIdentify({ groupType, groupKey, properties });
   }
 
@@ -453,6 +463,11 @@ export class Analytics {
       return;
     }
     this.terminalEventSent = true;
+
+    if (telemetryOptedOut()) {
+      await this.client.shutdown();
+      return;
+    }
 
     this.client.capture({
       distinctId: this.distinctId ?? this.anonymousId,

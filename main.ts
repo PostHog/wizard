@@ -16,6 +16,10 @@ setGlobalDispatcher(new Agent({ allowH2: false }));
 import { runCli } from '@cli';
 import { recoverOrphanedSettingsBackups } from '@shared/claude-settings';
 import { routeAxiosThroughEnvProxy } from '@shared/http-proxy';
+import { runOptsOut, setTelemetryOptOut } from '@shared/telemetry-opt-out';
+
+// Before the setup below, so an exception it throws sends nothing either.
+setTelemetryOptOut(runOptsOut(process.argv.slice(2)));
 
 // axios would send https to an env proxy as plain http; tunnel it instead.
 routeAxiosThroughEnvProxy();

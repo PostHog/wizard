@@ -248,6 +248,34 @@ describe('CLI argument parsing', () => {
 
       expect(mockRunTuiCli).toHaveBeenCalled();
     });
+
+    test.each([
+      ['nothing', [], {}, false],
+      ['--no-telemetry', ['--no-telemetry'], {}, true],
+      ['--telemetry=0', ['--telemetry=0'], {}, true],
+      ['DO_NOT_TRACK', [], { DO_NOT_TRACK: '1' }, true],
+      [
+        'POSTHOG_WIZARD_NO_TELEMETRY',
+        [],
+        { POSTHOG_WIZARD_NO_TELEMETRY: 'off' },
+        true,
+      ],
+    ])(
+      'opts the run out of telemetry from %s',
+      async (_case, args, env, optedOut) => {
+        vi.stubEnv('DO_NOT_TRACK', undefined);
+        vi.stubEnv('POSTHOG_WIZARD_NO_TELEMETRY', undefined);
+        for (const [name, value] of Object.entries(env)) {
+          vi.stubEnv(name, value);
+        }
+
+        await runCLI(args);
+
+        const { telemetryOptedOut } = await import('@shared/telemetry-opt-out');
+        expect(telemetryOptedOut()).toBe(optedOut);
+        vi.unstubAllEnvs();
+      },
+    );
   });
 
   describe('backward compatibility', () => {

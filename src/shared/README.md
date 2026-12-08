@@ -19,6 +19,9 @@ that imports it:
   (`initContextMillVersion`); unset follows the latest.
 - `@shared/fetch-retry`: the skills origin that last worked, which the next
   fetch tries first.
+- `@shared/telemetry-opt-out`: whether the run sends PostHog no analytics,
+  exceptions or run state (`setTelemetryOptOut`), from `--no-telemetry`,
+  `POSTHOG_WIZARD_NO_TELEMETRY` or `DO_NOT_TRACK`.
 
 ## Signatures
 
