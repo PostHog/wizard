@@ -134,6 +134,8 @@ export interface RunHooks {
     credentials: Credentials,
     completedSeededTypes: readonly string[],
   ) => { heading: string; items: string[] } | undefined;
+  /** Markdown `publish_handoff` appends to the run report. */
+  buildReportAppendix?: (credentials: Credentials) => string | undefined;
   /** Receives the drained queue's final outcomes before the cache wipe (orchestrated only). */
   recordTaskOutcomes?: (
     outcomes: import('../sequence/orchestrator/queue').TaskOutcome[],
@@ -287,6 +289,8 @@ export interface BootstrapResult {
   programId: string;
   /** Whether `publish_handoff` mirrors the report into a PostHog notebook. */
   handoffNotebook?: boolean;
+  /** Program text `publish_handoff` appends to the run report, read at publish time. */
+  handoffAppendix?: () => string | undefined;
   wizardFlags: Record<string, string>;
   /** Flag payloads from the same snapshot (e.g. the self-driving pi `{model, effort?, harness?, sequence?}`). */
   wizardFlagPayloads: Record<string, unknown>;

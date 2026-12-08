@@ -128,6 +128,8 @@ export interface PiToolsContext {
   programId?: string;
   /** The program mirrors the handoff report into a PostHog notebook. */
   handoffNotebook?: boolean;
+  /** Program text `publish_handoff` appends to the report. */
+  handoffAppendix?: () => string | undefined;
 }
 
 export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
@@ -597,6 +599,7 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
         taskAgent: ctx.taskAgent,
         programId: ctx.programId,
         handoffNotebook: ctx.handoffNotebook,
+        appendix: ctx.handoffAppendix,
       });
       logToFile(`[pi] publish_handoff: ${result.message}`);
       return text(result.message);
