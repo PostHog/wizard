@@ -11,8 +11,8 @@ vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
   }),
   createSdkMcpServer: (options: unknown) => options,
 }));
-vi.mock('../tools', async (original) => ({
-  ...(await original<typeof import('../tools')>()),
+vi.mock('@shared/skill-menu', async (original) => ({
+  ...(await original<typeof import('@shared/skill-menu')>()),
   fetchSkillMenu: vi.fn().mockResolvedValue(null),
 }));
 
@@ -26,11 +26,17 @@ describe('the hog setup reference', () => {
     expect(reference).toContain(
       "names a different PostHog project than\n   this run's, ask the person once with `wizard_ask`",
     );
-    expect(reference).toContain(
-      'never write a file in a parent\nor sibling directory',
+    expect(reference).toMatch(
+      /"Keep it" \(`keep`\) and "Switch to this project"/,
     );
-    expect(reference).not.toContain(
-      'parent\n   directory up to the repository root',
+    expect(reference).toMatch(
+      /then in each parent\s+folder up to the repository root, the folder that holds `\.git`\. Stop at\s+the first one you find: that is the existing file/,
+    );
+    expect(reference).toMatch(
+      /isn't inside a git repository, look in the\s+project directory only/,
+    );
+    expect(reference).toMatch(
+      /Never write a file in a sibling directory or outside the\s+repository/,
     );
     expect(reference).toContain('`hog query run - < query.sql`');
     expect(reference).toContain('marker stays as it is: hog owns that section');

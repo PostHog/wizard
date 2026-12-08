@@ -64,12 +64,14 @@ Name it in your handoff as a follow-up for every other machine that runs the
 release build, in these words: "Set up PostHog with
 https://posthog.com/install.sh". Without hog the upload step cannot run.
 
-hog uploads to the project that `posthog.json` names. When the project
-directory already has a `posthog.json` whose `host` or `projectId` differs
-from this run's, call `hog_setup_reference` and follow it to ask the person
-with `wizard_ask` whether to switch the file to this run's project. Until the
-file names this run's project, run no build that uploads, and say in your
-handoff that uploads wait on that switch.
+hog uploads to the project that the closest `posthog.json` names. Before any
+build that uploads, call `hog_setup_reference` and follow its `posthog.json`
+steps. When no `posthog.json` exists yet, write it with this run's host and
+project ID, so uploads always go to this run's project. When one exists and
+its `host` or `projectId` differs from this run's, ask the person with
+`wizard_ask` whether to switch it, as the reference says. Until the file names
+this run's project, run no build that uploads, and say in your handoff that
+uploads wait on that switch.
 
 When your changes make the build emit a bundle to a new directory (`dist/`,
 `build/`), check that some script actually runs that output. A project whose
