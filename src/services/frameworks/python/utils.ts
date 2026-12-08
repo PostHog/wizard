@@ -1,3 +1,4 @@
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { coerce, gt, lt } from 'semver';
 import { readProjectFile } from '@utils/bounded-fs';
@@ -23,6 +24,17 @@ const plain = (value: string | undefined): string | undefined => {
   const version = value?.trim();
   return version && PLAIN_VERSION.test(version) ? version : undefined;
 };
+
+/** A version file in the project, or '' when missing or a symlink, which could point outside the project. */
+function readVersionFile(installDir: string, name: string): string {
+  const file = path.join(installDir, name);
+  try {
+    if (!fs.lstatSync(file).isFile()) return '';
+  } catch {
+    return '';
+  }
+  return readProjectFile(file) ?? '';
+}
 
 /** The string value of `key` in the TOML table `[table]`, or undefined. */
 function tomlString(
@@ -68,8 +80,7 @@ function specifierFloor(specifier: string): string | undefined {
 export function getPinnedPythonVersion(
   options: Pick<WizardRunOptions, 'installDir'>,
 ): string | undefined {
-  const read = (name: string) =>
-    readProjectFile(path.join(options.installDir, name)) ?? '';
+  const read = (name: string) => readVersionFile(options.installDir, name);
   return (
     plain(read('.python-version').split('\n')[0]) ??
     plain(/^python-(.*)$/.exec(read('runtime.txt').trim())?.[1]) ??
@@ -87,8 +98,7 @@ export function getPythonFloorWarning(
   minimum: string,
 ): string | undefined {
   if (getPinnedPythonVersion(options)) return undefined;
-  const pyproject =
-    readProjectFile(path.join(options.installDir, 'pyproject.toml')) ?? '';
+  const pyproject = readVersionFile(options.installDir, 'pyproject.toml');
   const floor = specifierFloor(
     tomlString(pyproject, 'project', 'requires-python') ?? '',
   );

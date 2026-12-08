@@ -163,6 +163,24 @@ describe('Python version check', () => {
     expect(await check()).toEqual(unsupported('3.6.15'));
   });
 
+  it.each([
+    ['.python-version', '3.7\n'],
+    ['runtime.txt', 'python-3.7.17\n'],
+    ['Pipfile', '[requires]\npython_version = "3.7"\n'],
+  ])('ignores a symlinked %s', async (name, content) => {
+    const outside = path.join(tmp, 'outside');
+    fs.writeFileSync(outside, content);
+    fs.symlinkSync(outside, path.join(project, name));
+    expect(await check()).toEqual({ supported: true });
+  });
+
+  it('ignores a symlinked pyproject.toml', () => {
+    const outside = path.join(tmp, 'outside');
+    fs.writeFileSync(outside, '[project]\nrequires-python = ">=3.7"\n');
+    fs.symlinkSync(outside, path.join(project, 'pyproject.toml'));
+    expect(warning()).toBeUndefined();
+  });
+
   it('takes .python-version over runtime.txt', async () => {
     write({ '.python-version': '3.12\n', 'runtime.txt': 'python-3.6.15\n' });
     expect(await check()).toEqual({ supported: true });
