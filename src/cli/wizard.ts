@@ -283,6 +283,17 @@ export class Wizard {
     return new Wizard(args);
   }
 
+  /** The options that take no value, aliases included, so `commandWord` knows which options take the next word. */
+  flagNames(): string[] {
+    // @types/yargs 16 leaves out getOptions, which yargs 16 has.
+    const { boolean: flags, alias } = (
+      this.cli as unknown as {
+        getOptions(): { boolean: string[]; alias: Record<string, string[]> };
+      }
+    ).getOptions();
+    return flags.flatMap((name) => [name, ...(alias[name] ?? [])]);
+  }
+
   /** Register one or more commands with yargs. */
   use(...cmds: Command[]): this {
     for (const cmd of cmds) {

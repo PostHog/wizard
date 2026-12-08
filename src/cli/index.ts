@@ -30,8 +30,11 @@ export { exitWith } from './runners/signals';
  * run ends with. Nothing here exits the process: `main.ts` applies the code.
  */
 export function runCli(args: readonly string[]): Promise<number> {
-  setCommandLine(args);
-  return collectEnd(() => buildCli(args).init());
+  return collectEnd(() => {
+    const wizard = buildCli(args);
+    setCommandLine(args, wizard.flagNames());
+    wizard.init();
+  });
 }
 
 function buildCli(args: readonly string[]): Wizard {
