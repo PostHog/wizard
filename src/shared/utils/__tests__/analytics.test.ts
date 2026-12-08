@@ -854,9 +854,23 @@ describe('invocationProperties', () => {
     ],
     [['--install-dir', '/home/someone/app'], 'default', 'install-dir'],
     [['--unknown', 'value_not_a_command'], 'default', 'unknown'],
+    [['--debug', 'phx_not_a_command'], 'default', 'debug'],
+    [
+      ['--region', 'us', '--headless', '--api-key', 'phx_not_a_command'],
+      'default',
+      'api-key,headless,region',
+    ],
+    [
+      ['--headless', '--api-key', 'phx_not_a_command', 'audit'],
+      'audit',
+      'api-key,headless',
+    ],
     [[], 'default', ''],
   ])('reads %j as %s', (args, command, flags) => {
-    setCommandLine(args, ['debug', 'help', 'h']);
+    setCommandLine(args, {
+      flags: new Set(['debug', 'help', 'h']),
+      commands: new Set(['audit']),
+    });
 
     expect(invocationProperties()).toEqual({ command, cli_flags: flags });
   });

@@ -15,7 +15,8 @@ import {
 import { configureLogFile } from '@utils/debug';
 import { getLauncher, wizardCommand } from '@shared/launcher';
 import { VERSION } from '@shared/version';
-import { toCommandModule, type Command } from './commands/command';
+import { commandKeys, toCommandModule, type Command } from './commands/command';
+import type { CommandGrammar } from '@shared/command-line';
 import { endWith, RunEnded } from './runners/signals';
 import { ErrorCodes } from '@shared/errors';
 import { emitWizardError } from '@shared/errors';
@@ -116,6 +117,7 @@ export const GLOBAL_OPTIONS = {
 
 export class Wizard {
   private cli: Argv;
+  private readonly commandNames: string[] = [];
 
   private constructor(private readonly args: readonly string[]) {
     // An empty variable would read as a bare `--test-discovery`, which turns a run into a printout.
@@ -288,20 +290,26 @@ export class Wizard {
     return new Wizard(args);
   }
 
-  /** The options that take no value, aliases included, so `commandWord` knows which options take the next word. */
-  flagNames(): string[] {
+  /** What `commandWord` needs to find the command word: the options that take no value and the command names, aliases included. */
+  grammar(): CommandGrammar {
     // @types/yargs 16 leaves out getOptions, which yargs 16 has.
     const { boolean: flags, alias } = (
       this.cli as unknown as {
         getOptions(): { boolean: string[]; alias: Record<string, string[]> };
       }
     ).getOptions();
-    return flags.flatMap((name) => [name, ...(alias[name] ?? [])]);
+    return {
+      flags: new Set(flags.flatMap((name) => [name, ...(alias[name] ?? [])])),
+      commands: new Set(this.commandNames),
+    };
   }
 
   /** Register one or more commands with yargs. */
   use(...cmds: Command[]): this {
     for (const cmd of cmds) {
+      this.commandNames.push(
+        ...commandKeys(cmd.name).filter((name) => name !== '$0'),
+      );
       this.cli = this.cli.command(toCommandModule(cmd, []));
     }
     return this;
