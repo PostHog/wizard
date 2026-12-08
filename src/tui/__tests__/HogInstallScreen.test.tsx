@@ -148,7 +148,6 @@ describe('the hog install offer', () => {
     );
     expect(store.session.frameworkContext[HOG_FOUND_CONTEXT_KEY]).toEqual({
       path: HOG.path,
-      shellCommand: 'hog',
     });
   });
 
@@ -190,7 +189,6 @@ describe('the hog install offer', () => {
     expect(frame()).toBe('');
     expect(store.session.frameworkContext[HOG_FOUND_CONTEXT_KEY]).toEqual({
       path: HOG.path,
-      shellCommand: 'hog',
     });
   });
 

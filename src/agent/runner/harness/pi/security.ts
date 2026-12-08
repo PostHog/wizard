@@ -129,6 +129,10 @@ export interface ToolGateContext {
   repeatTracker?: RepeatBlockTracker;
   /** Project root; rm is only allowed for files resolving strictly inside it. */
   workingDirectory?: string;
+  /** The run's PostHog app, the only host `hog auth login --host` may name. */
+  appHost?: string;
+  /** The machine hog's absolute path, the only way bash may run hog. */
+  hogPath?: () => string | null;
 }
 
 export interface GateDecision {
@@ -445,6 +449,8 @@ export async function evaluateToolCall(
       disallowedTools: ctx.disallowedTools,
       wizardAskPending: ctx.getWizardAskPending?.() ?? false,
       workingDirectory: ctx.workingDirectory,
+      appHost: ctx.appHost,
+      hogPath: ctx.hogPath,
     });
     if (decision.behavior === 'deny') {
       return { block: true, reason: decision.message };

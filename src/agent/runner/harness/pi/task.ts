@@ -60,6 +60,7 @@ import {
   withMode,
 } from './index';
 import { createAioCapture } from '../../../aio-capture';
+import { machineHogPath } from '@shared/hog-install';
 
 /** wizard tool vocabulary → the pi tool definitions it unlocks. */
 const CODING_TOOL_MAP: Record<string, readonly string[]> = {
@@ -324,6 +325,8 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
       triageProvider: boot.triageProvider,
       getWizardAskPending: () => askState.pending,
       workingDirectory: input.installDir,
+      appHost: boot.credentials.host.appHost,
+      hogPath: () => machineHogPath(input.installDir),
     });
     securityState = security.state;
     const { prewarmYaraScanner } = await import('../../../yara-hooks');

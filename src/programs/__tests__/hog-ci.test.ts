@@ -8,7 +8,11 @@ import {
 
 const check = vi.spyOn(hogMachine, 'check');
 
-const session = (frameworkContext: Record<string, unknown> = {}) => ({
+const session = (
+  frameworkContext: Record<string, unknown> = {},
+  ci = false,
+) => ({
+  ci,
   installDir: '/app',
   frameworkContext,
 });
@@ -18,44 +22,34 @@ describe('hogCiInputs', () => {
     check.mockReturnValue({ hog: null, plan: null });
   });
 
-  it('leaves the step to the report once the person declined hog or its install failed', () => {
+  it('leaves the step to the report in CI, or once the person declined hog or its install failed', () => {
     const declined = session({
       [HOG_OFFER_CONTEXT_KEY]: HogOfferAnswer.Declined,
     });
     const failed = session({ [HOG_OFFER_CONTEXT_KEY]: HogOfferAnswer.Failed });
+    const ci = session({}, true);
 
     expect(hogCiInputs(declined, 'https://us.posthog.com')).toBeNull();
     expect(hogCiInputs(failed, 'https://us.posthog.com')).toBeNull();
+    expect(hogCiInputs(ci, 'https://us.posthog.com')).toBeNull();
   });
 
-  it('says how to run the hog the run found, or how to reach one it cannot run yet', () => {
+  it("gives the found hog's absolute path to run it by, or sends the agent to install_hog for one", () => {
     const found = session({
-      [HOG_FOUND_CONTEXT_KEY]: {
-        path: '/home/example/.local/bin/hog',
-        shellCommand: '~/.local/bin/hog',
-      },
-    });
-    const projectHog = session({
-      [HOG_FOUND_CONTEXT_KEY]: {
-        path: '/app/node_modules/.bin/hog',
-        shellCommand: null,
-      },
+      [HOG_FOUND_CONTEXT_KEY]: { path: '/home/example/.local/bin/hog' },
     });
     const installedBefore = session({
       [HOG_OFFER_CONTEXT_KEY]: HogOfferAnswer.Installed,
     });
 
     expect(hogCiInputs(found, 'https://us.posthog.com')?.hog).toContain(
-      'Run it as `~/.local/bin/hog`.',
-    );
-    expect(hogCiInputs(projectHog, 'https://us.posthog.com')?.hog).toContain(
-      'Call install_hog',
+      'installed at `/home/example/.local/bin/hog`. Run it by that path.',
     );
     expect(
       hogCiInputs(installedBefore, 'https://us.posthog.com')?.hog,
     ).toContain('Call install_hog');
     expect(hogCiInputs(session(), 'https://us.posthog.com')?.hog).toContain(
-      "isn't installed, and the person hasn't been offered it",
+      "isn't installed",
     );
   });
 

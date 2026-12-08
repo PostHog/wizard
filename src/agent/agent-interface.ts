@@ -96,6 +96,7 @@ import {
   createIsolatedAgentConfigDir,
 } from './stored-login';
 import { sanitizeAgentSubprocessEnv } from '@shared/agent-env-isolation';
+import { machineHogPath } from '@shared/hog-install';
 
 // Dynamic import cache for ESM module
 let _sdkModule: any = null;
@@ -339,6 +340,8 @@ export function createStopHook(
 type AgentRunConfig = {
   signal?: AbortSignal;
   workingDirectory: string;
+  /** The run's PostHog app, for the bash fence's hog rules. */
+  appHost?: string;
   mcpServers: McpServersConfig;
   model: string;
   outputFormat?: AgentConfig['outputFormat'];
@@ -482,6 +485,10 @@ export function wizardCanUseTool(
     onDebug?: (line: string) => void;
     /** Project root; the bash fence allows a plain `rm` of files inside it. */
     workingDirectory?: string;
+    /** The run's PostHog app, the only host `hog auth login --host` may name. */
+    appHost?: string;
+    /** The machine hog's absolute path, the only way Bash may run hog. */
+    hogPath?: () => string | null;
   } = {},
 ):
   | { behavior: 'allow'; updatedInput: Record<string, unknown> }
@@ -575,6 +582,8 @@ export function wizardCanUseTool(
 
   const decision = evaluateBashCommand(command, {
     projectRoot: context.workingDirectory,
+    appHost: context.appHost,
+    hogPath: context.hogPath,
   });
   if (decision.allowed) {
     logToFile(`Allowing bash command: ${command}`);
@@ -730,6 +739,7 @@ export async function initializeAgent(
     const queue = config.orchestrator;
     const agentRunConfig: AgentRunConfig = {
       workingDirectory: config.workingDirectory,
+      appHost: config.host.appHost,
       mcpServers,
       model,
       outputFormat: config.outputFormat,
@@ -1273,6 +1283,8 @@ export async function runAgent(
                 wizardAskPending: agentConfig.getPendingQuestion?.() != null,
                 disallowedTools,
                 onDebug: (line) => debugLine(emit, options, line),
+                appHost: agentConfig.appHost,
+                hogPath: () => machineHogPath(agentConfig.workingDirectory),
               },
             );
             logToFile('canUseTool result:', result);

@@ -224,12 +224,13 @@ describe('error-tracking CI trust request', () => {
     expect(seeds(Integration.nextjs)).toEqual([]);
   });
 
-  test('may install hog through install_hog, never through its own shell', async () => {
+  test('may install hog through install_hog, which asks the person itself, never through its own shell', async () => {
     const prompts = (await errorTracking.agentPrompts?.()) ?? {};
     const trustCi = prompts['trust-ci'];
 
     expect(trustCi).toMatch(/^allowedTools: \[.*\binstall_hog\b.*\]$/m);
-    expect(trustCi).not.toContain('install.sh');
+    expect(trustCi).toContain("so don't ask first");
+    expect(trustCi).not.toContain('| sh');
     expect(trustCi).toContain(
       '`posthog.json` follows the rule about recording the project for hog',
     );

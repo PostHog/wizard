@@ -60,6 +60,7 @@ import {
 import { bindPiCancellation } from './cancellation';
 import { structuredOutputExtension } from './structured-output';
 import { classifyRunFailure, ErrorCodes } from '@shared/errors';
+import { machineHogPath } from '@shared/hog-install';
 
 /** Injects the MCP server `instructions` pi-mcp-adapter drops (project env, skill steer, tool domains) into the system prompt, falling back to a bootstrap-derived project block when the warm-connect captured none. */
 function piMcpContext(
@@ -466,6 +467,8 @@ export const piBackend: AgentHarness = {
         triageProvider: boot.triageProvider,
         // Where pi's bash runs; the rm allowance is confined to this tree.
         workingDirectory: input.installDir,
+        appHost: boot.credentials.host.appHost,
+        hogPath: () => machineHogPath(input.installDir),
       });
       securityState = security.state;
 

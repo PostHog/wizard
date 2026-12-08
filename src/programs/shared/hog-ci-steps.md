@@ -3,25 +3,24 @@ output, not the exit code. When `wizard_ask` is unavailable, go to the
 follow-up.
 
 **Make sure hog is there.** The `hog` line says whether hog, the PostHog
-command line, is installed and how to run it.
+command line, is installed and where.
 
-- **Installed.** Run it as that line says: `hog` or `~/.local/bin/hog`.
-- **Installed, but not where this shell finds it.** Call `install_hog`. It puts
-  that hog on the PATH without installing it again.
-- **Not installed.** Ask once with `wizard_ask`, `single`: say that hog lets
-  this repository's CI upload without an API key, and that installing it runs
-  PostHog's install script, which puts it in `~/.local/bin`. Options: "Install
-  hog" (`install`) and "Not now" (`skip`). On `install`, call `install_hog`. On
-  any other answer, go to the follow-up.
+- **Installed at a path.** Run hog by that absolute path. The commands below
+  start with `hog`: put the path in its place, as in
+  `/path/to/hog auth login --region us -o json`. Your shell refuses hog run any
+  other way.
+- **Otherwise,** call `install_hog`. The Wizard asks the person itself before
+  it installs anything, so don't ask first. On `"status": "installed"` or
+  `"already_installed"`, run hog by the `path` it returns. On any other status,
+  go to the follow-up.
 
-`install_hog` returns JSON. On `"status": "installed"` or
-`"already_installed"`, run hog as `hog` from then on. On `"failed"`, go to the
-follow-up with its `reason`. Never install hog any other way.
+Never install hog any other way.
 
 **Log hog in.**
 
-1. Run the `loginCommand`. hog can't open a browser from here, so it returns
-   `"status": "pending"` with a `url` and a `code`.
+1. Run the `loginCommand`, with hog's path in place of `hog`. hog can't open
+   a browser from here, so it returns `"status": "pending"` with a `url` and a
+   `code`.
 2. Ask once with `wizard_ask`, `single`: say that hog needs the person to log
    in once so it can ask PostHog to trust this repository's CI, then give the
    `url` to open, the `code` to check, and the project to pick, this run's
@@ -46,9 +45,11 @@ follow-up with its `reason`. Never install hog any other way.
 4. `"status": "approved"` means nothing is left to do.
 5. When the result's `snippet` shows settings the workflow lacks, such as
    `id-token: write` permissions on GitHub Actions or an `id_tokens` entry on
-   GitLab, add them to the workflow that runs hog, and change nothing else.
+   GitLab, add them to the one job that runs the hog upload, never to the
+   whole workflow, and change nothing else.
    `posthog.json` follows the rule about recording the project for hog.
 
-**The follow-up.** When you stop early, the report tells the person to run
-`hog ci setup --scope error_tracking:write` in the repository once hog is
-installed and logged in, and says why it was left to them.
+**The follow-up.** When you stop early, the report says why and tells the
+person what is left: on a machine without hog, "Set up PostHog with
+https://posthog.com/install.sh", then `hog ci setup --scope
+error_tracking:write` in the repository once hog is logged in.

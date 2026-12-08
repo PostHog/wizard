@@ -154,7 +154,7 @@ describe('buildSourceMapsUploadPrompt native uploads', () => {
 
   it("has a native variant ask PostHog to trust its CI with the run's hog and login command, and a web variant not", () => {
     const hogCi = {
-      hog: "hog, the PostHog command line, isn't installed, and the person hasn't been offered it in this run.",
+      hog: "hog, the PostHog command line, isn't installed.",
       loginCommand: 'hog auth login --region eu -o json',
     };
     const native = (ci: typeof hogCi | null) =>
@@ -178,10 +178,14 @@ describe('buildSourceMapsUploadPrompt native uploads', () => {
       '`hog ci setup -o json --scope error_tracking:write`',
     );
     expect(offered).toContain('call `install_hog`');
-    expect(offered).not.toContain('install.sh');
+    expect(offered).toContain("so don't ask first");
+    expect(offered).not.toContain('| sh');
+    expect(offered).toMatch(
+      /to the one job that runs the hog upload, never to the\s+whole workflow/,
+    );
     expect(refused).not.toContain('install_hog');
-    expect(refused).toContain(
-      'Name `hog ci setup --scope\n   error_tracking:write` in STEP 9 as a follow-up',
+    expect(refused).toMatch(
+      /"Set up PostHog with\s+https:\/\/posthog\.com\/install\.sh", then `hog ci setup --scope\s+error_tracking:write`/,
     );
     expect(config.allowedTools).toContain(WIZARD_TOOL_NAMES.installHog);
     expect(web).not.toContain('hog auth login');
@@ -191,7 +195,11 @@ describe('buildSourceMapsUploadPrompt native uploads', () => {
 describe('the source maps run', () => {
   it("hands a native variant's prompt the run's hog login command", async () => {
     vi.spyOn(hogMachine, 'check').mockReturnValue({
-      hog: { path: '/usr/local/bin/hog', binFolder: null, command: null },
+      hog: {
+        path: '/usr/local/bin/hog',
+        binFolder: null,
+        command: { executable: '/usr/local/bin/hog', prefixArgs: [], env: {} },
+      },
       plan: null,
     });
     const session = {

@@ -22,7 +22,7 @@ export type HogCiInputs = {
 
 /** Null when the person turned the hog install down before the run, or it failed: the step is then a follow-up for the report. */
 export function hogCiInputs(
-  session: Pick<ProgramSession, 'installDir' | 'frameworkContext'>,
+  session: Pick<ProgramSession, 'ci' | 'installDir' | 'frameworkContext'>,
   appHost: string,
 ): HogCiInputs | null {
   if (hogInstallRefused(session)) return null;
@@ -33,16 +33,15 @@ function hogFact(
   session: Pick<ProgramSession, 'installDir' | 'frameworkContext'>,
 ): string {
   const found = foundHog(session);
-  if (found?.shellCommand) {
-    return `hog, the PostHog command line, is installed. Run it as \`${found.shellCommand}\`.`;
+  if (found) {
+    return `hog, the PostHog command line, is installed at \`${found.path}\`. Run it by that path.`;
   }
   if (
-    found ||
     session.frameworkContext[HOG_OFFER_CONTEXT_KEY] === HogOfferAnswer.Installed
   ) {
-    return 'hog, the PostHog command line, is installed, but not where this shell finds it. Call install_hog to put it on the PATH without installing it again.';
+    return 'hog, the PostHog command line, is installed, but not where this run looks for it. Call install_hog: it finds that hog without installing it again, and returns its path.';
   }
-  return "hog, the PostHog command line, isn't installed, and the person hasn't been offered it in this run.";
+  return "hog, the PostHog command line, isn't installed.";
 }
 
 /** The login command for the PostHog app at `appHost`: a cloud region, or the host itself. */

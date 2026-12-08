@@ -29,9 +29,6 @@ export const HOG_INSTALL_SCRIPT_COMMAND = `curl -fsSL ${HOG_INSTALL_SCRIPT_URL} 
 /** Where the install script puts hog on macOS and Linux. */
 const SCRIPT_BIN_DIR = path.join(os.homedir(), '.local', 'bin');
 
-/** The install script's hog as a shell in a new session writes it, before the PATH picks it up. */
-export const HOG_SCRIPT_COMMAND = '~/.local/bin/hog';
-
 /** Where a run's session keeps the person's answer to the hog install offer. */
 export const HOG_OFFER_CONTEXT_KEY = 'hogInstallOffer';
 
@@ -81,11 +78,9 @@ export type HogInstallOutcome = {
   hog: InstalledHog | null;
 };
 
-/** The hog a session keeps: where it is and how a shell runs it. */
+/** The hog a session keeps: its absolute path, the only way the agent's shell may run it. */
 export type HogFound = {
   path: string;
-  /** `hog`, or the install script's path when a new shell's PATH lacks it. */
-  shellCommand: string;
 };
 
 /**
@@ -310,9 +305,10 @@ export function foundHog(session: {
 
 /** What a session keeps of a hog: no command, so no environment ends up in it. */
 export function toHogFound(hog: InstalledHog): HogFound {
-  return {
-    path: hog.path,
-    shellCommand:
-      hog.binFolder === SCRIPT_BIN_DIR ? HOG_SCRIPT_COMMAND : HOG_PACKAGE,
-  };
+  return { path: hog.path };
+}
+
+/** The absolute path of the hog on the machine right now, for the bash fence to match. */
+export function machineHogPath(installDir: string): string | null {
+  return locate(installDir)?.path ?? null;
 }

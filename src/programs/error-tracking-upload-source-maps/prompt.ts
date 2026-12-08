@@ -203,7 +203,7 @@ type PromptSections = {
   ciCredentials: string;
 };
 
-/** The steps of an upload that runs hog. A null `hogCi` means the person turned hog down before the run. */
+/** The steps of an upload that runs hog. A null `hogCi` means hog can't be installed in this run: CI, or the person turned it down. */
 function hogSections(hogCi: HogCiInputs | null): PromptSections {
   const trust = hogCi
     ? `Use these values and steps:
@@ -212,10 +212,11 @@ function hogSections(hogCi: HogCiInputs | null): PromptSections {
    loginCommand: \`${hogCi.loginCommand}\`
 
 ${PROMPT_FRAGMENTS.hogCiSteps}`
-    : `hog isn't installed: the person turned it down, or its install failed,
-   before this run. Don't offer it. Name \`hog ci setup --scope
-   error_tracking:write\` in STEP 9 as a follow-up, to run once hog is
-   installed and logged in.`;
+    : `This run can't install hog: it runs in CI, or the person turned the
+   install down, or it failed. Don't offer it. Name the rest in STEP 9 as a
+   follow-up: on a machine without hog, "Set up PostHog with
+   https://posthog.com/install.sh", then \`hog ci setup --scope
+   error_tracking:write\` in the repository once hog is logged in.`;
 
   return {
     firstMessage: `Your FIRST message must contain ONLY parallel tool calls: one TaskCreate
@@ -237,7 +238,9 @@ any of them:
     credentialSteps: `STEP 4: no credentials to make readable. hog reads the host and project
    from posthog.json, which you write at the end as the rule about recording
    the project for hog says, and the person's own hog login. Skip the skill's "Make credentials available at
-   build time" step.
+   build time" step. When posthog.json already names a different host or
+   project ID than this run's, run no build that uploads until it names this
+   run's project; hog_setup_reference says how to ask the person to switch it.
 
 STEP 5: no env file to write. Skip the skill's "Write credentials to the
    env file" step: a native upload takes no key from the environment.`,

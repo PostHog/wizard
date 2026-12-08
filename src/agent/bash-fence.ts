@@ -19,11 +19,6 @@ import fs from 'fs';
 import path from 'path';
 import { LINTING_TOOLS } from './safe-tools';
 import { isEnvFileNameAnyCase } from '@utils/env-scan';
-import {
-  HOG_INSTALL_SCRIPT_COMMAND,
-  HOG_PACKAGE,
-  HOG_SCRIPT_COMMAND,
-} from '@shared/hog-install';
 
 export type BashFenceDecision =
   | { allowed: true }
@@ -32,6 +27,15 @@ export type BashFenceDecision =
 export type BashFenceOptions = {
   /** Project root. A plain `rm` of files inside it and package manager directory flags naming a folder inside it are allowed; absent, both are denied. */
   projectRoot?: string;
+  /** The run's PostHog app. `hog auth login --host` may name only this host. */
+  appHost?: string;
+  /**
+   * The absolute path of the hog installed on the machine, looked up when a
+   * command runs it, since `install_hog` can install it mid-run. Only that
+   * exact path runs hog: a bare `hog` resolves through a PATH the project can
+   * shape.
+   */
+  hogPath?: () => string | null;
 };
 
 const NODE_MANAGERS = new Set(['npm', 'pnpm', 'yarn', 'bun']);
@@ -191,14 +195,39 @@ function deny(analyticsReason: string, message: string): BashFenceDecision {
 }
 
 // hog, the PostHog command line, as error tracking's CI trust request runs it: a login, and the request.
-const HOG_EXECUTABLES = new Set([HOG_PACKAGE, HOG_SCRIPT_COMMAND]);
-// A preset as hog takes it: a bare name, or a name and a value such as `branch_push=main`.
-const HOG_PRESET = /^[a-z][a-z0-9_]*(=[\w./:@*+-]+)?$/i;
-const HOG_HOST = /^https?:\/\/[a-z0-9.-]+(:\d+)?(\/[\w./-]*)?$/i;
+// A preset as hog takes it: a bare name, or a name and a value such as `branch_push=main`, with no glob.
+const HOG_PRESET = /^[a-z][a-z0-9_]*(=[\w./:@+-]+)?$/i;
 const HOG_SHAPES =
-  'Allowed hog shapes: auth login [--region us|eu] [--host <url>] [--wait] [-o json], and ci setup --scope error_tracking:write [--preset <name>=<value>]... [--host <url>] [-o json].';
+  "Allowed hog shapes, with hog run by the path install_hog or the task's `hog` line gives: auth login [--region us|eu] [--host <this run's PostHog https URL>] [--wait] [-o json], and ci setup --scope error_tracking:write [--preset <name>=<value>]... [-o json].";
 
-function hogDecision(parts: string[], command: string): BashFenceDecision {
+const withoutTrailingSlash = (url: string) => url.replace(/\/$/, '');
+
+/** Whether `value` is this run's PostHog app, over https. */
+function isRunHost(value: string | undefined, appHost: string | undefined) {
+  if (!value || !appHost) return false;
+  try {
+    return (
+      new URL(value).protocol === 'https:' &&
+      withoutTrailingSlash(value) === withoutTrailingSlash(appHost)
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Whether `executable` is the machine's hog, by its exact absolute path. */
+function isMachineHog(executable: string, options: BashFenceOptions) {
+  if (!path.isAbsolute(executable) || path.basename(executable) !== 'hog') {
+    return false;
+  }
+  return options.hogPath?.() === executable;
+}
+
+function hogDecision(
+  parts: string[],
+  command: string,
+  options: BashFenceOptions,
+): BashFenceDecision {
   const [, group, action, ...rest] = parts;
   const login = group === 'auth' && action === 'login';
   const ciSetup = group === 'ci' && action === 'setup';
@@ -209,7 +238,7 @@ function hogDecision(parts: string[], command: string): BashFenceDecision {
     if (login && flag === '--wait') continue;
     const valid =
       ((flag === '-o' || flag === '--output') && value === 'json') ||
-      (flag === '--host' && HOG_HOST.test(value ?? '')) ||
+      (login && flag === '--host' && isRunHost(value, options.appHost)) ||
       (login && flag === '--region' && (value === 'us' || value === 'eu')) ||
       (ciSetup && flag === '--scope' && value === 'error_tracking:write') ||
       (ciSetup && flag === '--preset' && HOG_PRESET.test(value ?? ''));
@@ -433,7 +462,7 @@ function commandDecision(
   if (GRADLE_MANAGERS.has(bin)) return gradleDecision(parts, command);
   if (MAVEN_MANAGERS.has(bin)) return mavenDecision(parts, command);
   if (bin === 'xcodebuild') return xcodebuildDecision(parts, command);
-  if (HOG_EXECUTABLES.has(raw)) return hogDecision(parts, command);
+  if (isMachineHog(raw, options)) return hogDecision(parts, command, options);
   if (bin === 'rm') {
     return denyCommand(
       command,
@@ -643,8 +672,6 @@ export function evaluateBashCommand(
   options: BashFenceOptions = {},
 ): BashFenceDecision {
   const command = rawCommand.trim();
-  // The one pipe into a shell: hog's install script, exactly as the person agreed to it.
-  if (command === HOG_INSTALL_SCRIPT_COMMAND) return { allowed: true };
   // Before the redirect cleanup below, which would strip `>/dev/null` off an rm.
   if (isScopedFileRemoval(command, options.projectRoot)) {
     return { allowed: true };
