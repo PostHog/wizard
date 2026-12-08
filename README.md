@@ -566,10 +566,10 @@ Built with [tsdown](https://tsdown.dev/) (Rolldown). `pnpm build` bundles `bin.t
 
 [hog](https://github.com/PostHog/posthog/tree/master/hog), PostHog's CLI, runs the Wizard on its own Bun runtime from one archive, with no Node and no `npx`. After `pnpm build`, `bun scripts/hog-archive/build.no-jest.mjs` writes two files to `hog-archive/`:
 
-- `posthog-wizard.zip`: `wizard.js`, one bundle of `main.ts` with every dependency, plus the files it reads at run time: warlock's rules, the YARA-X and QuickJS WASM files, and the MCP adapter.
+- `posthog-wizard.zip`: `wizard.js`, one bundle of `main.ts` with every dependency, plus the files it reads at run time: warlock's rules, the YARA-X, QuickJS and photon WASM files, opn's `xdg-open` script, and the MCP adapter. The build fails when a bundle still names a path on the build machine.
 - `posthog-wizard.json`: the version, the archive's `layout` and sha256, and the commands `run` accepts, from `listCommands()`.
 
-The release job in `publish.yml` builds both, and a separate job, the only one with write access, attests the zip's build provenance and attaches both to the GitHub release, where hog reads `releases/latest/download/posthog-wizard.json`. `gh attestation verify posthog-wizard.zip --repo PostHog/wizard` checks the zip came from that workflow. The `hog archive` workflow builds the archive on every pull request and runs it on Linux x64 and arm64, macOS arm64 and Windows x64 through a Bun-compiled stand-in for hog. Bump `LAYOUT` in the build script when the archive's shape changes, so an older hog never runs an archive it cannot start.
+The release job in `publish.yml` builds both, and a separate job, the only one with write access, attests the zip's build provenance and attaches both to the GitHub release, where hog reads `releases/latest/download/posthog-wizard.json`. `gh attestation verify posthog-wizard.zip --repo PostHog/wizard` checks the zip came from that workflow. The `hog archive` workflow builds the archive on every pull request and runs it on Linux x64 and arm64, macOS arm64 and Windows x64 through a Bun-compiled stand-in for hog, from a folder outside any checkout: `run(args)` in-process with `--version`, `--help` and a bad flag, then `smoke-entry.no-jest.mjs`, which loads each file the bundle reads at run time and resizes a PNG. Bump `LAYOUT` in the build script when the archive's shape changes, so an older hog never runs an archive it cannot start.
 
 ### Environment variables
 
