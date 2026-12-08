@@ -61,12 +61,17 @@ jobs:
       - name: Build the package
         run: pnpm build
 
+      # This job publishes, so Bun runs only once its download matches the
+      # checked-in digest, from SHASUMS256.txt in the bun-v1.4.2 release.
       - name: Set up Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.2
-          # Other workflows can write the shared cache, and this job publishes.
-          no-cache: true
+        env:
+          BUN_VERSION: 1.4.2
+          BUN_SHA256: 36368faef7527875d5ffa52e53cd48021741f2a83eb6208a8dd64068d422a913
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/bun.zip" "https://github.com/oven-sh/bun/releases/download/bun-v$BUN_VERSION/bun-linux-x64.zip"
+          echo "$BUN_SHA256  $RUNNER_TEMP/bun.zip" | sha256sum --check --strict -
+          unzip -q "$RUNNER_TEMP/bun.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/bun-linux-x64" >> "$GITHUB_PATH"
 
       # Before the npm publish, so a bundle that fails to build stops the release
       # before either channel ships.
