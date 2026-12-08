@@ -141,6 +141,13 @@ describe('pointAgentToHog', () => {
       ],
       'npx @posthog/wizard@latest self-driving --install-dir app\n',
     ],
+    // A dropped option with no value keeps the `--` after it, so data after it stays positional.
+    [
+      'a command with a dropped option before a double dash',
+      { command: 'self-driving' },
+      ['self-driving', '--log-file', '--', '--integrate'],
+      'npx @posthog/wizard@latest self-driving -- --integrate\n',
+    ],
     // A control character could rewrite the terminal around the line.
     [
       'a command with a control character only a person can run',
