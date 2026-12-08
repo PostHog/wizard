@@ -313,6 +313,16 @@ describe('CLI argument parsing', () => {
       );
       expect(analytics.setTag).toHaveBeenCalledWith('launcher', undefined);
     });
+
+    // Analytics reports the command word, so a no-value flag before it must not hide it.
+    test('reads the command word after a flag', async () => {
+      const { runCli } = await import('../index');
+      const { commandWord } = await import('@shared/command-line');
+
+      await runCli(['--debug', 'audit', '--help']);
+
+      expect(commandWord()).toBe('audit');
+    });
   });
 
   describe('backward compatibility', () => {

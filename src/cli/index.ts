@@ -32,12 +32,15 @@ export { exitWith } from './runners/signals';
  * run ends with. Nothing here exits the process: `main.ts` applies the code.
  */
 export function runCli(args: readonly string[]): Promise<number> {
-  setCommandLine(args);
   // Set on every run, so a run without a launcher never carries the last run's.
   const launcher = getLauncher();
   analytics.setTag('launcher', launcher?.name);
   analytics.setTag('launcher_run_id', launcher?.runId);
-  return collectEnd(() => buildCli(args).init());
+  return collectEnd(() => {
+    const wizard = buildCli(args);
+    setCommandLine(args, wizard.flagNames());
+    wizard.init();
+  });
 }
 
 function buildCli(args: readonly string[]): Wizard {
