@@ -5,6 +5,7 @@ import { detectCodingAgent } from '@shared/coding-agent';
 import { ErrorCodes, emitWizardError } from '@shared/errors';
 import { commandLine } from '@shared/command-line';
 import { getLauncher, wizardCommand } from '@shared/launcher';
+import { analytics } from '@utils/analytics';
 import { endWith } from './signals';
 
 /**
@@ -70,6 +71,24 @@ function argumentsForPerson(command: string): string {
   return args.map(shellArgument).join(' ');
 }
 
+/** AI_AGENT is free text the caller chose, so only a name-shaped value reaches analytics. */
+function agentForAnalytics(agent: string): string {
+  return /^[a-z0-9][a-z0-9._-]{0,39}$/i.test(agent) ? agent : 'other';
+}
+
+/** Counts the redirect by program and agent, then ends the run once the event is sent. */
+async function endPointedRun(
+  properties: Record<string, unknown>,
+): Promise<never> {
+  analytics.wizardCapture('agent pointed to hog', properties);
+  try {
+    await analytics.flush();
+  } catch {
+    // The person still gets the instructions when PostHog is unreachable.
+  }
+  return endWith(1);
+}
+
 /** Quotes an argument a shell would split or expand, so the person can paste the line as is. */
 function shellArgument(arg: string): string {
   return /^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'"'"'`)}'`;
@@ -87,7 +106,7 @@ function shellArgument(arg: string): string {
  * developers often run their checkout from a coding agent; HOG_AGENT forces
  * the check in any build.
  */
-export function pointAgentToHog(config?: ProgramConfig): void {
+export async function pointAgentToHog(config?: ProgramConfig): Promise<void> {
   if (getLauncher()) return;
 
   const { agent, reason, forced } = detectCodingAgent();
@@ -98,6 +117,13 @@ export function pointAgentToHog(config?: ProgramConfig): void {
     : undefined;
   const product = command === undefined ? '' : HOG_SETUP_PRODUCTS.get(command);
   const intro = `Wizard needs a person at the terminal, and a coding agent is running it (${reason}).\n`;
+  const event = {
+    program: command ?? 'default',
+    skill_id: config?.skillId,
+    agent: agentForAnalytics(agent),
+    interactive_required: product === undefined,
+    hog_product: product || undefined,
+  };
 
   consoleLog.intro('PostHog Wizard');
   if (product === undefined) {
@@ -112,7 +138,7 @@ export function pointAgentToHog(config?: ProgramConfig): void {
       code: ErrorCodes.CliInteractiveRequired,
       message: 'A coding agent started an interactive program.',
     });
-    endWith(1);
+    return endPointedRun(event);
   }
 
   consoleLog.log.error(
@@ -132,5 +158,5 @@ export function pointAgentToHog(config?: ProgramConfig): void {
     // Fixed text: `agent` can be the raw AI_AGENT value, which the caller chose.
     message: 'A coding agent started an interactive setup.',
   });
-  endWith(1);
+  return endPointedRun(event);
 }

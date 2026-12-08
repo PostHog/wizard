@@ -66,6 +66,8 @@ vi.mock('@utils/debug', () => ({
 vi.mock('@utils/analytics', () => ({
   analytics: {
     setTag: vi.fn(),
+    wizardCapture: vi.fn(),
+    flush: vi.fn().mockResolvedValue(undefined),
     shutdown: vi.fn().mockResolvedValue(undefined),
   },
 }));
@@ -306,6 +308,7 @@ describe('CLI argument parsing', () => {
       expect(process.exit).not.toHaveBeenCalled();
       expect(mockRunTuiCli).not.toHaveBeenCalled();
       expect(mockRunHeadlessCli).not.toHaveBeenCalled();
+      expect(printed.join('')).not.toContain('PHW_INTERNAL_UNHANDLED');
     });
 
     // A launcher accepts a name only when the list has it, so every listed name has to run.

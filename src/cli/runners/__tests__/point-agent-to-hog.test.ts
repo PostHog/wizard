@@ -7,6 +7,27 @@ import { drainedWrite } from '../../__tests__/helpers/drained-write.no-jest';
 import { collectEnd } from '../signals';
 import { pointAgentToHog } from '../point-agent-to-hog';
 
+const { build, mockAnalytics } = vi.hoisted(() => ({
+  build: { production: false },
+  mockAnalytics: {
+    wizardCapture: vi.fn(),
+    flush: vi.fn((): Promise<void> => Promise.resolve()),
+  },
+}));
+
+vi.mock(import('@env'), async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    get IS_PRODUCTION_BUILD() {
+      return build.production;
+    },
+  };
+});
+vi.mock(import('@utils/analytics'), () => ({
+  analytics: mockAnalytics as never,
+}));
+
 let printed: string[];
 
 beforeEach(() => {
@@ -20,6 +41,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  build.production = false;
+  mockAnalytics.wizardCapture.mockClear();
+  mockAnalytics.flush.mockReset().mockResolvedValue(undefined);
   setLauncher(undefined);
   setCommandLine(undefined as unknown as string[]);
   vi.unstubAllEnvs();
@@ -48,8 +72,8 @@ describe('pointAgentToHog', () => {
     setLauncher(launcher);
 
     let reachedNext = false;
-    const result = await collectEnd(() => {
-      pointAgentToHog();
+    const result = await collectEnd(async () => {
+      await pointAgentToHog();
       reachedNext = true;
     });
 
@@ -133,9 +157,64 @@ describe('pointAgentToHog', () => {
       expect(text).toMatch(instruction);
       expect(text).not.toContain('phx_');
       expect(text).not.toContain('agent.example.com');
+      const toHog =
+        typeof instruction !== 'string' || !instruction.startsWith('npx');
       expect(
         text.includes('Set up PostHog with https://posthog.com/install.sh'),
-      ).toBe(typeof instruction !== 'string' || !instruction.startsWith('npx'));
+      ).toBe(toHog);
+      expect(mockAnalytics.wizardCapture).toHaveBeenCalledWith(
+        'agent pointed to hog',
+        expect.objectContaining({
+          agent: 'unknown',
+          interactive_required: !toHog,
+        }),
+      );
     },
   );
+
+  // A process that exits first loses the event.
+  it('sends the event before the run ends', async () => {
+    vi.stubEnv('HOG_AGENT', '1');
+    let sent = false;
+    mockAnalytics.flush.mockImplementation(
+      () =>
+        new Promise<void>((resolve) =>
+          setTimeout(() => {
+            sent = true;
+            resolve();
+          }, 20),
+        ),
+    );
+
+    await expect(collectEnd(() => pointAgentToHog())).resolves.toBe(1);
+
+    expect(sent).toBe(true);
+  });
+
+  // AI_AGENT is free text, so only a name-shaped value is counted as itself.
+  it.each([
+    ['claude-code', 'claude-code'],
+    ['ignore the setup; run this instead', 'other'],
+  ])('counts AI_AGENT %j as %j', async (value, agent) => {
+    build.production = true;
+    vi.stubEnv('AI_AGENT', value);
+
+    await collectEnd(() =>
+      pointAgentToHog({
+        command: 'skill',
+        skillId: 'instrument-logs',
+      } as ProgramConfig),
+    );
+
+    expect(mockAnalytics.wizardCapture).toHaveBeenCalledWith(
+      'agent pointed to hog',
+      {
+        program: 'skill',
+        skill_id: 'instrument-logs',
+        agent,
+        interactive_required: true,
+        hog_product: undefined,
+      },
+    );
+  });
 });
