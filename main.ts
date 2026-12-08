@@ -16,6 +16,11 @@ export interface RunOptions {
  * Nothing here ends the process, so another program can run the Wizard in its
  * own process, as hog does. `args` excludes the program and script, as
  * `hideBin(process.argv)` does.
+ *
+ * Call it once per process, as hog does. `ending` in
+ * `src/cli/runners/signals.ts` and the module-level `analytics` client are
+ * process-wide: overlapping runs end through each other's owner, and a later
+ * run inherits the first run's analytics tags and sends no finished event.
  */
 export async function run(
   args: readonly string[],

@@ -4,8 +4,9 @@
  *
  * The archive holds one JS bundle of main.ts (`wizard.js`, which exports `run`
  * and `listCommands`) plus the files the bundle reads from disk at run time:
- * warlock's rules, the YARA-X and QuickJS WASM files and the MCP adapter. The
- * manifest names the version, the archive's sha256 and the commands `run`
+ * warlock's rules, the YARA-X, QuickJS and photon WASM files, opn's xdg-open
+ * script and the MCP adapter. The build fails when a bundle still names a path
+ * on the build machine. The manifest names the version, the archive's sha256 and the commands `run`
  * accepts. `--smoke` also bundles scripts/hog-archive/smoke-entry.no-jest.mjs,
  * outside the archive, for CI to copy next to an unpacked `wizard.js`.
  *
@@ -77,19 +78,86 @@ const stubDevtools = {
   },
 };
 
+// Bun inlines a bundled CommonJS file's __dirname as the build machine's path,
+// so a package that reads a file beside it reads it from the bundle's folder
+// instead, where the layout puts a copy. `import.meta.dirname` stays a run-time
+// value: the folder of the bundle file the package lands in.
+const siblingFiles = [
+  {
+    name: '@silvia-odwyer/photon-node',
+    from: findPackage('@earendil-works/pi-coding-agent', root),
+    sibling: 'photon_rs_bg.wasm',
+    file: /[\\/]@silvia-odwyer[\\/]photon-node[\\/]photon_rs\.js$/,
+    find: "join(__dirname, 'photon_rs_bg.wasm')",
+    replace: "join(import.meta.dirname, 'photon_rs_bg.wasm')",
+  },
+  {
+    name: 'opn',
+    from: root,
+    sibling: 'xdg-open',
+    file: /[\\/]opn[\\/]index\.js$/,
+    // opn's own script, as under npx: a spawn of a missing system xdg-open
+    // throws in Bun. An archive keeps no executable bit, so the shell runs it.
+    find: "cmd = useSystemXdgOpen ? 'xdg-open' : path.join(__dirname, 'xdg-open');",
+    replace: [
+      "cmd = useSystemXdgOpen ? 'xdg-open' : 'sh';",
+      "if (!useSystemXdgOpen) args.push(path.join(import.meta.dirname, 'xdg-open'));",
+    ].join('\n'),
+  },
+];
+for (const { name, from, sibling } of siblingFiles) {
+  cpSync(join(findPackage(name, from), sibling), join(layout, sibling));
+}
+
+const readSiblingsFromBundle = {
+  name: 'read-siblings-from-bundle',
+  setup(build) {
+    for (const { file, find, replace } of siblingFiles) {
+      build.onLoad({ filter: file }, ({ path }) => {
+        const source = readFileSync(path, 'utf8');
+        if (!source.includes(find)) {
+          throw new Error(`${path} no longer contains: ${find}`);
+        }
+        return { contents: source.replace(find, replace), loader: 'js' };
+      });
+    }
+  },
+};
+
+/** Fail when a bundle still names a path on this machine, which no user's machine has. */
+function assertNoBuildPaths(bundlePath) {
+  const contents = readFileSync(bundlePath, 'utf8');
+  const roots = new Set([root, realpathSync(root)]);
+  // A Windows path can land with forward slashes or as an escaped string literal.
+  for (const path of [...roots]) {
+    roots.add(path.split(sep).join('/'));
+    roots.add(JSON.stringify(path).slice(1, -1));
+  }
+
+  for (const path of roots) {
+    const at = contents.indexOf(path);
+    if (at !== -1) {
+      const line = contents.slice(at, at + 200).split('\n')[0];
+      throw new Error(`${bundlePath} holds the build path: ${line}`);
+    }
+  }
+}
+
 await bundle({
   entrypoints: [join(root, 'dist', 'main.js')],
   outdir: layout,
   naming: ENTRY,
   // The email preview renderer pulls in a browser bundle the Wizard never runs.
   external: ['@react-email/render'],
-  plugins: [stubDevtools],
+  plugins: [stubDevtools, readSiblingsFromBundle],
 });
+assertNoBuildPaths(join(layout, ENTRY));
 
 // The Wizard loads the adapter through jiti at run time, so it ships pre-bundled beside the bundle.
 const adapter = findPackage('pi-mcp-adapter', root);
 const adapterOut = join(layout, 'node_modules', 'pi-mcp-adapter');
 await bundle({ entrypoints: [join(adapter, 'index.ts')], outdir: adapterOut });
+assertNoBuildPaths(join(adapterOut, 'index.js'));
 writeFileSync(
   join(adapterOut, 'package.json'),
   JSON.stringify({
@@ -153,7 +221,9 @@ if (process.argv.includes('--smoke')) {
     ],
     outdir: out,
     naming: 'smoke.js',
+    plugins: [readSiblingsFromBundle],
   });
+  assertNoBuildPaths(join(out, 'smoke.js'));
 }
 
 console.log(

@@ -109,7 +109,7 @@ jobs:
           cat out.txt
           [ "$code" = 1 ]
           grep -qx 'wizard resolved 1' out.txt
-      - name: Load warlock, QuickJS and the MCP adapter
+      - name: Load warlock, QuickJS and the MCP adapter, and resize a PNG
         run: |
           cp smoke.js "$WIZARD_DIR/"
           "$LAUNCHER" script "$WIZARD_DIR/smoke.js"
