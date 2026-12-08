@@ -22,6 +22,9 @@ that imports it:
 - `@shared/launcher`: the program that started the run in its own process, such
   as hog (`setLauncher`), and `wizardCommand()`, the command text that tells a
   person to run the Wizard.
+- `@shared/telemetry-opt-out`: whether the run sends PostHog no analytics,
+  exceptions or run state (`setTelemetryOptOut`), from `--no-telemetry`,
+  `POSTHOG_WIZARD_NO_TELEMETRY`, `DO_NOT_TRACK` or the launcher.
 - `@shared/command-line`: the arguments the run parses (`setCommandLine`),
   which are not `process.argv` when another program runs the Wizard in its
   own process.
