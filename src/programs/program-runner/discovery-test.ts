@@ -96,7 +96,8 @@ async function previewDecisions(
   if (!gateway) {
     return {
       asked: false,
-      reason: 'no gateway token; set WIZARD_CI_GATEWAY_TOKEN_FILE to ask',
+      reason:
+        'no gateway token; pass --test-discovery-decisions with WIZARD_CI_GATEWAY_TOKEN_FILE set to ask',
     };
   }
   if (!config.rankWith?.includes('decisions')) {
@@ -106,8 +107,8 @@ async function previewDecisions(
     };
   }
   store.setFrameworkContext(DECISIONS_USE_KEY, true);
-  // Decisions reads only the gateway from the credentials, so nothing logs in to PostHog.
-  store.setCredentials({
+  // Decisions reads only the gateway from the credentials; nothing logs in, so no `auth complete` is sent.
+  store.setAccessToken({
     accessToken: '',
     projectApiKey: '',
     projectId: 0,

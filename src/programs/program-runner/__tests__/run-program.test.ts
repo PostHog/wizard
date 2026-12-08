@@ -1930,6 +1930,22 @@ describe('runProgram', () => {
         expect(refused.discovery).toBeUndefined();
       });
 
+      it('builds the selection without Decisions while its flag switches it off', async () => {
+        const ranked = { ...everyProject, rankWith: ['decisions' as const] };
+        for (const value of ['false', 'off']) {
+          const result = await discovered({
+            config: ranked,
+            wizardFlags: { 'wizard-decisions-detection': value },
+            discoveryOnly: true,
+          });
+
+          expect(result.outcome).toBe(RunOutcome.Success);
+          expect(result.discovery?.rankedBy).toBeNull();
+          expect(result.discovery?.projectSelection).not.toBeNull();
+        }
+        expect(runDecisionsSource).not.toHaveBeenCalled();
+      });
+
       it("fails with the refusal's code when the mint refused the ranking", async () => {
         const ranked = { ...everyProject, rankWith: ['decisions' as const] };
         vi.mocked(runDecisionsSource).mockImplementationOnce((_keys, ctx) => {
@@ -2514,7 +2530,7 @@ describe('runProgram', () => {
       expect(s.session.frameworkContext.decisionsUse).toBe(false);
     });
 
-    it('writes the answers as traits for a program that ranks with Decisions, with no flag read', async () => {
+    it('writes the answers as traits for a program that ranks with Decisions, with its flag unread', async () => {
       const s = store();
       await runProgram('metrics', input({ store: s, config: asks }), {
         credentials: login(),

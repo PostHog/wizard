@@ -177,6 +177,11 @@ export class Wizard {
           type: 'string',
           choices: ['', 'text', 'json'],
         })
+        .option('test-discovery-decisions', {
+          describe:
+            'With --test-discovery and WIZARD_CI_GATEWAY_TOKEN_FILE set: also ask Decisions, which sends a summary of the repo to the gateway.',
+          type: 'boolean',
+        })
         .option('test-discovery-out', {
           describe:
             'With --test-discovery: save the report to this file instead of printing it. A .json path saves JSON. Repeat it to save more than one file.\nenv: POSTHOG_WIZARD_TEST_DISCOVERY_OUT',

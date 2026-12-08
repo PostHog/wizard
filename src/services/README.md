@@ -73,6 +73,12 @@ every line that holds a secret dropped first. It runs for a program whose
   ranks with Decisions. `decisionsTransport` gives no gateway before then, and
   every Decisions request takes its gateway from there, so nothing asks before
   login.
+- **Off switch.** `wizard-decisions-detection` set to `false` or `off` stops
+  every Decisions request, and the other sources settle the traits and the
+  project selection. Any other value, a failed flag read included, leaves it on.
+- **Outages.** Each request times out after 8 seconds. A server error or a rate
+  limit is retried once, unless the server asks for a wait longer than 2
+  seconds.
 - **Transport.** `decisionsTransport(session, programId)` uses the run's
   pre-issued gateway key on a `--ci` run, once it has passed the trusted-origin
   check the agent run applies. Otherwise it takes the token `gatewayAuth` mints

@@ -66,7 +66,8 @@ const report: DiscoveryTestReport = {
   matchKeys: { framework: ['nextjs'] },
   decisions: {
     asked: false,
-    reason: 'no gateway token; set WIZARD_CI_GATEWAY_TOKEN_FILE to ask',
+    reason:
+      'no gateway token; pass --test-discovery-decisions with WIZARD_CI_GATEWAY_TOKEN_FILE set to ask',
   },
 };
 

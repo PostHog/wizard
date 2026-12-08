@@ -774,7 +774,7 @@ describe('CLI argument parsing', () => {
       }
     });
 
-    test('--test-discovery hands a pre-issued gateway token to the preview', async () => {
+    test('--test-discovery hands a pre-issued gateway token to the preview only with --test-discovery-decisions', async () => {
       mockTestDiscoveryCli.mockResolvedValue({
         program: 'posthog-integration',
       });
@@ -796,16 +796,25 @@ describe('CLI argument parsing', () => {
         return true;
       }) as typeof process.stdout.write);
       try {
-        await runCLI([
-          '--install-dir',
-          '/tmp/test',
-          '--test-discovery',
-          'json',
-        ]);
+        const args = ['--install-dir', '/tmp/test', '--test-discovery', 'json'];
+        // A token the shell holds for other work sends nothing on its own.
+        await runCLI(args);
         await vi.waitFor(() => expect(process.exit).toHaveBeenCalledWith(0), {
           timeout: 10_000,
         });
-        expect(mockTestDiscoveryCli).toHaveBeenCalledWith(
+        expect(mockTestDiscoveryCli).toHaveBeenLastCalledWith(
+          expect.anything(),
+          expect.anything(),
+          undefined,
+          undefined,
+        );
+
+        vi.mocked(process.exit).mockClear();
+        await runCLI([...args, '--test-discovery-decisions']);
+        await vi.waitFor(() => expect(process.exit).toHaveBeenCalledWith(0), {
+          timeout: 10_000,
+        });
+        expect(mockTestDiscoveryCli).toHaveBeenLastCalledWith(
           expect.anything(),
           expect.anything(),
           undefined,

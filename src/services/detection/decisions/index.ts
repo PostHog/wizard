@@ -8,6 +8,7 @@ export type {
 export {
   DECISIONS_KEY,
   DECISIONS_USE_KEY,
+  decisionsSwitchedOff,
   decisionsTransport,
   getDecisions,
   getDecisionsUse,

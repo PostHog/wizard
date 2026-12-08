@@ -6,6 +6,7 @@
  */
 
 import { gatewayAuth, isTrustedGatewayUrl } from '@agent';
+import { WIZARD_DECISIONS_DETECTION_FLAG_KEY } from '@shared/constants';
 import { type ErrorCode, ErrorCodes, WizardError } from '@shared/errors';
 import { analytics } from '@utils/analytics';
 import { logToFile } from '@utils/debug';
@@ -33,6 +34,14 @@ export function getDecisionsUse(
   session: Pick<ProgramSession, 'frameworkContext'>,
 ): boolean {
   return session.frameworkContext[DECISIONS_USE_KEY] === true;
+}
+
+/** The `wizard-decisions-detection` kill switch: only an explicit `false` or `off` stops Decisions, so a failed flag read leaves it on. */
+export function decisionsSwitchedOff(
+  flags: Readonly<Record<string, string>>,
+): boolean {
+  const value = flags[WIZARD_DECISIONS_DETECTION_FLAG_KEY];
+  return value === 'false' || value === 'off';
 }
 
 /**

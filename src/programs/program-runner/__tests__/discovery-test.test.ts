@@ -159,5 +159,9 @@ describe('the Decisions call a test discovery makes', () => {
       gateway,
     });
     expect(asked.sink).toBeDefined();
+    expect(analytics.wizardCapture).not.toHaveBeenCalledWith(
+      'auth complete',
+      expect.anything(),
+    );
   });
 });

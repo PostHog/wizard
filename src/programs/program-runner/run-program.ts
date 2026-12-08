@@ -67,6 +67,7 @@ import {
 } from './credentials';
 import {
   DECISIONS_USE_KEY,
+  decisionsSwitchedOff,
   runDecisionsSource,
   type QuestionKey,
   type RankOutcome,
@@ -511,9 +512,11 @@ async function invokeProgram(
       return fail(error instanceof Error ? error.message : String(error));
     }
 
-    // Logged in and AI approved: Decisions answers for a program that ranks with it.
-    const usesDecisions = config.rankWith?.includes('decisions') ?? false;
-    // Every Decisions request reads this, so a program that doesn't rank with it makes none.
+    // Logged in and AI approved: Decisions answers for a program that ranks with it, unless its flag switches it off.
+    const usesDecisions =
+      (config.rankWith?.includes('decisions') ?? false) &&
+      !decisionsSwitchedOff(flags.flags);
+    // Every Decisions request reads this, so a run that doesn't use Decisions makes none.
     store.setFrameworkContext(DECISIONS_USE_KEY, usesDecisions);
     const versionedSdkSkills =
       flags.flags[WIZARD_VERSIONED_SDK_SKILLS_FLAG_KEY] === 'true';

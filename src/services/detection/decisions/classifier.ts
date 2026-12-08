@@ -93,6 +93,7 @@ export type ClassifyOptions = {
   transport: DecisionsTransport;
   timeoutMs?: number;
   maxRetries?: number;
+  maxRetryDelayMs?: number;
   fetch?: typeof fetch;
   onPayload?: (payload: unknown) => unknown;
 };
@@ -124,6 +125,7 @@ export function classifyQuestions(
       apiKey,
       timeoutMs: options.timeoutMs,
       maxRetries: options.maxRetries,
+      maxRetryDelayMs: options.maxRetryDelayMs,
       fetch: options.fetch,
       onPayload: options.onPayload,
     },
