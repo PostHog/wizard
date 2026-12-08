@@ -17,7 +17,7 @@ vi.mock('@utils/analytics', () => ({
   },
 }));
 vi.mock('@shared/skill-menu', () => ({
-  fetchSkillMenu: () => Promise.resolve(null),
+  loadSkillMenu: () => Promise.resolve({ kind: 'failed', message: 'offline' }),
 }));
 vi.mock('../../../switchboard', async () => {
   const { VALID_MODELS } = await import('../../../switchboard/models');

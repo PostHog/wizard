@@ -12,11 +12,14 @@ vi.mock('@utils/analytics', () => ({
   },
 }));
 vi.mock('@shared/skill-menu', () => ({
-  fetchSkillMenu: () => Promise.resolve(menu),
+  loadSkillMenu: () =>
+    Promise.resolve(
+      menu ? { kind: 'ok', menu } : { kind: 'failed', message: 'offline' },
+    ),
 }));
 vi.mock('@shared/skill-install', async (importActual) => ({
   ...(await importActual<typeof import('@shared/skill-install')>()),
-  installSkillById: () => Promise.resolve(installResult),
+  installSkillEntry: () => Promise.resolve(installResult),
 }));
 vi.mock('../../../switchboard', async () => {
   const { VALID_MODELS } = await import('../../../switchboard/models');
@@ -26,6 +29,7 @@ vi.mock('../../../switchboard', async () => {
   };
 });
 import type { InstallSkillResult } from '@shared/skill-install';
+import { ErrorCodes, WizardError } from '@shared/errors';
 import { analytics } from '@utils/analytics';
 import { RunOutcome } from '../../../shared/types';
 import { runOrchestrator } from '../orchestrator-runner';
@@ -93,6 +97,7 @@ describe('a skill the menu cannot supply', () => {
     installResult = { kind: 'ok', path: 'skills/x' };
     prompts = flowNaming();
     vi.mocked(analytics.wizardCapture).mockClear();
+    vi.mocked(analytics.captureException).mockClear();
   });
 
   afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -101,6 +106,7 @@ describe('a skill the menu cannot supply', () => {
     runOrchestrator({
       config: {
         programId: 'flow',
+        run: { integrationLabel: 'flow' },
         wizardFlags: {},
         wizardFlagPayloads: {},
         switchboard: {
@@ -140,6 +146,30 @@ describe('a skill the menu cannot supply', () => {
         framework: 'nextjs',
       },
     );
+  });
+
+  it("fails a task whose skill does not install with the cause, under the failure's code", async () => {
+    prompts = flowNaming('kept-skill');
+    installResult = {
+      kind: 'download-failed',
+      message: 'EACCES: permission denied',
+    };
+    await run();
+
+    const [error, properties] = vi.mocked(analytics.captureException).mock
+      .calls[0];
+    expect(error).toBeInstanceOf(WizardError);
+    expect((error as WizardError).code).toBe(ErrorCodes.SkillDownloadFailed);
+    expect(error.message).toContain('EACCES: permission denied');
+    expect(error.message).not.toContain('kept-skill');
+    expect(error.message).not.toContain('writable');
+    expect(properties).toMatchObject({
+      skill: 'kept-skill',
+      task_type: 'install',
+      integration: 'flow',
+      error_type: 'download-failed',
+      error_detail: 'EACCES: permission denied',
+    });
   });
 
   it('says to run the latest wizard when a prompt names a skill the menu no longer has', async () => {

@@ -12,15 +12,14 @@ vi.mock('@utils/analytics', () => ({
   },
 }));
 vi.mock('@shared/skill-menu', () => ({
-  fetchSkillMenu: () => Promise.resolve(menu),
+  loadSkillMenu: () => Promise.resolve({ kind: 'ok', menu }),
 }));
 vi.mock('@shared/skill-install', async (importActual) => ({
   ...(await importActual<typeof import('@shared/skill-install')>()),
   // Writes the files a skill ships, where the real install would unpack them.
-  installSkillById: (
-    id: string,
+  installSkillEntry: (
+    { id }: { id: string },
     installDir: string,
-    _url: string,
     options: { skillsRoot: string },
   ) => {
     installs.push(id);

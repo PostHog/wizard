@@ -177,6 +177,9 @@ vi.mock('@agent/runner/switchboard/harness', () => {
 vi.mock('@shared/skill-menu', async (original) => ({
   ...(await original<typeof import('@shared/skill-menu')>()),
   fetchSkillMenu: vi.fn().mockResolvedValue({ categories: {} }),
+  loadSkillMenu: vi
+    .fn()
+    .mockResolvedValue({ kind: 'ok', menu: { categories: {} } }),
 }));
 
 import { runAgent, RunOutcome } from '@agent/runner';
