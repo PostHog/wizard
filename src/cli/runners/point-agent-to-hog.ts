@@ -30,8 +30,9 @@ const HOG_INSTALL_WINDOWS =
 /**
  * The person supplies these. A key in the printed line, even one the agent
  * passed as a shell variable, would land in the agent's transcript, an
- * agent-chosen base URL would receive the person's OAuth code, and an
- * agent-chosen log or output file could be anywhere on the machine.
+ * agent-chosen base URL would receive the person's OAuth code, an
+ * agent-chosen log or output file could be anywhere on the machine, and a run
+ * ID would send the person's run to a cloud run they did not start.
  */
 const PERSON_SUPPLIED_FLAGS: ReadonlySet<string> = new Set([
   '--api-key',
@@ -42,6 +43,8 @@ const PERSON_SUPPLIED_FLAGS: ReadonlySet<string> = new Set([
   '--logFile',
   '--discovery-out',
   '--discoveryOut',
+  '--run-id',
+  '--runId',
 ]);
 
 function withoutPersonSuppliedFlags(args: readonly string[]): string[] {
