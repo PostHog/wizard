@@ -20,20 +20,18 @@ import { VERSION } from '@shared/version';
 import { WizardError } from '@shared/errors';
 import { logToFile } from './debug';
 import { applyCiFlagOverrides } from './ci-flag-overrides';
-import { commandLine } from '@shared/command-line';
+import { commandLine, commandWord } from '@shared/command-line';
 import { ownsProcess } from '@shared/process-owner';
 
 /**
  * The invocation, reduced to flag-safe strings: the command word and the
  * sorted option NAMES. Option values never leave the machine — they carry
- * paths, emails, keys. The command word is the first argument, since a word
- * after an option can be that option's value; 'default' for the bare flow.
+ * paths, emails, keys, which is why `commandWord` skips each option's value.
+ * 'default' for the bare flow.
  */
 export function invocationProperties(): { command: string; cli_flags: string } {
   const args = commandLine();
-  const first = args[0];
-  const command =
-    first !== undefined && !first.startsWith('-') ? first : 'default';
+  const command = commandWord() ?? 'default';
   const flags = [
     ...new Set(
       args

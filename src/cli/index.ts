@@ -64,16 +64,15 @@ export interface CommandSummary {
  * run ends with. Nothing here exits the process: `main.ts` applies the code.
  */
 export function runCli(args: readonly string[]): Promise<number> {
-  setCommandLine(args);
   // Set on every run, so a run without a launcher never carries the last run's.
   const launcher = getLauncher();
   analytics.setTag('launcher', launcher?.name);
   analytics.setTag('launcher_run_id', launcher?.runId);
-  return collectEnd(() =>
-    Wizard.for(args)
-      .use(...COMMANDS)
-      .init(),
-  );
+  return collectEnd(() => {
+    const wizard = Wizard.for(args).use(...COMMANDS);
+    setCommandLine(args, wizard.flagNames());
+    wizard.init();
+  });
 }
 
 /** Every command `runCli` accepts, except the default one. Runs nothing. */
