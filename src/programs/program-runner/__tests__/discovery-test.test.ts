@@ -110,15 +110,9 @@ describe('the Decisions call a test discovery makes', () => {
     rankWith: ['decisions'],
     decisions: ['web_frontend'],
   });
-  const bothFlags = (decisions: string) =>
-    vi.mocked(analytics.getAllFlagsForWizard).mockResolvedValue({
-      'wizard-decisions-detection': decisions,
-    });
-
   beforeEach(() => vi.mocked(runDecisionsSource).mockReset());
 
-  it('asks nothing without a gateway token, with the flag off, or for a program that does not rank with it', async () => {
-    bothFlags('traits');
+  it('asks nothing without a gateway token, or for a program that does not rank with it', async () => {
     const none = await testDiscovery(ranks, { installDir: repo });
     expect(none.decisions).toMatchObject({ asked: false });
 
@@ -129,25 +123,11 @@ describe('the Decisions call a test discovery makes', () => {
       gateway,
     );
     expect(other.decisions).toMatchObject({ asked: false });
-
-    bothFlags('false');
-    const off = await testDiscovery(
-      ranks,
-      { installDir: repo },
-      undefined,
-      gateway,
-    );
-    expect(off.decisions).toEqual({
-      asked: false,
-      reason: 'wizard-decisions-detection is off',
-    });
     expect(runDecisionsSource).not.toHaveBeenCalled();
   });
 
   it('asks through the gateway token, with no login, and reports the answers', async () => {
-    bothFlags('traits');
     vi.mocked(runDecisionsSource).mockResolvedValue({
-      mode: 'shadow',
       answers: { web_frontend: { kind: 'predicate', probability: 0.91 } },
       unanswered: ['calls_llm_api'],
       model: 'gpt-6-luna',
@@ -165,7 +145,6 @@ describe('the Decisions call a test discovery makes', () => {
 
     expect(report.decisions).toEqual({
       asked: true,
-      use: 'traits',
       model: 'gpt-6-luna',
       answered: 1,
       total: 2,
@@ -174,40 +153,11 @@ describe('the Decisions call a test discovery makes', () => {
       answers: { web_frontend: 0.91 },
     });
     const asked = vi.mocked(runDecisionsSource).mock.calls[0][1];
-    // The token is all the call has: no access token, and a sink because the flag says traits.
+    // The token is all the call has: no access token, and a sink for the traits.
     expect(asked.session.credentials).toMatchObject({
       accessToken: '',
       gateway,
     });
     expect(asked.sink).toBeDefined();
-  });
-
-  it('only compares when the flag says compare', async () => {
-    bothFlags('compare');
-    vi.mocked(runDecisionsSource).mockResolvedValue({
-      mode: 'shadow',
-      answers: {},
-      unanswered: ['web_frontend'],
-      model: 'gpt-6-luna',
-      durationMs: 5,
-      inputTokens: 0,
-      redactedLines: 0,
-      error: 'gateway refused',
-    });
-
-    const report = await testDiscovery(
-      ranks,
-      { installDir: repo },
-      undefined,
-      gateway,
-    );
-
-    expect(report.decisions).toMatchObject({
-      asked: true,
-      use: 'compare',
-      answered: 0,
-      error: 'gateway refused',
-    });
-    expect(vi.mocked(runDecisionsSource).mock.calls[0][1].sink).toBeUndefined();
   });
 });

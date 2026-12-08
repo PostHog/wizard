@@ -9,14 +9,12 @@ export type QuestionDraft = Omit<DecisionQuestionSpec, 'name'>;
 export function predicate(question: {
   ask: string;
   purpose: string;
-  facts?: { likely?: string; unlikely?: string };
   shared?: true;
 }): QuestionDraft {
   return {
     kind: 'predicate',
     instructions: question.ask,
     purpose: question.purpose,
-    ...(question.facts ? { facts: question.facts } : {}),
     ...(question.shared ? { shared: true } : {}),
   };
 }
@@ -26,7 +24,6 @@ export function choice(question: {
   ask: string;
   choices: Readonly<Record<string, string | null>>;
   purpose: string;
-  fact?: string;
   shared?: true;
 }): QuestionDraft {
   return {
@@ -34,7 +31,6 @@ export function choice(question: {
     instructions: question.ask,
     choices: question.choices,
     purpose: question.purpose,
-    ...(question.fact ? { fact: question.fact } : {}),
     ...(question.shared ? { shared: true } : {}),
   };
 }

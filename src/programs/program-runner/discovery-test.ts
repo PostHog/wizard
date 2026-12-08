@@ -3,7 +3,6 @@
 import type { GatewayCredential } from '@shared/api';
 import { HostResolution } from '@shared/host-resolution';
 import type { MatchKeys } from '@shared/skill-resolution';
-import { analytics } from '@utils/analytics';
 import type {
   ProgramConfig,
   Project,
@@ -27,10 +26,8 @@ import { decisionKeys } from './run-program';
 import {
   DECISIONS_MODEL,
   DECISIONS_USE_KEY,
-  decisionsUse,
   runDecisionsSource,
   summarizeAnswers,
-  type DecisionsUse,
 } from '@services/detection/decisions';
 import {
   buildSession,
@@ -80,8 +77,6 @@ export type DecisionsPreview =
   | { asked: false; reason: string }
   | {
       asked: true;
-      /** What the flag lets a run do with the answers. */
-      use: Exclude<DecisionsUse, 'off'>;
       model: string;
       answered: number;
       total: number;
@@ -110,11 +105,7 @@ async function previewDecisions(
       reason: 'this program does not rank with Decisions',
     };
   }
-  const use = decisionsUse(await analytics.getAllFlagsForWizard());
-  if (use === 'off') {
-    return { asked: false, reason: 'wizard-decisions-detection is off' };
-  }
-  store.setFrameworkContext(DECISIONS_USE_KEY, use);
+  store.setFrameworkContext(DECISIONS_USE_KEY, true);
   // Decisions reads only the gateway from the credentials, so nothing logs in to PostHog.
   store.setCredentials({
     accessToken: '',
@@ -123,12 +114,11 @@ async function previewDecisions(
     host: HostResolution.fromRegion(store.session.region ?? 'us'),
     gateway,
   });
-  const asTraits = use === 'traits';
   const result = await runDecisionsSource(decisionKeys(config, []), {
     session: store.session,
     setFrameworkContext: (key, value) => store.setFrameworkContext(key, value),
     programId: config.id,
-    ...(asTraits && { sink: store.readyContext() }),
+    sink: store.readyContext(),
     rankProjects: picksProject(config),
   });
   if (!result) {
@@ -137,7 +127,6 @@ async function previewDecisions(
   const answered = Object.keys(result.answers).length;
   return {
     asked: true,
-    use,
     model: result.model || DECISIONS_MODEL,
     answered,
     total: answered + result.unanswered.length,
@@ -161,7 +150,7 @@ export async function testDiscovery(
   args: SessionArgs,
   /** The caller's `--project`, as a path from the workspace root. */
   project?: string,
-  /** A pre-issued gateway token. With one, and where its flag allows, the preview asks Decisions. */
+  /** A pre-issued gateway token. With one, the preview asks Decisions for a program that ranks with it. */
   gateway?: GatewayCredential,
 ): Promise<DiscoveryTestReport> {
   const store = new SessionStore(buildSession({ ...args, noTelemetry: true }));

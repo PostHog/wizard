@@ -175,11 +175,7 @@ function sourceLines(decisions: DiscoveryTestReport['decisions']): string[] {
     `  ${pad('Sources')} ${
       decisions.answered > 0 ? 'static and decisions' : 'static only'
     }`,
-    `  ${pad('Decisions')} ${decisions.model}, ${
-      decisions.use === 'traits'
-        ? 'written as traits'
-        : 'compared only, not written as traits'
-    }: ${outcome}`,
+    `  ${pad('Decisions')} ${decisions.model}, written as traits: ${outcome}`,
     agentic,
   ];
 }

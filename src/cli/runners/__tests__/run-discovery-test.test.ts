@@ -173,7 +173,6 @@ describe('test discovery mode', () => {
       ...report,
       decisions: {
         asked: true,
-        use: 'traits',
         model: 'gpt-6-luna',
         answered: 2,
         total: 3,

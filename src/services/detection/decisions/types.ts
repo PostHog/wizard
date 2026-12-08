@@ -20,14 +20,7 @@ export type DecisionQuestionSpec = {
   purpose: string;
   /** Report-only: asked only when the user shares discovery results. */
   shared?: true;
-  /** Predicate only: what agents read when the answer is likely yes, or likely no. */
-  facts?: { likely?: string; unlikely?: string };
-  /** Choice only: what agents read, with `{choice}` replaced by the answer. */
-  fact?: string;
 };
-
-/** shadow: answers are logged, compared and written as traits, never read as facts. primary: agents also read them as facts; no switch sets it yet. */
-export type DecisionsMode = 'shadow' | 'primary';
 
 export type DecisionAnswer =
   | { kind: 'predicate'; probability: number }
@@ -41,7 +34,6 @@ export type DecisionAnswer =
 
 /** What the service stores for the run, under `DECISIONS_KEY`. */
 export type DecisionsResult = {
-  mode: DecisionsMode;
   /** Answers by question name. A refused or lost question is absent. */
   answers: Record<string, DecisionAnswer>;
   /** Asked but not answered. */

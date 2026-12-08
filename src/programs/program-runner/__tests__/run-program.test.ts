@@ -1896,7 +1896,6 @@ describe('runProgram', () => {
 
       it('says Decisions ranked the projects, and fails when it could not', async () => {
         const ranked = { ...everyProject, rankWith: ['decisions' as const] };
-        const flags = { 'wizard-decisions-detection': 'traits' };
         vi.mocked(runDecisionsSource).mockImplementationOnce((_keys, ctx) => {
           if (ctx.sink) {
             setTrait(ctx.sink, 'apps/web', 'mainApp', 'yes', 'decisions', 0.9);
@@ -1907,7 +1906,6 @@ describe('runProgram', () => {
 
         const answered = await discovered({
           config: ranked,
-          wizardFlags: flags,
           discoveryOnly: true,
         });
 
@@ -1924,7 +1922,6 @@ describe('runProgram', () => {
 
         const refused = await discovered({
           config: ranked,
-          wizardFlags: flags,
           discoveryOnly: true,
         });
 
@@ -1942,7 +1939,6 @@ describe('runProgram', () => {
 
         const result = await discovered({
           config: ranked,
-          wizardFlags: { 'wizard-decisions-detection': 'traits' },
           discoveryOnly: true,
         });
 
@@ -2298,7 +2294,6 @@ describe('runProgram', () => {
         input({
           store: s,
           config: { ...everyProject, rankWith: ['decisions'] },
-          wizardFlags: { 'wizard-decisions-detection': 'traits' },
         }),
         { credentials: login() },
       );
@@ -2510,53 +2505,21 @@ describe('runProgram', () => {
     };
 
     it('asks nothing for a program that does not rank with Decisions', async () => {
-      await runProgram('metrics', input(), { credentials: login() });
+      const s = store();
+      await runProgram('metrics', input({ store: s }), {
+        credentials: login(),
+      });
       expect(runDecisionsSource).not.toHaveBeenCalled();
+      // Every Decisions request reads this, so nothing else asks either.
+      expect(s.session.frameworkContext.decisionsUse).toBe(false);
     });
 
-    const COMPARE = { 'wizard-decisions-detection': 'compare' };
-    const TRAITS = { 'wizard-decisions-detection': 'traits' };
-
-    it('asks nothing while its flag is off, absent or unreadable', async () => {
+    it('writes the answers as traits for a program that ranks with Decisions, with no flag read', async () => {
       const s = store();
       await runProgram('metrics', input({ store: s, config: asks }), {
         credentials: login(),
       });
-      await runProgram(
-        'metrics',
-        input({
-          config: asks,
-          wizardFlags: { 'wizard-decisions-detection': 'false' },
-        }),
-        { credentials: login() },
-      );
-      expect(runDecisionsSource).not.toHaveBeenCalled();
-      // Every Decisions request reads this, so nothing else asks either.
-      expect(s.session.frameworkContext.decisionsUse).toBe('off');
-    });
-
-    it('only compares, with nowhere to write traits, when the flag says compare', async () => {
-      for (const wizardFlags of [
-        COMPARE,
-        { 'wizard-decisions-detection': 'true' },
-      ]) {
-        vi.mocked(runDecisionsSource).mockClear();
-        await runProgram('metrics', input({ config: asks, wizardFlags }), {
-          credentials: login(),
-        });
-        expect(runDecisionsSource).toHaveBeenCalledOnce();
-        expect(
-          vi.mocked(runDecisionsSource).mock.calls[0][1].sink,
-        ).toBeUndefined();
-      }
-    });
-
-    it('writes its answers as traits when the flag says traits', async () => {
-      await runProgram(
-        'metrics',
-        input({ config: asks, wizardFlags: TRAITS }),
-        { credentials: login() },
-      );
+      expect(s.session.frameworkContext.decisionsUse).toBe(true);
       const asked = vi.mocked(runDecisionsSource).mock.calls[0][1];
       expect(asked.sink).toBeDefined();
       // A program with no project to pick reads no ranking of them.
@@ -2588,7 +2551,6 @@ describe('runProgram', () => {
           input({
             store: new SessionStore(buildSession({ installDir: repo })),
             config: { ...asks, appliesTo: () => true },
-            wizardFlags: TRAITS,
           }),
           { credentials: login(), workflow: host },
         );
@@ -2599,21 +2561,6 @@ describe('runProgram', () => {
         expect(calls[0][1].rankProjects).toBe(true);
         expect(calls[1][1]).toMatchObject({ rankProjects: false });
         expect(calls[1][1].session.runProject).toBe('apps/api');
-
-        // A comparison asks once, after the pick, about the project the run works in.
-        vi.mocked(runDecisionsSource).mockClear();
-        await runProgram(
-          'metrics',
-          input({
-            store: new SessionStore(buildSession({ installDir: repo })),
-            config: { ...asks, appliesTo: () => true },
-            wizardFlags: COMPARE,
-          }),
-          { credentials: login(), workflow: host },
-        );
-        const compared = vi.mocked(runDecisionsSource).mock.calls;
-        expect(compared).toHaveLength(1);
-        expect(compared[0][1].session.runProject).toBe('apps/api');
       } finally {
         fs.rmSync(repo, { recursive: true, force: true });
       }

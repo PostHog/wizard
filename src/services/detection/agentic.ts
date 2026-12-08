@@ -36,15 +36,6 @@ import {
 } from '@shared/constants';
 import type { ProgramSession } from '@programs/program-contract';
 import { loadWizardFlags } from '@shared/wizard-flags';
-import { analytics } from '@utils/analytics';
-import { logToFile } from '@utils/debug';
-import { maySendDiscovery } from '../project-discovery/tags';
-import {
-  compareProjectReports,
-  detectProjectsWithDecisions,
-  type JudgedProjects,
-} from './decisions/projects';
-import { decisionsMode, getDecisionsUse } from './decisions/service';
 
 /** A category the agent classifies each project into (id the agent returns). */
 export type DetectTarget = { id: string; name: string };
@@ -379,65 +370,7 @@ export async function detectProjectsWithAgent(
     throw new Error('Detection requires authenticated credentials.');
   }
   const flags = await loadWizardFlags();
-  // Decisions judges the same repo beside the agent scan, for comparison.
-  const mode = decisionsMode();
-  const judging: Promise<JudgedProjects | null> = detectProjectsWithDecisions(
-    session,
-    options,
-  ).catch((error: unknown) => {
-    logToFile(`[decisions] project detection threw: ${String(error)}`);
-    return null;
-  });
-
-  if (mode === 'primary') {
-    const judged = await judging;
-    if (judged?.confident) {
-      logToFile(
-        `[decisions] project detection decided for ${options.programId}`,
-      );
-      return judged.report;
-    }
-  }
-
-  const report = await scanProjectsWithAgent(session, options, flags);
-  void judging.then((judged) => {
-    // Reported as the run's real use of the answers: `compare` or `traits`.
-    if (judged) {
-      logProjectComparison(
-        session,
-        options,
-        report,
-        judged,
-        getDecisionsUse(session),
-      );
-    }
-  });
-  return report;
-}
-
-function logProjectComparison(
-  session: ProgramSession,
-  options: AgenticDetectOptions,
-  agent: AgenticDetectionReport,
-  judged: JudgedProjects,
-  mode: string,
-): void {
-  const compared = {
-    ...compareProjectReports(agent, judged.report),
-    decisions_confident: judged.confident,
-  };
-  logToFile(
-    `[decisions] projects program=${
-      options.programId
-    } mode=${mode} ${JSON.stringify(compared)}`,
-  );
-  if (maySendDiscovery(session)) {
-    analytics.wizardCapture('decisions project detection compared', {
-      program_id: options.programId,
-      mode,
-      ...compared,
-    });
-  }
+  return scanProjectsWithAgent(session, options, flags);
 }
 
 /** The agent run behind {@link detectProjectsWithAgent}. */

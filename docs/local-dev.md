@@ -296,16 +296,14 @@ JSON report escapes them.
 Its `Sources` line says which sources ran. Without a gateway token that is
 static detection only, since Decisions and agentic detection answer after login.
 
-With a pre-issued gateway token, test mode also asks Decisions. It asks through
-the gateway with that token, still logs in to nothing, and prints each answer.
-Turn `wizard-decisions-detection` on for the run. At `traits`, an answer that is
-a trait shows `decisions` and its probability in the Source column. The call
-sends the Decisions input to the gateway: a summary of the repo with secret
-lines removed.
+With a pre-issued gateway token, test mode also asks Decisions for a program
+that ranks with it. It asks through the gateway with that token, still logs in
+to nothing, and prints each answer. An answer that is a trait shows `decisions`
+and its probability in the Source column. The call sends the Decisions input to
+the gateway: a summary of the repo with secret lines removed.
 
 ```bash
 WIZARD_CI_GATEWAY_TOKEN_FILE="$HOME/.config/posthog/wizard-gateway-token" \
-WIZARD_CI_FLAG_OVERRIDES='{"wizard-decisions-detection":"traits"}' \
   pnpm try --test-discovery --install-dir=/absolute/path/to/app
 ```
 

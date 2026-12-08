@@ -67,8 +67,6 @@ import {
 } from './credentials';
 import {
   DECISIONS_USE_KEY,
-  decisionsUse,
-  questionFacts,
   runDecisionsSource,
   type QuestionKey,
   type RankOutcome,
@@ -100,9 +98,6 @@ export const TASK_OUTCOMES_KEY = 'orchestrator-task-outcomes';
 const NEVER_ABORTED = new AbortController().signal;
 
 const MAX_DIAGNOSTICS = 10;
-
-/** How long a run that has ended waits for a Decisions comparison call that is still in flight. */
-const COMPARISON_GRACE_MS = 3_000;
 
 type Failure = NonNullable<RunResult['failure']>;
 
@@ -426,8 +421,6 @@ async function invokeProgram(
   };
   const unregisterLedger = ledger ? registerCleanup(releaseLedger) : undefined;
   let plainSettings: { backedUp: boolean } | undefined;
-  /** A Decisions call that runs beside the agent run, for comparison only. */
-  let comparing: Promise<unknown> | undefined;
   try {
     let run: ProgramRun | undefined;
     /** The run is resolved: tag the analytics, name the skill and report the start, once. */
@@ -518,12 +511,10 @@ async function invokeProgram(
       return fail(error instanceof Error ? error.message : String(error));
     }
 
-    // Logged in, AI approved and flags known: Decisions answers for a program that ranks with it, when its flag allows.
-    const use = config.rankWith?.includes('decisions')
-      ? decisionsUse(flags.flags)
-      : 'off';
-    // Every Decisions request reads this, so `off` stops them all.
-    store.setFrameworkContext(DECISIONS_USE_KEY, use);
+    // Logged in and AI approved: Decisions answers for a program that ranks with it.
+    const usesDecisions = config.rankWith?.includes('decisions') ?? false;
+    // Every Decisions request reads this, so a program that doesn't rank with it makes none.
+    store.setFrameworkContext(DECISIONS_USE_KEY, usesDecisions);
     const versionedSdkSkills =
       flags.flags[WIZARD_VERSIONED_SDK_SKILLS_FLAG_KEY] === 'true';
     store.setFrameworkContext(
@@ -531,8 +522,6 @@ async function invokeProgram(
       versionedSdkSkills,
     );
     if (versionedSdkSkills) settleProjects(store.readyContext());
-    // The answers become traits only when the flag says so.
-    const decisionsAsTraits = use === 'traits';
     /** How the Decisions ranking ended; undefined until it is asked. */
     let ranked: RankOutcome | undefined;
     /** One Decisions call about the project the run works in now. */
@@ -542,29 +531,19 @@ async function invokeProgram(
         setFrameworkContext: (key, value) =>
           store.setFrameworkContext(key, value),
         programId,
-        ...(decisionsAsTraits && { sink: store.readyContext() }),
+        sink: store.readyContext(),
         rankProjects,
         onRanked: (outcome) => {
           ranked = outcome;
         },
       });
-    // A comparison waits for the pick, so it describes the project the run works in.
-    const compareAfterPick =
-      use !== 'off' && !decisionsAsTraits && picksProject(config);
-    if (use !== 'off' && !compareAfterPick) {
-      // Only a program that picks its project reads a ranking of them.
-      const asking = askDecisions(picksProject(config));
-      if (decisionsAsTraits) {
-        // The run waits for the answers it will read as traits.
-        try {
-          await park(asking);
-        } catch (error) {
-          if (signal.aborted) return cancelled();
-          logToFile(`[decisions] skipped: ${String(error)}`);
-        }
-      } else {
-        // Otherwise the call runs beside the agent run, and its answers reach only the log.
-        comparing = asking;
+    if (usesDecisions) {
+      // The run waits for the answers it reads as traits; only a program that picks its project reads a ranking of them.
+      try {
+        await park(askDecisions(picksProject(config)));
+      } catch (error) {
+        if (signal.aborted) return cancelled();
+        logToFile(`[decisions] skipped: ${String(error)}`);
       }
     }
 
@@ -574,7 +553,7 @@ async function invokeProgram(
         ? buildProjectSelection(store.session, config, input.project)
         : null;
       // The selection reads the ranking, so one built without it would pass for the real one.
-      if (projectSelection && decisionsAsTraits && ranked !== 'ranked') {
+      if (projectSelection && usesDecisions && ranked !== 'ranked') {
         // A fixed message: the mint's own text stays out of exception telemetry.
         if (typeof ranked === 'object') {
           return fail(
@@ -607,7 +586,7 @@ async function invokeProgram(
         diagnostics: progress.diagnostics(),
         discovery: {
           projectSelection,
-          rankedBy: projectSelection && decisionsAsTraits ? 'decisions' : null,
+          rankedBy: projectSelection && usesDecisions ? 'decisions' : null,
           nothingToSetUp: why && {
             reason: why.reason,
             message: nothingToSetUp(why).message,
@@ -673,7 +652,7 @@ async function invokeProgram(
           started(run, !reportedStart);
           pair.project.path = target;
           // The questions were asked of the project the run started in; the pair's project gets its own answers.
-          if (decisionsAsTraits) await park(askDecisions(false));
+          if (usesDecisions) await park(askDecisions(false));
         }
       } catch (error) {
         if (signal.aborted) return cancelled();
@@ -691,8 +670,6 @@ async function invokeProgram(
     if (stopped) return stopped();
     if (!run) return fail(`Program "${programId}" resolved no run.`);
     const ownRunDefinition = run;
-    // The pick is settled, so the comparison runs beside the agent run for the project it works in.
-    if (compareAfterPick) comparing = askDecisions(false);
 
     // Every rotation of this login, before or during a run, lands in the store.
     configureOAuthSession(credentials.posthog, {
@@ -818,18 +795,10 @@ async function invokeProgram(
             matchKeys: () => toMatchKeys(getTraits(session())),
             traitKeys: () => toTraitKeys(getTraits(session())),
             reportDiscoveryTelemetry: () => maySendDiscovery(session()),
-            projectFacts:
-              planned.config.decisions || planned.config.detectedFacts
-                ? () => [
-                    ...(planned.config.decisions
-                      ? questionFacts(session(), planned.config.decisions)
-                      : []),
-                    ...(planned.config.detectedFacts?.(
-                      flags.flags,
-                      session(),
-                    ) ?? []),
-                  ]
-                : undefined,
+            projectFacts: planned.config.detectedFacts
+              ? () =>
+                  planned.config.detectedFacts?.(flags.flags, session()) ?? []
+              : undefined,
             hooks: sessionHooks(agentRun, session, (outcomes) => {
               if (scoped) scoped.frameworkContext[TASK_OUTCOMES_KEY] = outcomes;
               else store.setFrameworkContext(TASK_OUTCOMES_KEY, outcomes);
@@ -901,15 +870,6 @@ async function invokeProgram(
     }
     return settle(RunOutcome.Success);
   } finally {
-    // A run that ends before the comparison call does gives it a moment to log.
-    if (comparing) {
-      await Promise.race([
-        comparing,
-        new Promise((resolve) =>
-          setTimeout(resolve, COMPARISON_GRACE_MS).unref(),
-        ),
-      ]);
-    }
     // A plain run's settings were neutralized before login; put them back if the run never started.
     if (plainSettings?.backedUp) restoreClaudeSettings(installDir);
     releaseLedger();
