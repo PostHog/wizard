@@ -297,7 +297,8 @@ Its `Sources` line says which sources ran. Without a gateway token that is
 static detection only, since Decisions and agentic detection answer after login.
 
 With `--test-discovery-decisions` and a pre-issued gateway token, test mode also
-asks Decisions for a program that ranks with it. It asks through the gateway
+asks Decisions for a program that ranks with it, unless
+`wizard-decisions-detection` switches Decisions off. It asks through the gateway
 with that token, still logs in to nothing, and prints each answer. An answer
 that is a trait shows `decisions` and its probability in the Source column. The
 call sends the Decisions input to the gateway: a summary of the repo with secret

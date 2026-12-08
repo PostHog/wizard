@@ -3,6 +3,7 @@
 import type { GatewayCredential } from '@shared/api';
 import { HostResolution } from '@shared/host-resolution';
 import type { MatchKeys } from '@shared/skill-resolution';
+import { analytics } from '@utils/analytics';
 import type {
   ProgramConfig,
   Project,
@@ -26,6 +27,7 @@ import { decisionKeys } from './run-program';
 import {
   DECISIONS_MODEL,
   DECISIONS_USE_KEY,
+  decisionsSwitchedOff,
   runDecisionsSource,
   summarizeAnswers,
 } from '@services/detection/decisions';
@@ -105,6 +107,10 @@ async function previewDecisions(
       asked: false,
       reason: 'this program does not rank with Decisions',
     };
+  }
+  // The off switch stops a preview as it stops a run.
+  if (decisionsSwitchedOff(await analytics.getAllFlagsForWizard())) {
+    return { asked: false, reason: 'wizard-decisions-detection is off' };
   }
   store.setFrameworkContext(DECISIONS_USE_KEY, true);
   // Decisions reads only the gateway from the credentials; nothing logs in, so no `auth complete` is sent.

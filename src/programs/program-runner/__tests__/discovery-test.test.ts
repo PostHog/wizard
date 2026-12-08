@@ -126,6 +126,23 @@ describe('the Decisions call a test discovery makes', () => {
     expect(runDecisionsSource).not.toHaveBeenCalled();
   });
 
+  it('asks nothing while its flag switches Decisions off', async () => {
+    vi.mocked(analytics.getAllFlagsForWizard).mockResolvedValue({
+      'wizard-decisions-detection': 'false',
+    });
+    const report = await testDiscovery(
+      ranks,
+      { installDir: repo },
+      undefined,
+      gateway,
+    );
+    expect(report.decisions).toEqual({
+      asked: false,
+      reason: 'wizard-decisions-detection is off',
+    });
+    expect(runDecisionsSource).not.toHaveBeenCalled();
+  });
+
   it('asks through the gateway token, with no login, and reports the answers', async () => {
     vi.mocked(runDecisionsSource).mockResolvedValue({
       answers: { web_frontend: { kind: 'predicate', probability: 0.91 } },
