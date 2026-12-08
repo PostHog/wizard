@@ -60,7 +60,6 @@ import {
   withMode,
 } from './index';
 import { createAioCapture } from '../../../aio-capture';
-import { wizardPiSettings } from './settings';
 
 /** wizard tool vocabulary → the pi tool definitions it unlocks. */
 const CODING_TOOL_MAP: Record<string, readonly string[]> = {
@@ -264,7 +263,6 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
       createAgentSession,
       DefaultResourceLoader,
       SessionManager,
-      SettingsManager,
       getAgentDir,
       createLsToolDefinition,
       createFindToolDefinition,
@@ -368,15 +366,9 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
     const codingTools = allowedPiCodingTools(allowedTools);
     const orchestratorTools = allowedOrchestratorTools(disallowedTools);
 
-    const settingsManager = wizardPiSettings(
-      SettingsManager,
-      input.installDir,
-      getAgentDir(),
-    );
     const resourceLoader = new DefaultResourceLoader({
       cwd: input.installDir,
       agentDir: getAgentDir(),
-      settingsManager,
       systemPrompt: assembleCommandments({
         program: config.programId,
         sequence: Sequence.orchestrator,
@@ -456,7 +448,6 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
       thinkingLevel: caps.thinkingLevel,
       cwd: dir,
       sessionManager: SessionManager.inMemory(dir),
-      settingsManager,
       resourceLoader,
       noTools: 'builtin',
       customTools,

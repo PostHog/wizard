@@ -24,19 +24,10 @@ function dispatch(replies: string[]) {
     }),
     abort: vi.fn(() => Promise.resolve()),
   };
-  const settingsManager = { parent: true };
-  const given: { loader?: unknown; session?: unknown } = {};
   const tool = createDispatchAgentTool({
-    settingsManager,
     sdk: {
-      createAgentSession: (options: { settingsManager: unknown }) => {
-        given.session = options.settingsManager;
-        return Promise.resolve({ session: child });
-      },
+      createAgentSession: () => Promise.resolve({ session: child }),
       DefaultResourceLoader: class {
-        constructor(options: { settingsManager: unknown }) {
-          given.loader = options.settingsManager;
-        }
         reload = () => Promise.resolve();
       },
       SessionManager: { inMemory: () => ({}) },
@@ -44,23 +35,8 @@ function dispatch(replies: string[]) {
   } as unknown as SubagentContext) as unknown as {
     execute(id: string, args: object): Promise<{ content: { text: string }[] }>;
   };
-  return {
-    child,
-    settingsManager,
-    given,
-    run: tool.execute('t1', { description: 'd', prompt: 'p' }),
-  };
+  return { child, run: tool.execute('t1', { description: 'd', prompt: 'p' }) };
 }
-
-// The parent's settings leave out the project's, whose packages pi would install with its own npmCommand.
-it("hands the child the parent's pi settings", async () => {
-  const { settingsManager, given, run } = dispatch(['Here are my findings.']);
-
-  await run;
-
-  expect(given.loader).toBe(settingsManager);
-  expect(given.session).toBe(settingsManager);
-});
 
 it('returns a refusal from a non-final subagent turn and ends the child', async () => {
   const { child, run } = dispatch([

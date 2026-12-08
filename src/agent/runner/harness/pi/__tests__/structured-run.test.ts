@@ -52,10 +52,6 @@ const state = vi.hoisted(() => ({
   messageError: undefined as string | undefined,
   // Reject prompt() with a transport error before message_end.
   promptError: undefined as string | undefined,
-  // The pi settings the harness created, and what the loader and the session got.
-  settings: undefined as { options: unknown } | undefined,
-  loaderSettings: undefined as unknown,
-  sessionSettings: undefined as unknown,
 }));
 vi.mock('@utils/analytics', () => ({
   analytics: { wizardCapture: vi.fn(), capture: vi.fn() },
@@ -122,12 +118,8 @@ vi.mock('../subagent', () => ({
 }));
 vi.mock('@earendil-works/pi-coding-agent', () => ({
   DefaultResourceLoader: class {
-    constructor(options: {
-      extensionFactories: ExtensionFactory[];
-      settingsManager: unknown;
-    }) {
+    constructor(options: { extensionFactories: ExtensionFactory[] }) {
       state.factories = options.extensionFactories;
-      state.loaderSettings = options.settingsManager;
     }
     reload() {
       return Promise.resolve();
@@ -144,12 +136,6 @@ vi.mock('@earendil-works/pi-coding-agent', () => ({
       }),
   },
   SessionManager: { inMemory: () => ({}) },
-  SettingsManager: {
-    create: (_cwd: string, _agentDir: string, options: unknown) => {
-      state.settings = { options };
-      return state.settings;
-    },
-  },
   getAgentDir: () => '/tmp/test-agent',
   ...Object.fromEntries(
     ['Ls', 'Find', 'Grep', 'Bash', 'Read', 'Edit', 'Write'].map((name) => [
@@ -157,12 +143,8 @@ vi.mock('@earendil-works/pi-coding-agent', () => ({
       () => ({ name: name.toLowerCase() }),
     ]),
   ),
-  createAgentSession: (options: {
-    customTools: { name: string }[];
-    settingsManager: unknown;
-  }) => {
+  createAgentSession: (options: { customTools: { name: string }[] }) => {
     state.tools = options.customTools;
-    state.sessionSettings = options.settingsManager;
     return Promise.resolve({
       session: {
         bindExtensions: async () => {
@@ -557,20 +539,6 @@ describe.each(['linear', 'task'] as const)('%s setup signals', (mode) => {
           allowedTools: ['Read', 'load_skill_menu'],
           analyticsProperties: {},
         });
-
-  // A project's .pi/settings.json can install packages with its own npmCommand.
-  it("gives the loader and the session settings that leave out the project's", async () => {
-    state.settings = undefined;
-    state.text = 'Installed the SDK.';
-
-    await run(runInputs(vi.fn(), null));
-
-    // Read back through the state type: the reset above narrows the field to undefined.
-    const created = state.settings as { options: unknown } | undefined;
-    expect(created?.options).toEqual({ projectTrusted: false });
-    expect(state.loaderSettings).toBe(created);
-    expect(state.sessionSettings).toBe(created);
-  });
 
   it.each([
     [AgentSignals.ERROR_MCP_MISSING, AgentErrorType.MCP_MISSING],
