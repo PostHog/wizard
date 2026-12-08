@@ -66,6 +66,8 @@ vi.mock('@utils/debug', () => ({
 vi.mock('@utils/analytics', () => ({
   analytics: {
     setTag: vi.fn(),
+    wizardCapture: vi.fn(),
+    flush: vi.fn().mockResolvedValue(undefined),
     shutdown: vi.fn().mockResolvedValue(undefined),
   },
 }));
@@ -306,6 +308,7 @@ describe('CLI argument parsing', () => {
       expect(process.exit).not.toHaveBeenCalled();
       expect(mockRunTuiCli).not.toHaveBeenCalled();
       expect(mockRunHeadlessCli).not.toHaveBeenCalled();
+      expect(printed.join('')).not.toContain('PHW_INTERNAL_UNHANDLED');
     });
 
     // A launcher accepts a name only when the list has it, so every listed name has to run.
@@ -366,6 +369,35 @@ describe('CLI argument parsing', () => {
         'npx @posthog/wizard@latest mcp tutorial',
       );
       expect(runTuiTool).not.toHaveBeenCalled();
+    });
+
+    // A person reading these under hog types hog's command, not npx's.
+    test.each([
+      ['cli add help', ['cli', 'add', '--help'], 'hog wizard cli add --all'],
+      ['an empty skill name', ['skill', ''], 'hog wizard skill audit-events'],
+    ])("names the launcher's command for %s", async (_case, args, hint) => {
+      // hog sets its launcher before the CLI loads, and help examples are built on load.
+      vi.resetModules();
+      const { setLauncher } = await import('@shared/launcher');
+      setLauncher({ name: 'hog', command: 'hog wizard' });
+      const { runCli } = await import('../index');
+
+      await runCli(args);
+      setLauncher(undefined);
+
+      const output = printed.join('');
+      expect(output).toContain(hint);
+      expect(output).not.toMatch(/npx @posthog\/wizard|`wizard /);
+    });
+
+    // Analytics reports the command word, so a no-value flag before it must not hide it.
+    test('reads the command word after a flag', async () => {
+      const { runCli } = await import('../index');
+      const { commandWord } = await import('@shared/command-line');
+
+      await runCli(['--debug', 'audit', '--help']);
+
+      expect(commandWord()).toBe('audit');
     });
   });
 

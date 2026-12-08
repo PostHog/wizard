@@ -842,15 +842,21 @@ describe('invocationProperties', () => {
   // Option values carry keys and paths, so a value after an option is never the command word.
   test.each([
     [['audit', '--debug'], 'audit', 'debug'],
+    [['--debug', 'audit'], 'audit', 'debug'],
+    [['--no-debug', '-h', 'audit'], 'audit', 'no-debug'],
+    [['--debug', 'false', 'audit'], 'audit', 'debug'],
+    [['--region', 'eu', 'audit'], 'audit', 'region'],
+    [['--region=eu', 'audit'], 'audit', 'region'],
     [
       ['--api-key', 'phx_not_a_command', '--install-dir', '.'],
       'default',
       'api-key,install-dir',
     ],
     [['--install-dir', '/home/someone/app'], 'default', 'install-dir'],
+    [['--unknown', 'value_not_a_command'], 'default', 'unknown'],
     [[], 'default', ''],
   ])('reads %j as %s', (args, command, flags) => {
-    setCommandLine(args);
+    setCommandLine(args, ['debug', 'help', 'h']);
 
     expect(invocationProperties()).toEqual({ command, cli_flags: flags });
   });
