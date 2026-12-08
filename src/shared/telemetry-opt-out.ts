@@ -16,7 +16,6 @@ export function telemetryOptedOut(): boolean {
   return optedOut;
 }
 
-const OPT_OUT_ENV = ['POSTHOG_WIZARD_NO_TELEMETRY', 'DO_NOT_TRACK'] as const;
 const FALSE_VALUES: ReadonlySet<string> = new Set([
   '0',
   'false',
@@ -26,25 +25,30 @@ const FALSE_VALUES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Read as hog reads `HOG_NO_TELEMETRY` and `DO_NOT_TRACK`: any value but an
- * explicit "no" opts out, so an unknown value never sends data. yargs also
- * reads `POSTHOG_WIZARD_TELEMETRY=false` as `--no-telemetry`.
+ * `DO_NOT_TRACK` is read as hog reads it: any value but an explicit "no" opts
+ * out. `POSTHOG_WIZARD_NO_TELEMETRY` keeps its own reading, where only `0` and
+ * `false` keep telemetry on, so a setting such as `off` that opted out still
+ * does. yargs reads `POSTHOG_WIZARD_TELEMETRY` as `--telemetry`, and any value
+ * but `true` turns it off.
  */
 export function envOptsOut(env: NodeJS.ProcessEnv): boolean {
-  const optOut = OPT_OUT_ENV.some((name) => {
-    const value = env[name];
-    return value !== undefined && !FALSE_VALUES.has(value.trim().toLowerCase());
-  });
+  const doNotTrack = env.DO_NOT_TRACK;
+  const wizardOptOut = env.POSTHOG_WIZARD_NO_TELEMETRY;
+  const telemetry = env.POSTHOG_WIZARD_TELEMETRY;
   return (
-    optOut || env.POSTHOG_WIZARD_TELEMETRY?.trim().toLowerCase() === 'false'
+    (doNotTrack !== undefined &&
+      !FALSE_VALUES.has(doNotTrack.trim().toLowerCase())) ||
+    (!!wizardOptOut && !['0', 'false'].includes(wizardOptOut.toLowerCase())) ||
+    (!!telemetry && telemetry !== 'true')
   );
 }
 
 /**
- * `--no-telemetry` or `--telemetry false` on the command line, read before
- * yargs parses it, so an error that ends the run before any command runs
- * still sends nothing. The last one wins, as in yargs, and words after `--`
- * are data.
+ * The opt-out on the command line, read before yargs parses it, so a failure
+ * before any command runs still sends nothing. It reads at least every form
+ * yargs turns off: `--no-telemetry` with any value, and `--telemetry=` with
+ * anything but `true`. `--telemetry false` opts out too. The last one wins,
+ * as in yargs, and words after `--` are data.
  */
 export function argsOptOut(args: readonly string[]): boolean {
   const end = args.indexOf('--');
@@ -53,12 +57,10 @@ export function argsOptOut(args: readonly string[]): boolean {
   for (let i = 0; i < options.length; i++) {
     const [flag, value] = splitOption(options[i]);
     if (flag === '--no-telemetry') {
-      optOut = value !== 'false';
+      optOut = true;
     } else if (flag === '--telemetry') {
-      const next = options[i + 1];
-      const given =
-        value ?? (next === 'true' || next === 'false' ? next : 'true');
-      optOut = given === 'false';
+      optOut =
+        value === undefined ? options[i + 1] === 'false' : value !== 'true';
     }
   }
   return optOut;
