@@ -502,8 +502,9 @@ so the PostHog web app can render real-time progress. Updates are debounced
 the wizard's debug log without disturbing the TUI. Pass `--no-telemetry` (or
 set `POSTHOG_WIZARD_NO_TELEMETRY=1` or `DO_NOT_TRACK=1`) to disable either
 remote transport and every analytics event, exception and identify call. As
-in hog, any value of those variables but `0`, `false`, `no`, `off` or an empty
-one opts out. Feature flags still evaluate.
+in hog, any `DO_NOT_TRACK` value but `0`, `false`, `no`, `off` or an empty one
+opts out; any `POSTHOG_WIZARD_NO_TELEMETRY` value but `0`, `false` or an empty
+one does. Feature flags still evaluate.
 
 ## Leave rules behind
 
