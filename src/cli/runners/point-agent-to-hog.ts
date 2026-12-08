@@ -53,7 +53,8 @@ function withoutPersonSuppliedFlags(args: readonly string[]): string[] {
     const [flag] = args[i].split('=', 1);
     if (!PERSON_SUPPLIED_FLAGS.has(flag)) {
       kept.push(args[i]);
-    } else if (!args[i].includes('=')) {
+    } else if (!args[i].includes('=') && !args[i + 1]?.startsWith('-')) {
+      // A word with a dash, such as `--` or the next option, is not this option's value.
       i++;
     }
   }
