@@ -9,6 +9,8 @@ import type { Credentials } from '@shared/api';
 import type { ProgramSession } from './program-session';
 
 export interface ProgramRun extends AgentRunDefinition {
+  /** Tags on analytics events for the selected program. */
+  analyticsTags?: Readonly<Record<string, string>>;
   /** Runs after agent completes, before outro (e.g. env var upload). */
   postRun?: (
     session: ProgramSession,
@@ -39,14 +41,4 @@ export interface ProgramRun extends AgentRunDefinition {
     credentials: Credentials,
     completedSeededTypes: readonly string[],
   ) => { heading: string; items: string[] } | undefined;
-  /**
-   * Markdown `publish_handoff` appends to the run report, in the linear and
-   * orchestrated sequences alike. The report is trimmed to leave room for it.
-   * The text is the program's own and reaches the user without a model in
-   * between. Return undefined to add nothing.
-   */
-  buildReportAppendix?: (
-    session: ProgramSession,
-    credentials: Credentials,
-  ) => string | undefined;
 }

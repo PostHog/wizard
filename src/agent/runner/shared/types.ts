@@ -16,6 +16,7 @@ import type { PackageManagerDetector } from '@utils/package-manager';
 import type { ApiProject, ApiUser } from '@shared/api';
 import type { Harness, Integration, Sequence } from '@shared/constants';
 import type { ErrorCode } from '@shared/errors';
+import type { MatchKeys } from '@shared/skill-resolution';
 import type { LLMProvider } from '@posthog/warlock';
 import type { AgentInteraction, ProgressEmitter } from '../../progress';
 import type { EffortLevel } from '../switchboard/models';
@@ -52,6 +53,8 @@ export interface AgentRunDefinition {
   integrationLabel: string;
   /** Skill ID to pre-install. Omit for agent-driven skill discovery. */
   skillId?: string;
+  /** When true, a failed pre-install logs and falls back to runtime discovery instead of aborting. */
+  optionalSkill?: boolean;
   /** Additional program-specific prompt instructions. Appended after the default project prompt. */
   customPrompt?: (ctx: PromptContext) => string;
   prompt?: (ctx: PromptContext) => string; // replaces the assembled project prompt; linear
@@ -131,8 +134,6 @@ export interface RunHooks {
     credentials: Credentials,
     completedSeededTypes: readonly string[],
   ) => { heading: string; items: string[] } | undefined;
-  /** Markdown `publish_handoff` appends to the run report. */
-  buildReportAppendix?: (credentials: Credentials) => string | undefined;
   /** Receives the drained queue's final outcomes before the cache wipe (orchestrated only). */
   recordTaskOutcomes?: (
     outcomes: import('../sequence/orchestrator/queue').TaskOutcome[],
@@ -160,12 +161,8 @@ export interface AgentRouting {
   overrides?: { harness?: Harness; sequence?: Sequence; model?: string };
   /** Record the decision in analytics tags and the `switchboard resolved` event. Default true. */
   record?: boolean;
-  /**
-   * A project scan: linear, on the triage model of the harness it runs on.
-   * `first` takes the harness the routing resolves to; `retry` runs the SDK, a
-   * second provider, whatever the flags say.
-   */
-  scan?: 'first' | 'retry';
+  /** A project scan: linear, on the triage model of the harness the routing resolves to. */
+  scan?: boolean;
 }
 
 /**
@@ -215,12 +212,22 @@ export interface ResolvedRunConfig {
   posthogTools?: readonly string[];
   /** Context-mill flow the orchestrator loads. Defaults to `programId`. */
   agentFlow?: string;
+  /** Orchestrator tasks see the account owner from the run's env in their project context. */
+  accountOwnerContext?: boolean;
+  /** The flow's agent prompts by task type, bundled by the caller; the orchestrator fetches context-mill's otherwise. */
+  agentPrompts?: () => Promise<Readonly<Record<string, string>>>;
   /** Task types the program excludes for these flags. The orchestrator adds the CI gates. */
   excludedTaskTypes?: (flags: Record<string, string>) => readonly string[];
   /** Tasks to queue before the orchestrator's planner runs. */
   seedTasks?: () => SeedTaskEntry[];
   /** Detected facts about the project, one line each, read when the orchestrator starts. */
   projectFacts?: () => readonly string[];
+  /** The project's traits as skill match keys, read when the orchestrator picks skills. */
+  matchKeys?: () => MatchKeys;
+  /** The project's traits by name, read when the orchestrator applies each task's `skipWhen`. */
+  traitKeys?: () => MatchKeys;
+  /** Whether discovery-derived telemetry (e.g. SDK skill resolution) may be sent. Defaults to false. */
+  reportDiscoveryTelemetry?: () => boolean;
   /** Completion hooks, bound by the caller. */
   hooks?: RunHooks;
   scanReport?: 'flush' | 'defer'; // defer leaves the scan report to the outer run
@@ -229,7 +236,6 @@ export interface ResolvedRunConfig {
 /** Invocation flags the agent reads. */
 export interface RunFlags {
   ci: boolean;
-  signup: boolean;
   debug: boolean;
   /** Harness-only: keep the ask bridge in a `ci` run that has an answerer. */
   e2eAsk: boolean;
@@ -262,7 +268,6 @@ export interface RunInput {
   host: {
     baseUrl?: string;
     region?: CloudRegion;
-    email?: string;
     /** `--project-id`, for the auth-error classifier. */
     projectId?: number;
     /** `--api-key`, for the auth-error classifier. */
@@ -282,8 +287,6 @@ export interface BootstrapResult {
   programId: string;
   /** Whether `publish_handoff` mirrors the report into a PostHog notebook. */
   handoffNotebook?: boolean;
-  /** Program text `publish_handoff` appends to the run report, read at publish time. */
-  handoffAppendix?: () => string | undefined;
   wizardFlags: Record<string, string>;
   /** Flag payloads from the same snapshot (e.g. the self-driving pi `{model, effort?, harness?, sequence?}`). */
   wizardFlagPayloads: Record<string, unknown>;
@@ -292,6 +295,8 @@ export interface BootstrapResult {
   project: ApiProject | null;
   /** Scan-triage classifier on this run's harness. Undefined → skill scans fail closed. */
   triageProvider: LLMProvider | undefined;
+  /** The run's match keys, read when a tool installs a skill completed from the framework's pack. */
+  matchKeys: () => MatchKeys;
 }
 
 /**

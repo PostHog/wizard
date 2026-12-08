@@ -5,17 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProgramAbort } from '@programs/program-contract';
 import type { ProgramReadyContext } from '@programs/program-contract';
 import { buildSession, SessionStore } from '@services/session';
-import { scanCodebaseFor } from '@services/codebase-scan';
+import { runDiscovery } from '@services/project-discovery';
 import { getDetectedWarehouseSources } from '@services/warehouse-sources';
 import { config as posthogIntegration } from '@programs/posthog-integration';
 import { testCiRunnerContext } from '@programs/shared/__tests__/runner-context.no-jest';
 import { ErrorCodes } from '@shared/errors';
 import { OutroKind } from '@shared/outro';
 import { Integration } from '@shared/constants';
-
-vi.mock('@services/detection/project-scope', () => ({
-  scopeInstallDirToProject: vi.fn().mockResolvedValue(undefined),
-}));
+import { analytics } from '@utils/analytics';
 
 vi.mock('@utils/analytics', () => ({
   analytics: {
@@ -51,6 +48,7 @@ function readyContext(
     setDetectedFramework: vi.fn(),
     setPosthogSdkDetected: vi.fn(),
     setMcpServerCandidates: vi.fn(),
+    setProjects: vi.fn(),
     setSkillId: vi.fn(),
     setUnsupportedVersion: vi.fn(),
     addDiscoveredFeature: vi.fn(),
@@ -64,7 +62,7 @@ describe.each([
     program: posthogIntegration,
     integration: Integration.javascriptNode,
     dependencies: {},
-    message: 'Could not detect a framework',
+    message: 'no supported framework was found',
   },
 ])(
   '$name framework detection',
@@ -86,10 +84,11 @@ describe.each([
 
       await expect(stopped).rejects.toBeInstanceOf(ProgramAbort);
       await expect(stopped).rejects.toMatchObject({
-        code: ErrorCodes.DetectNoFramework,
+        code: ErrorCodes.DetectNothingToSetUp,
+        detail: { reason: 'unsupported-framework' },
         message: expect.stringContaining(message),
         outroData: expect.objectContaining({
-          kind: OutroKind.Error,
+          kind: OutroKind.NothingToSetUp,
           instruction: expect.stringContaining('an app root directory'),
         }),
       });
@@ -110,42 +109,58 @@ describe.each([
       expect(ctx.setDetectionComplete).toHaveBeenCalled();
     });
 
-    it.each([
-      {
-        flow: 'interactive',
-        ci: false,
-        detect: (store: SessionStore) =>
-          program.onReady?.(store.readyContext()),
-      },
-      {
-        flow: 'headless',
-        ci: true,
-        detect: (store: SessionStore) =>
-          store.edit((draft) =>
-            program.ciPreRun?.(draft, testCiRunnerContext()),
-          ),
-      },
-    ])(
-      'records the scanned warehouse sources on the $flow path',
-      async ({ ci, detect }) => {
-        fs.writeFileSync(
-          path.join(installDir, 'package.json'),
-          JSON.stringify({
-            dependencies: { ...dependencies, stripe: '^14.0.0' },
-          }),
-        );
-        const store = new SessionStore(buildSession({ installDir, ci }));
+    it('names the scanned warehouse sources in CI without asking for them', async () => {
+      fs.writeFileSync(
+        path.join(installDir, 'package.json'),
+        JSON.stringify({
+          dependencies: { ...dependencies, stripe: '^14.0.0' },
+        }),
+      );
+      const store = new SessionStore(buildSession({ installDir, ci: true }));
+      const info = vi.fn();
 
-        // detectProgram scans before either detection hook runs.
-        await scanCodebaseFor(program, store.readyContext());
-        await detect(store);
+      await runDiscovery(program, store.readyContext());
+      await store.edit((draft) =>
+        program.ciPreRun?.(draft, {
+          ...testCiRunnerContext(),
+          log: { info, warn: vi.fn() },
+        }),
+      );
 
-        expect(
-          getDetectedWarehouseSources(store.session).map((s) => s.kind),
-        ).toContain('Stripe');
-        expect(store.session.frameworkContext.warehouseScanState).toBe('ok');
-      },
-    );
+      expect(
+        getDetectedWarehouseSources(store.session).map((s) => s.kind),
+      ).toContain('Stripe');
+      expect(store.session.frameworkContext.warehouseScanState).toBe('ok');
+      expect(info).toHaveBeenCalledWith(expect.stringContaining('Stripe'));
+      expect(program.seedTasks?.(store.session)).toEqual([]);
+    });
+
+    it('finishes CI detection when the warehouse pass throws', async () => {
+      fs.writeFileSync(
+        path.join(installDir, 'package.json'),
+        JSON.stringify({ dependencies }),
+      );
+      const session = buildSession({ installDir, ci: true });
+      // A discovery with no tool list makes the warehouse pass throw.
+      session.frameworkContext.discovery = { tools: { tools: null } };
+      const info = vi.fn();
+
+      await program.ciPreRun?.(session, {
+        ...testCiRunnerContext(),
+        log: { info, warn: vi.fn() },
+      });
+
+      expect(session.integration).toBe(integration);
+      expect(session.frameworkContext.warehouseScanState).toBe('failed');
+      expect(getDetectedWarehouseSources(session)).toEqual([]);
+      expect(info).not.toHaveBeenCalledWith(
+        expect.stringContaining('Detected data sources'),
+      );
+      expect(analytics.captureException).toHaveBeenCalledWith(
+        expect.any(Error),
+        { step: 'recordScannedWarehouseSources' },
+      );
+    });
   },
 );
 
@@ -183,7 +198,8 @@ describe('posthog-integration with no detected framework', () => {
 
     await expect(stopped).rejects.toBeInstanceOf(ProgramAbort);
     await expect(stopped).rejects.toMatchObject({
-      code: ErrorCodes.DetectNoFramework,
+      code: ErrorCodes.DetectNothingToSetUp,
+      detail: { reason: 'unsupported-framework' },
     });
   });
 });

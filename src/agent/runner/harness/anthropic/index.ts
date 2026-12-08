@@ -1,4 +1,4 @@
-// Supported legacy SDK fallback; both this adapter and Pi implement run and runTask.
+// Deprecated and unused for now: no program binds this harness and no run falls back to it; dev builds reach it with `--harness anthropic`.
 
 import { Harness } from '@shared/constants';
 import {
@@ -58,11 +58,11 @@ export const anthropicBackend: AgentHarness = {
         detectPackageManager:
           config.detectPackageManager ?? detectNodePackageManagers,
         skillsBaseUrl,
+        matchKeys: boot.matchKeys,
         wizardFlags,
         wizardMetadata,
         programId: boot.programId,
         handoffNotebook: boot.handoffNotebook,
-        handoffAppendix: boot.handoffAppendix,
         integrationLabel: config.integrationLabel,
         askBridge,
         getPendingQuestion: askBridge?.getPendingQuestion,
@@ -147,11 +147,12 @@ export const anthropicBackend: AgentHarness = {
         posthogApiKey: boot.credentials.accessToken,
         currentPosthogApiKey: () => currentAccessToken(boot.credentials),
         host: boot.credentials.host,
-        detectPackageManager: detectNodePackageManagers,
+        detectPackageManager:
+          config.run?.detectPackageManager ?? detectNodePackageManagers,
         skillsBaseUrl: boot.skillsBaseUrl,
+        matchKeys: boot.matchKeys,
         programId: boot.programId,
         handoffNotebook: boot.handoffNotebook,
-        handoffAppendix: boot.handoffAppendix,
         wizardFlags: boot.wizardFlags,
         wizardMetadata: boot.wizardMetadata,
         integrationLabel: config.programId,

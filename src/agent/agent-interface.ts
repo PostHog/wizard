@@ -2,6 +2,9 @@ import { randomUUID } from 'node:crypto';
 /**
  * Shared agent interface for PostHog wizards
  * Uses Claude Agent SDK directly with PostHog LLM gateway
+ *
+ * The SDK run path (`initializeAgent`, `runAgent`) is deprecated and unused for
+ * now; the helpers Pi shares stay live.
  */
 
 import path from 'path';
@@ -43,6 +46,7 @@ import type { AgentFailure } from './runner/shared/types';
 import type { AgentResult } from './runner/harness/types';
 import { createCustomHeaders } from '@utils/custom-headers';
 import type { HostResolution } from '@shared/host-resolution';
+import type { MatchKeys } from '@shared/skill-resolution';
 import {
   buildWizardPropertiesBlob,
   gatewayAuth,
@@ -225,8 +229,8 @@ export type AgentConfig = {
   programId: string;
   /** Whether this program's `publish_handoff` mirrors the report into a PostHog notebook. */
   handoffNotebook?: boolean;
-  /** Program text `publish_handoff` appends to the report. */
-  handoffAppendix?: () => string | undefined;
+  /** The run's match keys, which `install_skill` picks the framework's pack with. */
+  matchKeys?: () => MatchKeys;
   /** Program identifier — selects the model for that program. */
   integrationLabel?: string;
   /**
@@ -253,9 +257,8 @@ export type AgentConfig = {
    */
   getPendingQuestion?: () => import('./progress').PendingQuestion | null;
   /**
-   * Orchestrator queue context. Present only when the `wizard-orchestrator`
-   * flag routes the run here; threaded into wizard-tools so the orchestrator
-   * tools register.
+   * Orchestrator queue context. Present only on an orchestrator run; threaded
+   * into wizard-tools so the orchestrator tools register.
    */
   orchestrator?: import('./runner/sequence/orchestrator/queue-tools').OrchestratorToolsContext;
   /**
@@ -707,6 +710,7 @@ export async function initializeAgent(
       workingDirectory: config.workingDirectory,
       detectPackageManager: config.detectPackageManager,
       skillsBaseUrl: config.skillsBaseUrl,
+      matchKeys: config.matchKeys,
       askBridge: config.askBridge,
       askMaxQuestions: config.askMaxQuestions,
       orchestrator: config.orchestrator,
@@ -714,7 +718,7 @@ export async function initializeAgent(
       emit: config.emit,
       programId: config.programId,
       handoffNotebook: config.handoffNotebook,
-      handoffAppendix: config.handoffAppendix,
+      allowedTools: config.allowedTools,
     });
     mcpServers['wizard-tools'] = wizardToolsServer;
 
@@ -1076,12 +1080,7 @@ export async function runAgent(
     // Per-program allow/disallow lists tweak BASE_ALLOWED_TOOLS. Skills are
     // enabled via the `skills` query option; PostHog MCP tools come through
     // `mcpServers`. Neither belongs in this list.
-    const disallow = new Set(agentConfig.disallowedTools ?? []);
-    const allowedTools = (
-      agentConfig.readOnly
-        ? READ_ONLY_TOOLS
-        : [...BASE_ALLOWED_TOOLS, ...(agentConfig.allowedTools ?? [])]
-    ).filter((t) => !disallow.has(t) && !CAN_USE_TOOL_FILE_TOOLS.has(t));
+    const { allowedTools, disallowedTools } = resolveRunToolLists(agentConfig);
 
     // Subagents dispatched via the Agent tool don't inherit the parent's
     // MCP servers by default — so general-purpose subagents can't see the
@@ -1144,9 +1143,8 @@ export async function runAgent(
                   // (sdk.d.ts: AgentDefinition has its own disallowedTools, and
                   // `tools: undefined` means "inherit all"). Without this, a program
                   // that disallows wizard_ask still leaks it to dispatched subagents.
-                  disallowedTools: agentConfig.disallowedTools
-                    ? [...agentConfig.disallowedTools]
-                    : undefined,
+                  disallowedTools:
+                    disallowedTools.length > 0 ? disallowedTools : undefined,
                 },
               },
           // Load skills from project's .claude/skills/ directory
@@ -1164,6 +1162,7 @@ export async function runAgent(
           // 'Skill' in allowedTools in favor of this option.)
           skills: agentConfig.readOnly ? [] : 'all',
           allowedTools,
+          ...(disallowedTools.length > 0 ? { disallowedTools } : {}),
           sandbox: {
             enabled: true,
             // SDK 0.2.91 made failIfUnavailable default to true when enabled is
@@ -1271,7 +1270,7 @@ export async function runAgent(
               {
                 readOnly: agentConfig.readOnly,
                 wizardAskPending: agentConfig.getPendingQuestion?.() != null,
-                disallowedTools: agentConfig.disallowedTools,
+                disallowedTools,
                 onDebug: (line) => debugLine(emit, options, line),
               },
             );
@@ -1919,11 +1918,42 @@ export const BASE_ALLOWED_TOOLS: readonly string[] = [
   'Glob',
   'Bash',
   // Task list tools (replaced TodoWrite in 0.3.142). Commandments instruct
-  // the agent to call TaskCreate/TaskUpdate to surface progress in the TUI.
+  // linear agents to call TaskCreate/TaskUpdate to surface progress in the TUI.
   ...Object.values(TaskTool),
   'ListMcpResourcesTool',
-  ...Object.values(WIZARD_TOOL_NAMES),
+  // publish_program_result is opt-in: a program that writes the result lists it in allowedTools.
+  ...Object.values(WIZARD_TOOL_NAMES).filter(
+    (name) => name !== WIZARD_TOOL_NAMES.publishProgramResult,
+  ),
 ];
+
+/**
+ * Resolve effective allow/disallow tool lists for an Anthropic SDK run.
+ * Linear Task* tools are stripped and disallowed on orchestrator runs so
+ * linear todo tools never pollute task sessions or their subagents.
+ */
+export function resolveRunToolLists(config: {
+  sequence: Sequence;
+  readOnly?: boolean;
+  allowedTools?: readonly string[];
+  disallowedTools?: readonly string[];
+}): { allowedTools: string[]; disallowedTools: string[] } {
+  const disallowedTools = [
+    ...new Set([
+      ...(config.disallowedTools ?? []),
+      ...(config.sequence === Sequence.orchestrator
+        ? Object.values(TaskTool)
+        : []),
+    ]),
+  ];
+  const disallow = new Set(disallowedTools);
+  const allowedTools = (
+    config.readOnly
+      ? READ_ONLY_TOOLS
+      : [...BASE_ALLOWED_TOOLS, ...(config.allowedTools ?? [])]
+  ).filter((t) => !disallow.has(t) && !CAN_USE_TOOL_FILE_TOOLS.has(t));
+  return { allowedTools, disallowedTools };
+}
 
 type TaskEntry = {
   id?: string;

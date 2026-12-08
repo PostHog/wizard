@@ -27,15 +27,26 @@ import {
   PUBLISH_HANDOFF_TOOL_NAME,
   publishHandoff,
 } from './handoff';
+import {
+  PUBLISH_PROGRAM_RESULT_DESCRIPTION,
+  PUBLISH_PROGRAM_RESULT_PARAM_DESCRIPTION,
+  PUBLISH_PROGRAM_RESULT_TOOL_NAME,
+  allowsPublishProgramResult,
+  publishProgramResult,
+} from './program-result';
 import { createSecretVault, type SecretVault } from '@shared/secret-vault';
-import { downloadSkill } from '@shared/skill-install';
 import type { ProgressEmitter } from '../progress';
 import {
   buildOrchestratorTools,
   type OrchestratorToolsContext,
 } from '../runner/sequence/orchestrator/queue-tools';
 import type { LLMProvider } from '@posthog/warlock';
-import { scanInstalledSkill } from '../yara-hooks';
+import { scanInstalledSkill, scanInstalledSkillFile } from '../yara-hooks';
+import {
+  incompleteSkillMessage,
+  installToolSkill,
+} from '../runner/sequence/orchestrator/repackaged-skills';
+import type { MatchKeys } from '@shared/skill-resolution';
 import {
   ASK_MAX_QUESTIONS_PER_CALL,
   DEFAULT_ASK_MAX_QUESTIONS,
@@ -140,15 +151,17 @@ export interface WizardToolsOptions {
   secretVault?: SecretVault;
 
   /**
-   * Orchestrator queue context. Present only when the `wizard-orchestrator`
-   * flag routes the run to the orchestrator; when set, the orchestrator tools
-   * (enqueue_task, complete_task, read_handoffs) are registered. Absent on the
-   * linear path.
+   * Orchestrator queue context. Present only on an orchestrator run; when set,
+   * the orchestrator tools (enqueue_task, complete_task, read_handoffs) are
+   * registered. Absent on the linear path.
    */
   orchestrator?: OrchestratorToolsContext;
 
   /** Scan-triage classifier for install_skill's scan, resolved by the caller. */
   triageProvider: LLMProvider;
+
+  /** The run's match keys, which pick the framework's pack for a skill `install_skill` completes from it. */
+  matchKeys?: () => MatchKeys;
 
   /** Where `publish_handoff` reports. Absent → the handoff is written but reported nowhere. */
   emit?: ProgressEmitter;
@@ -159,8 +172,8 @@ export interface WizardToolsOptions {
   /** The program mirrors the handoff report into a PostHog notebook. */
   handoffNotebook?: boolean;
 
-  /** Program text `publish_handoff` appends to the report. */
-  handoffAppendix?: () => string | undefined;
+  /** The run's allow list; opt-in tools such as `publish_program_result` register only when it names them. */
+  allowedTools?: readonly string[];
 }
 
 /** Default per-run cap on wizard_ask calls when no override is provided. */
@@ -185,7 +198,7 @@ export async function createWizardToolsServer(options: WizardToolsOptions) {
     emit,
     programId,
     handoffNotebook,
-    handoffAppendix,
+    allowedTools,
   } = options;
   const sdk = await getSDKModule();
   const { tool, createSdkMcpServer } = sdk;
@@ -437,10 +450,24 @@ export async function createWizardToolsServer(options: WizardToolsOptions) {
         };
       }
 
-      // Look up download URL from cached menu
-      const allSkills: SkillEntry[] = Object.values(cachedSkillMenu).flat();
-      const skill = allSkills.find((s) => s.id === args.skillId);
-      if (!skill) {
+      const result = await installToolSkill(args.skillId, {
+        installDir: workingDirectory,
+        skillsBaseUrl,
+        matchKeys: options.matchKeys?.() ?? {},
+        scan: (dir) => scanInstalledSkill(dir, triageProvider),
+        scanFile: (file) => scanInstalledSkillFile(file, triageProvider),
+      });
+      if (result.kind === 'ok') {
+        return {
+          content: [
+            {
+              type: 'text' as const,
+              text: `Skill installed to ${result.path}/`,
+            },
+          ],
+        };
+      }
+      if (result.kind === 'skill-not-found') {
         return {
           content: [
             {
@@ -451,40 +478,38 @@ export async function createWizardToolsServer(options: WizardToolsOptions) {
           isError: true,
         };
       }
-
-      const result = await downloadSkill(skill, workingDirectory, {
-        scan: (dir) => scanInstalledSkill(dir, triageProvider),
-      });
-      if (result.success) {
+      if (result.kind === 'incomplete') {
         return {
           content: [
             {
               type: 'text' as const,
-              text: `Skill installed to .claude/skills/${args.skillId}/`,
-            },
-          ],
-        };
-      } else {
-        // The agent only sees a tool-result string — report the failure too.
-        analytics.captureException(
-          new Error('Skill install failed: download-failed'),
-          {
-            source: 'install_skill_tool',
-            skill_id: args.skillId,
-            error_detail: String(result.error).slice(0, 500),
-            platform: process.platform,
-          },
-        );
-        return {
-          content: [
-            {
-              type: 'text' as const,
-              text: `Error installing skill: ${result.error}`,
+              text: incompleteSkillMessage(result.skillId, result.reason),
             },
           ],
           isError: true,
         };
       }
+      const detail =
+        result.kind === 'download-failed' ? result.message : result.kind;
+      // The agent only sees a tool-result string — report the failure too.
+      analytics.captureException(
+        new Error(`Skill install failed: ${result.kind}`),
+        {
+          source: 'install_skill_tool',
+          skill_id: args.skillId,
+          error_detail: String(detail).slice(0, 500),
+          platform: process.platform,
+        },
+      );
+      return {
+        content: [
+          {
+            type: 'text' as const,
+            text: `Error installing skill: ${detail}`,
+          },
+        ],
+        isError: true,
+      };
     },
   );
 
@@ -780,9 +805,28 @@ export async function createWizardToolsServer(options: WizardToolsOptions) {
         taskAgent: orchestrator?.currentTaskId !== undefined,
         programId,
         handoffNotebook,
-        appendix: handoffAppendix,
       });
       logToFile(`publish_handoff: ${result.message}`);
+      return {
+        content: [{ type: 'text' as const, text: result.message }],
+        ...(result.ok ? {} : { isError: true }),
+      };
+    },
+  );
+
+  // -- publish_program_result -------------------------------------------------------
+
+  const publishProgramResultTool = tool(
+    PUBLISH_PROGRAM_RESULT_TOOL_NAME,
+    PUBLISH_PROGRAM_RESULT_DESCRIPTION,
+    {
+      result: z.unknown().describe(PUBLISH_PROGRAM_RESULT_PARAM_DESCRIPTION),
+    },
+    (args: { result: unknown }) => {
+      const result = publishProgramResult(args.result, {
+        taskAgent: orchestrator?.currentTaskId !== undefined,
+      });
+      logToFile(`publish_program_result: ${result.message}`);
       return {
         content: [{ type: 'text' as const, text: result.message }],
         ...(result.ok ? {} : { isError: true }),
@@ -810,6 +854,10 @@ export async function createWizardToolsServer(options: WizardToolsOptions) {
       auditResolveChecks,
       wizardAsk,
       publishHandoffTool,
+      // Opt-in: only a program or task whose allow list names it writes the result file.
+      ...(allowsPublishProgramResult(allowedTools)
+        ? [publishProgramResultTool]
+        : []),
       ...orchestratorTools,
     ],
   });

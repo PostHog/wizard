@@ -16,6 +16,7 @@ import { CallType, IS_DEV } from '@shared/constants';
 import { VERSION } from '@shared/version';
 import { mcpUrlFor } from '@shared/host-resolution';
 import type { WizardRunOptions } from '@utils/types';
+import { runMatchKeys } from './match-keys';
 import type { BootstrapResult, ResolvedRunConfig, RunInput } from './types';
 
 // ── Helpers ──────────────────────────────────────────────────────────
@@ -25,7 +26,6 @@ export function runOptions(input: RunInput): WizardRunOptions {
   return {
     installDir: input.installDir,
     debug: input.flags.debug,
-    signup: input.flags.signup,
     ci: input.flags.ci,
     benchmark: input.flags.benchmark,
     projectId: input.host.projectId,
@@ -80,14 +80,11 @@ export async function prepareRun(
     // minted for, rather than digging it back out of the metadata bag.
     programId,
     handoffNotebook: config.handoffNotebook,
-    // Read when the report is published, so it sees what the run detected.
-    handoffAppendix: config.hooks?.buildReportAppendix
-      ? () => config.hooks!.buildReportAppendix!(credentials)
-      : undefined,
     wizardFlags,
     wizardFlagPayloads,
     wizardMetadata,
     project: input.project,
+    matchKeys: () => runMatchKeys(config),
     // Resolved once, here: the only place holding both the run-level harness
     // and the gateway auth. Every skill install downstream reads it off boot.
     triageProvider: createTriageLLMProvider(async () => {

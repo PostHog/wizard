@@ -57,12 +57,13 @@ export interface PublishHandoffResult {
 }
 
 /** Write outcome: success, or failure with an agent-safe reason + log-only detail. */
-type HandoffFileWrite =
+export type HostFileWrite =
   | { ok: true }
   | { ok: false; reason: string; detail: string };
 
 /**
- * Write the handoff report to the host-designated `targetPath`.
+ * Write agent-authored text (the handoff report, the run result) to the
+ * host-designated `targetPath`.
  *
  * The destination comes from the host (`POSTHOG_HANDOFF_OUTPUT_PATH`,
  * process-env only — the agent can neither set nor see it) while the bytes come
@@ -80,10 +81,10 @@ type HandoffFileWrite =
  * `reason` is safe to surface to the agent (it names no path); `detail` carries
  * the specifics for the local log only.
  */
-function writeHandoffFileAtomically(
+export function writeHostFileAtomically(
   targetPath: string,
   text: string,
-): HandoffFileWrite {
+): HostFileWrite {
   if (!path.isAbsolute(targetPath)) {
     return {
       ok: false,
@@ -172,11 +173,6 @@ export async function publishHandoff(
     handoffNotebook?: boolean;
     /** The program publishing, so programs sharing a process keep separate notebooks. */
     programId?: string;
-    /**
-     * Program text appended to the report. The report is trimmed to leave room
-     * for it, so a report at the size limit still ends with the whole appendix.
-     */
-    appendix?: () => string | undefined;
   } = {},
 ): Promise<PublishHandoffResult> {
   if (content.trim() === '') {
@@ -190,15 +186,8 @@ export async function publishHandoff(
         'Error: `content` must be the complete report markdown (a non-empty string).',
     };
   }
-  const appendix = opts.appendix?.()?.trim();
-  const suffix =
-    appendix && appendix.length + 2 < MAX_HANDOFF_TEXT_CHARS
-      ? `\n\n${appendix}`
-      : '';
-  const body = suffix ? content.trimEnd() : content;
-  const room = MAX_HANDOFF_TEXT_CHARS - suffix.length;
-  const truncated = body.length > room;
-  const text = (truncated ? body.slice(0, room) : body) + suffix;
+  const truncated = content.length > MAX_HANDOFF_TEXT_CHARS;
+  const text = truncated ? content.slice(0, MAX_HANDOFF_TEXT_CHARS) : content;
   emit?.({ kind: 'handoff', text });
 
   const handoffOutputPath = runtimeEnv('POSTHOG_HANDOFF_OUTPUT_PATH');
@@ -209,7 +198,7 @@ export async function publishHandoff(
     // Fail-open on purpose: a broken host path must never take the
     // user-facing handoff down with it. But the failure is surfaced to the
     // agent and the log instead of vanishing into a telemetry boolean.
-    const write = writeHandoffFileAtomically(handoffOutputPath, text);
+    const write = writeHostFileAtomically(handoffOutputPath, text);
     handoffOutputWritten = write.ok;
     if (!write.ok) {
       handoffOutputError = write.reason;
@@ -234,7 +223,6 @@ export async function publishHandoff(
     handoff_chars: text.length,
     handoff_truncated: truncated,
     handoff_output_written: handoffOutputWritten,
-    handoff_appendix_chars: suffix ? suffix.length : undefined,
     notebook_requested: notebookRequested,
     notebook_outcome: notebook?.outcome,
     notebook_skip_reason:
