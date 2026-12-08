@@ -356,20 +356,31 @@ describe('CLI argument parsing', () => {
     });
 
     // The tutorial streams through the Claude Agent SDK, which the archive leaves out.
-    test('sends the MCP tutorial back to npx under a launcher', async () => {
-      const { setLauncher } = await import('@shared/launcher');
-      const tui = await import('@tui');
-      const runTuiTool = vi.spyOn(tui, 'runTuiTool').mockResolvedValue(0);
-      const { runCli } = await import('../index');
-      setLauncher({ name: 'hog', command: 'hog wizard', runId: 'run-1' });
+    // A new process would not see this run's opt-out, so the command carries it.
+    test.each([
+      ['', false, /npx @posthog\/wizard@latest mcp tutorial$/m],
+      [
+        ' with the opt-out',
+        true,
+        /npx @posthog\/wizard@latest mcp tutorial --no-telemetry$/m,
+      ],
+    ])(
+      'sends the MCP tutorial back to npx under a launcher%s',
+      async (_case, noTelemetry, command) => {
+        const { setLauncher } = await import('@shared/launcher');
+        const tui = await import('@tui');
+        const runTuiTool = vi.spyOn(tui, 'runTuiTool').mockResolvedValue(0);
+        const { runCli } = await import('../index');
+        setLauncher({ name: 'hog', command: 'hog wizard', runId: 'run-1' });
 
-      await expect(runCli(['mcp', 'tutorial'])).resolves.toBe(1);
+        await expect(
+          runCli(['mcp', 'tutorial'], { noTelemetry }),
+        ).resolves.toBe(1);
 
-      expect(printed.join('')).toContain(
-        'npx @posthog/wizard@latest mcp tutorial',
-      );
-      expect(runTuiTool).not.toHaveBeenCalled();
-    });
+        expect(printed.join('\n')).toMatch(command);
+        expect(runTuiTool).not.toHaveBeenCalled();
+      },
+    );
 
     // Read before yargs parses, so an error that ends the run before any command sends nothing.
     test.each([

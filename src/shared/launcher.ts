@@ -1,4 +1,5 @@
 import { IS_HOG_ARCHIVE } from '@env';
+import { telemetryOptedOut } from '@shared/telemetry-opt-out';
 
 /**
  * The program that started this run in its own process, such as hog. The
@@ -48,9 +49,13 @@ export function withoutClaudeCode(): boolean {
   return IS_HOG_ARCHIVE || launcher !== undefined;
 }
 
-/** The command that opens the MCP tutorial, which runs on Claude Code. */
+/**
+ * The command that opens the MCP tutorial, which runs on Claude Code. It keeps
+ * this run's telemetry opt-out, which a new process would not otherwise see.
+ */
 export function mcpTutorialCommandLine(): string {
-  return withoutClaudeCode()
+  const command = withoutClaudeCode()
     ? 'npx @posthog/wizard@latest mcp tutorial'
     : `${wizardCommand()} mcp tutorial`;
+  return telemetryOptedOut() ? `${command} --no-telemetry` : command;
 }
