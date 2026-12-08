@@ -32,9 +32,12 @@ import { ownsProcess } from '@shared/process-owner';
 export function invocationProperties(): { command: string; cli_flags: string } {
   const args = commandLine();
   const command = commandWord() ?? 'default';
+  // Everything after `--` is positional data, even when it starts with dashes.
+  const end = args.indexOf('--');
+  const options = end === -1 ? args : args.slice(0, end);
   const flags = [
     ...new Set(
-      args
+      options
         .filter((a) => a.startsWith('--'))
         .map((a) => a.slice(2).split('=')[0]),
     ),

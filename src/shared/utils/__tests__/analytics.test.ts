@@ -865,6 +865,7 @@ describe('invocationProperties', () => {
       'audit',
       'api-key,headless',
     ],
+    [['--debug', '--', '--private/project', 'audit'], 'default', 'debug'],
     [[], 'default', ''],
   ])('reads %j as %s', (args, command, flags) => {
     setCommandLine(args, {
