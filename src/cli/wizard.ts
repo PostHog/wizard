@@ -232,7 +232,7 @@ export class Wizard {
         // getLocalDev().
         initLocalDev(argv);
         initContextMillVersion(argv.contextMillVersion);
-        // main.ts scanned the command line and the environment before yargs;
+        // bin.ts scanned the command line and the environment before yargs;
         // this catches any other form of the opt-out yargs accepts.
         if (resolveNoTelemetry(argv)) setTelemetryOptOut(true);
 

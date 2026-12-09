@@ -3,6 +3,7 @@ import { satisfies } from 'semver';
 import { ErrorCodes } from '@shared/errors/codes.js';
 import { emitWizardError } from '@shared/errors/emit.js';
 import { withoutProjectBins } from '@shared/project-bin-path.js';
+import { runOptsOut, setTelemetryOptOut } from '@shared/telemetry-opt-out.js';
 
 // Keep in sync with `engines.node` in package.json. npx does not enforce
 // engines, so this preflight is the only thing standing between an old Node
@@ -40,6 +41,9 @@ if (process.platform === 'win32') {
   process.env.NoDefaultCurrentDirectoryInExePath = '1';
 }
 
-// Loaded dynamically so no dependency is evaluated before the check above.
+// Before main.ts loads, so nothing its imports capture while loading is sent.
+setTelemetryOptOut(runOptsOut(process.argv.slice(2)));
+
+// Loaded dynamically so no dependency is evaluated before the checks above.
 // eslint-disable-next-line no-restricted-syntax -- main.ts is bin.ts's own layer.
 await import('./main');
