@@ -244,7 +244,10 @@ the default. `selection` is null for a program that picks no project.
 null. When the program ranks with Decisions and its flag makes the answers
 traits, a call that gets no answer fails the command with
 `PHW_DETECT_INCOMPLETE`: a selection built without the ranking would pass for
-the real one. `nothing_to_set_up` holds the reason and message when a run with
+the real one. When the gateway mint refused the ranking's token, the command
+fails with the refusal's code instead: `PHW_GATEWAY_RUN_LIMIT` when the account
+has used its Wizard runs, else `PHW_GATEWAY_MINT_REFUSED`. The log has the
+mint's reason. `nothing_to_set_up` holds the reason and message when a run with
 nobody to pick would find nothing to set up, and the command still exits 0. The
 caller then starts the run with `--project <path>`.
 

@@ -75,6 +75,7 @@ export type TuiState = {
   spellbook: { path: string; skillsIncluded: boolean } | null;
   /** How the user left the mint-failure screen; null until then. */
   mintHandoff: 'continue' | 'exit' | null;
+  connectOpened: { requestId: string; kinds: string[] } | null;
   /** The project picker's state; null until the run offers several projects. */
   projectSelection: ProjectPickerView | null;
 };
@@ -124,6 +125,7 @@ export function initialTuiState(
     portConflictProcess: null,
     spellbook: null,
     mintHandoff: null,
+    connectOpened: null,
     projectSelection: null,
   };
 }

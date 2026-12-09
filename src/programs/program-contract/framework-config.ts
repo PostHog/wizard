@@ -125,6 +125,11 @@ export interface FrameworkDetection {
     options: WizardRunOptions,
   ) => Promise<string | undefined>;
 
+  /** Optional: A note on the project's declared version that doesn't stop the run. The run shows it as a warning. */
+  getVersionWarning?: (
+    options: Pick<WizardRunOptions, 'installDir'>,
+  ) => string | undefined;
+
   /** Detect whether this framework is present in the project. */
   detect: (options: Pick<WizardRunOptions, 'installDir'>) => Promise<boolean>;
 

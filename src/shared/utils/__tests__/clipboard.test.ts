@@ -10,9 +10,10 @@ describe('browserOpenCommands', () => {
     ]);
   });
 
-  it('uses `cmd /c start "" <url>` on Windows, URL as a single argv', () => {
-    expect(browserOpenCommands(URL, 'win32')).toEqual([
-      { cmd: 'cmd', args: ['/c', 'start', '', URL] },
+  it('opens a URL holding cmd metacharacters on Windows without cmd', () => {
+    const hostileUrl = 'https://app.posthog.com/?x=1&calc.exe';
+    expect(browserOpenCommands(hostileUrl, 'win32')).toEqual([
+      { cmd: 'rundll32', args: ['url.dll,FileProtocolHandler', hostileUrl] },
     ]);
   });
 

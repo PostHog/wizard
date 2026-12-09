@@ -202,11 +202,6 @@ describe('pi wizard_ask — sensitive answers are vaulted', () => {
   });
 
   it('carries the shared secretRef guidance (parity with the MCP server)', () => {
-    // The pi harness runs the orchestrator's warehouse credential task, so its
-    // `sensitive` guidance must warn — like the MCP server's — that a vaulted
-    // { secretRef } is rejected by the PostHog data-warehouse tools. Without it
-    // the agent vaults a credential it must hand to source creation, the create
-    // tool rejects the ref, and the task dead-ends into the browser fallback.
     const { wizardAsk } = makeTools({});
     const desc = (
       wizardAsk as unknown as {
@@ -222,8 +217,7 @@ describe('pi wizard_ask — sensitive answers are vaulted', () => {
       }
     ).parameters.properties.questions.items.properties.sensitive.description;
     expect(desc).toBe(WIZARD_ASK_SENSITIVE_DESCRIPTION);
-    expect(desc).toMatch(/data-warehouse tools/);
-    expect(desc).toMatch(/reject it/);
+    expect(desc).toMatch(/PostHog connect page/);
   });
 });
 

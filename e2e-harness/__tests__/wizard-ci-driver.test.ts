@@ -194,6 +194,54 @@ describe('WizardCiDriver — wizard_ask overlay', () => {
   });
 });
 
+describe('WizardCiDriver — connect-sources overlay', () => {
+  const connectRequest = {
+    id: 'c1',
+    sources: [
+      {
+        kind: 'Stripe',
+        authMethod: 'oauth' as const,
+        connectUrl:
+          'https://us.posthog.com/project/1/data-warehouse/new-source?kind=Stripe',
+      },
+    ],
+    indexUrl: 'https://us.posthog.com/project/1/data-warehouse/new-source',
+  };
+
+  it('finishes the screen through the driver, resolving the agent promise', async () => {
+    const store = await freshStore();
+    const driver = new WizardCiDriver(store);
+    const connectPromise = store.requestConnect(connectRequest);
+
+    const state = driver.readState();
+    expect(state.currentScreen).toBe(Overlay.ConnectSources);
+    expect(state.pendingConnect?.sources[0].kind).toBe('Stripe');
+
+    driver.performAction('finish_connect', { opened: ['Stripe'] });
+
+    await expect(connectPromise).resolves.toEqual({
+      outcome: 'done',
+      opened: ['Stripe'],
+    });
+    expect(driver.readState().currentScreen).not.toBe(Overlay.ConnectSources);
+    expect(driver.readState().pendingConnect).toBeNull();
+  });
+
+  it('skips the screen through the driver with nothing opened', async () => {
+    const store = await freshStore();
+    const driver = new WizardCiDriver(store);
+    const connectPromise = store.requestConnect(connectRequest);
+
+    driver.performAction('skip_connect', {});
+
+    await expect(connectPromise).resolves.toEqual({
+      outcome: 'skipped',
+      opened: [],
+    });
+    expect(driver.readState().currentScreen).not.toBe(Overlay.ConnectSources);
+  });
+});
+
 describe('WizardCiDriver — self-driving integration check', () => {
   async function selfDrivingStore(): Promise<WizardStore> {
     const store = await createTuiStore(Program.SelfDriving);
