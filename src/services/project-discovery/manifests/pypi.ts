@@ -63,8 +63,8 @@ export function parseRequirementsTxt(content: string): Record<string, string> {
     joinContinuations(content)
       .map((line) => line.trim())
       .filter((line) => line && !line.startsWith('#') && !line.startsWith('-'))
-      // A pip option on the line, such as `--hash`, is no part of the version.
-      .map((line) => line.split(/\s+--[a-z]/)[0])
+      // A pip option on the line, such as `--hash`, is no part of the version; one whitespace character keeps the match linear.
+      .map((line) => line.split(/\s--[a-z]/, 1)[0])
       .flatMap(requirement),
   );
 }

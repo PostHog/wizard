@@ -66,6 +66,11 @@ unrelated = ["not-a-dependency"]`;
     });
   });
 
+  it('requirements.txt: a pin padded with spaces reads in linear time', () => {
+    const padded = `posthog${' '.repeat(200_000)}==1.0`;
+    expect(parseRequirementsTxt(padded)).toEqual({ posthog: '==1.0' });
+  });
+
   it('pyproject.toml: a dependencies array that never closes is not read', () => {
     expect(
       Object.keys(
