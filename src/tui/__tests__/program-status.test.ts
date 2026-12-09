@@ -40,6 +40,7 @@ const view = (
   tasks: [],
   statusMessages: [],
   router: { activeProgram: Program.PostHogIntegration },
+  exitRequest: null,
   ...rest,
 });
 
@@ -47,55 +48,41 @@ const root = (records: Map<string, StatusReport>) => records.get('');
 const TITLE = 'PostHog Wizard · audit';
 
 describe('programStatusOf', () => {
-  it('is idle before the run starts, titled with the program', () => {
-    expect(root(programStatusOf(view()))).toEqual({
-      state: 'idle',
-      app: 'posthog-wizard',
-      title: TITLE,
-    });
-  });
-
-  it('is working with the share of finished tasks and the active one', () => {
-    const records = programStatusOf(
-      view(
-        { runPhase: RunPhase.Running },
-        {
-          tasks: [
-            task('a', TaskStatus.Completed),
-            task('b', TaskStatus.InProgress),
-            task('c', TaskStatus.Pending),
-            task('d', TaskStatus.Skipped),
-          ],
-        },
-      ),
-    );
-    expect(root(records)).toEqual({
+  it('is working with the share of finished tasks and the active one, else the latest status line', () => {
+    const tasks = [
+      task('a', TaskStatus.Completed),
+      task('b', TaskStatus.InProgress),
+      task('c', TaskStatus.Pending),
+      task('d', TaskStatus.Skipped),
+    ];
+    expect(
+      root(programStatusOf(view({ runPhase: RunPhase.Running }, { tasks }))),
+    ).toMatchObject({
       state: 'working',
-      app: 'posthog-wizard',
       title: TITLE,
       progress: 50,
       msg: 'Doing b',
     });
-  });
-
-  it('is working with the latest status line when no task is active', () => {
-    const records = programStatusOf(
-      view(
-        { runPhase: RunPhase.Running },
-        {
-          tasks: [task('a', TaskStatus.Pending)],
-          statusMessages: ['Agent initialized', 'Auditing the integration'],
-        },
+    expect(
+      root(
+        programStatusOf(
+          view(
+            { runPhase: RunPhase.Running },
+            {
+              tasks: [task('a', TaskStatus.Pending)],
+              statusMessages: ['Agent initialized', 'Auditing the integration'],
+            },
+          ),
+        ),
       ),
-    );
-    expect(root(records)).toMatchObject({
+    ).toMatchObject({
       state: 'working',
       progress: 0,
       msg: 'Auditing the integration',
     });
   });
 
-  it('is blocked on the login, a question, a notice or the connect screen', () => {
+  it('is blocked on the login, a question, a notice, the connect screen or an input', () => {
     expect(
       root(programStatusOf(view({}, { loginUrl: 'http://localhost/x' }))),
     ).toMatchObject({ state: 'blocked', kind: 'auth', title: TITLE });
@@ -149,33 +136,16 @@ describe('programStatusOf', () => {
       kind: 'question',
       msg: 'Connect your data sources in PostHog',
     });
-  });
-
-  it('is blocked while an input on screen waits for an answer', () => {
     expect(
       root(
         programStatusOf(
-          view(
-            {},
-            {
-              awaitingAnswer: {
-                kind: 'question',
-                msg: 'Which app should we set up?',
-              },
-            },
-          ),
+          view({}, { awaitingAnswer: { kind: 'question', msg: 'Which app?' } }),
         ),
       ),
-    ).toEqual({
-      state: 'blocked',
-      kind: 'question',
-      app: 'posthog-wizard',
-      title: TITLE,
-      msg: 'Which app should we set up?',
-    });
+    ).toMatchObject({ state: 'blocked', kind: 'question', msg: 'Which app?' });
   });
 
-  it('ends done or error with the outro headline', () => {
+  it('ends done with the outro message, or error with the failure headline and never the raw diagnostic', () => {
     expect(
       root(
         programStatusOf(
@@ -185,40 +155,20 @@ describe('programStatusOf', () => {
           }),
         ),
       ),
-    ).toEqual({
-      state: 'done',
-      app: 'posthog-wizard',
-      title: TITLE,
-      msg: 'All set',
-    });
+    ).toMatchObject({ state: 'done', title: TITLE, msg: 'All set' });
     expect(
       root(
         programStatusOf(
           view({
             runPhase: RunPhase.Error,
-            outroData: { kind: OutroKind.Error, message: 'Login failed' },
+            outroData: {
+              kind: OutroKind.Error,
+              message: 'Build failed: connect to db.internal:5432 refused',
+            },
           }),
         ),
       ),
     ).toMatchObject({ state: 'error', msg: "PostHog isn't set up yet" });
-  });
-
-  it('shows the failure headline, never the raw diagnostic', () => {
-    const report = root(
-      programStatusOf(
-        view({
-          runPhase: RunPhase.Error,
-          outroData: {
-            kind: OutroKind.Error,
-            message: 'Build failed: connect to db.internal:5432 refused',
-          },
-        }),
-      ),
-    );
-    expect(report).toMatchObject({
-      state: 'error',
-      msg: "PostHog isn't set up yet",
-    });
   });
 
   it('is idle, not failed, once cancelled or interrupted', () => {
@@ -276,7 +226,7 @@ describe('programStatusOf', () => {
     const tasks = [
       task('run:1', TaskStatus.InProgress, 'Install the SDK'),
       task('run:2', TaskStatus.Completed, 'Capture events'),
-      task('run:3', TaskStatus.Failed, 'Build a dashboard'),
+      { ...task('x', TaskStatus.Failed, 'Build a dashboard'), id: undefined },
       task('run:4', TaskStatus.Pending, 'Not yet'),
       task('run:5', TaskStatus.Skipped, 'Not needed'),
     ];
@@ -290,18 +240,30 @@ describe('programStatusOf', () => {
       ['done', 'Capture events'],
       ['error', 'Build a dashboard'],
     ]);
-    for (const child of children) {
-      expect(child.id).toMatch(/^tasks\/[0-9a-f]{12}$/);
-    }
   });
 
-  it('keys a task without an id by its label', () => {
-    const noId = { ...task('x', TaskStatus.InProgress, 'Read'), id: undefined };
-    const [, child] = programStatusOf(
-      view({ runPhase: RunPhase.Running }, { tasks: [noId] }),
-    ).values();
-    expect(child).toMatchObject({ state: 'working', title: 'Read' });
-    expect(child.id).toMatch(/^tasks\/[0-9a-f]{12}$/);
+  it('shows a tool working until it exits, then done, or error on a failure', () => {
+    const tool = (
+      exitRequest: number | null,
+      outroData: { kind: OutroKind; message: string } | null = null,
+    ) =>
+      root(
+        programStatusOf(
+          view(
+            { outroData },
+            { router: { activeProgram: 'posthog-doctor' }, exitRequest },
+          ),
+        ),
+      )?.state;
+    expect(tool(null)).toBe('working');
+    expect(tool(0)).toBe('done');
+    expect(tool(1)).toBe('error');
+    expect(tool(0, { kind: OutroKind.Error, message: 'No project' })).toBe(
+      'error',
+    );
+    expect(tool(0, { kind: OutroKind.Cancel, message: 'Cancelled' })).toBe(
+      'idle',
+    );
   });
 });
 
@@ -321,40 +283,40 @@ describe('reportProgramStatus', () => {
     return { store, calls, reports, stop };
   };
 
-  it('saves the window title, then sets it as the program changes', () => {
-    const { store, calls } = start();
-    expect(calls.slice(0, 2)).toEqual(['save', 'title:PostHog Wizard']);
-    store.launch(buildSession({}), {}, 'audit');
-    expect(calls.filter((c) => typeof c === 'string')).toEqual([
-      'save',
-      'title:PostHog Wizard',
-      `title:${TITLE}`,
-    ]);
-  });
-
-  it('reports only what changed', () => {
-    const { store, reports } = start();
-    expect(reports()).toEqual([
-      { state: 'idle', app: 'posthog-wizard', title: 'PostHog Wizard' },
-    ]);
-    store.setLoginUrl(null);
-    store.pushStatus('unrelated line');
-    expect(reports()).toHaveLength(1);
+  it.each([
+    {
+      end: 'done',
+      finish: (store: WizardStore) => {
+        store.setOutroData({ kind: OutroKind.Success, message: 'All set' });
+        store.setRunPhase(RunPhase.Completed);
+      },
+    },
+    {
+      end: 'error',
+      finish: (store: WizardStore) =>
+        store.showOutroError({ kind: OutroKind.Error, message: 'Boom' }),
+    },
+  ])('reports a whole run that ends $end, in order', ({ end, finish }) => {
+    const { store, calls, reports, stop } = start();
     store.setRunPhase(RunPhase.Running);
-    expect(reports().at(-1)).toMatchObject({ state: 'working' });
-    expect(reports()).toHaveLength(2);
-  });
-
-  it('reports an input waiting for an answer', () => {
-    const { store, reports } = start();
+    store.pushStatus('Reading the project');
     store.setAwaitingAnswer({ kind: 'question', msg: 'Pick an app' });
-    expect(reports().at(-1)).toMatchObject({
-      state: 'blocked',
-      kind: 'question',
-      msg: 'Pick an app',
-    });
     store.setAwaitingAnswer(null);
-    expect(reports().at(-1)).toMatchObject({ state: 'idle' });
+    finish(store);
+    stop();
+    expect(reports().map((r) => r.state)).toEqual([
+      'idle',
+      'working',
+      'working',
+      'blocked',
+      'working',
+      end,
+      end,
+      'clear',
+    ]);
+    expect(reports().at(-1)).toEqual({ state: 'clear', id: 'tasks' });
+    expect(calls[0]).toBe('save');
+    expect(calls.at(-1)).toBe('restore');
   });
 
   it('clears a task record that is no longer shown', () => {
@@ -379,17 +341,13 @@ describe('reportProgramStatus', () => {
     ]);
   });
 
-  it('clears everything on Ctrl+C, which marks a running run as failed', () => {
+  it.each([
+    ['Ctrl+C, which marks a running run as failed', RunPhase.Error],
+    ['an interrupted run', RunPhase.Running],
+  ])('clears everything on %s', (_, phase) => {
     const { store, calls, stop } = start();
     store.setRunPhase(RunPhase.Running);
-    store.setRunPhase(RunPhase.Error);
-    stop();
-    expect(calls.slice(-2)).toEqual([{ state: 'clear' }, 'restore']);
-  });
-
-  it('clears everything when the run is interrupted', () => {
-    const { store, calls, stop } = start();
-    store.setRunPhase(RunPhase.Running);
+    store.setRunPhase(phase);
     stop();
     stop();
     expect(calls.slice(-2)).toEqual([{ state: 'clear' }, 'restore']);

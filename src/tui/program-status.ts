@@ -20,6 +20,7 @@ import type { TaskItem } from '@programs/types';
 import type { TuiView } from './tui-state.js';
 import type { ProgramId } from './store.js';
 import { failureCopy } from './mint-failure.js';
+import { getTuiTool } from '@tui/tools/index';
 
 const APP = 'posthog-wizard';
 const ROOT = '';
@@ -32,6 +33,7 @@ export type StatusView = Pick<
   readonly tasks: readonly TaskItem[];
   readonly statusMessages: readonly string[];
   readonly router: { readonly activeProgram: ProgramId };
+  readonly exitRequest: number | null;
 };
 
 /** Every record the run should show, keyed by record id; the root is `''`. */
@@ -149,6 +151,7 @@ function blockedOn({
 function runStatus(view: StatusView): StatusReport {
   const { session, tasks, statusMessages } = view;
   const root = { app: APP, title: titleOf(view) };
+  if (getTuiTool(view.router.activeProgram)) return toolStatus(view);
   switch (session.runPhase) {
     case RunPhase.Running: {
       const active = tasks.find((t) => t.status === TaskStatus.InProgress);
@@ -174,6 +177,21 @@ function runStatus(view: StatusView): StatusReport {
     default:
       return { state: 'idle', ...root };
   }
+}
+
+/** A tool sets no run phase: it works until a screen asks to exit, and its exit code and outro give the result. */
+function toolStatus(view: StatusView): StatusReport {
+  const { session, statusMessages, exitRequest } = view;
+  const root = { app: APP, title: titleOf(view) };
+  const outro = session.outroData;
+  if (exitRequest === null) {
+    return { state: 'working', ...root, msg: statusMessages.at(-1) };
+  }
+  if (exitRequest !== 0 || outro?.kind === OutroKind.Error) {
+    return { state: 'error', ...root };
+  }
+  if (outro?.kind === OutroKind.Cancel) return { state: 'idle', ...root };
+  return { state: 'done', ...root, msg: outro?.message };
 }
 
 /** Percent of tasks finished; undefined with no tasks. */
