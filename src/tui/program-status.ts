@@ -9,7 +9,7 @@
 
 import { createHash } from 'node:crypto';
 import { OutroKind } from '@shared/outro';
-import { McpOutcome, RunPhase } from '@shared/run-state';
+import { RunPhase } from '@shared/run-state';
 import { TaskStatus } from '@shared/task-status';
 import {
   ttyStatusTerminal,
@@ -26,10 +26,7 @@ const APP = 'posthog-wizard';
 const ROOT = '';
 const TASKS = 'tasks';
 
-export type StatusView = Pick<
-  TuiView,
-  'session' | 'loginUrl' | 'awaitingAnswer' | 'programLabel' | 'mcpOutcome'
-> & {
+export type StatusView = TuiView & {
   readonly tasks: readonly TaskItem[];
   readonly statusMessages: readonly string[];
   readonly router: { readonly activeProgram: ProgramId };
@@ -182,19 +179,22 @@ function runStatus(view: StatusView): StatusReport {
   }
 }
 
-/** A tool sets no run phase: it works until a screen asks to exit, and its exit code, outro and MCP outcome give the result. */
+/** A tool sets no run phase: it works until a screen asks to exit, then reports what its registry entry says it achieved. */
 function toolStatus(view: StatusView): StatusReport {
-  const { session, exitRequest, mcpOutcome } = view;
+  const { session, exitRequest } = view;
   const root = { app: APP, title: titleOf(view) };
   const outro = session.outroData;
   if (outro?.kind === OutroKind.Error) return { state: 'error', ...root };
   // No status history line: it can hold text from outside the wizard, such as an OAuth error.
   if (exitRequest === null) return { state: 'working', ...root };
-  if (exitRequest !== 0 || mcpOutcome === McpOutcome.Failed) {
-    return { state: 'error', ...root };
+  if (exitRequest !== 0) return { state: 'error', ...root };
+  const result = getTuiTool(view.router.activeProgram)?.result?.(view);
+  if (result === 'done') {
+    const msg = outro?.kind === OutroKind.Success ? outro.message : undefined;
+    return { state: 'done', ...root, msg };
   }
-  if (outro?.kind === OutroKind.Cancel) return { state: 'idle', ...root };
-  return { state: 'done', ...root, msg: outro?.message };
+  if (result === 'error') return { state: 'error', ...root };
+  return { state: 'idle', ...root };
 }
 
 /** Percent of tasks finished; undefined with no tasks. */

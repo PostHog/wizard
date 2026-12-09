@@ -1,4 +1,5 @@
 import { Program, WizardStore } from '@tui/store';
+import { initialTuiState } from '@tui/tui-state';
 import {
   programStatusOf,
   reportProgramStatus,
@@ -33,6 +34,7 @@ const view = (
   session: Partial<ReturnType<typeof buildSession>> = {},
   rest: Partial<Omit<StatusView, 'session'>> = {},
 ): StatusView => ({
+  ...initialTuiState({}, 'audit'),
   session: { ...buildSession({}), ...session },
   loginUrl: null,
   awaitingAnswer: null,
@@ -41,7 +43,6 @@ const view = (
   statusMessages: [],
   router: { activeProgram: Program.PostHogIntegration },
   exitRequest: null,
-  mcpOutcome: null,
   ...rest,
 });
 
@@ -277,7 +278,9 @@ describe('programStatusOf', () => {
         ),
       )?.state;
     expect(tool(null)).toBe('working');
-    expect(tool(0)).toBe('done');
+    expect(tool(0, { kind: OutroKind.Success, message: 'No issues' })).toBe(
+      'done',
+    );
     expect(tool(1)).toBe('error');
     expect(tool(0, { kind: OutroKind.Error, message: 'No project' })).toBe(
       'error',
@@ -285,6 +288,8 @@ describe('programStatusOf', () => {
     expect(tool(0, { kind: OutroKind.Cancel, message: 'Cancelled' })).toBe(
       'idle',
     );
+    // Cancelled at the intro: exit 0 with nothing done.
+    expect(tool(0)).toBe('idle');
   });
 });
 
