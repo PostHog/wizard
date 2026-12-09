@@ -3,6 +3,7 @@ import { setCommandLine } from '@shared/command-line';
 import { getLauncher } from '@shared/launcher';
 import { analytics } from '@utils/analytics';
 import { Wizard } from './wizard';
+import { commandKeys, type Command } from './commands/command';
 import { collectEnd } from './runners/signals';
 import { basicIntegrationCommand } from './commands/basic-integration';
 import { mcpCommand } from './commands/mcp';
@@ -32,6 +33,37 @@ export interface CliOptions {
   noTelemetry?: boolean;
 }
 
+/** Every top-level command, in help order. */
+const COMMANDS: readonly Command[] = [
+  basicIntegrationCommand,
+  mcpCommand,
+  mcpAnalyticsCommand,
+  replayVisionCommand,
+  aiObservabilityCommand,
+  metricsCommand,
+  cliCommand,
+  auditCommand,
+  doctorCommand,
+  migrateCommand,
+  revenueCommand,
+  warehouseCommand,
+  selfDrivingCommand,
+  slackCommand,
+  uploadSourcemapsCommand,
+  errorTrackingCommand,
+  featureFlagsCommand,
+  emailCommand,
+  supportCommand,
+  skillCommand,
+];
+
+/** A top-level command, for a launcher that checks a name before it runs the Wizard. */
+export interface CommandSummary {
+  name: string;
+  aliases: string[];
+  description: string;
+}
+
 /**
  * Register every command, run the one `args` names, and resolve the code the
  * run ends with. Nothing here exits the process: `main.ts` applies the code.
@@ -46,7 +78,7 @@ export function runCli(
   analytics.setTag('launcher', launcher?.name);
   analytics.setTag('launcher_run_id', launcher?.runId);
   return collectEnd(() => {
-    const wizard = buildCli(line);
+    const wizard = Wizard.for(line).use(...COMMANDS);
     setCommandLine(line, wizard.grammar());
     wizard.init();
   });
@@ -63,26 +95,12 @@ function withNoTelemetry(args: readonly string[]): string[] {
     : [...args.slice(0, end), '--no-telemetry', ...args.slice(end)];
 }
 
-function buildCli(args: readonly string[]): Wizard {
-  return Wizard.for(args)
-    .use(basicIntegrationCommand)
-    .use(mcpCommand)
-    .use(mcpAnalyticsCommand)
-    .use(replayVisionCommand)
-    .use(aiObservabilityCommand)
-    .use(metricsCommand)
-    .use(cliCommand)
-    .use(auditCommand)
-    .use(doctorCommand)
-    .use(migrateCommand)
-    .use(revenueCommand)
-    .use(warehouseCommand)
-    .use(selfDrivingCommand)
-    .use(slackCommand)
-    .use(uploadSourcemapsCommand)
-    .use(errorTrackingCommand)
-    .use(featureFlagsCommand)
-    .use(emailCommand)
-    .use(supportCommand)
-    .use(skillCommand);
+/** Every command `runCli` accepts, except the default one. Runs nothing. */
+export function listCommands(): CommandSummary[] {
+  return COMMANDS.flatMap((cmd) => {
+    const [name, ...aliases] = commandKeys(cmd.name);
+    return name === '$0'
+      ? []
+      : [{ name, aliases, description: cmd.description }];
+  });
 }

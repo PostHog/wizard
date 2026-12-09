@@ -561,7 +561,16 @@ drive the work end to end, but the only thing it ever sees is an opaque handle.
 
 ## Build system
 
-Built with [tsdown](https://tsdown.dev/) (Rolldown). `pnpm build` bundles `bin.ts` into ESM chunks in `dist/`, inlining all local source and keeping npm dependencies external.
+Built with [tsdown](https://tsdown.dev/) (Rolldown). `pnpm build` bundles `bin.ts` and `main.ts` into ESM chunks in `dist/`, inlining all local source and keeping npm dependencies external.
+
+### The hog archive
+
+[hog](https://github.com/PostHog/posthog/tree/master/hog), PostHog's CLI, runs the Wizard on its own Bun runtime from one archive, with no Node and no `npx`. After `pnpm build`, `bun scripts/hog-archive/build.no-jest.mjs` writes two files to `hog-archive/`:
+
+- `posthog-wizard.zip`: `wizard.js`, one bundle of `main.ts` with every dependency, plus the files it reads at run time: warlock's rules, the YARA-X, QuickJS and photon WASM files, opn's `xdg-open` script, and the MCP adapter. The build fails when a bundle still names a path on the build machine.
+- `posthog-wizard.json`: the version, the archive's `layout` and sha256, and the commands `run` accepts, from `listCommands()`.
+
+Releases on this repo are immutable once published, so release-please creates each release as a draft with its tag. In `release-please.yml`, a build job with read access builds both files, and a separate job, the only one with write access, attests the build provenance of the zip and its manifest, only on a run from `main`. It attaches both to the draft and then publishes it, so hog finds them at `releases/latest/download/posthog-wizard.json`. `publish.yml` publishes to npm only. `gh attestation verify posthog-wizard.zip --repo PostHog/wizard --signer-workflow PostHog/wizard/.github/workflows/release-please.yml --source-ref refs/heads/main --source-digest <commit of the release tag>` checks the zip came from that workflow at that release's commit; run it on `posthog-wizard.json` too. The `hog archive` workflow builds the archive on every pull request and runs it on Linux x64 and arm64, macOS arm64 and Windows x64 through a Bun-compiled stand-in for hog, from a folder outside any checkout: `run(args)` in-process with `--version`, `--help` and a bad flag, then `smoke-entry.no-jest.mjs`, which loads each file the bundle reads at run time and resizes a PNG. Bump `LAYOUT` in the build script when the archive's shape changes, so an older hog never runs an archive it cannot start.
 
 ### Environment variables
 

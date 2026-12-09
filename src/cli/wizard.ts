@@ -14,6 +14,7 @@ import {
 } from '@shared/context-mill-version';
 import { configureLogFile } from '@utils/debug';
 import { getLauncher, wizardCommand } from '@shared/launcher';
+import { VERSION } from '@shared/version';
 import { commandKeys, toCommandModule, type Command } from './commands/command';
 import type { CommandGrammar } from '@shared/command-line';
 import { endWith, RunEnded } from './runners/signals';
@@ -280,7 +281,7 @@ export class Wizard {
       .exitProcess(false)
       .help()
       .alias('help', 'h')
-      .version()
+      .version(VERSION)
       .alias('version', 'v');
   }
 

@@ -26,11 +26,10 @@ TUI run never loads headless.
 old Node. `main.ts` exports `run(args)`, the Wizard as a library: it sets up
 the process, restores Claude settings backups an interrupted run left behind,
 and resolves the code `runCli(args)` resolves. `bin.ts` exits with that code.
-`runCli` runs
-`Wizard.use(basicIntegrationCommand).use(mcpCommand)…init()`. Each command has
-its own file or folder in [`commands/`](commands), and `runCli` in
-[`index.ts`](index.ts) lists them by hand: a new command needs its file and a
-`.use(...)` line there. A program config with a top-level `command` gets a
+`runCli` runs `Wizard.for(args).use(...COMMANDS).init()`. Each command has its
+own file or folder in [`commands/`](commands), and `COMMANDS` in
+[`index.ts`](index.ts) lists them by hand: a new command needs its file and an
+entry there, which also puts it in `listCommands()` and the archive's manifest. A program config with a top-level `command` gets a
 one-line command file that builds it with `nativeCommandFactory`, such as
 [`revenue.ts`](commands/revenue.ts). `main.ts` imports the CLI only through its
 entry, `@cli` ([`index.ts`](index.ts)), which exports only `runCli` and
