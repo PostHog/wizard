@@ -21,7 +21,8 @@ const realOrResolved = (file: string): string => {
   }
 };
 
-function projectRoot(directory: string): string | null {
+/** The outermost git root at or above `directory` and below home, or `directory` itself. Null for home or above. */
+export function projectRoot(directory: string): string | null {
   const start = realOrResolved(directory);
   const home = realOrResolved(os.homedir());
   if (isWithin(home, start)) return null;

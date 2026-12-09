@@ -321,6 +321,13 @@ it; see
   there, since Bun inlines `__dirname` as the build machine's path; the build
   fails while a bundle still holds that path. Bump `LAYOUT` in the build
   script when the archive's files or entry change shape.
+- A PR that changes what the TUI shows includes real screenshots or a clip:
+  agg renders of a `pnpm wizard-ci-record` recording or captures of a real
+  terminal, at a real terminal's size (about 980x690 for 100x30), never
+  snapshots re-rendered by a script. Record without `--drive` when the screen
+  allows; a `--drive` run uses a throwaway project, and every frame is checked
+  for keys, emails, home paths and ids before upload; see
+  [record a clip](.claude/skills/exploring-the-wizard/SKILL.md#record-a-clip).
 - Feedback / issues: wizard@posthog.com or
   [GitHub Issues](https://github.com/posthog/wizard/issues).
 

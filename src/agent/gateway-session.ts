@@ -245,7 +245,8 @@ interface MintedToken {
  * A deliberate refusal from the mint endpoint, as opposed to the mint being
  * unavailable. Thrown so the run stops instead of proceeding without the
  * controls the refusal was enforcing. A WizardError, so the runners print its
- * message as-is and `wizardAbort` resolves its code.
+ * message as-is and `wizardAbort` resolves its code: `PHW_GATEWAY_RUN_LIMIT`
+ * for a 429, else `PHW_GATEWAY_MINT_REFUSED`.
  */
 export class GatewayMintRefused extends WizardError {
   readonly status: number;
@@ -253,7 +254,13 @@ export class GatewayMintRefused extends WizardError {
   readonly outcome?: string;
 
   constructor(status: number, message: string, outcome?: string) {
-    super(message, { status, outcome }, ErrorCodes.GatewayMintRefused);
+    super(
+      message,
+      { status, outcome },
+      status === 429
+        ? ErrorCodes.GatewayRunLimit
+        : ErrorCodes.GatewayMintRefused,
+    );
     this.name = 'GatewayMintRefused';
     this.status = status;
     this.outcome = outcome;
