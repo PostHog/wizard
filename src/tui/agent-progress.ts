@@ -44,6 +44,9 @@ export function displayProgress(
       case 'authError':
         showDisplayEvent(store, event);
         return;
+      case 'binding':
+        store.setRunSequence(event.binding.sequence);
+        return;
       // Run state runProgram records, or nothing to show.
       case 'status':
       case 'tasks':
@@ -51,7 +54,6 @@ export function displayProgress(
       case 'handoff':
       case 'completion':
       case 'activity':
-      case 'binding':
         return;
       default: {
         const unhandled: never = event;
