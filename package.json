@@ -172,7 +172,7 @@
   "author": "PostHog",
   "license": "MIT",
   "volta": {
-    "node": "24.14.1",
+    "node": "24.22.1",
     "pnpm": "10.34.9"
   },
   "pnpm": {
