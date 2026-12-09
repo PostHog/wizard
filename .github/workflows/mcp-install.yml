@@ -18,6 +18,8 @@ on:
       - 'src/tools/mcp/**'
       - 'scripts/mcp-install-smoke-test.ts'
       - '.github/workflows/mcp-install.yml'
+      # The Node pin (`volta.node`) these jobs install.
+      - 'package.json'
   push:
     branches: [main]
     paths:
@@ -25,6 +27,8 @@ on:
       - 'src/tools/mcp/**'
       - 'scripts/mcp-install-smoke-test.ts'
       - '.github/workflows/mcp-install.yml'
+      # The Node pin (`volta.node`) these jobs install.
+      - 'package.json'
   # A renamed editor subcommand breaks the wizard with no wizard change to
   # trigger a run, so poll for it.
   schedule:
