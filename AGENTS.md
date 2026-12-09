@@ -301,7 +301,9 @@ it; see
 - A PR that changes what the TUI shows includes real screenshots or a clip:
   agg renders of a `pnpm wizard-ci-record` recording or captures of a real
   terminal, at a real terminal's size (about 980x690 for 100x30), never
-  snapshots re-rendered by a script; see
+  snapshots re-rendered by a script. Record without `--drive` when the screen
+  allows; a `--drive` run uses a throwaway project, and every frame is checked
+  for keys, emails, home paths and ids before upload; see
   [record a clip](.claude/skills/exploring-the-wizard/SKILL.md#record-a-clip).
 - Feedback / issues: wizard@posthog.com or
   [GitHub Issues](https://github.com/posthog/wizard/issues).

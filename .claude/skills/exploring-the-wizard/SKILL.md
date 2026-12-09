@@ -164,11 +164,19 @@ For a still, take one frame of that MP4 (`ffmpeg -ss <seconds> -i
 of about 100x30 at a normal font size, scaled to 1x if taken on a Retina
 display.
 
-PR evidence is only those renders at that size, unedited apart from masking ids
-and keys.
-Never render `.ans` or `.txt` snapshots through your own script, screenshot a
-page you built, or crop, recaption or redraw a frame: reviewers need the
-terminal's real colors, font and spacing.
+PR evidence is only those renders at that size, unedited apart from masking the
+secrets and personal data listed below. Never render `.ans` or `.txt` snapshots
+through your own script, screenshot a page you built, or crop, recaption or
+redraw a frame: reviewers need the terminal's real colors, font and spacing.
+
+PR attachments are public and permanent, and the recording is the raw terminal
+output with nothing redacted. Record without `--drive` whenever the screen
+comes before the first input. A screen past it needs `--drive` against a
+throwaway project with a key scoped to it, never a project with real data.
+Before attaching, play the clip back and check every frame, not only the last,
+for keys, tokens, emails, names, home paths, and project or notebook ids; mask
+any you find. Attach only the GIF, MP4 or still, never the `.cast` or `--html`
+file.
 
 ## Sweep the workbench
 
