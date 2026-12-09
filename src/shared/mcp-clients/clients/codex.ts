@@ -27,6 +27,7 @@ import {
 } from '@shared/mcp-clients/results';
 
 import { analytics } from '@utils/analytics';
+import { wizardCommand } from '@shared/launcher';
 
 const PLUGIN_MARKETPLACE = 'posthog';
 const PLUGIN_MARKETPLACE_SOURCE = 'PostHog/ai-plugin';
@@ -94,7 +95,7 @@ const EXPECTED_FAILURES: ExpectedFailure[] = [
     match:
       /unexpected argument|unknown (command|option|argument)|Missing option/i,
     stages: MCP_STAGES,
-    hint: 'your codex CLI is too old for this install — update codex, then run `npx @posthog/wizard mcp add` again',
+    hint: `your codex CLI is too old for this install — update codex, then run \`${wizardCommand()} mcp add\` again`,
   },
   {
     match: /ENOENT|not found in PATH|spawn .* ENOENT/i,

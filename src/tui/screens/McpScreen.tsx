@@ -39,6 +39,7 @@ import {
   ALL_FEATURE_VALUES,
   isAllFeaturesSelected,
 } from '@shared/mcp-clients/defaults';
+import { mcpTutorialCommandLine, wizardCommand } from '@shared/launcher';
 
 export type McpMode = 'install' | 'remove';
 
@@ -77,8 +78,15 @@ const markDone = (
   clients: string[] = [],
   featuresSelected?: 'all' | string[],
   loginCommands: string[] = [],
+  failedClients: string[] = [],
 ) => {
-  store.setMcpComplete(outcome, clients, featuresSelected, loginCommands);
+  store.setMcpComplete(
+    outcome,
+    clients,
+    featuresSelected,
+    loginCommands,
+    failedClients,
+  );
 };
 
 /** Report the outcome as the results show, and complete the step on Enter. */
@@ -89,11 +97,33 @@ const doneOnEnter = (
   featuresSelected?: 'all' | string[],
   loginCommands: string[] = [],
   breakdown?: McpInstallBreakdown,
+  failedClients: string[] = [],
 ): (() => void) => {
   store.reportMcpOutcome(outcome, clients, featuresSelected, breakdown);
   return () =>
-    markDone(store, outcome, clients, featuresSelected, loginCommands);
+    markDone(
+      store,
+      outcome,
+      clients,
+      featuresSelected,
+      loginCommands,
+      failedClients,
+    );
 };
+
+/** The clients with a failed result and no working one. */
+const clientsThatFailed = (
+  results: McpClientResult[],
+  ready: string[],
+): string[] => [
+  ...new Set(
+    results
+      .filter(
+        (r) => r.status === McpClientStatus.Failed && !ready.includes(r.name),
+      )
+      .map((r) => r.name),
+  ),
+];
 
 /**
  * The editor-owned login commands to run after this install: config entries
@@ -341,6 +371,7 @@ export const McpScreen = ({
     ready: string[];
     features: 'all' | string[];
     logins: string[];
+    failed: string[];
   } | null>(null);
   const [opened, setOpened] = useState<McpClientResult[]>([]);
 
@@ -461,11 +492,13 @@ export const McpScreen = ({
       ? pendingLoginCommands(local, mcpResult, pluginResult)
       : [];
     setLoginCommands(logins);
+    const failed = clientsThatFailed([...mcpResult, ...pluginResult], ready);
     stepOne.current = {
       outcome,
       ready,
       features: reportFeatures(features),
       logins,
+      failed,
     };
     // Reports once per store, so a retry only updates what Enter completes;
     // `mcp install retried` carries the retry's result.
@@ -476,6 +509,7 @@ export const McpScreen = ({
       reportFeatures(features),
       logins,
       installBreakdown(local, [...mcpResult, ...pluginResult]),
+      failed,
     );
     setPhase(Phase.Done);
   };
@@ -580,6 +614,7 @@ export const McpScreen = ({
         [...one.ready, ...openedNames],
         one.features,
         one.logins,
+        one.failed,
       );
       return;
     }
@@ -631,13 +666,17 @@ export const McpScreen = ({
       setFlowError(errorText(err));
     }
     setMcpResults(result);
-    const removed = result.filter(isOk);
+    const removed = result.filter(isOk).map((r) => r.name);
     const outcome =
       removed.length > 0 ? McpOutcome.Installed : McpOutcome.Failed;
     finishFlow.current = doneOnEnter(
       store,
       outcome,
-      removed.map((r) => r.name),
+      removed,
+      undefined,
+      [],
+      undefined,
+      clientsThatFailed(result, removed),
     );
     setPhase(Phase.Done);
   };
@@ -834,11 +873,13 @@ export const McpScreen = ({
               <>
                 <Text dimColor>
                   Take the guided tour anytime with{' '}
-                  <Text bold>npx @posthog/wizard mcp tutorial</Text>.
+                  <Text bold>
+                    {mcpTutorialCommandLine(store.session.noTelemetry)}
+                  </Text>
                 </Text>
                 <Text dimColor>
                   To remove it, exit and run{' '}
-                  <Text bold>npx @posthog/wizard mcp remove</Text>.
+                  <Text bold>{wizardCommand()} mcp remove</Text>.
                 </Text>
               </>
             )}
