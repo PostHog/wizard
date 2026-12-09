@@ -99,6 +99,21 @@ describe('redactSecrets', () => {
     expect(out).toContain('github.com/PostHog/ai-plugin.git');
   });
 
+  it('masks a passphrase, a connection string and a DSN, and a mysql password attached to -p', () => {
+    const logged = [
+      '{\\"passphrase\\": \\"keyphrase-0001\\"}',
+      'CONNECTION_STRING=Server=db;Uid=app;Pwd=connstr-0002',
+      'DATABASE_DSN=Driver={ODBC Driver 18};Server=db;PWD=dsnvalue-0003\n',
+      'mysql -h db -P 3306 -u root -pmysqlpass-0004 app',
+      JSON.stringify({ command: `mysqldump -u root -p'quoted"0005' app` }),
+    ].join(' ');
+    const out = redactSecrets(logged);
+    for (const secret of ['0001', '0002', '0003', '0004', '0005']) {
+      expect(out).not.toContain(secret);
+    }
+    expect(out).toContain('-P 3306');
+  });
+
   it('masks the password in a database connection string', () => {
     const out = redactSecrets(
       'connect failed for postgresql://app:s3cretpass@db.example.com:5432/app',
