@@ -26,7 +26,7 @@ function toConnectRows(
     return {
       ...link,
       label: match?.label ?? link.kind,
-      signal: match?.matchedSignal.replaceAll('`', '') ?? '',
+      signal: match ? 'found' : '',
     };
   });
 }
@@ -55,6 +55,7 @@ export const ConnectSourcesScreen = ({ store }: ConnectSourcesScreenProps) => {
     <ConnectSourcesCard
       key={pending.id}
       store={store}
+      requestId={pending.id}
       rows={rows}
       indexUrl={pending.indexUrl}
     />
@@ -63,23 +64,23 @@ export const ConnectSourcesScreen = ({ store }: ConnectSourcesScreenProps) => {
 
 interface ConnectSourcesCardProps {
   store: WizardStore;
+  requestId: string;
   rows: ConnectRow[];
   indexUrl: string;
 }
 
 const ConnectSourcesCard = ({
   store,
+  requestId,
   rows,
   indexUrl,
 }: ConnectSourcesCardProps) => {
   const [selectedIndex, setSelectedIndex] = useState(0);
-  const [openedKinds, setOpenedKinds] = useState<ReadonlySet<string>>(
-    new Set(),
-  );
+  const openedKinds = new Set(store.connectOpenedKinds(requestId));
 
   const selected = rows[selectedIndex];
   const markOpened = (kind: string) =>
-    setOpenedKinds((previous) => new Set(previous).add(kind));
+    store.markConnectSourceOpened(requestId, kind);
   const openedInRowOrder = () =>
     rows.map((row) => row.kind).filter((kind) => openedKinds.has(kind));
 
@@ -174,9 +175,7 @@ const ConnectSourcesCard = ({
           {openedKinds.size} of {rows.length} opened
         </Text>
       </Box>
-      <Text>
-        Open each source in PostHog. You enter keys there, never here.
-      </Text>
+      <Text>Open each source in PostHog to finish connecting it.</Text>
       <Box flexDirection="column" marginTop={1}>
         {rows.map((row, index) => {
           const isSelected = index === selectedIndex;

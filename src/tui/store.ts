@@ -457,6 +457,15 @@ export class WizardStore implements TuiView {
     return this.$tui.get().spellbook;
   }
 
+  get connectOpened(): TuiState['connectOpened'] {
+    return this.$tui.get().connectOpened;
+  }
+
+  connectOpenedKinds(requestId: string): readonly string[] {
+    if (this.connectOpened?.requestId !== requestId) return [];
+    return this.connectOpened.kinds;
+  }
+
   get mintHandoff(): TuiState['mintHandoff'] {
     return this.$tui.get().mintHandoff;
   }
@@ -621,6 +630,14 @@ export class WizardStore implements TuiView {
 
   setSpellbook(spellbook: NonNullable<TuiState['spellbook']>): void {
     this._write({ spellbook });
+  }
+
+  markConnectSourceOpened(requestId: string, kind: string): void {
+    const openedKinds = this.connectOpenedKinds(requestId);
+    if (openedKinds.includes(kind)) return;
+    this._write({
+      connectOpened: { requestId, kinds: [...openedKinds, kind] },
+    });
   }
 
   setMintHandoff(action: NonNullable<TuiState['mintHandoff']>): void {

@@ -9,10 +9,10 @@
   │                        Connect your data sources                         │
   │                                                                          │
   │                                                          0 of 2 opened   │
-  │   Open each source in PostHog. You enter keys there, never here.         │
+  │   Open each source in PostHog to finish connecting it.                   │
   │                                                                          │
   │   ▸ Postgres                                                   ○ to do   │
-  │     Stripe    found STRIPE_SECRET_KEY in apps/api/.env         ○ to do   │
+  │     Stripe    found                                            ○ to do   │
   │                                                                          │
   │   ────────────────────────────────────────────────────────────────────   │
   │                                                                          │

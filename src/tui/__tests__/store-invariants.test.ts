@@ -242,6 +242,11 @@ const MUTATIONS: MutationCase[] = [
     emits: 2,
   },
   {
+    name: 'markConnectSourceOpened',
+    invoke: (store) => store.markConnectSourceOpened('connect-1', 'Stripe'),
+    emits: 1,
+  },
+  {
     name: 'setMintHandoff',
     invoke: (s) => s.setMintHandoff('continue'),
     emits: 1,
@@ -580,6 +585,7 @@ const NON_MUTATING = [
   'sendFailureReport',
   'getSnapshot',
   'getVersion',
+  'connectOpenedKinds',
   'runInitHooks',
   'runReadyHooks',
   'getGate',
