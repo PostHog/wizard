@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import type { PromptContext } from '@agent/types';
-import { detectUnambiguousAioSkill } from '../detect-skill';
+import { detectUnambiguousAioSkill } from '@programs/shared/detect-aio-skill';
 import { config as aioProgramConfig } from '../index';
 
 describe('detectUnambiguousAioSkill', () => {

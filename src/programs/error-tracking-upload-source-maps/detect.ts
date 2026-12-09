@@ -7,6 +7,7 @@
 
 import type { AbortCase } from '@agent/types';
 import { ErrorCodes } from '@shared/errors';
+import { wizardCommand } from '@shared/launcher';
 
 /**
  * Skill variants published under the `error-tracking-upload-source-maps`
@@ -131,7 +132,7 @@ export const SOURCE_MAPS_ABORT_CASES: AbortCase[] = [
     body:
       'The agent could not find a PostHog SDK in your project. ' +
       'Source map upload requires the SDK to already be installed so it can ' +
-      'report errors. Run `npx @posthog/wizard` first to install the SDK ' +
+      `report errors. Run \`${wizardCommand()}\` first to install the SDK ` +
       '(for Go and Rust, add posthog-go / posthog by hand first — the ' +
       'wizard cannot install the SDK for those stacks yet).',
     docsUrl: 'https://posthog.com/docs/error-tracking',

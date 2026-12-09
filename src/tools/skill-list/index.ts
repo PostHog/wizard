@@ -9,6 +9,7 @@ import { getSkillsBaseUrl } from '@shared/constants';
 import { ErrorCodes, emitWizardError } from '@shared/errors';
 import { fetchSkillMenu, type CliEntry } from '@shared/skill-menu';
 import { analytics } from '@utils/analytics';
+import { wizardCommand } from '@shared/launcher';
 
 const BROWSABLE_ROLES: ReadonlySet<CliEntry['role']> = new Set([
   'command',
@@ -16,11 +17,12 @@ const BROWSABLE_ROLES: ReadonlySet<CliEntry['role']> = new Set([
 ]);
 
 function formatEntry(entry: CliEntry): string {
+  const wizard = wizardCommand();
   const path = entry.parentCommand
-    ? `wizard ${entry.parentCommand} ${entry.command}`
+    ? `${wizard} ${entry.parentCommand} ${entry.command}`
     : entry.command
-    ? `wizard ${entry.command}`
-    : `wizard skill ${entry.skillId}`;
+    ? `${wizard} ${entry.command}`
+    : `${wizard} skill ${entry.skillId}`;
   return `  ${entry.skillId.padEnd(38)}  ${path.padEnd(36)}  ${
     entry.description
   }`;

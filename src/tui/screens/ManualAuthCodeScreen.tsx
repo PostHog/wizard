@@ -18,6 +18,7 @@ import { useState, useSyncExternalStore } from 'react';
 import type { WizardStore } from '@tui/store';
 import { Colors, Icons } from '@tui/styles';
 import { extractOAuthCode } from '@tui/auth/oauth';
+import { useAwaitsAnswer } from '@tui/hooks/useAwaitsAnswer';
 
 interface ManualAuthCodeScreenProps {
   store: WizardStore;
@@ -28,6 +29,11 @@ export const ManualAuthCodeScreen = ({ store }: ManualAuthCodeScreenProps) => {
     (cb) => store.subscribe(cb),
     () => store.getSnapshot(),
   );
+
+  useAwaitsAnswer({
+    kind: 'auth',
+    msg: 'Paste the PostHog authorization code',
+  });
 
   const { authorizeUrl } = store;
   const [error, setError] = useState<string | null>(null);
