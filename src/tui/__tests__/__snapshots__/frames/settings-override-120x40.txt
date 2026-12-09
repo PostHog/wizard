@@ -23,7 +23,7 @@
                             │                                                              │
                             │   ────────────────────────────────────────────────────────   │
                             │                                                              │
-                            │    Back up to .wizard-backup and continue?                   │
+                            │    Move the file aside for this run and continue?            │
                             │                                                              │
                             │     ▸ Backup & continue [Enter]    Exit [Esc]                │
                             │                                                              │

@@ -42,7 +42,7 @@ import {
   mergeEnvValues,
   normaliseAskSubject,
   resolveAskQuestionKinds,
-  resolveEnvPath,
+  resolveEnvWriteTarget,
   resolveEnvSecretRefs,
   templateEnvWriteRefusal,
   legacyKeyNameRefusal,
@@ -290,7 +290,19 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
           `Error: secret reference "${resolution.secretRef}" for key "${resolution.key}" is not known to the vault. The ref may have expired, been minted in a different run, or been mistyped.`,
         );
       }
-      const resolved = resolveEnvPath(workingDirectory, args.filePath);
+      const target = resolveEnvWriteTarget(
+        workingDirectory,
+        args.filePath,
+        Object.keys(args.values),
+      );
+      if (!target.ok) {
+        logToFile(
+          `[pi] set_env_values: skipped linked target ${args.filePath}`,
+        );
+        analytics.wizardCapture('set_env_values linked target skipped', {});
+        return text(target.message);
+      }
+      const resolved = target.path;
       const templateRefusal = templateEnvWriteRefusal(resolved);
       if (templateRefusal) {
         logToFile(`[pi] set_env_values: refused template target ${resolved}`);
@@ -309,7 +321,7 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
       await fs.promises.writeFile(resolved, merged, 'utf8');
       // Same post-write pass as the MCP facade: a credential file the
       // project does not ignore yet gets committed by the next `git add`.
-      ensureGitignoreCoverage(workingDirectory, path.basename(resolved));
+      ensureGitignoreCoverage(target.gitignorePath, path.basename(resolved));
       logToFile(
         `[pi] set_env_values: ${resolved} keys=${Object.keys(args.values).join(
           ',',

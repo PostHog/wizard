@@ -1446,6 +1446,11 @@ async function executeOrchestrator(
       // auto-load them and they must never land in the project (or a CI PR).
       // The prompt points the agent at them instead.
       const skillPaths: string[] = [];
+      const installTaskSkill = (variantId: string) =>
+        installSkillById(variantId, input.installDir, boot.skillsBaseUrl, {
+          skillsRoot: taskSkillsRoot,
+          scan: (dir) => scanInstalledSkill(dir, boot.triageProvider),
+        });
       for (const skillId of resolved.skills) {
         if (signal?.aborted) return;
         // A prompt names a skill by menu id or by family; a family resolves
@@ -1479,15 +1484,7 @@ async function executeOrchestrator(
           skillPaths.push(path.join(completed, 'SKILL.md'));
           continue;
         }
-        const result = await installSkillById(
-          variantId,
-          input.installDir,
-          boot.skillsBaseUrl,
-          {
-            skillsRoot: taskSkillsRoot,
-            scan: (dir) => scanInstalledSkill(dir, boot.triageProvider),
-          },
-        );
+        const result = await installTaskSkill(variantId);
         if (signal?.aborted) return;
         if (result.kind === 'ok') {
           skillPaths.push(path.join(result.path, 'SKILL.md'));
@@ -1503,6 +1500,18 @@ async function executeOrchestrator(
           throw new Error(
             `Skill "${variantId}" for task "${task.type}" could not be installed (${result.kind}). ` +
               'If this is a permissions error, check that the project directory is writable.',
+          );
+        }
+      }
+      for (const skillId of run?.optionalTaskSkills?.[task.type] ?? []) {
+        if (signal?.aborted) return;
+        const result = await installTaskSkill(skillId);
+        if (signal?.aborted) return;
+        if (result.kind === 'ok') {
+          skillPaths.push(path.join(result.path, 'SKILL.md'));
+        } else {
+          logToFile(
+            `[orchestrator] optional skill install skipped type=${task.type} skill=${skillId} ${result.kind}`,
           );
         }
       }

@@ -52,6 +52,7 @@ import {
   WAREHOUSE_SOURCE_POSTHOG_TOOLS,
   WAREHOUSE_SOURCE_SCOPE_ADDITIONS,
 } from '../shared/program-scopes';
+import { detectUnambiguousAioSkill } from '../shared/detect-aio-skill';
 
 const WAREHOUSE_SOURCES_DOCS_URL =
   'https://posthog.com/docs/data-warehouse/sources';
@@ -468,6 +469,10 @@ export const config: ProgramConfig = {
       const versionBucket = config.detection.getVersionBucket(frameworkVersion);
       analytics.setTag(`${config.metadata.integration}-version`, versionBucket);
     }
+    const versionWarning = config.detection.getVersionWarning?.({
+      installDir: session.installDir,
+    });
+    if (versionWarning) runner.log.warn(versionWarning);
     // The same kill switch the orchestrator applies via excludedTaskTypes,
     // gated here for linear/composed runs, which assemble their own prompt —
     // without this, disabling the flag would not reach this path and the
@@ -485,8 +490,16 @@ export const config: ProgramConfig = {
       analytics.setTag(key, value);
     });
 
+    const aioSkill =
+      wizardFlags[WIZARD_DEFAULT_AIO_LOGS_FLAG_KEY] !== 'false'
+        ? detectUnambiguousAioSkill(session.installDir)
+        : undefined;
+
     return {
       integrationLabel: config.metadata.integration,
+      ...(aioSkill && {
+        optionalTaskSkills: { 'ai-observability': [aioSkill] },
+      }),
       additionalMcpServers: config.metadata.additionalMcpServers,
       detectPackageManager: config.detection.detectPackageManager,
       spinnerMessage: SPINNER_MESSAGE,

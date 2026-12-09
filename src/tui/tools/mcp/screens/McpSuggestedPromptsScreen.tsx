@@ -418,7 +418,11 @@ export const McpSuggestedPromptsScreen = ({
             return;
           }
           if (chunk.kind === 'error') {
-            finishStream('error', Date.now() - startedAt, chunk.text);
+            finishStream(
+              'error',
+              Date.now() - startedAt,
+              chunk.code ?? chunk.text,
+            );
             return;
           }
         }

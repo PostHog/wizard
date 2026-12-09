@@ -492,7 +492,8 @@ export const piBackend: AgentHarness = {
       // not the intent — a hardcoded `true` told the agent to call a tool the
       // failed handshake never registered. `task.ts` has always done this.
       let posthogMcp = false;
-      if (!config.readOnly) {
+      // An empty posthogTools allowlist means the program uses no PostHog MCP tools.
+      if (!config.readOnly && runConfig.posthogTools?.length !== 0) {
         try {
           const { setupPostHogMcp, fetchInstructions } = await import('./mcp');
           const mcpToken = await currentAccessToken(boot.credentials);

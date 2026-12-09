@@ -80,6 +80,8 @@ export const config: ProgramConfig = {
       estimatedDurationMinutes: 5,
       // The user leaves the terminal to enter credentials in the browser.
       askTimeoutMs: LONGER_ASK_TIMEOUT_MS,
+      // Rich links let the user open or copy the connect page URL whole.
+      richLinks: true,
       abortCases: WAREHOUSE_ABORT_CASES,
     }),
   requires: ['posthog-integration'],
