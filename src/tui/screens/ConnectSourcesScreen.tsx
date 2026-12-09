@@ -58,6 +58,7 @@ export const ConnectSourcesScreen = ({ store }: ConnectSourcesScreenProps) => {
       requestId={pending.id}
       rows={rows}
       indexUrl={pending.indexUrl}
+      connectedKinds={pending.connected ?? []}
     />
   );
 };
@@ -67,16 +68,36 @@ interface ConnectSourcesCardProps {
   requestId: string;
   rows: ConnectRow[];
   indexUrl: string;
+  connectedKinds: string[];
 }
+
+const RowStatus = ({
+  isConnected,
+  isOpened,
+}: {
+  isConnected: boolean;
+  isOpened: boolean;
+}) => {
+  if (isConnected) {
+    return <Text color={Colors.success}>{Icons.check} connected</Text>;
+  }
+  if (isOpened) return <Text color={Colors.accent}>● opened</Text>;
+  return <Text color={Colors.accent}>○ to do</Text>;
+};
 
 const ConnectSourcesCard = ({
   store,
   requestId,
   rows,
   indexUrl,
+  connectedKinds,
 }: ConnectSourcesCardProps) => {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const openedKinds = new Set(store.connectOpenedKinds(requestId));
+  const connectedSet = new Set(connectedKinds);
+  const openedNotConnectedCount = rows.filter(
+    (row) => openedKinds.has(row.kind) && !connectedSet.has(row.kind),
+  ).length;
 
   const selected = rows[selectedIndex];
   const markOpened = (kind: string) =>
@@ -172,7 +193,8 @@ const ConnectSourcesCard = ({
     >
       <Box justifyContent="flex-end">
         <Text dimColor>
-          {openedKinds.size} of {rows.length} opened
+          {connectedSet.size} of {rows.length} connected ·{' '}
+          {openedNotConnectedCount} opened
         </Text>
       </Box>
       <Text>Open each source in PostHog to finish connecting it.</Text>
@@ -204,11 +226,10 @@ const ConnectSourcesCard = ({
                 </Text>
               </Box>
               <Box flexShrink={0} marginLeft={1}>
-                {isOpened ? (
-                  <Text color={Colors.success}>{Icons.check} opened</Text>
-                ) : (
-                  <Text color={Colors.accent}>○ to do</Text>
-                )}
+                <RowStatus
+                  isConnected={connectedSet.has(row.kind)}
+                  isOpened={isOpened}
+                />
               </Box>
             </Box>
           );

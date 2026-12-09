@@ -20,14 +20,16 @@ You are the only step that stops for the user, so make it count. Call
 `connect_sources` once with the `kind` of every source in your input. The wizard
 fetches each PostHog connect page and shows it to the user, who connects the
 sources in the browser; the page creates the source when the user saves it. The
-tool returns which pages the user opened and never a link, so write no URL for
-any source. No secret passes through you and you create no source with a tool
+tool returns which pages the user opened and which sources PostHog lists as
+connected, and never a link, so write no URL for any source. A source is
+connected only when the tool marks it connected; when the result's
+`connectedChecked` is false, call `external-data-sources-list` to see which
+sources exist. No secret passes through you and you create no source with a tool
 call: the tools that take a credential are refused, whatever your skill says.
 Every source, OAuth ones included, goes to the connect page; this overrides any
-skill rule about source modes or deep links. When the tool returns, call
-`external-data-sources-list` to see which sources now exist. A skip ends the
-step. Do not call `connect_sources` again. A source in the tool's `failed` list,
-or every source when its outcome is `unavailable`, is skipped with that reason.
+skill rule about source modes or deep links. A skip ends the step. Do not call
+`connect_sources` again. A source in the tool's `failed` list, or every source
+when its outcome is `unavailable`, is skipped with that reason.
 
 Touch no project code. This step connects data; it does not edit the app.
 

@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import axios from 'axios';
 import { ZodError } from 'zod';
-import { fetchConnectLink, type Credentials } from '@shared/api';
+import {
+  fetchConnectLink,
+  fetchWarehouseSources,
+  type Credentials,
+  type WarehouseSource,
+} from '@shared/api';
 import { isOnAppHost } from '@shared/host-resolution';
 import {
   oauthCredentials,
@@ -36,7 +41,8 @@ export const CONNECT_SOURCES_DESCRIPTION =
   'Show the user the PostHog page where each detected warehouse source is connected, and wait while they open them. ' +
   'Pass only the source kinds (PostHog source types such as "Postgres" or "Stripe"); the wizard fetches each link from PostHog and shows it, so you never see, write or repeat a URL. ' +
   'The result says whether the user finished or skipped, which sources they opened, and which kinds failed and why. ' +
-  'Opening a page does not mean the source was saved; never claim a source is connected. ' +
+  'Each source carries connected: true only when PostHog lists a new source of that kind created while the screen was open; opening a page does not mean it was saved, so call a source connected only when connected is true. ' +
+  'When connectedChecked is false the wizard could not read the source list: check which sources exist in PostHog before reporting. ' +
   'An "unavailable" outcome means nobody can answer in this run: list the sources in your report instead.';
 
 export const CONNECT_SOURCES_KINDS_DESCRIPTION = `The PostHog source types to connect, 1 to ${MAX_CONNECT_SOURCE_KINDS}, each once.`;
@@ -47,11 +53,14 @@ export type ConnectSourcesAnswerer = NonNullable<
 
 export type ConnectSourcesOutcome = {
   outcome: ConnectResult['outcome'] | 'unavailable';
-  sources: Array<{ kind: string; opened: boolean }>;
+  sources: Array<{ kind: string; opened: boolean; connected: boolean }>;
+  connectedChecked?: boolean;
   failed: Array<{ kind: string; reason: string }>;
 };
 
 const SKIPPED_ANSWER: ConnectResult = { outcome: 'skipped', opened: [] };
+
+const SOURCE_POLL_INTERVAL_MS = 5000;
 
 const SOURCE_KIND = /^[A-Za-z0-9]{1,64}$/;
 const WAREHOUSE_PATH = /^\/project\/\d+\/data-warehouse(\/|$)/;
@@ -89,7 +98,7 @@ export function createConnectSourcesAnswerer(
   const oneScreenAtATime = makeMutex();
   const showUntilAnsweredOrAbandoned: ConnectSourcesAnswerer = async (
     request,
-    { signal },
+    { signal, onConnectedChange },
   ) => {
     options.beforeShow?.();
     const controller = new AbortController();
@@ -106,7 +115,7 @@ export function createConnectSourcesAnswerer(
     if (signal.aborted) abandon();
     try {
       return await Promise.race([
-        connect(request, { signal: controller.signal }),
+        connect(request, { signal: controller.signal, onConnectedChange }),
         abandoned,
       ]);
     } finally {
@@ -167,9 +176,9 @@ export async function connectSources(
       kind,
       signal,
     );
-  const fetchWithOneRotation = async (kind: string) => {
+  const withOneRotation = async <T>(request: () => Promise<T>): Promise<T> => {
     try {
-      return await fetchAsCurrentLogin(kind);
+      return await request();
     } catch (error) {
       if (hasRotated || statusOf(error) !== 401) throw error;
       hasRotated = true;
@@ -178,9 +187,11 @@ export async function connectSources(
       });
       if (recovery.kind !== 'rotated') throw error;
       credentials = recovery.credentials;
-      return fetchAsCurrentLogin(kind);
+      return request();
     }
   };
+  const fetchWithOneRotation = (kind: string) =>
+    withOneRotation(() => fetchAsCurrentLogin(kind));
 
   const links: ConnectSourceLink[] = [];
   const failed: ConnectSourcesOutcome['failed'] = [];
@@ -208,20 +219,144 @@ export async function connectSources(
     return { outcome: 'skipped', sources: [], failed };
   }
 
-  const answer = await deps.answerer(
-    { id: randomUUID(), sources: links, indexUrl },
-    { signal },
+  const linkedKinds = links.map((link) => link.kind);
+  const listSourcesOfLinkedKinds = async (readSignal: AbortSignal) => {
+    const listed: WarehouseSource[] = [];
+    for (const kind of linkedKinds) {
+      const sourcesOfKind = await withOneRotation(() =>
+        fetchWarehouseSources(
+          credentials.accessToken,
+          credentials.projectId,
+          credentials.host.apiHost,
+          kind,
+          readSignal,
+        ),
+      );
+      listed.push(...sourcesOfKind);
+    }
+    return listed;
+  };
+  const watch = await watchNewSourceKinds(
+    linkedKinds,
+    listSourcesOfLinkedKinds,
+    signal,
   );
+  let answer: ConnectResult;
+  try {
+    answer = await deps.answerer(
+      { id: randomUUID(), sources: links, indexUrl },
+      { signal, onConnectedChange: watch.onConnectedChange },
+    );
+  } finally {
+    watch.stop();
+  }
+  const finalCheck = await watch.readFinal(signal);
+  const connectedKinds = new Set(finalCheck.connectedKinds);
   const openedKinds = new Set(answer.opened);
   logToFile(
-    `[connect_sources] ${answer.outcome}, opened ${openedKinds.size} of ${links.length}`,
+    `[connect_sources] ${answer.outcome}, opened ${openedKinds.size}, connected ${connectedKinds.size} of ${links.length}`,
   );
   return {
     outcome: answer.outcome,
     sources: links.map((link) => ({
       kind: link.kind,
       opened: openedKinds.has(link.kind),
+      connected: connectedKinds.has(link.kind),
     })),
+    connectedChecked: finalCheck.isChecked,
     failed,
+  };
+}
+
+function newKindsIn(
+  sources: WarehouseSource[],
+  kinds: readonly string[],
+  baselineIds: ReadonlySet<string>,
+): string[] {
+  const newTypes = new Set(
+    sources
+      .filter((source) => !baselineIds.has(source.id))
+      .map((source) => source.source_type.toLowerCase()),
+  );
+  return kinds.filter((kind) => newTypes.has(kind.toLowerCase()));
+}
+
+const isLastingFailure = (error: unknown): boolean =>
+  error instanceof ZodError || [401, 403, 404].includes(statusOf(error) ?? 0);
+
+type FinalCheck = { connectedKinds: string[]; isChecked: boolean };
+
+async function watchNewSourceKinds(
+  kinds: readonly string[],
+  listSources: (signal: AbortSignal) => Promise<WarehouseSource[]>,
+  signal: AbortSignal,
+) {
+  const controller = new AbortController();
+  let connectedKinds: string[] = [];
+  let hasLastingFailure = false;
+  let hasStarted = false;
+  let listener: ((connectedKinds: string[]) => void) | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const listOrFailure = async (
+    readSignal: AbortSignal,
+  ): Promise<WarehouseSource[] | undefined> => {
+    try {
+      return await listSources(readSignal);
+    } catch (error) {
+      if (readSignal.aborted) return undefined;
+      hasLastingFailure ||= isLastingFailure(error);
+      logToFile(
+        `[connect_sources] reading the source list failed: ${describeFailure(
+          error,
+        )}`,
+      );
+      return undefined;
+    }
+  };
+
+  const baseline = await listOrFailure(signal);
+  const baselineIds = new Set(baseline?.map((source) => source.id));
+  const canWatch = baseline !== undefined;
+
+  const read = async (readSignal: AbortSignal): Promise<boolean> => {
+    const listed = await listOrFailure(readSignal);
+    if (!listed) return false;
+    const next = newKindsIn(listed, kinds, baselineIds);
+    if (next.join() === connectedKinds.join()) return true;
+    connectedKinds = next;
+    listener?.(next);
+    return true;
+  };
+  const poll = async (): Promise<void> => {
+    await read(controller.signal);
+    if (hasLastingFailure || controller.signal.aborted) return;
+    timer = setTimeout(() => void poll(), SOURCE_POLL_INTERVAL_MS);
+  };
+
+  return {
+    onConnectedChange: canWatch
+      ? (onChange: (connectedKinds: string[]) => void) => {
+          listener = onChange;
+          if (!hasStarted) {
+            hasStarted = true;
+            timer = setTimeout(() => void poll(), SOURCE_POLL_INTERVAL_MS);
+          }
+          return () => {
+            listener = undefined;
+          };
+        }
+      : undefined,
+    stop: (): void => {
+      clearTimeout(timer);
+      controller.abort();
+    },
+    readFinal: async (finalSignal: AbortSignal): Promise<FinalCheck> => {
+      if (!canWatch || hasLastingFailure || finalSignal.aborted) {
+        return { connectedKinds, isChecked: false };
+      }
+      const isChecked = await read(finalSignal);
+      return { connectedKinds, isChecked };
+    },
   };
 }

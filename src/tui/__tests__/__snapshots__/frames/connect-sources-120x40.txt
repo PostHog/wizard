@@ -13,7 +13,7 @@
                       │                                                                          │
                       │                        Connect your data sources                         │
                       │                                                                          │
-                      │                                                          0 of 2 opened   │
+                      │                                            0 of 2 connected · 0 opened   │
                       │   Open each source in PostHog to finish connecting it.                   │
                       │   All sources: https://us.posthog.com/project/1/data-warehouse/sources   │
                       │   ?utm_source=wizard                                                     │

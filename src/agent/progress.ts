@@ -64,6 +64,7 @@ export type PendingConnect = {
   id: string;
   sources: ConnectSourceLink[];
   indexUrl: string;
+  connected?: string[];
 };
 
 export type ConnectResult = {
@@ -241,6 +242,11 @@ export interface AgentInteraction {
   ) => Promise<boolean>;
   connectSources?: (
     request: PendingConnect,
-    context: { signal: AbortSignal },
+    context: {
+      signal: AbortSignal;
+      onConnectedChange?: (
+        listener: (connectedKinds: string[]) => void,
+      ) => () => void;
+    },
   ) => Promise<ConnectResult>;
 }

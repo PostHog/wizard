@@ -593,6 +593,15 @@ export class SessionStore {
     resolve?.(connectResult);
   }
 
+  markConnectSourcesConnected(
+    requestId: string,
+    connectedKinds: string[],
+  ): void {
+    const pending = this.session.pendingConnect;
+    if (pending?.id !== requestId) return;
+    this.set('pendingConnect', { ...pending, connected: connectedKinds });
+  }
+
   cancelPendingConnect(): void {
     if (!this.session.pendingConnect) return;
     this.resolvePendingConnect({ outcome: 'skipped', opened: [] });

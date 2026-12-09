@@ -38,9 +38,12 @@ function buildPrompt(session: ProgramSession): string {
       '`connect_sources` once with the `kinds` of every source above. The ' +
       'wizard fetches each PostHog connect page and shows it to the user, ' +
       'who connects the sources in the browser; the page creates the source ' +
-      'when the user saves it. The tool returns which pages the user opened, ' +
-      'and never a link: do not write a URL for any source. Then you may ' +
-      'call `external-data-sources-list` to report what was created. Never ' +
+      'when the user saves it. The tool returns which pages the user opened ' +
+      'and which sources PostHog lists as connected, and never a link: do ' +
+      'not write a URL for any source. Report a source as connected only ' +
+      'when the tool marks it connected; when its `connectedChecked` is ' +
+      'false, call `external-data-sources-list` to see which sources exist. ' +
+      'Never ' +
       'ask the user to paste a password, API key, token or connection ' +
       'string, and never put one in a tool argument; the tools that create a ' +
       'source from a tool argument are refused. Every source, OAuth ones ' +

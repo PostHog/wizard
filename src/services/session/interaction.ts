@@ -17,10 +17,15 @@ export function storeInteraction(store: SessionStore): AgentInteraction {
       dismissOnAbort(store.showTaskNotice(notice), signal, () =>
         store.resolveTaskNotice(false),
       ),
-    connectSources: (request, { signal }) =>
-      dismissOnAbort(store.requestConnect(request), signal, () =>
+    connectSources: (request, { signal, onConnectedChange }) => {
+      const shown = store.requestConnect(request);
+      const stopListening = onConnectedChange?.((connectedKinds) =>
+        store.markConnectSourcesConnected(request.id, connectedKinds),
+      );
+      return dismissOnAbort(shown, signal, () =>
         store.cancelPendingConnect(),
-      ),
+      ).finally(() => stopListening?.());
+    },
   };
 }
 
