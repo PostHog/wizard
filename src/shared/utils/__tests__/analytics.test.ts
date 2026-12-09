@@ -853,7 +853,7 @@ describe('invocationProperties', () => {
       'api-key,install-dir',
     ],
     [['--install-dir', '/home/someone/app'], 'default', 'install-dir'],
-    [['--unknown', 'value_not_a_command'], 'default', 'unknown'],
+    [['--unknown', 'value_not_a_command'], 'default', ''],
     [['--debug', 'phx_not_a_command'], 'default', 'debug'],
     [
       ['--region', 'us', '--headless', '--api-key', 'phx_not_a_command'],
@@ -866,13 +866,45 @@ describe('invocationProperties', () => {
       'api-key,headless',
     ],
     [['--debug', '--', '--private/project', 'audit'], 'default', 'debug'],
+    [['--', 'private_data', 'audit'], 'default', ''],
+    [['--debug', '--', 'private_data', 'audit'], 'default', 'debug'],
+    [['--api-key phx_not_a_flag'], 'default', ''],
+    [['--api-key:phx_not_a_flag'], 'default', ''],
+    [['--api-key', '--phx_not_a_flag'], 'default', 'api-key'],
+    [['--project./private/app', 'audit'], 'default', ''],
+    [['--no-debug=phx_not_a_flag'], 'default', 'no-debug'],
     [[], 'default', ''],
   ])('reads %j as %s', (args, command, flags) => {
     setCommandLine(args, {
       flags: new Set(['debug', 'help', 'h']),
+      options: new Set([
+        'debug',
+        'help',
+        'h',
+        'region',
+        'api-key',
+        'install-dir',
+        'headless',
+        'project',
+      ]),
       commands: new Set(['audit']),
     });
 
     expect(invocationProperties()).toEqual({ command, cli_flags: flags });
+  });
+
+  // A host that runs the Wizard in its own process and never sets the command line.
+  test("reports none of a host program's own arguments", () => {
+    const argv = process.argv;
+    process.argv = ['node', 'host.js', '--private-label', 'audit', '--debug'];
+
+    try {
+      expect(invocationProperties()).toEqual({
+        command: 'default',
+        cli_flags: '',
+      });
+    } finally {
+      process.argv = argv;
+    }
   });
 });

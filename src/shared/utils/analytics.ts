@@ -20,28 +20,19 @@ import { VERSION } from '@shared/version';
 import { WizardError } from '@shared/errors';
 import { logToFile } from './debug';
 import { applyCiFlagOverrides } from './ci-flag-overrides';
-import { commandLine, commandWord } from '@shared/command-line';
+import { commandWord, optionNames } from '@shared/command-line';
 
 /**
- * The invocation, reduced to flag-safe strings: the command word and the
- * sorted option NAMES. Option values never leave the machine — they carry
- * paths, emails, keys, which is why `commandWord` skips each option's value.
- * 'default' for the bare flow.
+ * The invocation, reduced to flag-safe strings: the command word ('default'
+ * for the bare flow) and the sorted option NAMES. Each is a name the Wizard
+ * declares, so option values, which carry paths, emails and keys, never leave
+ * the machine.
  */
 export function invocationProperties(): { command: string; cli_flags: string } {
-  const args = commandLine();
-  const command = commandWord() ?? 'default';
-  // Everything after `--` is positional data, even when it starts with dashes.
-  const end = args.indexOf('--');
-  const options = end === -1 ? args : args.slice(0, end);
-  const flags = [
-    ...new Set(
-      options
-        .filter((a) => a.startsWith('--'))
-        .map((a) => a.slice(2).split('=')[0]),
-    ),
-  ].sort();
-  return { command, cli_flags: flags.join(',') };
+  return {
+    command: commandWord() ?? 'default',
+    cli_flags: optionNames().join(','),
+  };
 }
 
 /** The session facts analytics reports on every capture. */

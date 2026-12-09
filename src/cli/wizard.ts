@@ -116,6 +116,7 @@ export const GLOBAL_OPTIONS = {
 export class Wizard {
   private cli: Argv;
   private readonly commandNames: string[] = [];
+  private readonly commandOptions: string[] = [];
 
   private constructor() {
     // An empty variable would read as a bare `--test-discovery`, which turns a run into a printout.
@@ -281,16 +282,29 @@ export class Wizard {
     return new Wizard().use(...cmds);
   }
 
-  /** What `commandWord` needs to find the command word: the options that take no value and the command names, aliases included. */
+  /** The declared command and option names, aliases included, that analytics may report. */
   grammar(): CommandGrammar {
     // @types/yargs 16 leaves out getOptions, which yargs 16 has.
-    const { boolean: flags, alias } = (
+    const {
+      boolean: flags,
+      alias,
+      key,
+    } = (
       this.cli as unknown as {
-        getOptions(): { boolean: string[]; alias: Record<string, string[]> };
+        getOptions(): {
+          boolean: string[];
+          alias: Record<string, string[]>;
+          key: Record<string, unknown>;
+        };
       }
     ).getOptions();
+    const withAliases = (name: string) => [name, ...(alias[name] ?? [])];
     return {
-      flags: new Set(flags.flatMap((name) => [name, ...(alias[name] ?? [])])),
+      flags: new Set(flags.flatMap(withAliases)),
+      options: new Set([
+        ...Object.keys(key).flatMap(withAliases),
+        ...this.commandOptions,
+      ]),
       commands: new Set(this.commandNames),
     };
   }
@@ -301,6 +315,7 @@ export class Wizard {
       this.commandNames.push(
         ...commandKeys(cmd.name).filter((name) => name !== '$0'),
       );
+      this.commandOptions.push(...declaredOptionNames(cmd));
       this.cli = this.cli.command(toCommandModule(cmd, []));
     }
     return this;
@@ -410,3 +425,14 @@ const LOCAL_TARGET_ENV_VARS = [
   'POSTHOG_WIZARD_LOCAL_MCP',
   'POSTHOG_WIZARD_LOCAL_POSTHOG',
 ] as const;
+
+/** A command's option names and aliases, its subcommands' included. */
+function declaredOptionNames(cmd: Command): string[] {
+  return [
+    ...Object.entries(cmd.options ?? {}).flatMap(([name, option]) => [
+      name,
+      ...[option.alias ?? []].flat(),
+    ]),
+    ...(cmd.children ?? []).flatMap(declaredOptionNames),
+  ];
+}
