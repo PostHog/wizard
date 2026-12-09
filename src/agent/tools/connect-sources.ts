@@ -53,12 +53,26 @@ export type ConnectSourcesOutcome = {
 
 const SKIPPED_ANSWER: ConnectResult = { outcome: 'skipped', opened: [] };
 
+const SOURCE_KIND = /^[A-Za-z0-9]{1,64}$/;
+const WAREHOUSE_PATH = /^\/project\/\d+\/data-warehouse(\/|$)/;
+
+function appHostHref(url: string, appHost: string): string | undefined {
+  if (!isOnAppHost(url, appHost)) return undefined;
+  const link = new URL(url);
+  if (link.username || link.password) return undefined;
+  if (!WAREHOUSE_PATH.test(link.pathname)) return undefined;
+  return link.href;
+}
+
 export function connectSourcesRefusal(kinds: readonly string[]): string | null {
   if (kinds.length === 0 || kinds.length > MAX_CONNECT_SOURCE_KINDS) {
     return `Error: pass between 1 and ${MAX_CONNECT_SOURCE_KINDS} source kinds.`;
   }
   if (kinds.some((kind) => kind.trim() === '')) {
     return 'Error: a source kind is empty.';
+  }
+  if (kinds.some((kind) => !SOURCE_KIND.test(kind))) {
+    return 'Error: a source kind is a PostHog source type name, letters and digits only.';
   }
   if (new Set(kinds).size !== kinds.length) {
     return 'Error: each source kind may appear only once.';
@@ -175,19 +189,14 @@ export async function connectSources(
     try {
       const link = await fetchWithOneRotation(kind);
       const appHost = credentials.host.appHost;
-      const isLinkOnAppHost =
-        isOnAppHost(link.connect_url, appHost) &&
-        isOnAppHost(link.index_url, appHost);
-      if (!isLinkOnAppHost) {
-        failed.push({ kind, reason: 'unexpected host' });
+      const connectUrl = appHostHref(link.connect_url, appHost);
+      const linkIndexUrl = appHostHref(link.index_url, appHost);
+      if (!connectUrl || !linkIndexUrl) {
+        failed.push({ kind, reason: 'unexpected link' });
         continue;
       }
-      links.push({
-        kind,
-        authMethod: link.auth_method,
-        connectUrl: link.connect_url,
-      });
-      indexUrl ??= link.index_url;
+      links.push({ kind, authMethod: link.auth_method, connectUrl });
+      indexUrl ??= linkIndexUrl;
     } catch (error) {
       failed.push({ kind, reason: describeFailure(error) });
     }

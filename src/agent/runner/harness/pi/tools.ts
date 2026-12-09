@@ -647,6 +647,7 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
     },
   });
 
+  let hasConnectSourcesRun = false;
   const connectSourcesTool = defineTool({
     name: CONNECT_SOURCES_TOOL_NAME,
     label: 'Connect sources',
@@ -664,10 +665,16 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
     async execute(_id, args, signal) {
       const refusal = connectSourcesRefusal(args.kinds);
       if (refusal) return text(refusal);
+      if (hasConnectSourcesRun) {
+        return text(
+          'Error: the connect screen was already shown; do not call connect_sources again.',
+        );
+      }
       const outcome = await connectSources(args.kinds, {
         answerer: ctx.connectSources,
         signal,
       });
+      hasConnectSourcesRun = outcome.sources.length > 0;
       logToFile(`[pi] connect_sources: ${outcome.outcome}`);
       return text(JSON.stringify(outcome, null, 2));
     },

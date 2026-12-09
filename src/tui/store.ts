@@ -633,6 +633,7 @@ export class WizardStore implements TuiView {
   }
 
   markConnectSourceOpened(requestId: string, kind: string): void {
+    if (this.session.pendingConnect?.id !== requestId) return;
     const openedKinds = this.connectOpenedKinds(requestId);
     if (openedKinds.includes(kind)) return;
     this._write({

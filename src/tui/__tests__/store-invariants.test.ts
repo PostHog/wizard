@@ -243,8 +243,15 @@ const MUTATIONS: MutationCase[] = [
   },
   {
     name: 'markConnectSourceOpened',
-    invoke: (store) => store.markConnectSourceOpened('connect-1', 'Stripe'),
-    emits: 1,
+    invoke: (store) => {
+      void store.requestConnect({
+        id: 'connect-1',
+        indexUrl: 'https://us.posthog.com/project/1/data-warehouse',
+        sources: [],
+      });
+      store.markConnectSourceOpened('connect-1', 'Stripe');
+    },
+    emits: 2,
   },
   {
     name: 'setMintHandoff',

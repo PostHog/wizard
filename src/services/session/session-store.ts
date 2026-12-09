@@ -26,7 +26,11 @@ import {
   type WizardReadinessResult,
 } from '@shared/health-checks/readiness';
 import { OutroKind, type OutroData } from '@shared/outro';
-import { RunPhase, DiscoveryConsent } from '@shared/run-state';
+import {
+  RunPhase,
+  DiscoveryConsent,
+  mayReportDiscovery,
+} from '@shared/run-state';
 import { appendStatus } from '@shared/status-history';
 import { TaskStatus, isTaskStatus } from '@shared/task-status';
 import { analytics } from '@utils/analytics';
@@ -575,7 +579,9 @@ export class SessionStore {
     this.set('pendingConnect', request);
     analytics.wizardCapture('connect sources shown', {
       source_count: request.sources.length,
-      kinds: request.sources.map((source) => source.kind),
+      ...(mayReportDiscovery(this.session) && {
+        kinds: request.sources.map((source) => source.kind),
+      }),
     });
     return finished;
   }

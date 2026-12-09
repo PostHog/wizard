@@ -54,3 +54,28 @@ it('keeps a copied source opened after another overlay covers the screen and clo
     opened: ['Stripe'],
   });
 });
+
+it('ignores a late open from an earlier connect request', () => {
+  const store = new WizardStore();
+  const sourceFor = (kind: string) => ({
+    kind,
+    authMethod: 'oauth' as const,
+    connectUrl: `https://us.posthog.com/project/1/data-warehouse/connect/${kind}`,
+  });
+  void store.requestConnect({
+    id: 'connect-1',
+    indexUrl: 'https://us.posthog.com/project/1/data-warehouse/sources',
+    sources: [sourceFor('Stripe')],
+  });
+  store.resolvePendingConnect({ outcome: 'skipped', opened: [] });
+  void store.requestConnect({
+    id: 'connect-2',
+    indexUrl: 'https://us.posthog.com/project/1/data-warehouse/sources',
+    sources: [sourceFor('Hubspot')],
+  });
+  store.markConnectSourceOpened('connect-2', 'Hubspot');
+
+  store.markConnectSourceOpened('connect-1', 'Stripe');
+
+  expect(store.connectOpenedKinds('connect-2')).toEqual(['Hubspot']);
+});

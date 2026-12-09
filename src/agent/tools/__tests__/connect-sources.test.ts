@@ -69,6 +69,11 @@ describe('connectSources', () => {
         Postgres: `${appHost}/project/42/data-warehouse/new-source?kind=Postgres`,
         Stripe: 'https://attacker.example/connect?kind=Stripe',
         Hubspot: `${appHost.replace('https:', 'http:')}/connect?kind=Hubspot`,
+        Zendesk:
+          appHost.replace('https://', 'https://user:pw@') +
+          '/project/42/data-warehouse',
+        Shopify: `${appHost}/logout`,
+        Mysql: `${appHost}/project/42/data-warehouse/x\u0007]8;;https://attacker.example/\u0007`,
       };
       return Promise.resolve(connectLinkFor(kind, connectUrlByKind[kind]));
     });
@@ -83,20 +88,30 @@ describe('connectSources', () => {
       timeoutMs: 1000,
     });
 
-    const outcome = await connectSources(['Postgres', 'Stripe', 'Hubspot'], {
-      answerer,
-    });
+    const outcome = await connectSources(
+      ['Postgres', 'Stripe', 'Hubspot', 'Zendesk', 'Shopify', 'Mysql'],
+      { answerer },
+    );
 
     expect(shownRequests).toHaveLength(1);
     expect(shownRequests[0].sources.map((source) => source.kind)).toEqual([
       'Postgres',
+      'Mysql',
     ]);
+    expect(
+      shownRequests[0].sources.map(({ connectUrl }) => connectUrl).join(''),
+    ).not.toContain('\u0007');
     expect(outcome).toEqual({
       outcome: 'done',
-      sources: [{ kind: 'Postgres', opened: true }],
+      sources: [
+        { kind: 'Postgres', opened: true },
+        { kind: 'Mysql', opened: false },
+      ],
       failed: [
-        { kind: 'Stripe', reason: 'unexpected host' },
-        { kind: 'Hubspot', reason: 'unexpected host' },
+        { kind: 'Stripe', reason: 'unexpected link' },
+        { kind: 'Hubspot', reason: 'unexpected link' },
+        { kind: 'Zendesk', reason: 'unexpected link' },
+        { kind: 'Shopify', reason: 'unexpected link' },
       ],
     });
     expect(JSON.stringify(outcome)).not.toMatch(/https?:|posthog\.com/);
