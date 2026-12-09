@@ -280,6 +280,11 @@ const MUTATIONS: MutationCase[] = [
     emits: 1,
   },
   {
+    name: 'setAwaitingAnswer',
+    invoke: (s) => s.setAwaitingAnswer({ kind: 'question', msg: 'Pick one' }),
+    emits: 1,
+  },
+  {
     name: 'setReadinessResult',
     invoke: (s) => s.setReadinessResult(CLEAN_READINESS),
     emits: 1,

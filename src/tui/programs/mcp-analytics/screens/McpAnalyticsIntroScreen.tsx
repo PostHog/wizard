@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { isAbsolute, join, relative } from 'path';
 import type { WizardStore } from '@tui/store';
+import { useAwaitsAnswer } from '@tui/hooks/useAwaitsAnswer';
 import { IntroScreenLayout } from '@tui/screens/IntroScreenLayout';
 import {
   MCP_SCAN_ERROR_KEY,
@@ -43,6 +44,14 @@ export function McpAnalyticsIntroScreen({
   const [source, setSource] = useState<SelectionSource>('suggested');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  useAwaitsAnswer(
+    view === View.Path && !busy
+      ? {
+          kind: 'question',
+          msg: 'Enter your server directory or entry-point file.',
+        }
+      : null,
+  );
   const submitting = useRef(false);
   const scan = mcpScan(store.session);
   const scanError = store.session.frameworkContext[MCP_SCAN_ERROR_KEY] as

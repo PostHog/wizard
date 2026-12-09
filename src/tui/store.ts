@@ -373,6 +373,10 @@ export class WizardStore implements TuiView {
     return this.$tui.get().authorizeUrl;
   }
 
+  get awaitingAnswer(): TuiState['awaitingAnswer'] {
+    return this.$tui.get().awaitingAnswer;
+  }
+
   get mcpComplete(): TuiState['mcpComplete'] {
     return this.$tui.get().mcpComplete;
   }
@@ -675,6 +679,12 @@ export class WizardStore implements TuiView {
 
   setAuthorizeUrl(url: string | null): void {
     this._write({ authorizeUrl: url });
+  }
+
+  setAwaitingAnswer(wait: TuiState['awaitingAnswer']): void {
+    const current = this.awaitingAnswer;
+    if (current?.kind === wait?.kind && current?.msg === wait?.msg) return;
+    this._write({ awaitingAnswer: wait });
   }
 
   setReadinessResult(result: WizardReadinessResult | null): void {
