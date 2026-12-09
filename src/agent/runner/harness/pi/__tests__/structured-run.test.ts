@@ -23,6 +23,7 @@ import type {
 const state = vi.hoisted(() => ({
   listener: undefined as ((event: unknown) => void) | undefined,
   factories: [] as ExtensionFactory[],
+  systemPrompt: '',
   text: '',
   // The reply to the remark ask, when it differs from `text`.
   remark: undefined as string | undefined,
@@ -118,8 +119,12 @@ vi.mock('../subagent', () => ({
 }));
 vi.mock('@earendil-works/pi-coding-agent', () => ({
   DefaultResourceLoader: class {
-    constructor(options: { extensionFactories: ExtensionFactory[] }) {
+    constructor(options: {
+      extensionFactories: ExtensionFactory[];
+      systemPrompt: string;
+    }) {
       state.factories = options.extensionFactories;
+      state.systemPrompt = options.systemPrompt;
     }
     reload() {
       return Promise.resolve();
@@ -337,6 +342,7 @@ function runInputs(
 }
 
 beforeEach(() => {
+  state.systemPrompt = '';
   state.prompts = [];
   state.onPrompt = undefined;
   state.tasks.clear();
@@ -840,6 +846,20 @@ it('registers only filesystem readers for a read-only scan and fences tool calls
   expect(setupPostHogMcp).not.toHaveBeenCalled();
   expect(createSecurityExtension).toHaveBeenLastCalledWith(
     expect.objectContaining({ readOnly: true }),
+  );
+});
+
+it('skips PostHog MCP setup and omits posthog_exec guidance when posthogTools is empty', async () => {
+  const inputs = runInputs(vi.fn(), null);
+  inputs.config.posthogTools = [];
+  vi.mocked(setupPostHogMcp).mockClear();
+
+  await piBackend.run(inputs);
+
+  expect(setupPostHogMcp).not.toHaveBeenCalled();
+  expect(state.systemPrompt).not.toContain('posthog_exec');
+  expect(state.tools.map((tool) => tool.name)).toEqual(
+    expect.arrayContaining(['edit', 'write', 'bash', 'set_env_values']),
   );
 });
 

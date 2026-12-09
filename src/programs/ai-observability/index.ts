@@ -62,6 +62,7 @@ export const config: ProgramConfig = {
   description: 'Add PostHog AI Observability to your LLM calls',
   id: 'ai-observability',
   sdkFeature: 'aiObservability',
+  posthogTools: [],
   cliOptions: { ...headlessOption, ...regionOption },
   reportFile: AI_OBSERVABILITY_REPORT_FILE,
   docsUrl: AI_OBSERVABILITY_DOCS_URL,
