@@ -59,8 +59,8 @@ export interface ProgramSession {
   discoveryConsent: DiscoveryConsent;
   /**
    * `--no-telemetry`, `POSTHOG_WIZARD_NO_TELEMETRY` or `DO_NOT_TRACK`: no run
-   * state, discovery report, analytics event or exception leaves the machine,
-   * whatever the consent. Feature flags still evaluate.
+   * state, discovery report, analytics event, exception or feature flag
+   * request leaves the machine, whatever the consent.
    */
   noTelemetry: boolean;
   /** Guards against reporting twice; consent resolves from two paths. */

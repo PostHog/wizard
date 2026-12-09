@@ -668,7 +668,7 @@ describe('Analytics', () => {
       setTelemetryOptOut(false);
     });
 
-    it('sends no event, exception, person or group, and still evaluates flags as the user', async () => {
+    it('sends no event, exception, person, group or flag request', async () => {
       analytics.wizardCapture('cli dispatch error', { reason: 'unknown' });
       analytics.captureException(new Error('boom'));
       analytics.identifyUser(user);
@@ -682,10 +682,9 @@ describe('Analytics', () => {
       expect(mockPostHogInstance.identify).not.toHaveBeenCalled();
       expect(mockPostHogInstance.alias).not.toHaveBeenCalled();
       expect(mockPostHogInstance.groupIdentify).not.toHaveBeenCalled();
-      expect(flags['wizard-default-aio-logs']).toBe('true');
-      expect((mockPostHogInstance as any).evaluateFlags.mock.calls[0][0]).toBe(
-        'user-123',
-      );
+      expect((mockPostHogInstance as any).evaluateFlags).not.toHaveBeenCalled();
+      // No flag in the snapshot, so every reader falls back to its default.
+      expect(flags).toEqual({});
       expect(mockPostHogInstance.shutdown).toHaveBeenCalled();
     });
 

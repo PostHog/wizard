@@ -270,8 +270,7 @@ export class Analytics {
       .trim();
     if (name) props.name = name;
     this.personProperties = props;
-    // Under the opt-out, flags still evaluate as this user, as hog's do, but
-    // PostHog records no person.
+    // Under the opt-out, PostHog records no person.
     if (!telemetryOptedOut()) {
       this.client.identify({ distinctId, properties: { $set: props } });
       this.client.alias({
@@ -404,6 +403,24 @@ export class Analytics {
     }
     const out: Record<string, string> = {};
     const payloads: Record<string, unknown> = {};
+    // Opted out: no flag request, so every flag reads as its default.
+    if (!telemetryOptedOut()) {
+      await this.fetchWizardFlags(out, payloads);
+    }
+    // Outside the fetch guard on purpose: a malformed CI override must fail
+    // the run loudly, and a valid one applies even when the fetch failed —
+    // CI routing stays deterministic either way.
+    const merged = applyCiFlagOverrides(out, payloads);
+    this.activeFlags = merged.flags;
+    this.activeFlagPayloads = merged.payloads;
+    logToFile('[flags] evaluated', this.activeFlags);
+    return this.activeFlags;
+  }
+
+  private async fetchWizardFlags(
+    out: Record<string, string>,
+    payloads: Record<string, unknown>,
+  ): Promise<void> {
     try {
       const distinctId = this.distinctId ?? this.anonymousId;
       logToFile('[flags] evaluating as', {
@@ -429,14 +446,6 @@ export class Analytics {
         { step: 'get_all_flags' },
       );
     }
-    // Outside the fetch guard on purpose: a malformed CI override must fail
-    // the run loudly, and a valid one applies even when the fetch failed —
-    // CI routing stays deterministic either way.
-    const merged = applyCiFlagOverrides(out, payloads);
-    this.activeFlags = merged.flags;
-    this.activeFlagPayloads = merged.payloads;
-    logToFile('[flags] evaluated', this.activeFlags);
-    return this.activeFlags;
   }
 
   getCachedWizardFlags(): Readonly<Record<string, string>> | null {

@@ -43,7 +43,7 @@ export const GLOBAL_OPTIONS = {
   telemetry: {
     default: true,
     describe:
-      'Send usage analytics, errors and run state to PostHog. Pass --no-telemetry to send none\nenv: POSTHOG_WIZARD_NO_TELEMETRY, DO_NOT_TRACK',
+      'Send usage analytics, errors and run state to PostHog, and request feature flags. Pass --no-telemetry to do none of it\nenv: POSTHOG_WIZARD_NO_TELEMETRY, DO_NOT_TRACK',
     type: 'boolean' as const,
   },
   'api-key': {

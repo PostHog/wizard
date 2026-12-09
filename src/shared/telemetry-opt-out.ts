@@ -1,10 +1,10 @@
 /**
  * Whether this run sends PostHog nothing about itself: no analytics events,
- * exceptions or identify calls, and no run-state upload. Feature flags are
- * still evaluated, as hog evaluates them under its own opt-out.
+ * exceptions or identify calls, no feature flag request and no run-state
+ * upload. Every feature flag reads as its default.
  *
- * `main.ts` sets it before the process setup, so a failure there sends
- * nothing either.
+ * `bin.ts` sets it before it loads `main.ts`, so nothing that module graph
+ * captures while it loads is sent either.
  */
 let optedOut = false;
 
