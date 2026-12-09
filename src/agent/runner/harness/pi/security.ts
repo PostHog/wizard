@@ -28,6 +28,7 @@ import {
   posthogDeniedToolReason,
   posthogExecBlockReason,
   posthogToolNotAllowed,
+  type PostHogToolDenyRule,
 } from '../../../posthog-tool-policy';
 import {
   createRepeatBlockTracker,
@@ -117,7 +118,7 @@ export interface ToolGateContext {
   /** When set, the agent may `call` only these PostHog MCP tools. */
   posthogTools?: readonly string[];
   /** PostHog MCP tools the agent may never `call`. Use it when the program has no `posthogTools` list. */
-  deniedPosthogTools?: readonly string[];
+  deniedPosthogTools?: PostHogToolDenyRule;
   /** True while a wizard_ask overlay is open (interactive); blocks Write/Edit. */
   getWizardAskPending?: () => boolean;
   /** Scan-triage classifier, resolved once in bootstrap. Absent → every flagged match is acted on. */
@@ -152,11 +153,12 @@ function posthogToolBlock(
   input: Record<string, unknown>,
   ctx: ToolGateContext,
 ): string | undefined {
-  const { posthogTools: allowed, deniedPosthogTools: denied = [] } = ctx;
+  const { posthogTools: allowed, deniedPosthogTools: denyRule } = ctx;
   const reachesPosthog =
     toolName === MCP_PROXY_TOOL || toolName.startsWith('posthog_');
   if (!reachesPosthog) return undefined;
-  const deniedReason = posthogDeniedToolReason(toolName, input, denied);
+  const deniedReason =
+    denyRule && posthogDeniedToolReason(toolName, input, denyRule);
   if (deniedReason || !allowed) return deniedReason;
   if (toolName === POSTHOG_MCP_TOOL)
     return posthogExecBlockReason(input, allowed);

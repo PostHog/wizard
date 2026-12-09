@@ -33,34 +33,94 @@ export function posthogExecBlockReason(
   return 'This PostHog command is not allowed for this program. Use `tools`, `search`, `info`, `schema` or `call <tool> <json>`.';
 }
 
-/** The proxy tool takes its arguments as an object or as a JSON string, where an escape can hide a name. */
-function decodeArgs(args: unknown): unknown {
-  if (typeof args !== 'string') return args;
-  try {
-    return JSON.parse(args);
-  } catch {
-    return args; // the proxy refuses it too
-  }
+export type PostHogToolDenyRule = {
+  deniedPrefixes: readonly string[];
+  allowed: readonly string[];
+};
+
+const MAX_DECODE_DEPTH = 8;
+
+function normalizePostHogToolName(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/_/g, '-')
+    .replace(/^posthog-/, '');
 }
 
-/**
- * Why a call is refused because it names a denied tool. Without an allowlist
- * every other command passes, so the name counts anywhere in the call.
- */
+function withUnicodeEscapesDecoded(text: string): string {
+  const decoded = text.replace(/\\+u([0-9a-fA-F]{4})/g, (_escape, hex) =>
+    String.fromCharCode(parseInt(hex as string, 16)),
+  );
+  return decoded === text ? text : withUnicodeEscapesDecoded(decoded);
+}
+
+/** Parses a call body the way the exec server does: trimmed, trailing `--json`/`--confirm` dropped, a stringified object unwrapped. */
+function parsedJsonIn(text: string): unknown {
+  const body = text.trim().replace(/(\s+--(json|confirm))+$/, '');
+  const starts = ['{', '[', '"']
+    .map((opener) => body.indexOf(opener))
+    .filter((index) => index !== -1);
+  for (const start of starts) {
+    try {
+      return JSON.parse(body.slice(start)) as unknown;
+    } catch {
+      continue;
+    }
+  }
+  return undefined;
+}
+
+function callTarget(command: string): string | undefined {
+  const [verb = '', ...rest] = command.trim().split(/\s+/);
+  if (verb.toLowerCase() !== 'call') return undefined;
+  return rest.find((word) => !word.startsWith('--'));
+}
+
+/** Tool names in the places a tool is dispatched by name: a `tool` field and a `call` target, at any depth of decoded JSON. */
+function dispatchedToolNames(
+  value: unknown,
+  isToolField = false,
+  depth = 0,
+): string[] {
+  if (depth > MAX_DECODE_DEPTH) return [];
+  if (typeof value === 'string') {
+    const text = withUnicodeEscapesDecoded(value);
+    const target = callTarget(text);
+    return [
+      ...(isToolField ? [text.trim()] : []),
+      ...(target ? [target] : []),
+      ...dispatchedToolNames(parsedJsonIn(text), false, depth + 1),
+    ];
+  }
+  if (Array.isArray(value)) {
+    return value.flatMap((item) => dispatchedToolNames(item, false, depth + 1));
+  }
+  if (value && typeof value === 'object') {
+    return Object.entries(value).flatMap(([key, item]) =>
+      dispatchedToolNames(item, key === 'tool', depth + 1),
+    );
+  }
+  return [];
+}
+
+/** Why a call is refused because it dispatches a denied tool, directly or nested in another tool's arguments. */
 export function posthogDeniedToolReason(
   toolName: string,
   input: Record<string, unknown>,
-  denied: readonly string[],
+  rule: PostHogToolDenyRule,
 ): string | undefined {
   // Only `exec` runs `command`. On another tool the field is free text.
   if (/(^|_)exec$/.test(toolName) && typeof input.command === 'string') {
     const [verb] = input.command.trim().split(/\s+/);
     if (DISCOVERY_VERBS.has(verb)) return undefined;
   }
-  const decoded = { ...input, args: decodeArgs(input.args) };
-  const call = `${toolName} ${JSON.stringify(decoded)}`;
-  const tool = denied.find((name) => call.includes(name));
-  return tool && posthogToolNotAllowed(tool);
+  const isDenied = (name: string) =>
+    rule.deniedPrefixes.some((prefix) => name.startsWith(prefix)) &&
+    !rule.allowed.includes(name);
+  const deniedTool = [toolName, ...dispatchedToolNames(input)]
+    .map(normalizePostHogToolName)
+    .find(isDenied);
+  return deniedTool && posthogToolNotAllowed(deniedTool);
 }
 
 /** SDK PreToolUse hook; it fires for every call, subagents included, in any permission mode. */

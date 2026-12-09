@@ -1005,7 +1005,10 @@ describe('read-only runs', () => {
 });
 
 describe('pi-security: PostHog MCP tool denylist', () => {
-  const deniedPosthogTools = ['external-data-sources-create'];
+  const deniedPosthogTools = {
+    deniedPrefixes: ['external-data-'],
+    allowed: ['external-data-sources-list'],
+  };
 
   test.each([
     ['posthog_exec', { command: 'call external-data-sources-create {}' }],
@@ -1014,11 +1017,44 @@ describe('pi-security: PostHog MCP tool denylist', () => {
       { command: 'call --json external-data-sources-create {}' },
     ],
     ['mcp', { tool: 'external-data-sources-create', args: '{}' }],
-  ])('refuses a denied tool through %s', async (toolName, input) => {
+    [
+      'posthog_exec',
+      { command: 'call external-data-sources-preview-resource {}' },
+    ],
+    [
+      'posthog_exec',
+      {
+        command:
+          'call posthog-connection-call {"tool":"external\\u002ddata-sources-create"}',
+      },
+    ],
+    ['mcp', { tool: 'external_data_sources_create', args: '{}' }],
+    ['mcp', { tool: 'POSTHOG_EXTERNAL_DATA_SOURCES_CREATE', args: {} }],
+    [
+      'posthog_exec',
+      {
+        command:
+          'call posthog-connection-call {"tool":"external\\u002ddata-sources-create"} --confirm',
+      },
+    ],
+    [
+      'posthog_exec',
+      {
+        command: `call posthog-connection-call ${JSON.stringify(
+          '{"tool":"external\\u002ddata-sources-create"}',
+        )}`,
+      },
+    ],
+  ])('refuses a denied tool through %s: %j', async (toolName, input) => {
     const decision = await evaluateToolCall(toolName, input, {
       deniedPosthogTools,
     });
-    expect(decision.block).toBe(true);
+    expect(decision).toMatchObject({
+      block: true,
+      reason: expect.stringMatching(
+        /PostHog tool external-data-sources-\S+ is not allowed/,
+      ),
+    });
   });
 
   test('refuses a call of a denied tool and allows discovery of it', async () => {
@@ -1027,7 +1063,15 @@ describe('pi-security: PostHog MCP tool denylist', () => {
     expect([
       (await decide('info external-data-sources-create')).block,
       (await decide('call external-data-sources-create {}')).block,
-    ]).toEqual([false, true]);
+      (await decide('call external-data-sources-list {}')).block,
+      (await decide('call insight-create {"event":"external_data_synced"}'))
+        .block,
+      (
+        await decide(
+          'call dashboard-create {"name":"External-data-sources overview"}',
+        )
+      ).block,
+    ]).toEqual([false, true, false, false, false]);
   });
 });
 

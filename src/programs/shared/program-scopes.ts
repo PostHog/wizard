@@ -11,3 +11,10 @@ export const WAREHOUSE_SOURCE_SCOPE_ADDITIONS = [
   'external_data_source:read',
   'external_data_source:write',
 ] as const;
+
+/** The PostHog tools that link to the connect page and list sources; none takes a credential or creates a source. */
+export const WAREHOUSE_SOURCE_POSTHOG_TOOLS = [
+  'external-data-sources-wizard',
+  'external-data-sources-list',
+  'data-warehouse-source-connect-link',
+] as const;

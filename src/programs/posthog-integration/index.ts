@@ -47,8 +47,11 @@ import { withUtm } from '@utils/links';
 import type { HostResolution } from '@shared/host-resolution';
 import { getDetectedWarehouseSources } from '@services/warehouse-sources';
 import { buildCodingAgentPrompt } from './handoff.js';
-import { EVENT_PLAN_FILE, RAW_CREDENTIAL_SOURCE_TOOLS } from './constants.js';
-import { WAREHOUSE_SOURCE_SCOPE_ADDITIONS } from '../shared/program-scopes';
+import { EVENT_PLAN_FILE } from './constants.js';
+import {
+  WAREHOUSE_SOURCE_POSTHOG_TOOLS,
+  WAREHOUSE_SOURCE_SCOPE_ADDITIONS,
+} from '../shared/program-scopes';
 
 const WAREHOUSE_SOURCES_DOCS_URL =
   'https://posthog.com/docs/data-warehouse/sources';
@@ -338,8 +341,11 @@ export const config: ProgramConfig = {
   disallowedTools: [WIZARD_TOOL_NAMES.wizardAsk],
   // The orchestrator's warehouse task gets a connect link and lists sources; without the warehouse pair those calls 403.
   oauthScopeAdditions: [...WAREHOUSE_SOURCE_SCOPE_ADDITIONS],
-  // PostHog's connect page takes the credentials and creates the source.
-  deniedPosthogTools: () => RAW_CREDENTIAL_SOURCE_TOOLS,
+  // PostHog's connect page takes the credentials and creates the source, so every warehouse tool but the connect-link ones is refused.
+  deniedPosthogTools: {
+    deniedPrefixes: ['external-data-', 'data-warehouse-', 'warehouse-'],
+    allowed: WAREHOUSE_SOURCE_POSTHOG_TOOLS,
+  },
 
   seedTasks: warehouseSeedTasks,
   decisions: [

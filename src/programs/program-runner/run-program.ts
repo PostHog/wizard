@@ -803,7 +803,7 @@ async function invokeProgram(
             allowedTools: planned.config.allowedTools,
             disallowedTools: planned.config.disallowedTools,
             posthogTools: planned.config.posthogTools,
-            deniedPosthogTools: planned.config.deniedPosthogTools?.(current),
+            deniedPosthogTools: planned.config.deniedPosthogTools,
             handoffNotebook:
               agentRun.handoffNotebook ?? planned.config.handoffNotebook,
             agentFlow: planned.config.agentFlow,
