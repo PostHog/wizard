@@ -136,7 +136,13 @@ export type E2eDecisionReport =
        */
       refusedIds: string[];
     }
-  | { kind: 'notice'; title: string; decision: 'keep' | 'decline' };
+  | { kind: 'notice'; title: string; decision: 'keep' | 'decline' }
+  | {
+      kind: 'connect';
+      id: string;
+      decision: 'done' | 'skipped';
+      opened: string[];
+    };
 
 /** What the harness should do for the current screen. */
 export interface E2eDecision {
@@ -330,11 +336,10 @@ export function decideE2eAction(
     case Overlay.ConnectSources: {
       const pending = state.pendingConnect;
       if (!pending) return { wait: true };
+      const opened = pending.sources.map((source) => source.kind);
       return {
-        action: {
-          id: 'finish_connect',
-          params: { opened: pending.sources.map((source) => source.kind) },
-        },
+        action: { id: 'finish_connect', params: { opened } },
+        report: { kind: 'connect', id: pending.id, decision: 'done', opened },
       };
     }
 

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import axios from 'axios';
 import { ZodError } from 'zod';
 import { fetchConnectLink, type Credentials } from '@shared/api';
+import { isOnAppHost } from '@shared/host-resolution';
 import {
   oauthCredentials,
   rotateAfterUnauthorized,
@@ -114,16 +115,6 @@ function describeFailure(error: unknown): string {
   if (status === 400) return 'unknown source kind';
   if (status !== undefined) return `PostHog returned HTTP ${status}`;
   return 'the request to PostHog failed';
-}
-
-function isOnAppHost(url: string, appHost: string): boolean {
-  try {
-    const parsed = new URL(url);
-    const app = new URL(appHost);
-    return parsed.protocol === app.protocol && parsed.host === app.host;
-  } catch {
-    return false;
-  }
 }
 
 const everyKindFailed = (

@@ -1193,7 +1193,25 @@ test('lets a wizard_ask in a run that refuses text asks link only to the PostHog
         'http://localhost:8010',
       )
     ).block,
-  ]).toEqual([false, false, false, false, true, true, true, true, true]);
+    (await askLinking(`http://us.posthog.com${connect}`)).block,
+    (await askLinking(`-https://connect.example${connect}`)).block,
+    (await askLinking(`1https://connect.example${connect}`)).block,
+    (await askLinking(`.https://connect.example${connect}`)).block,
+  ]).toEqual([
+    false,
+    false,
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+  ]);
 });
 
 describe('pi-security: PostHog MCP tool allowlist', () => {

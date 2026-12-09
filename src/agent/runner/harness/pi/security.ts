@@ -48,6 +48,7 @@ import {
   resolveAskQuestionKinds,
   type AskQuestionKind,
 } from '../../../tools/tools';
+import { isOnAppHost } from '@shared/host-resolution';
 import { logToFile } from '@utils/debug';
 import { analytics } from '@utils/analytics';
 
@@ -189,6 +190,8 @@ function asksForText(
 
 const LINK_RUN_AT_EVERY_START = /(?=([a-z][a-z0-9+.-]*:\/\/\S*))/gi;
 const TRAILING_PUNCTUATION = /[.,;:!?)\]}>'"]+$/;
+const SCHEME_CHARACTER = /[a-z0-9+.-]/i;
+const WEB_SCHEME = /^https?:/i;
 
 function stringsIn(value: unknown): string[] {
   if (typeof value === 'string') return [value];
@@ -212,13 +215,20 @@ function askLinkOffHost(
   appHost: string | undefined,
 ): string | undefined {
   if (toolName !== 'wizard_ask') return undefined;
-  const allowedHost = appHost && hostOf(appHost);
   const links = stringsIn(input).flatMap((text) =>
-    [...text.matchAll(LINK_RUN_AT_EVERY_START)].map(([, link]) =>
-      link.replace(TRAILING_PUNCTUATION, ''),
-    ),
+    [...text.matchAll(LINK_RUN_AT_EVERY_START)].map(({ 1: link, index }) => ({
+      link: link.replace(TRAILING_PUNCTUATION, ''),
+      startsInsideScheme:
+        SCHEME_CHARACTER.test(text.charAt(index - 1)) && !WEB_SCHEME.test(link),
+    })),
   );
-  return links.find((link) => !allowedHost || hostOf(link) !== allowedHost);
+  return links.find(
+    ({ link, startsInsideScheme }) =>
+      !appHost ||
+      (startsInsideScheme
+        ? hostOf(link) !== hostOf(appHost)
+        : !isOnAppHost(link, appHost)),
+  )?.link;
 }
 
 /** A pi tool path as pi opens it: its `resolveToCwd` strips a leading `@` and decodes `file://`. */
