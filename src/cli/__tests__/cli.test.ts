@@ -74,7 +74,11 @@ vi.mock(import('@host/wizard-abort'), async (importOriginal) => ({
   wizardAbort: vi.fn(),
 }));
 
-describe('CLI argument parsing', () => {
+// The first test in this file loads the whole CLI module graph from source,
+// which can pass vitest's 5s default on a loaded CI runner.
+const CLI_TEST_TIMEOUT_MS = 15_000;
+
+describe('CLI argument parsing', { timeout: CLI_TEST_TIMEOUT_MS }, () => {
   const originalArgv = process.argv;
   const originalSignals = new Map(
     (['SIGINT', 'SIGTERM', 'SIGHUP'] as const).map(
