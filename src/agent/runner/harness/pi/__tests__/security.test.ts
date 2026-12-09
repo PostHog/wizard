@@ -1004,6 +1004,198 @@ describe('read-only runs', () => {
   });
 });
 
+const nestedIn = (levels: number, value: unknown): unknown =>
+  levels === 0 ? value : { a: nestedIn(levels - 1, value) };
+
+const stringifiedTimes = (times: number, value: unknown): string =>
+  times === 0
+    ? JSON.stringify(value)
+    : JSON.stringify(stringifiedTimes(times - 1, value));
+
+describe('pi-security: PostHog MCP tool denylist', () => {
+  const deniedPosthogTools = {
+    deniedPrefixes: ['external-data-'],
+    allowed: ['external-data-sources-list'],
+  };
+
+  test.each([
+    ['posthog_exec', { command: 'call external-data-sources-create {}' }],
+    [
+      'posthog_exec',
+      { command: 'call --json external-data-sources-create {}' },
+    ],
+    ['mcp', { tool: 'external-data-sources-create', args: '{}' }],
+    [
+      'posthog_exec',
+      { command: 'call external-data-sources-preview-resource {}' },
+    ],
+    [
+      'posthog_exec',
+      {
+        command:
+          'call posthog-connection-call {"tool":"external\\u002ddata-sources-create"}',
+      },
+    ],
+    ['mcp', { tool: 'external_data_sources_create', args: '{}' }],
+    ['mcp', { tool: 'POSTHOG_EXTERNAL_DATA_SOURCES_CREATE', args: {} }],
+    [
+      'posthog_exec',
+      {
+        command:
+          'call posthog-connection-call {"tool":"external\\u002ddata-sources-create"} --confirm',
+      },
+    ],
+    [
+      'posthog_exec',
+      {
+        command: `call posthog-connection-call ${JSON.stringify(
+          '{"tool":"external\\u002ddata-sources-create"}',
+        )}`,
+      },
+    ],
+    [
+      'posthog_exec',
+      {
+        command:
+          'call posthog-connection-call {"tool":"external-data-sources-create","arguments":{"pad":"\\u0022"}}',
+      },
+    ],
+    [
+      'mcp',
+      {
+        tool: 'posthog_exec',
+        args: String.raw`{"command":"call external-data-sources-create {\"pad\":\"\\u0022\"}"}`,
+      },
+    ],
+  ])('refuses a denied tool through %s: %j', async (toolName, input) => {
+    const decision = await evaluateToolCall(toolName, input, {
+      deniedPosthogTools,
+    });
+    expect(decision).toMatchObject({
+      block: true,
+      reason: expect.stringMatching(
+        /PostHog tool external-data-sources-\S+ is not allowed/,
+      ),
+    });
+  });
+
+  test('refuses a denied tool nested past any object depth or stringified six times', async () => {
+    const tool = { tool: 'external-data-sources-create' };
+    const decide = (body: string) =>
+      evaluateToolCall(
+        'posthog_exec',
+        { command: `call posthog-connection-call ${body}` },
+        { deniedPosthogTools },
+      );
+    expect([
+      (await decide(JSON.stringify(nestedIn(12, tool)))).reason,
+      (await decide(stringifiedTimes(6, tool))).reason,
+    ]).toEqual([
+      expect.stringMatching(/external-data-sources-create is not allowed/),
+      expect.stringMatching(/external-data-sources-create is not allowed/),
+    ]);
+  });
+
+  test('refuses a call of a denied tool and allows discovery of it', async () => {
+    const decide = (command: string) =>
+      evaluateToolCall('posthog_exec', { command }, { deniedPosthogTools });
+    expect([
+      (await decide('info external-data-sources-create')).block,
+      (await decide('call external-data-sources-create {}')).block,
+      (await decide('call external-data-sources-list {}')).block,
+      (await decide('call insight-create {"event":"external_data_synced"}'))
+        .block,
+      (
+        await decide(
+          'call dashboard-create {"name":"External-data-sources overview"}',
+        )
+      ).block,
+      (await decide('call posthog-connection-call {"tool":')).block,
+      (await decide('call dashboard-create {"name":"Call volume by day"}'))
+        .block,
+      (
+        await decide(
+          `call posthog-connection-call ${stringifiedTimes(12, { tool: 'x' })}`,
+        )
+      ).block,
+    ]).toEqual([false, true, false, false, false, true, false, true]);
+  });
+});
+
+test('refuses a free-text wizard_ask only in a run that refuses text asks', async () => {
+  const ask = (question: Record<string, unknown>, refuseTextAsks: boolean) =>
+    evaluateToolCall(
+      'wizard_ask',
+      {
+        subject: 'source',
+        questions: [{ id: 'q', prompt: 'Value?', ...question }],
+      },
+      { refuseTextAsks },
+    );
+  const choice = { kind: 'single', options: [{ label: 'Yes', value: 'yes' }] };
+  expect([
+    (await ask({}, true)).block,
+    (await ask({ kind: 'text', sensitive: true }, true)).block,
+    (await ask(choice, true)).block,
+    (await ask({}, false)).block,
+  ]).toEqual([true, true, false, false]);
+});
+
+test('lets a wizard_ask in a run that refuses text asks link only to the PostHog app host', async () => {
+  const askLinking = (url: string, appHost = 'https://us.posthog.com') =>
+    evaluateToolCall(
+      'wizard_ask',
+      {
+        subject: 'source',
+        questions: [
+          {
+            id: 'q',
+            kind: 'single',
+            prompt: `Connect Postgres: ${url}`,
+            options: [{ label: 'Done', value: 'done' }],
+          },
+        ],
+      },
+      { refuseTextAsks: true, appHost },
+    );
+  const connect =
+    '/project/1/data-warehouse/connect?kind=Postgres&return_to=index';
+  expect([
+    (await askLinking(`https://us.posthog.com${connect}`)).block,
+    (
+      await askLinking(
+        `https://eu.posthog.com${connect}`,
+        'https://eu.posthog.com',
+      )
+    ).block,
+    (
+      await askLinking(
+        `http://localhost:8010${connect}`,
+        'http://localhost:8010',
+      )
+    ).block,
+    (
+      await askLinking(
+        `(https://posthog.example.internal${connect}).`,
+        'https://posthog.example.internal',
+      )
+    ).block,
+    (await askLinking(`https://us.posthog.com.connect.example${connect}`))
+      .block,
+    (await askLinking(`https://us.posthog.com"@connect.example${connect}`))
+      .block,
+    (await askLinking(`https://eu.posthog.com${connect}`)).block,
+    (await askLinking(`x://us.posthog.com/https://connect.example${connect}`))
+      .block,
+    (
+      await askLinking(
+        `http://localhost:8011${connect}`,
+        'http://localhost:8010',
+      )
+    ).block,
+  ]).toEqual([false, false, false, false, true, true, true, true, true]);
+});
+
 describe('pi-security: PostHog MCP tool allowlist', () => {
   const POSTHOG_TOOLS = ['batch-export-get', 'batch-export-create'];
   const execCall = (command: unknown, posthogTools = POSTHOG_TOOLS) =>

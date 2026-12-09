@@ -32,6 +32,8 @@ export type {
 /** The binding a program declares, and how a caller routes a run. */
 export type { ProgramBinding, AgentRouting } from './runner';
 
+export type { PostHogToolDenyRule } from './posthog-tool-policy';
+
 /** What `RunHooks.recordTaskOutcomes` receives: each orchestrated task's final state. */
 export type { TaskOutcome } from './runner';
 

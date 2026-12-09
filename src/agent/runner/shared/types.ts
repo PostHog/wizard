@@ -18,6 +18,7 @@ import type { Harness, Integration, Sequence } from '@shared/constants';
 import type { ErrorCode } from '@shared/errors';
 import type { MatchKeys } from '@shared/skill-resolution';
 import type { LLMProvider } from '@posthog/warlock';
+import type { PostHogToolDenyRule } from '../../posthog-tool-policy';
 import type { AgentInteraction, ProgressEmitter } from '../../progress';
 import type { EffortLevel } from '../switchboard/models';
 import type { ProgramBinding, SwitchboardCtx } from '../switchboard';
@@ -212,6 +213,9 @@ export interface ResolvedRunConfig {
   disallowedTools?: readonly string[];
   /** When set, the agent may `call` only these PostHog MCP tools. */
   posthogTools?: readonly string[];
+  /** PostHog MCP tools the agent may never `call`. Use it when the program has no `posthogTools` list. */
+  deniedPosthogTools?: PostHogToolDenyRule;
+  refuseTextAsks?: boolean;
   /** Context-mill flow the orchestrator loads. Defaults to `programId`. */
   agentFlow?: string;
   /** Orchestrator tasks see the account owner from the run's env in their project context. */

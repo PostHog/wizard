@@ -6,15 +6,15 @@
  * additions live in its folder.
  */
 
-/**
- * Extra scopes the warehouse-source program needs on top of
- * `WIZARD_OAUTH_SCOPES`. The agent creates data warehouse sources directly
- * (`external-data-sources-create`) and lists what's connected
- * (`external-data-sources-list`) to verify the result. Both are already within
- * the wizard OAuth app's scope ceiling — the self-driving program requests the
- * same pair.
- */
+/** Extra scopes for creating and listing data warehouse sources, within the wizard OAuth app's scope ceiling. */
 export const WAREHOUSE_SOURCE_SCOPE_ADDITIONS = [
   'external_data_source:read',
   'external_data_source:write',
+] as const;
+
+/** The PostHog tools that link to the connect page and list sources; none takes a credential or creates a source. */
+export const WAREHOUSE_SOURCE_POSTHOG_TOOLS = [
+  'external-data-sources-wizard',
+  'external-data-sources-list',
+  'data-warehouse-source-connect-link',
 ] as const;
