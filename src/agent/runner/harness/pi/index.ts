@@ -537,11 +537,7 @@ export const piBackend: AgentHarness = {
         );
       }
 
-      const settingsManager = wizardPiSettings(
-        SettingsManager,
-        input.installDir,
-        getAgentDir(),
-      );
+      const settingsManager = wizardPiSettings(SettingsManager);
       const resourceLoader = new DefaultResourceLoader({
         cwd: input.installDir,
         agentDir: getAgentDir(),

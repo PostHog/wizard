@@ -52,7 +52,7 @@ function dispatch(replies: string[]) {
   };
 }
 
-// The parent's settings leave out the project's, whose packages pi would install with its own npmCommand.
+// The parent's settings read no pi settings file, whose packages pi would install with its own npmCommand.
 it("hands the child the parent's pi settings", async () => {
   const { settingsManager, given, run } = dispatch(['Here are my findings.']);
 

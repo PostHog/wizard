@@ -65,7 +65,7 @@ export interface SubagentContext {
   modelRuntime: import('@earendil-works/pi-coding-agent').ModelRuntime;
   cwd: string;
   agentDir: string;
-  /** The parent's pi settings, which leave out the project's own. */
+  /** The parent's in-memory pi settings, which read no settings file. */
   settingsManager: import('@earendil-works/pi-coding-agent').SettingsManager;
   /** The parent's subagent gate: the same fence and shared state, with no rm. */
   securityFactory: SubagentSecurityFactory;

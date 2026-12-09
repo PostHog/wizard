@@ -368,11 +368,7 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
     const codingTools = allowedPiCodingTools(allowedTools);
     const orchestratorTools = allowedOrchestratorTools(disallowedTools);
 
-    const settingsManager = wizardPiSettings(
-      SettingsManager,
-      input.installDir,
-      getAgentDir(),
-    );
+    const settingsManager = wizardPiSettings(SettingsManager);
     const resourceLoader = new DefaultResourceLoader({
       cwd: input.installDir,
       agentDir: getAgentDir(),

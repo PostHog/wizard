@@ -145,7 +145,7 @@ vi.mock('@earendil-works/pi-coding-agent', () => ({
   },
   SessionManager: { inMemory: () => ({}) },
   SettingsManager: {
-    create: (_cwd: string, _agentDir: string, options: unknown) => {
+    inMemory: (_settings: unknown, options: unknown) => {
       state.settings = { options };
       return state.settings;
     },
@@ -558,8 +558,8 @@ describe.each(['linear', 'task'] as const)('%s setup signals', (mode) => {
           analyticsProperties: {},
         });
 
-  // A project's .pi/settings.json can install packages with its own npmCommand.
-  it("gives the loader and the session settings that leave out the project's", async () => {
+  // A pi settings file can install packages with its own npmCommand.
+  it('gives the loader and the session the same in-memory settings', async () => {
     state.settings = undefined;
     state.text = 'Installed the SDK.';
 

@@ -1,17 +1,17 @@
 import type { SettingsManager } from '@earendil-works/pi-coding-agent';
 
 /**
- * pi's settings for a Wizard session: the person's own pi settings from the
- * agent dir, and none from the project. A project's `.pi/settings.json` can
- * list packages, and pi installs a missing one with that file's `npmCommand`,
- * outside the Wizard's bash fence, before the agent runs. Pass the result to
- * both the resource loader and `createAgentSession`: left out, each builds its
- * own, which trusts the project.
+ * pi's settings for a Wizard session, held in memory: pi reads neither the
+ * project's `.pi/settings.json` nor the person's `<agentDir>/settings.json`.
+ * Either file can list packages, which pi installs with that file's
+ * `npmCommand` outside the Wizard's bash fence, before the agent runs. With no
+ * packages listed, pi resolves and installs none. Every other setting takes
+ * pi's default; the Wizard passes the model and thinking level itself. Pass
+ * the result to both the resource loader and `createAgentSession`: left out,
+ * each builds its own from the files.
  */
 export function wizardPiSettings(
   settings: typeof SettingsManager,
-  cwd: string,
-  agentDir: string,
 ): SettingsManager {
-  return settings.create(cwd, agentDir, { projectTrusted: false });
+  return settings.inMemory({}, { projectTrusted: false });
 }
