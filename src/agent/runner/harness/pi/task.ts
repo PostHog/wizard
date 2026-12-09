@@ -48,6 +48,7 @@ import {
 import { createStreamStallWatcher } from './stream-stall';
 import { runErrorType, setupSignalFailure } from './completion';
 import { bindPiCancellation } from './cancellation';
+import { loggedToolArgs } from './logged-tool-args';
 import type { SecurityState } from './security';
 import { classifyRunFailure, ErrorCodes } from '@shared/errors';
 import { assembleCommandments } from '../../switchboard/commandments';
@@ -127,6 +128,7 @@ const OPT_IN_WIZARD_TOOLS = [
   'audit_resolve_checks',
   // The one task that writes the run's machine-readable result (spend audit).
   'publish_program_result',
+  'connect_sources',
 ];
 
 export function allowedPiWizardTools(
@@ -195,6 +197,7 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
     allowedTools,
     disallowedTools,
     askBridge,
+    connectSources,
     orchestrator,
     spinnerMessage,
     successMessage,
@@ -319,6 +322,9 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
       signal: inputs.signal,
       disallowedTools: fenceDisallowList(disallowedTools),
       posthogTools: config.posthogTools,
+      deniedPosthogTools: config.deniedPosthogTools,
+      refuseTextAsks: config.refuseTextAsks,
+      appHost: boot.credentials.host.appHost,
       triageProvider: boot.triageProvider,
       getWizardAskPending: () => askState.pending,
       workingDirectory: input.installDir,
@@ -432,6 +438,7 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
       // Present only for a task allowed to ask; without it wizard_ask errors
       // instead of hanging on a prompt nobody will ever see.
       askBridge,
+      connectSources,
       // Pause Write/Edit while the ask overlay is open (see askState above).
       onAskPendingChange: (pending) => {
         askState.pending = pending;
@@ -532,7 +539,7 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
               typeof command === 'string' ? command : undefined,
             );
           }
-          const args = JSON.stringify(event.args ?? {}).slice(0, 200);
+          const args = loggedToolArgs(event.toolName, event.args);
           logToFile(`[pi-task] → ${event.toolName} ${args}`);
           break;
         }

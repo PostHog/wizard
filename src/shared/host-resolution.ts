@@ -70,6 +70,16 @@ export function mcpUrlFor(localMcp: boolean): string {
   return localMcp ? MCP_LOCAL_URL : MCP_PROD_URL;
 }
 
+export function isOnAppHost(url: string, appHost: string): boolean {
+  try {
+    const link = new URL(url);
+    const app = new URL(appHost);
+    return link.protocol === app.protocol && link.host === app.host;
+  } catch {
+    return false;
+  }
+}
+
 export class HostResolution {
   /** The resolved cloud region. `'us'` when a base URL is pinned. */
   readonly region: CloudRegion;

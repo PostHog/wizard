@@ -42,7 +42,7 @@ import {
   mergeEnvValues,
   normaliseAskSubject,
   resolveAskQuestionKinds,
-  resolveEnvPath,
+  resolveEnvWriteTarget,
   resolveEnvSecretRefs,
   templateEnvWriteRefusal,
   legacyKeyNameRefusal,
@@ -82,6 +82,16 @@ import {
   allowsPublishProgramResult,
   publishProgramResult,
 } from '../../../tools/program-result';
+import {
+  CONNECT_SOURCES_DESCRIPTION,
+  CONNECT_SOURCES_KINDS_DESCRIPTION,
+  CONNECT_SOURCES_TOOL_NAME,
+  MAX_CONNECT_SOURCE_KINDS,
+  allowsConnectSources,
+  connectSources,
+  connectSourcesRefusal,
+  type ConnectSourcesAnswerer,
+} from '../../../tools/connect-sources';
 import { createSecretVault } from '@shared/secret-vault';
 import {
   AUDIT_CHECKS_FILE,
@@ -115,6 +125,7 @@ export interface PiToolsContext {
   onAskPendingChange?: (pending: boolean) => void;
   /** Program disallow list; gates wizard_ask here since pi tools carry bare names the MCP-prefixed security gate misses. */
   disallowedTools?: readonly string[];
+  connectSources?: ConnectSourcesAnswerer;
   /** Program or task allow list; opt-in tools such as `publish_program_result` register only when it names them. */
   allowedTools?: readonly string[];
   /** Scan-triage classifier, resolved once in bootstrap. Absent → scans fail closed. */
@@ -280,7 +291,19 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
           `Error: secret reference "${resolution.secretRef}" for key "${resolution.key}" is not known to the vault. The ref may have expired, been minted in a different run, or been mistyped.`,
         );
       }
-      const resolved = resolveEnvPath(workingDirectory, args.filePath);
+      const target = resolveEnvWriteTarget(
+        workingDirectory,
+        args.filePath,
+        Object.keys(args.values),
+      );
+      if (!target.ok) {
+        logToFile(
+          `[pi] set_env_values: skipped linked target ${args.filePath}`,
+        );
+        analytics.wizardCapture('set_env_values linked target skipped', {});
+        return text(target.message);
+      }
+      const resolved = target.path;
       const templateRefusal = templateEnvWriteRefusal(resolved);
       if (templateRefusal) {
         logToFile(`[pi] set_env_values: refused template target ${resolved}`);
@@ -299,7 +322,7 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
       await fs.promises.writeFile(resolved, merged, 'utf8');
       // Same post-write pass as the MCP facade: a credential file the
       // project does not ignore yet gets committed by the next `git add`.
-      ensureGitignoreCoverage(workingDirectory, path.basename(resolved));
+      ensureGitignoreCoverage(target.gitignorePath, path.basename(resolved));
       logToFile(
         `[pi] set_env_values: ${resolved} keys=${Object.keys(args.values).join(
           ',',
@@ -635,6 +658,39 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
     },
   });
 
+  let hasConnectSourcesRun = false;
+  const connectSourcesTool = defineTool({
+    name: CONNECT_SOURCES_TOOL_NAME,
+    label: 'Connect sources',
+    description: CONNECT_SOURCES_DESCRIPTION,
+    promptSnippet:
+      'connect_sources(kinds) — show the user the PostHog connect page for each warehouse source kind',
+    parameters: Type.Object({
+      kinds: Type.Array(Type.String(), {
+        minItems: 1,
+        maxItems: MAX_CONNECT_SOURCE_KINDS,
+        uniqueItems: true,
+        description: CONNECT_SOURCES_KINDS_DESCRIPTION,
+      }),
+    }),
+    async execute(_id, args, signal) {
+      const refusal = connectSourcesRefusal(args.kinds);
+      if (refusal) return text(refusal);
+      if (hasConnectSourcesRun) {
+        return text(
+          'Error: the connect screen was already shown; do not call connect_sources again.',
+        );
+      }
+      const outcome = await connectSources(args.kinds, {
+        answerer: ctx.connectSources,
+        signal,
+      });
+      hasConnectSourcesRun = outcome.sources.length > 0;
+      logToFile(`[pi] connect_sources: ${outcome.outcome}`);
+      return text(JSON.stringify(outcome, null, 2));
+    },
+  });
+
   const tools = [
     loadSkillMenu,
     installSkill,
@@ -652,6 +708,9 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
   // Opt-in: only a program or task whose allow list names it writes the result file.
   if (allowsPublishProgramResult(ctx.allowedTools)) {
     tools.push(withMode(publishProgramResultTool, 'sequential'));
+  }
+  if (allowsConnectSources(ctx.allowedTools)) {
+    tools.push(withMode(connectSourcesTool, 'sequential'));
   }
   // Register wizard_ask only when the program allows it. posthog-integration
   // disallows it (runs without structured user input); self-driving keeps it.

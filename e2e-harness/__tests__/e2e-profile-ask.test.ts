@@ -54,6 +54,7 @@ function state(over: Partial<CiState>): CiState {
   return {
     currentScreen: ScreenId.Run,
     pendingQuestion: null,
+    pendingConnect: null,
     taskNotice: null,
     setupQuestions: [],
     ...over,
@@ -487,6 +488,31 @@ describe('E2E_DRIVABLE_SCREENS', () => {
     expect(E2E_DRIVABLE_SCREENS).toContain(Overlay.TaskNotice);
   });
 
+  it('finishes the connect-sources screen with every source opened', () => {
+    const decision = decideE2eAction(
+      state({
+        currentScreen: Overlay.ConnectSources,
+        pendingConnect: {
+          id: 'c',
+          sources: [
+            { kind: 'Stripe', authMethod: 'oauth', connectUrl: 'https://x' },
+            {
+              kind: 'Postgres',
+              authMethod: 'credentials',
+              connectUrl: 'https://y',
+            },
+          ],
+          indexUrl: 'https://x',
+        },
+      }),
+      profile(),
+    );
+    expect(decision.action).toEqual({
+      id: 'finish_connect',
+      params: { opened: ['Stripe', 'Postgres'] },
+    });
+  });
+
   it('has a decideE2eAction case for every screen it lists', () => {
     // A listed screen with no case would return `{ wait: true }` forever,
     // stalling the run instead of failing it.
@@ -500,6 +526,15 @@ describe('E2E_DRIVABLE_SCREENS', () => {
       },
       [Overlay.TaskNotice]: {
         taskNotice: { title: 't', items: [], prompt: 'p' },
+      },
+      [Overlay.ConnectSources]: {
+        pendingConnect: {
+          id: 'c',
+          sources: [
+            { kind: 'Stripe', authMethod: 'oauth', connectUrl: 'https://x' },
+          ],
+          indexUrl: 'https://x',
+        },
       },
       [ScreenId.Setup]: {
         setupQuestions: [

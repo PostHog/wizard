@@ -3,7 +3,8 @@ name: exploring-the-wizard
 description:
   Drive the PostHog wizard headlessly against a throwaway app through wizard-ci
   MCP tools, inspect decisions, and capture the real TUI. Use for detection
-  checks, end-to-end exploration, and recording a TUI clip for a post or doc.
+  checks, end-to-end exploration, and recording a TUI clip or screenshots for a
+  PR, post or doc.
 compatibility:
   Designed for coding agents working on the PostHog wizard codebase with the
   wizard-ci MCP server.
@@ -118,7 +119,7 @@ Pi's continuation and tool-call guards are described in its
 
 ## Record a clip
 
-For a launch post or a doc, record the real TUI instead of screen-recording a
+For a PR that changes the TUI, a launch post or a doc, record the real TUI instead of screen-recording a
 terminal:
 
 ```sh
@@ -153,6 +154,29 @@ agg --font-size 28 /tmp/clip.cast /tmp/clip.gif
 ffmpeg -i /tmp/clip.gif -movflags +faststart -pix_fmt yuv420p \
   -vf "fps=30,scale=trunc(iw/2)*2:trunc(ih/2)*2" -c:v libx264 -crf 18 /tmp/clip.mp4
 ```
+
+`--font-size 28` sizes the clip for a social post. For a PR, show the TUI at
+the size a carbon unit sees it: run agg with no `--font-size`, `--cols` or
+`--rows`, which renders the recorder's 100x30 terminal at about 980x690. Then
+run the same ffmpeg line. GitHub plays the GIF or MP4 inline, so attach either.
+For a still, take one frame of that MP4 (`ffmpeg -ss <seconds> -i
+/tmp/clip.mp4 -frames:v 1 /tmp/still.png`) or screenshot a real terminal window
+of about 100x30 at a normal font size, scaled to 1x if taken on a Retina
+display.
+
+PR evidence is only those renders at that size, unedited apart from masking the
+secrets and personal data listed below. Never render `.ans` or `.txt` snapshots
+through your own script, screenshot a page you built, or crop, recaption or
+redraw a frame: reviewers need the terminal's real colors, font and spacing.
+
+PR attachments are public and permanent, and the recording is the raw terminal
+output with nothing redacted. Record without `--drive` whenever the screen
+comes before the first input. A screen past it needs `--drive` against a
+throwaway project with a key scoped to it, never a project with real data.
+Before attaching, play the clip back and check every frame, not only the last,
+for keys, tokens, emails, names, home paths, and project or notebook ids; mask
+any you find. Attach only the GIF, MP4 or still, never the `.cast` or `--html`
+file.
 
 ## Sweep the workbench
 

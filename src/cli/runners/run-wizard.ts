@@ -6,7 +6,8 @@ import { runtimeEnv } from '@env';
 import { resolveNoTelemetry } from './resolve-no-telemetry';
 import { ErrorCodes, emitWizardError } from '@shared/errors';
 import { runDiscoveryTest, wantsDiscoveryTest } from './run-discovery-test';
-import { withSignals } from './signals';
+import { endWith, withSignals } from './signals';
+import { pointAgentToHog } from './point-agent-to-hog';
 
 /** The TUI session a command's parsed options launch: a program's run or a tool's screens. */
 export function tuiSessionArgs(
@@ -45,9 +46,10 @@ export function runWizard(
       '--discovery-only needs a non-interactive run: pass it with --api-key and --install-dir in headless or CI mode.';
     process.stderr.write(`${message}\n`);
     emitWizardError({ code: ErrorCodes.CliBadArgs, message });
-    process.exit(1);
+    endWith(1);
   }
   withSignals(async (signal) => {
+    await pointAgentToHog(options, config);
     // Loaded here, not at startup: a headless run never loads the TUI.
     const { runTui } = await import('@tui');
     return runTui(config, {

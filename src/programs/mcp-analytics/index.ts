@@ -20,6 +20,7 @@ import {
   mcpTarget,
   scanMcpAnalyticsProject,
 } from './setup';
+import { wizardCommand } from '@shared/launcher';
 
 const MCP_ANALYTICS_REPORT_FILE = 'posthog-mcp-analytics-report.md';
 
@@ -50,7 +51,7 @@ export const MCP_ANALYTICS_ABORT_CASES: AbortCase[] = [
     body:
       'This command instruments an existing MCP server with PostHog analytics, ' +
       'but no MCP server was found in this project. If you just want PostHog ' +
-      'product analytics, run `npx @posthog/wizard` instead.',
+      `product analytics, run \`${wizardCommand()}\` instead.`,
   },
   {
     match: /^go mcp server is not built on the official go-sdk$/i,

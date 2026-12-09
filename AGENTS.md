@@ -39,8 +39,10 @@ Each domain has a dedicated boundary:
   [src/shared/README.md](src/shared/README.md)
 - **Host** → `src/host/` (`@host/*`), how the hosts end a run: `startHostExit`,
   `wizardAbort` and `registerShutdown`. Every `wizardAbort` call passes the
-  presenter that shows its outro. A host resolves an exit code and only the CLI
-  calls `process.exit`. It imports env and shared only. Headless, the TUI, the
+  presenter that shows its outro. A host resolves an exit code and only the
+  CLI's exit seam calls `process.exit`, so a program that runs the Wizard in its
+  own process through `run(args)` in `main.ts` keeps that process. It imports
+  env and shared only. Headless, the TUI, the
   CLI and the e2e harness may import it. The agent and the programs may not; see
   [src/host/README.md](src/host/README.md)
 - **Services** → `src/services/`, part of the program layer: what programs
@@ -185,8 +187,8 @@ confuse it with the top-level `wizard skill` command.
 
 ### Where the surface is defined (source of truth)
 
-- **Registration:** `runCli` in [`src/cli/index.ts`](src/cli/index.ts) — the
-  `.use()` chain wires each command, and [`main.ts`](main.ts) calls it once the
+- **Registration:** `COMMANDS` in [`src/cli/index.ts`](src/cli/index.ts)
+  lists each command; `runCli` wires them, and [`main.ts`](main.ts) calls it once the
   Node check in [`bin.ts`](bin.ts) passes. Each command has its own file or
   folder in `src/cli/commands/`.
 - **Command shape:**
@@ -298,6 +300,46 @@ it; see
 - Never write secrets to source code or hardcode API keys. Use the
   `wizard-tools` MCP server (`check_env_keys` / `set_env_values`) for `.env`
   file operations.
+- Only `bin.ts` and the CLI's exit seam (`src/cli/runners/signals.ts`) end
+  the process, because another program can run the Wizard inside its own
+  process through `run(args)` in `main.ts`. End a run with `endWith(code)`,
+  which throws so nothing after it runs, or by returning; lint rejects
+  `process.exit` anywhere else. A command handler
+  returns its async work (`return dispatchFamily(...)`) so the run waits for
+  it. A promise the handler drops lets the run resolve 0 before the work ends.
+- Text that tells a person to run the Wizard builds the command with
+  `wizardCommand()` from `@shared/launcher` (`wizardCommand({ latest: true })`
+  for `@latest`), never a literal `npx @posthog/wizard`. A program that runs
+  the Wizard passes its own command, such as `hog wizard`, and the text must
+  name it.
+- The hog archive holds one bundle, `wizard.js`. A file the Wizard reads from
+  disk at run time (a WASM file, scanner rules, a package loaded by path) is
+  missing from it unless `scripts/hog-archive/build.no-jest.mjs` copies it in.
+  Add each such file there and load it in `smoke-entry.no-jest.mjs`, which the
+  hog archive workflow runs on every platform. A bundled CommonJS file that
+  reads a file beside it through `__dirname` gets an entry in `siblingFiles`
+  there, since Bun inlines `__dirname` as the build machine's path; the build
+  fails while a bundle still holds that path. Bump `LAYOUT` in the build
+  script when the archive's files or entry change shape.
+- The hog archive leaves out the Claude Agent SDK, and a run from it or under
+  a launcher resolves every role to the pi harness. Code that needs the SDK,
+  such as the MCP tutorial, checks `withoutClaudeCode()` from
+  `@shared/launcher` and sends the person to `npx` instead.
+- `src/shared/coding-agent.ts` is a copy of hog's agent detection
+  (`hog/src/core/agent.ts` in PostHog/posthog). Change the marker list or the
+  order of its checks in both places, so the Wizard and `hog setup` agree on
+  who is at the keyboard.
+- `HOG_SETUP_PRODUCTS` in `src/cli/runners/point-agent-to-hog.ts` lists the
+  Wizard commands `hog setup` covers. When hog adds or drops a product, or a
+  new Wizard program matches one, change the list so agents are sent to the
+  right place.
+- A PR that changes what the TUI shows includes real screenshots or a clip:
+  agg renders of a `pnpm wizard-ci-record` recording or captures of a real
+  terminal, at a real terminal's size (about 980x690 for 100x30), never
+  snapshots re-rendered by a script. Record without `--drive` when the screen
+  allows; a `--drive` run uses a throwaway project, and every frame is checked
+  for keys, emails, home paths and ids before upload; see
+  [record a clip](.claude/skills/exploring-the-wizard/SKILL.md#record-a-clip).
 - Feedback / issues: wizard@posthog.com or
   [GitHub Issues](https://github.com/posthog/wizard/issues).
 

@@ -64,7 +64,7 @@ import {
   normaliseAskSubject,
   resolveAskQuestionKinds,
   resolveAuditChecks,
-  resolveEnvPath,
+  resolveEnvWriteTarget,
   resolveEnvSecretRefs,
   seedAuditChecks,
   templateEnvWriteRefusal,
@@ -297,7 +297,17 @@ export async function createWizardToolsServer(options: WizardToolsOptions) {
       }
       const { values: resolvedValues, refKeys: resolvedRefKeys } = resolution;
 
-      const resolved = resolveEnvPath(workingDirectory, args.filePath);
+      const target = resolveEnvWriteTarget(
+        workingDirectory,
+        args.filePath,
+        Object.keys(args.values),
+      );
+      if (!target.ok) {
+        logToFile(`set_env_values: skipped linked target ${args.filePath}`);
+        analytics.wizardCapture('set_env_values linked target skipped', {});
+        return { content: [{ type: 'text' as const, text: target.message }] };
+      }
+      const resolved = target.path;
       const templateRefusal = templateEnvWriteRefusal(resolved);
       if (templateRefusal) {
         logToFile(`set_env_values: refused template target ${resolved}`);
@@ -351,7 +361,7 @@ export async function createWizardToolsServer(options: WizardToolsOptions) {
 
       // Ensure .gitignore coverage for this env file
       const envFileName = path.basename(resolved);
-      ensureGitignoreCoverage(workingDirectory, envFileName);
+      ensureGitignoreCoverage(target.gitignorePath, envFileName);
 
       return {
         content: [
