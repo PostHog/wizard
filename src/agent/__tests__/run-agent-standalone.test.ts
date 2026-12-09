@@ -640,6 +640,31 @@ describe('runAgent standalone', () => {
     ]);
   });
 
+  it('still warns when the run throws after Git stops ignoring the env file', async () => {
+    execFileSync('git', ['init', '-q'], { cwd: tmp });
+    harnessState.run = (inputs) => {
+      const { envWrites } = inputs.boot;
+      if (!envWrites) throw new Error('the boot carries the env write state');
+      setEnvValues(
+        tmp,
+        '.env',
+        { POSTHOG_CLI_API_KEY: 'phx_secret' },
+        createSecretVault(),
+        envWrites,
+      );
+      inputs.emit({ kind: 'handoff', text: '# Report\n\nDone.\n' });
+      fs.writeFileSync(path.join(tmp, '.gitignore'), '');
+      throw new Error('the harness crashed');
+    };
+
+    const result = await runAgent(config(), input());
+
+    expect(result.outcome).not.toBe(RunOutcome.Success);
+    expect(readNeedsAttention(result.snapshot.handoffText ?? '')).toEqual([
+      expect.stringMatching(/secret to \.env, and Git no longer ignores/),
+    ]);
+  });
+
   it('cancels an open question when the linear harness ends the run', async () => {
     const signals: AbortSignal[] = [];
     let response: Promise<AskResponse> | undefined;

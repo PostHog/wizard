@@ -459,19 +459,22 @@ function boundedRealPath(
   workingDirectory: string,
   absolutePath: string,
 ): string | undefined {
-  const realWorkingDirectory = realpathOfLongestExisting(
-    path.resolve(workingDirectory),
-  );
-  const boundary = realpathOfLongestExisting(
-    projectRoot(workingDirectory) ?? realWorkingDirectory,
-  );
   const real = realpathOfLongestExisting(absolutePath);
-  return isInsideDirectory(boundary, real) ? real : undefined;
+  return isInsideDirectory(realProjectRoot(workingDirectory), real)
+    ? real
+    : undefined;
+}
+
+/** Real path of the project root: the outermost Git root at or above the working directory, else that directory. */
+function realProjectRoot(workingDirectory: string): string {
+  return realpathOfLongestExisting(
+    projectRoot(workingDirectory) ?? path.resolve(workingDirectory),
+  );
 }
 
 /** Where `set_env_values` may write, or the agent-facing skip note when the file or its `.gitignore` links out of the project. */
 export type EnvWriteTarget =
-  | { ok: true; path: string; gitignorePath: string }
+  | { ok: true; path: string; gitignorePath: string; root: string }
   | { ok: false; message: string };
 
 /** Shared by both facades. The `.gitignore` is the one beside the real file. The skip note names keys only, never values. */
@@ -490,7 +493,12 @@ export function resolveEnvWriteTarget(
   if (gitignorePath === undefined) {
     return skipEnvWrite('.gitignore', filePath, keys);
   }
-  return { ok: true, path: envPath, gitignorePath };
+  return {
+    ok: true,
+    path: envPath,
+    gitignorePath,
+    root: realProjectRoot(workingDirectory),
+  };
 }
 
 function skipEnvWrite(
@@ -877,26 +885,26 @@ const ENV_KEY_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 export interface EnvWriteRun {
   /** The run's own project token, hosts and project ID: the only values written to an env file Git would commit. */
   publicValues: readonly string[];
-  /** Real path → path as asked, for each env file that received any other value. */
-  secretFiles: Map<string, string>;
+  /** Real path → path as asked and project root, for each env file that received any other value. */
+  secretFiles: Map<string, { asked: string; root: string }>;
 }
+
+/** A host or token as compared: `https://us.i.posthog.com/` is the run's `https://us.i.posthog.com`. */
+const withoutTrailingSlash = (value: string) => value.replace(/\/+$/, '');
 
 export function createEnvWriteRun(credentials?: {
   projectApiKey: string;
   projectId: number;
   host: { apiHost: string; appHost: string };
 }): EnvWriteRun {
-  const hosts = credentials
-    ? [credentials.host.apiHost, credentials.host.appHost]
-    : [];
   return {
     publicValues: credentials
       ? [
           credentials.projectApiKey,
           String(credentials.projectId),
-          ...hosts,
-          ...hosts.map((host) => host.replace(/\/+$/, '')),
-        ]
+          credentials.host.apiHost,
+          credentials.host.appHost,
+        ].map(withoutTrailingSlash)
       : [],
     secretFiles: new Map(),
   };
@@ -975,10 +983,12 @@ export function setEnvValues(
   const secretKeys = keys.filter(
     (key) =>
       resolution.refKeys.includes(key) ||
-      !run.publicValues.includes(resolution.values[key]),
+      !run.publicValues.includes(withoutTrailingSlash(resolution.values[key])),
   );
   const withheld =
-    secretKeys.length === 0 || isKeptOutOfGit(resolved) ? [] : secretKeys;
+    secretKeys.length === 0 || isKeptOutOfGit(target.root, resolved)
+      ? []
+      : secretKeys;
   const written = Object.fromEntries(
     Object.entries(resolution.values).filter(
       ([key]) => !withheld.includes(key),
@@ -1004,7 +1014,7 @@ export function setEnvValues(
     }
     // Checked again when the run ends, in case Git stops ignoring the file.
     if (secretKeys.length > withheld.length) {
-      run.secretFiles.set(resolved, filePath);
+      run.secretFiles.set(resolved, { asked: filePath, root: target.root });
     }
   }
 
@@ -1022,29 +1032,53 @@ export function setEnvValues(
   };
 }
 
-/** Whether Git leaves the file at real path `p` out of a commit: ignored and untracked, or outside any repo. */
-function isKeptOutOfGit(p: string): boolean {
+/**
+ * Whether Git leaves the file at real path `p` out of a commit. Asked from the project root,
+ * where a `.git` planted beside the file changes nothing, and from the file's folder, where a repo nested in the project answers.
+ */
+function isKeptOutOfGit(root: string, p: string): boolean {
+  const dir = path.dirname(p);
+  const views = [
+    gitView(root, path.relative(root, p).split(path.sep).join('/')),
+    ...(dir === root ? [] : [gitView(dir, path.basename(p))]),
+  ].filter((view) => view !== 'no repo');
+  // No view found a repo. That is proof of none only without a `.git` entry, which a broken one still is.
+  if (views.length === 0) return !hasGitEntryAtOrAbove(dir);
+  return views.every((view) => view === 'kept out');
+}
+
+/** What the repo around `cwd` does with `file`: `kept out` when ignored and untracked, `no repo` on Git's exit 128. */
+function gitView(
+  cwd: string,
+  file: string,
+): 'kept out' | 'commits' | 'no repo' {
   const git = (...args: string[]) =>
-    spawnSync('git', args, {
-      cwd: path.dirname(p),
-      stdio: 'ignore',
-      timeout: 10_000,
-    }).status;
-  const name = path.basename(p);
-  const ignored = git('check-ignore', '-q', '--', name);
-  if (ignored === 128) return true; // not a Git repo
+    spawnSync('git', args, { cwd, stdio: 'ignore', timeout: 10_000 }).status;
+  const ignored = git('check-ignore', '-q', '--', file);
+  if (ignored === 128) return 'no repo';
   // `check-ignore` passes a tracked file asked for in another case, so ask the index, case ignored.
-  return (
-    ignored === 0 &&
-    git('ls-files', '--error-unmatch', '--', `:(icase)${name}`) === 1
-  );
+  return ignored === 0 &&
+    git('ls-files', '--error-unmatch', '--', `:(icase)${file}`) === 1
+    ? 'kept out'
+    : 'commits';
+}
+
+function hasGitEntryAtOrAbove(dir: string): boolean {
+  for (let current = dir; ; current = path.dirname(current)) {
+    if (fs.lstatSync(path.join(current, '.git'), { throwIfNoEntry: false })) {
+      return true;
+    }
+    if (path.dirname(current) === current) return false;
+  }
 }
 
 /** The env files, as asked for, that hold a secret this run wrote and that Git no longer keeps out of a commit. */
 export function exposedSecretFiles(run: EnvWriteRun): string[] {
   return [...run.secretFiles]
-    .filter(([real]) => fs.existsSync(real) && !isKeptOutOfGit(real))
-    .map(([, asked]) => asked);
+    .filter(
+      ([real, { root }]) => fs.existsSync(real) && !isKeptOutOfGit(root, real),
+    )
+    .map(([, { asked }]) => asked);
 }
 
 // ---------------------------------------------------------------------------

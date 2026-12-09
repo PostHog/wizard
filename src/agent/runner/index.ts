@@ -32,6 +32,7 @@ import type {
   RunConfig,
   RunInput,
   RunResult,
+  SequenceResult,
 } from './shared/types';
 import { prepareRun } from './shared/bootstrap';
 import { createProgressCollector } from './shared/progress-collector';
@@ -163,27 +164,31 @@ export async function runAgent(
     } catch {
       // Logging is best effort.
     }
-    const sequenceResult = await getSequence(config.binding.sequence).run({
-      config,
-      input,
-      boot,
-      emit,
-      interaction: options.interaction,
-      signal: options.signal,
-      transcript,
-    });
+    let sequenceResult: SequenceResult;
     try {
-      // Git may have stopped ignoring an env file since this run wrote a secret to it.
-      if (boot.envWrites) {
-        warnOfExposedSecrets(
-          boot.envWrites,
-          collector.snapshot().handoffText,
-          path.join(input.installDir, config.run.reportFile),
-          emit,
-        );
+      sequenceResult = await getSequence(config.binding.sequence).run({
+        config,
+        input,
+        boot,
+        emit,
+        interaction: options.interaction,
+        signal: options.signal,
+        transcript,
+      });
+    } finally {
+      // A run that throws still warns: Git may have stopped ignoring an env file it wrote a secret to.
+      try {
+        if (boot.envWrites) {
+          warnOfExposedSecrets(
+            boot.envWrites,
+            collector.snapshot().handoffText,
+            path.join(input.installDir, config.run.reportFile),
+            emit,
+          );
+        }
+      } catch {
+        // The warning is best effort and never replaces the run's own outcome.
       }
-    } catch {
-      // The warning is best effort once the run's outcome is decided.
     }
     result = {
       ...(options.signal?.aborted &&

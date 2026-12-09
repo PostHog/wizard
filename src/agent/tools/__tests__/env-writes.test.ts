@@ -141,6 +141,59 @@ describe('set_env_values in a file Git would commit', () => {
     );
   });
 
+  it('skips a secret for a tracked file with a broken .git planted beside it', () => {
+    const dir = repo();
+    fs.mkdirSync(path.join(dir, 'apps', 'web'), { recursive: true });
+    track(dir, 'apps/web/.env', 'A=1\n');
+    fs.writeFileSync(path.join(dir, 'apps', 'web', '.git'), 'gitdir: /nope\n');
+    const state = run();
+
+    const result = set(dir, 'apps/web/.env', { S: SECRET }, state);
+
+    expect(result.text).toContain('Skipped S');
+    expect(read(dir, 'apps/web/.env')).toBe('A=1\n');
+    expect(state.secretFiles.size).toBe(0);
+  });
+
+  it('skips a secret for a file that a repo nested in the project tracks', () => {
+    const dir = repo();
+    fs.writeFileSync(path.join(dir, '.gitignore'), '.env\n');
+    const inner = path.join(dir, 'inner');
+    fs.mkdirSync(inner);
+    git(inner, 'init', '-q');
+    track(inner, '.env', 'A=1\n');
+
+    const result = set(dir, 'inner/.env', { S: SECRET });
+
+    expect(result.text).toContain('Skipped S');
+    expect(read(dir, 'inner/.env')).toBe('A=1\n');
+  });
+
+  it('skips a secret when the only .git entry is broken, which is no proof of no repo', () => {
+    const dir = tmp();
+    fs.writeFileSync(path.join(dir, '.git'), 'gitdir: /nope\n');
+
+    const result = set(dir, '.env', { S: SECRET });
+
+    expect(result.text).toContain('Skipped S');
+    expect(fs.existsSync(path.join(dir, '.env'))).toBe(false);
+  });
+
+  it("writes the run's host with a trailing slash", () => {
+    const dir = repo();
+    track(dir, '.env', 'X=1\n');
+
+    const result = set(dir, '.env', {
+      HOST: 'http://localhost:8000/',
+      UI_HOST: 'https://us.posthog.com/',
+    });
+
+    expect(result.text).not.toContain('Skipped');
+    expect(read(dir, '.env')).toBe(
+      'X=1\nHOST=http://localhost:8000/\nUI_HOST=https://us.posthog.com/\n',
+    );
+  });
+
   it('skips a secret where a nested .gitignore un-ignores the file', () => {
     const dir = repo();
     fs.mkdirSync(path.join(dir, 'app'));
@@ -165,6 +218,20 @@ describe('set_env_values in a file Git keeps out of a commit', () => {
     expect(read(dir, 'app/.env')).toBe(`S=${SECRET}\n`);
     expect(git(dir, 'status', '--porcelain', '-uall')).not.toContain(
       'app/.env',
+    );
+  });
+
+  it('writes a secret into a repo nested in a project that has none of its own', () => {
+    const dir = tmp();
+    const inner = path.join(dir, 'inner');
+    fs.mkdirSync(inner);
+    git(inner, 'init', '-q');
+
+    set(dir, 'inner/.env', { S: SECRET });
+
+    expect(read(dir, 'inner/.env')).toBe(`S=${SECRET}\n`);
+    expect(git(inner, 'status', '--porcelain', '-uall')).not.toContain(
+      '.env\n',
     );
   });
 

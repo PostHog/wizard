@@ -497,6 +497,31 @@ function realEnvFileName(
   );
 }
 
+/** Whether a path, or the file its link reaches, lies under a `.git` entry of the project, in any case. */
+function isInsideGitEntry(
+  filePath: string,
+  workingDirectory: string | undefined,
+): boolean {
+  const root = path.resolve(workingDirectory ?? '.');
+  const absolute = path.resolve(root, filePath);
+  const under = (from: string, to: string) =>
+    path
+      .relative(from, to)
+      .split(path.sep)
+      .some((segment) => segment.toLowerCase() === '.git');
+  try {
+    return (
+      under(root, absolute) ||
+      under(
+        realpathOfLongestExisting(root),
+        realpathOfLongestExisting(absolute),
+      )
+    );
+  } catch {
+    return under(root, absolute); // a link loop: the tool fails to open it as well
+  }
+}
+
 /**
  * Permission hook that allows only safe commands. Bash commands are gated by
  * the exact per-manager fence in bash-fence.ts (install/build/typecheck/lint
@@ -560,6 +585,17 @@ export function wizardCanUseTool(
   if (filePathField) {
     const filePath =
       typeof input[filePathField] === 'string' ? input[filePathField] : '';
+    // A `.git` file or a line in `.git/info/exclude` changes what Git ignores, so no file tool writes there.
+    if (
+      ['Write', 'Edit', 'MultiEdit'].includes(toolName) &&
+      isInsideGitEntry(filePath, context.workingDirectory)
+    ) {
+      logToFile(`Denying ${toolName} inside .git: ${filePath}`);
+      return {
+        behavior: 'deny',
+        message: `Direct ${toolName} inside .git is not allowed.`,
+      };
+    }
     const envName = realEnvFileName(filePath, context.workingDirectory);
     if (envName) {
       logToFile(`Denying ${toolName} on env file: ${filePath}`);

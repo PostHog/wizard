@@ -83,6 +83,45 @@ describe('wizardCanUseTool — scoped rm inside the project', () => {
   });
 });
 
+describe('wizardCanUseTool — no file tool writes inside .git', () => {
+  it('denies Write, Edit and MultiEdit on a path with a .git segment', () => {
+    for (const tool of ['Write', 'Edit', 'MultiEdit']) {
+      for (const file_path of [
+        'apps/web/.git',
+        '.git/info/exclude',
+        '.GIT/config',
+        'sub/../.git/hooks/pre-commit',
+      ]) {
+        expect(wizardCanUseTool(tool, { file_path }).behavior).toBe('deny');
+      }
+    }
+  });
+
+  it('denies a write through a link that reaches .git', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'can-use-git-link-'));
+    fs.mkdirSync(path.join(dir, '.git'));
+    fs.symlinkSync('.git', path.join(dir, 'meta'));
+
+    expect(
+      wizardCanUseTool(
+        'Write',
+        { file_path: 'meta/config' },
+        { workingDirectory: dir },
+      ).behavior,
+    ).toBe('deny');
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('still allows .gitignore, .github and reading inside .git', () => {
+    for (const file_path of ['.gitignore', '.github/workflows/ci.yml']) {
+      expect(wizardCanUseTool('Write', { file_path }).behavior).toBe('allow');
+    }
+    expect(wizardCanUseTool('Read', { file_path: '.git/HEAD' }).behavior).toBe(
+      'allow',
+    );
+  });
+});
+
 describe('wizardCanUseTool — .env guard ignores case', () => {
   it('denies Read, Write, and Edit of .env in any case', () => {
     for (const tool of ['Read', 'Write', 'Edit']) {
