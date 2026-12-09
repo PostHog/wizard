@@ -62,6 +62,7 @@ export const config: ProgramConfig = {
     detectWarehousePrerequisites(ctx.session, ctx.setFrameworkContext),
   oauthScopeAdditions: WAREHOUSE_SOURCE_SCOPE_ADDITIONS,
   posthogTools: WAREHOUSE_SOURCE_POSTHOG_TOOLS,
+  refuseTextAsks: true,
   // No health-check screen in the TUI flow; the run skips the readiness check.
   healthCheck: false,
   reportFile: 'posthog-warehouse-report.md',

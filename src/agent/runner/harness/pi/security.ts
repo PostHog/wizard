@@ -44,6 +44,10 @@ import {
   scanVerdict,
   type ScanContext,
 } from '../../../yara-policy';
+import {
+  resolveAskQuestionKinds,
+  type AskQuestionKind,
+} from '../../../tools/tools';
 import { logToFile } from '@utils/debug';
 import { analytics } from '@utils/analytics';
 
@@ -119,6 +123,7 @@ export interface ToolGateContext {
   posthogTools?: readonly string[];
   /** PostHog MCP tools the agent may never `call`. Use it when the program has no `posthogTools` list. */
   deniedPosthogTools?: PostHogToolDenyRule;
+  refuseTextAsks?: boolean;
   /** True while a wizard_ask overlay is open (interactive); blocks Write/Edit. */
   getWizardAskPending?: () => boolean;
   /** Scan-triage classifier, resolved once in bootstrap. Absent → every flagged match is acted on. */
@@ -163,6 +168,22 @@ function posthogToolBlock(
   if (toolName === POSTHOG_MCP_TOOL)
     return posthogExecBlockReason(input, allowed);
   return posthogToolNotAllowed(toolName);
+}
+
+const TEXT_ASK_REFUSAL =
+  'This run takes no typed answers through wizard_ask. Ask only single or multi choice questions.';
+
+function asksForText(
+  toolName: string,
+  input: Record<string, unknown>,
+): boolean {
+  if (toolName !== 'wizard_ask') return false;
+  const questions = Array.isArray(input.questions)
+    ? (input.questions as { kind?: AskQuestionKind; options?: unknown[] }[])
+    : [];
+  return resolveAskQuestionKinds(questions).some(
+    (question) => question.kind === 'text',
+  );
 }
 
 /** A pi tool path as pi opens it: its `resolveToCwd` strips a leading `@` and decodes `file://`. */
@@ -448,6 +469,9 @@ export async function evaluateToolCall(
     }
     const posthogReason = posthogToolBlock(toolName, input, ctx);
     if (posthogReason) return { block: true, reason: posthogReason };
+    if (ctx.refuseTextAsks && asksForText(toolName, input)) {
+      return { block: true, reason: TEXT_ASK_REFUSAL };
+    }
     const policy = toClaudePolicyCall(toolName, input);
     const decision = wizardCanUseTool(policy.name, policy.input, {
       disallowedTools: ctx.disallowedTools,

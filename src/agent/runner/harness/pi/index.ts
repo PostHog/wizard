@@ -464,6 +464,7 @@ export const piBackend: AgentHarness = {
         disallowedTools: runConfig.disallowedTools,
         posthogTools: runConfig.posthogTools,
         deniedPosthogTools: runConfig.deniedPosthogTools,
+        refuseTextAsks: runConfig.refuseTextAsks,
         getWizardAskPending: () => askState.pending,
         triageProvider: boot.triageProvider,
         // Where pi's bash runs; the rm allowance is confined to this tree.

@@ -1075,6 +1075,25 @@ describe('pi-security: PostHog MCP tool denylist', () => {
   });
 });
 
+test('refuses a free-text wizard_ask only in a run that refuses text asks', async () => {
+  const ask = (question: Record<string, unknown>, refuseTextAsks: boolean) =>
+    evaluateToolCall(
+      'wizard_ask',
+      {
+        subject: 'source',
+        questions: [{ id: 'q', prompt: 'Value?', ...question }],
+      },
+      { refuseTextAsks },
+    );
+  const choice = { kind: 'single', options: [{ label: 'Yes', value: 'yes' }] };
+  expect([
+    (await ask({}, true)).block,
+    (await ask({ kind: 'text', sensitive: true }, true)).block,
+    (await ask(choice, true)).block,
+    (await ask({}, false)).block,
+  ]).toEqual([true, true, false, false]);
+});
+
 describe('pi-security: PostHog MCP tool allowlist', () => {
   const POSTHOG_TOOLS = ['batch-export-get', 'batch-export-create'];
   const execCall = (command: unknown, posthogTools = POSTHOG_TOOLS) =>

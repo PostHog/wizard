@@ -346,6 +346,7 @@ export const config: ProgramConfig = {
     deniedPrefixes: ['external-data-', 'data-warehouse-', 'warehouse-'],
     allowed: WAREHOUSE_SOURCE_POSTHOG_TOOLS,
   },
+  refuseTextAsks: true,
 
   seedTasks: warehouseSeedTasks,
   decisions: [

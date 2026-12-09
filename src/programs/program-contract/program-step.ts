@@ -373,6 +373,7 @@ export interface ProgramConfig {
   posthogTools?: readonly string[];
   /** PostHog MCP tools the agent may never `call`. Use it when the program has no `posthogTools` list. */
   deniedPosthogTools?: PostHogToolDenyRule;
+  refuseTextAsks?: boolean;
   /**
    * Declares this program's place in the wizard CLI surface. See
    * `ProgramCliSurface` for semantics.
