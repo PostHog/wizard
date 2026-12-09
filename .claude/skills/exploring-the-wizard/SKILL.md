@@ -155,11 +155,17 @@ ffmpeg -i /tmp/clip.gif -movflags +faststart -pix_fmt yuv420p \
   -vf "fps=30,scale=trunc(iw/2)*2:trunc(ih/2)*2" -c:v libx264 -crf 18 /tmp/clip.mp4
 ```
 
-GitHub plays the GIF or MP4 inline, so attach either to a PR. For a still,
-take one frame of that MP4 (`ffmpeg -ss <seconds> -i /tmp/clip.mp4 -frames:v 1
-/tmp/still.png`) or screenshot a real terminal window running the wizard.
+`--font-size 28` sizes the clip for a social post. For a PR, show the TUI at
+the size a carbon unit sees it: run agg with no `--font-size`, `--cols` or
+`--rows`, which renders the recorder's 100x30 terminal at about 980x690. Then
+run the same ffmpeg line. GitHub plays the GIF or MP4 inline, so attach either.
+For a still, take one frame of that MP4 (`ffmpeg -ss <seconds> -i
+/tmp/clip.mp4 -frames:v 1 /tmp/still.png`) or screenshot a real terminal window
+of about 100x30 at a normal font size, scaled to 1x if taken on a Retina
+display.
 
-PR evidence is only those renders, unedited apart from masking ids and keys.
+PR evidence is only those renders at that size, unedited apart from masking ids
+and keys.
 Never render `.ans` or `.txt` snapshots through your own script, screenshot a
 page you built, or crop, recaption or redraw a frame: reviewers need the
 terminal's real colors, font and spacing.
