@@ -23,7 +23,8 @@ Each domain has a dedicated boundary:
 - **Integration knowledge** → markdown skills in the
   [context-mill](https://github.com/PostHog/context-mill) repo
 - **Security policy** → YARA-X rules in the
-  [warlock](https://github.com/PostHog/warlock) sibling repo. The wizard wires
+  [`@posthog/warlock`](https://www.npmjs.com/package/@posthog/warlock) package
+  (source in the internal `PostHog/warlock` repo). The wizard wires
   the scanner through SDK hooks and Pi tool events; see
   [security boundaries](.claude/skills/wizard-development/references/ARCHITECTURE.md#security-boundaries).
   Gateway admission and required safety prompts live in
@@ -355,7 +356,8 @@ it; see
   with no PostHog installed, plus an `mprocs`-driven local dev stack that runs
   context-mill + MCP + the wizard together with hot reload. Use this to develop
   and test wizard changes against real projects.
-- **[warlock](https://github.com/PostHog/warlock)** — the security scanner
+- **[warlock](https://www.npmjs.com/package/@posthog/warlock)** (internal repo
+  `PostHog/warlock`) — the security scanner
   engine for PostHog's agentic flows. Bundles YARA-X rules for prompt injection,
   exfiltration, destructive operations, supply chain attacks, hardcoded secrets,
   and PII. Engine-only: it returns matches with category/severity/action
