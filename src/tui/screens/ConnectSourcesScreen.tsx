@@ -1,12 +1,20 @@
 import { Box, Text } from 'ink';
 import { useState, useSyncExternalStore } from 'react';
 import type { WizardStore } from '@tui/store';
-import { ModalOverlay, osc8Hyperlink } from '@tui/primitives/index';
+import {
+  ModalOverlay,
+  osc8Hyperlink,
+  truncateUrlLabel,
+} from '@tui/primitives/index';
 import { Colors, Icons } from '@tui/styles';
 import { KeyMatch, useKeyBindings } from '@tui/hooks/useKeyBindings';
 import { copyToClipboard, openInBrowser } from '@utils/clipboard';
 import { getDetectedWarehouseSources, type DetectedSource } from '@programs';
 import type { ConnectSourceLink, PendingConnect } from '@agent/types';
+
+const CARD_WIDTH = 76;
+const CARD_TEXT_WIDTH = CARD_WIDTH - 8;
+const ALL_SOURCES_PREFIX = 'All sources: ';
 
 interface ConnectSourcesScreenProps {
   store: WizardStore;
@@ -177,7 +185,7 @@ const ConnectSourcesCard = ({
     <ModalOverlay
       borderColor={Colors.primary}
       title="Connect your data sources"
-      width={76}
+      width={CARD_WIDTH}
       footer={
         <Box flexDirection="column">
           <Text>
@@ -198,10 +206,16 @@ const ConnectSourcesCard = ({
         </Text>
       </Box>
       <Text>Open each source in PostHog to finish connecting it.</Text>
-      <Text wrap="wrap">
-        <Text dimColor>All sources: </Text>
+      <Text wrap="truncate-end">
+        <Text dimColor>{ALL_SOURCES_PREFIX}</Text>
         <Text color={Colors.accent} underline>
-          {osc8Hyperlink(indexUrl)}
+          {osc8Hyperlink(
+            indexUrl,
+            truncateUrlLabel(
+              indexUrl,
+              CARD_TEXT_WIDTH - ALL_SOURCES_PREFIX.length,
+            ),
+          )}
         </Text>
       </Text>
       <Box flexDirection="column" marginTop={1}>

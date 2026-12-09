@@ -9,8 +9,7 @@
   │                                                                          │
   │                                            0 of 2 connected · 0 opened   │
   │   Open each source in PostHog to finish connecting it.                   │
-  │   All sources: https://us.posthog.com/project/1/data-warehouse/sources   │
-  │   ?utm_source=wizard                                                     │
+  │   All sources: https://us.posthog.com/project/1/data-warehouse/source…   │
   │                                                                          │
   │   ▸ Postgres                                                   ○ to do   │
   │     Stripe    found                                            ○ to do   │
@@ -23,5 +22,6 @@
   │   _source=wizard&return_to=index                                         │
   │                                                                          │
   ╰──────────────────────────────────────────────────────────────────────────╯
+
 
   ↑↓ select  o open  c copy link  a all sources page  enter done  esc skip
