@@ -41,7 +41,8 @@ export function codingAgentForAnalytics(
   agent: string | undefined,
   read: EnvReader = runtimeEnv,
 ): string {
-  if (agent === undefined || agent === 'unknown') return 'unknown';
+  if (agent === undefined) return 'none';
+  if (agent === 'unknown') return 'unknown';
   if (KNOWN_CODING_AGENTS.has(agent)) return agent;
   const agentFromMarker = AGENT_ENV_MARKERS.find(([envVar]) => read(envVar));
   return agentFromMarker?.[1] ?? 'other';
