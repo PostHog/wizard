@@ -66,6 +66,10 @@ import {
 import { createEmitSpinner } from '../../shared/progress-collector';
 import { createAskBridge } from '../../shared/ask';
 import {
+  allowsConnectSources,
+  createConnectSourcesAnswerer,
+} from '../../../tools/connect-sources';
+import {
   getHarness,
   resolveHarness,
   type HarnessPick,
@@ -457,6 +461,10 @@ export async function askSeededConsent(
 /** Whether a task's prompt lets it ask the user, and so needs the ask bridge. */
 function canAsk(prompt: AgentPrompt | undefined): boolean {
   return (prompt?.allowedTools ?? []).includes(ASK_TOOL);
+}
+
+function waitsOnPerson(prompt: AgentPrompt | undefined): boolean {
+  return canAsk(prompt) || allowsConnectSources(prompt?.allowedTools);
 }
 
 /** Every task holds publish_handoff, but only the flow's sink owns the run report. */
@@ -1180,7 +1188,7 @@ async function executeOrchestrator(
   const askingTypes = seededTasks
     .filter((task) => seededConsent.get(task.id)?.keep !== false)
     .map((task) => task.type)
-    .filter((type) => canAsk(registry.get(type)));
+    .filter((type) => waitsOnPerson(registry.get(type)));
   analytics.setTag('orchestrator_awaits_user', askingTypes.length > 0);
   analytics.setTag(
     'orchestrator_runner_seeded_types',
@@ -1215,6 +1223,15 @@ async function executeOrchestrator(
         // A task ask waits on a person, and the drain waits it out — the
         // executor holds the task's promise — so this is the only real limit.
         timeoutMs: LONGER_ASK_TIMEOUT_MS,
+      });
+  const connectSources = shouldDisableAsk(input.flags)
+    ? undefined
+    : createConnectSourcesAnswerer(interaction, {
+        timeoutMs: LONGER_ASK_TIMEOUT_MS,
+        beforeShow: () => {
+          metrics.recordAsk(Date.now());
+          ringTerminalBell();
+        },
       });
 
   const spinner = createEmitSpinner(emit);
@@ -1429,6 +1446,11 @@ async function executeOrchestrator(
       // auto-load them and they must never land in the project (or a CI PR).
       // The prompt points the agent at them instead.
       const skillPaths: string[] = [];
+      const installTaskSkill = (variantId: string) =>
+        installSkillById(variantId, input.installDir, boot.skillsBaseUrl, {
+          skillsRoot: taskSkillsRoot,
+          scan: (dir) => scanInstalledSkill(dir, boot.triageProvider),
+        });
       for (const skillId of resolved.skills) {
         if (signal?.aborted) return;
         // A prompt names a skill by menu id or by family; a family resolves
@@ -1462,15 +1484,7 @@ async function executeOrchestrator(
           skillPaths.push(path.join(completed, 'SKILL.md'));
           continue;
         }
-        const result = await installSkillById(
-          variantId,
-          input.installDir,
-          boot.skillsBaseUrl,
-          {
-            skillsRoot: taskSkillsRoot,
-            scan: (dir) => scanInstalledSkill(dir, boot.triageProvider),
-          },
-        );
+        const result = await installTaskSkill(variantId);
         if (signal?.aborted) return;
         if (result.kind === 'ok') {
           skillPaths.push(path.join(result.path, 'SKILL.md'));
@@ -1486,6 +1500,18 @@ async function executeOrchestrator(
           throw new Error(
             `Skill "${variantId}" for task "${task.type}" could not be installed (${result.kind}). ` +
               'If this is a permissions error, check that the project directory is writable.',
+          );
+        }
+      }
+      for (const skillId of run?.optionalTaskSkills?.[task.type] ?? []) {
+        if (signal?.aborted) return;
+        const result = await installTaskSkill(skillId);
+        if (signal?.aborted) return;
+        if (result.kind === 'ok') {
+          skillPaths.push(path.join(result.path, 'SKILL.md'));
+        } else {
+          logToFile(
+            `[orchestrator] optional skill install skipped type=${task.type} skill=${skillId} ${result.kind}`,
           );
         }
       }
@@ -1536,6 +1562,11 @@ async function executeOrchestrator(
               disallowedTools: resolved.disallowedTools,
               askBridge: canAsk(registry.get(task.type))
                 ? askBridge
+                : undefined,
+              connectSources: allowsConnectSources(
+                registry.get(task.type)?.allowedTools,
+              )
+                ? connectSources
                 : undefined,
               orchestrator: orchestratorCtx(task.id),
               spinnerMessage: '',

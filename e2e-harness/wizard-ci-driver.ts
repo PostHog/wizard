@@ -19,7 +19,7 @@
  */
 
 import { ScreenId, type WizardStore } from '@tui';
-import type { PendingQuestion } from '@agent/types';
+import type { PendingConnect, PendingQuestion } from '@agent/types';
 import type { RunPhase } from '@shared/run-state';
 import { actionsForScreen, MissingParamError } from './action-registry.js';
 
@@ -78,6 +78,8 @@ export interface CiState {
   eventPlan: Array<{ name: string; description: string }>;
   /** Present iff a wizard_ask overlay is up. */
   pendingQuestion: PendingQuestion | null;
+  /** Present iff a connect-sources overlay is up. */
+  pendingConnect: PendingConnect | null;
   /** Present iff a task-notice overlay is up. */
   taskNotice: TaskNoticeView | null;
   /** Unresolved framework-setup questions when on the setup screen. */
@@ -133,6 +135,7 @@ export class WizardCiDriver {
         description: e.description,
       })),
       pendingQuestion: s.pendingQuestion ?? null,
+      pendingConnect: s.pendingConnect ?? null,
       taskNotice: s.taskNotice
         ? {
             title: s.taskNotice.title,

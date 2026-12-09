@@ -1,5 +1,21 @@
 # Changelog
 
+## [3.3.2](https://github.com/PostHog/wizard/compare/v3.3.1...v3.3.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **agent:** keep project-file writes from following links ([#1663](https://github.com/PostHog/wizard/issues/1663)) ([5e7efe3](https://github.com/PostHog/wizard/commit/5e7efe33b80309c0407d2b78b45637840b3ac9e6))
+* **python:** read the Python version from project files ([#1662](https://github.com/PostHog/wizard/issues/1662)) ([5ba9d8d](https://github.com/PostHog/wizard/commit/5ba9d8ddb81a31026ec2afb9848aab0915ec3466))
+* **settings:** run one settings preflight before every SDK query ([#1664](https://github.com/PostHog/wizard/issues/1664)) ([43c04cf](https://github.com/PostHog/wizard/commit/43c04cf3c78372ad60937d1b8979d2bde7707ab3))
+* **warehouse-source:** connect sources through the PostHog connect page ([#1671](https://github.com/PostHog/wizard/issues/1671)) ([2f9fa66](https://github.com/PostHog/wizard/commit/2f9fa66e51e394c1767200d62f45bc2fccbc6a00))
+
+
+### Performance Improvements
+
+* **ai-observability:** pre-install unambiguous skill in posthog-integration ([#1666](https://github.com/PostHog/wizard/issues/1666)) ([94246b4](https://github.com/PostHog/wizard/commit/94246b417d36ce6a77784440a412cecfed59d38d))
+* **ai-observability:** skip remote PostHog MCP setup in standalone runs ([#1667](https://github.com/PostHog/wizard/issues/1667)) ([177027c](https://github.com/PostHog/wizard/commit/177027cf373fac9839178efb8e1018611ebf6774))
+
 ## [3.3.1](https://github.com/PostHog/wizard/compare/v3.3.0...v3.3.1) (2026-12-07)
 
 
