@@ -67,10 +67,8 @@ export async function copyToClipboard(text: string): Promise<boolean> {
  * element — never concatenated into a shell string — so a `?kind=…` query or
  * any other character can't escape into the command line.
  *
- * `win32` has no shell-free single binary for this: `start` is a `cmd` builtin,
- * so we invoke `cmd /c start "" <url>` (the empty `""` is `start`'s window-title
- * argument, which would otherwise swallow the URL). The URL is still a discrete
- * argv element, not interpolated into the command string.
+ * `win32` uses `rundll32 url.dll,FileProtocolHandler`, which takes the URL
+ * without `cmd` parsing it, so `&` and `|` in a URL stay inert.
  *
  * Takes `platform` as an argument (defaulting to the host) so the mapping is a
  * pure function the tests can exercise across platforms.
@@ -81,7 +79,7 @@ export function browserOpenCommands(
 ): ClipboardCommand[] {
   if (platform === 'darwin') return [{ cmd: 'open', args: [url] }];
   if (platform === 'win32') {
-    return [{ cmd: 'cmd', args: ['/c', 'start', '', url] }];
+    return [{ cmd: 'rundll32', args: ['url.dll,FileProtocolHandler', url] }];
   }
   // Linux / BSD: xdg-open is the freedesktop standard; x-www-browser is the
   // Debian alternatives fallback.
@@ -106,6 +104,10 @@ function spawnOpener({ cmd, args }: ClipboardCommand): Promise<boolean> {
 }
 
 export async function openInBrowser(url: string): Promise<boolean> {
+  if (!/^https?:\/\//i.test(url)) {
+    logToFile('[clipboard] refused to open a non-http(s) URL');
+    return false;
+  }
   for (const command of browserOpenCommands(url)) {
     if (await spawnOpener(command)) return true;
   }
