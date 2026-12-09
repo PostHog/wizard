@@ -55,6 +55,8 @@ export interface AgentRunDefinition {
   skillId?: string;
   /** When true, a failed pre-install logs and falls back to runtime discovery instead of aborting. */
   optionalSkill?: boolean;
+  /** Best-effort skill IDs to pre-install per orchestrator task type; misses fall back to runtime discovery. */
+  optionalTaskSkills?: Readonly<Record<string, readonly string[]>>;
   /** Additional program-specific prompt instructions. Appended after the default project prompt. */
   customPrompt?: (ctx: PromptContext) => string;
   prompt?: (ctx: PromptContext) => string; // replaces the assembled project prompt; linear

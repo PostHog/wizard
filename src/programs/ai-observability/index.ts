@@ -1,7 +1,7 @@
 import { Harness, Sequence } from '@shared/constants';
 import type { ProgramConfig } from '@programs/program-contract';
 import { headlessOption, regionOption } from '@shared/headless-mode';
-import { detectUnambiguousAioSkill } from './detect-skill';
+import { detectUnambiguousAioSkill } from '../shared/detect-aio-skill';
 
 const AI_OBSERVABILITY_REPORT_FILE = 'posthog-ai-observability-report.md';
 const AI_OBSERVABILITY_DOCS_URL = 'https://posthog.com/docs/ai-observability';
