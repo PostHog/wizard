@@ -80,3 +80,25 @@ describe('posthog-integration run() — typescript tag', () => {
     expect(analytics.setTag).toHaveBeenCalledWith('typescript', false);
   });
 });
+
+describe('posthog-integration run() — version warning', () => {
+  it("shows the framework's version warning and continues", async () => {
+    (isUsingTypeScript as Mock).mockReturnValue(false);
+    const session = sessionWithFramework();
+    const getVersionWarning = vi.fn().mockReturnValue('Old Python allowed.');
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (session.frameworkConfig as any).detection = {
+      ...FRAMEWORK_CONFIG.detection,
+      getVersionWarning,
+    };
+    const runner = testRunnerContext(session);
+    const warn = vi.spyOn(runner.log, 'warn');
+    const { run } = posthogIntegration;
+    if (typeof run !== 'function') throw new Error('expected a run function');
+
+    await expect(run(session, runner)).resolves.toBeDefined();
+
+    expect(getVersionWarning).toHaveBeenCalledWith({ installDir: '/tmp/app' });
+    expect(warn).toHaveBeenCalledWith('Old Python allowed.');
+  });
+});

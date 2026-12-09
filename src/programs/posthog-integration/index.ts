@@ -465,6 +465,10 @@ export const config: ProgramConfig = {
       const versionBucket = config.detection.getVersionBucket(frameworkVersion);
       analytics.setTag(`${config.metadata.integration}-version`, versionBucket);
     }
+    const versionWarning = config.detection.getVersionWarning?.({
+      installDir: session.installDir,
+    });
+    if (versionWarning) runner.log.warn(versionWarning);
     // The same kill switch the orchestrator applies via excludedTaskTypes,
     // gated here for linear/composed runs, which assemble their own prompt —
     // without this, disabling the flag would not reach this path and the
