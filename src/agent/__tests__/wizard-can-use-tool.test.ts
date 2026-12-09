@@ -97,6 +97,14 @@ describe('wizardCanUseTool — no file tool writes inside .git', () => {
     }
   });
 
+  it('denies NotebookEdit on a path with a .git segment', () => {
+    for (const notebook_path of ['.git/hooks/x.ipynb', 'apps/web/.GIT']) {
+      expect(wizardCanUseTool('NotebookEdit', { notebook_path }).behavior).toBe(
+        'deny',
+      );
+    }
+  });
+
   it('denies a write through a link that reaches .git', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'can-use-git-link-'));
     fs.mkdirSync(path.join(dir, '.git'));

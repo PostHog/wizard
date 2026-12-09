@@ -587,7 +587,7 @@ export function wizardCanUseTool(
       typeof input[filePathField] === 'string' ? input[filePathField] : '';
     // A `.git` file or a line in `.git/info/exclude` changes what Git ignores, so no file tool writes there.
     if (
-      ['Write', 'Edit', 'MultiEdit'].includes(toolName) &&
+      ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'].includes(toolName) &&
       isInsideGitEntry(filePath, context.workingDirectory)
     ) {
       logToFile(`Denying ${toolName} inside .git: ${filePath}`);
