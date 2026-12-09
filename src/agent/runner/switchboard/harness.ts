@@ -38,9 +38,18 @@ const cliHarnessOverride: Middleware<Harness> = (ctx, next) => {
   return ctx.cliHarness;
 };
 
-// Order = precedence: CLI > binding. The prod spread collapses to [],
+/** `ctx.piOnly` pins pi over every other rung, in every build. */
+const piOnlyPin: Middleware<Harness> = (ctx, next) => {
+  const harness = next();
+  if (!ctx.piOnly || harness === Harness.pi) return harness;
+  if (ctx.trace) ctx.trace.harness = 'pi-only';
+  return Harness.pi;
+};
+
+// Order = precedence: pi-only > CLI > binding. The prod spread collapses to [],
 // dropping the CLI override from the chain.
 const HARNESS_MIDDLEWARE: Middleware<Harness>[] = [
+  piOnlyPin,
   ...(IS_PRODUCTION_BUILD ? [] : [cliHarnessOverride]),
 ];
 

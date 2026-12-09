@@ -160,6 +160,33 @@ describe('switchboard CLI precedence (dev builds)', () => {
       trace: { ...BUILTIN_TRACE, harness: 'cli', model: 'cli' },
     },
     {
+      name: 'piOnly runs a --harness anthropic override on pi',
+      ctx: {
+        program: 'posthog-integration',
+        flags: {},
+        piOnly: true,
+        cliHarness: Harness.anthropic,
+      },
+      binding: DEFAULT_RESOLVED,
+      trace: { ...BUILTIN_TRACE, harness: 'pi-only' },
+    },
+    {
+      name: 'piOnly runs an Anthropic binding on pi',
+      ctx: {
+        program: 'bound-program',
+        binding: ORCHESTRATOR_ANTHROPIC,
+        flags: {},
+        piOnly: true,
+      },
+      binding: {
+        sequence: Sequence.orchestrator,
+        harness: Harness.pi,
+        model: DEFAULT_AGENT_MODEL,
+        thinkingLevel: 'high',
+      },
+      trace: { ...BINDING_TRACE, harness: 'pi-only' },
+    },
+    {
       name: 'cliModel alone leaves every other axis at its default',
       ctx: {
         program: 'posthog-integration',

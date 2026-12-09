@@ -21,6 +21,7 @@ import { WizardError } from '@shared/errors';
 import { logToFile } from './debug';
 import { applyCiFlagOverrides } from './ci-flag-overrides';
 import { commandWord, optionNames } from '@shared/command-line';
+import { ownsProcess } from '@shared/process-owner';
 
 /**
  * The invocation, reduced to flag-safe strings: the command word ('default'
@@ -135,7 +136,8 @@ export class Analytics {
       host: ANALYTICS_HOST_URL,
       flushAt: 1,
       flushInterval: 0,
-      enableExceptionAutocapture: true,
+      // Only the Wizard's own process: under `run(args)`, the host's uncaught errors are not the Wizard's to report.
+      enableExceptionAutocapture: ownsProcess(),
       beforeSend: (event) => {
         if (!event) return event;
         if (Object.keys(this.groups).length > 0) {

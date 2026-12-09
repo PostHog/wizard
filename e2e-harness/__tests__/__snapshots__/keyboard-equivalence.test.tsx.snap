@@ -148,6 +148,23 @@ exports[`keyboard commit vs control action commit > setup: enter on first router
 }
 `;
 
+exports[`keyboard commit vs control action commit > setup: enter on first router option vs choose 2`] = `
+{
+  "action": {
+    "frameworkContext": {
+      "router": "app-router",
+    },
+    "screen": "auth",
+  },
+  "keyboard": {
+    "frameworkContext": {
+      "router": "app-router",
+    },
+    "screen": "auth",
+  },
+}
+`;
+
 exports[`keyboard commit vs control action commit > slack-connect: skip vs dismiss_slack 1`] = `
 {
   "action": {
