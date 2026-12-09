@@ -19,6 +19,9 @@ that imports it:
   (`initContextMillVersion`); unset follows the latest.
 - `@shared/fetch-retry`: the skills origin that last worked, which the next
   fetch tries first.
+- `@shared/command-line`: the arguments the run parses (`setCommandLine`),
+  which are not `process.argv` when another program runs the Wizard in its
+  own process.
 
 ## Signatures
 

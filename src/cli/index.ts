@@ -1,4 +1,6 @@
 /** The CLI's one entry: `main.ts` runs the `wizard` command line through it. */
+import { hideBin } from 'yargs/helpers';
+import { setCommandLine } from '@shared/command-line';
 import { Wizard } from './wizard';
 import { basicIntegrationCommand } from './commands/basic-integration';
 import { mcpCommand } from './commands/mcp';
@@ -23,7 +25,7 @@ import { supportCommand } from './commands/support';
 
 /** Register every command and run the one `process.argv` names. */
 export function runCli(): void {
-  Wizard.use(basicIntegrationCommand)
+  const wizard = Wizard.use(basicIntegrationCommand)
     .use(mcpCommand)
     .use(mcpAnalyticsCommand)
     .use(replayVisionCommand)
@@ -42,6 +44,7 @@ export function runCli(): void {
     .use(featureFlagsCommand)
     .use(emailCommand)
     .use(supportCommand)
-    .use(skillCommand)
-    .init();
+    .use(skillCommand);
+  setCommandLine(hideBin(process.argv), wizard.grammar());
+  wizard.init();
 }
