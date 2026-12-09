@@ -22,12 +22,29 @@ function requirement(spec: string): Array<[string, string]> {
   return [[normalizePyName(name), specifier.startsWith('@') ? '' : specifier]];
 }
 
+/** Lines as pip reads them: a line that ends in a backslash, unless it is a comment, joins the next. */
+function joinContinuations(content: string): string[] {
+  const lines: string[] = [];
+  let pending = '';
+  for (const line of content.split(/\r?\n/)) {
+    if (line.endsWith('\\') && !line.trimStart().startsWith('#')) {
+      pending += line.slice(0, -1);
+      continue;
+    }
+    lines.push(pending + line);
+    pending = '';
+  }
+  if (pending) lines.push(pending);
+  return lines;
+}
+
 export function parseRequirementsTxt(content: string): Record<string, string> {
   return Object.fromEntries(
-    content
-      .split('\n')
+    joinContinuations(content)
       .map((line) => line.trim())
       .filter((line) => line && !line.startsWith('#') && !line.startsWith('-'))
+      // A pip option on the line, such as `--hash`, is no part of the version.
+      .map((line) => line.split(/\s+--[a-z]/)[0])
       .flatMap(requirement),
   );
 }

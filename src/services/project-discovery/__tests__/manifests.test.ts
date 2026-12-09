@@ -48,6 +48,21 @@ unrelated = ["not-a-dependency"]`;
     });
   });
 
+  it('requirements.txt: a continued line is read whole, as pip reads it, without its options', () => {
+    const content = [
+      'https://user:\\',
+      'ghp_TOKEN123@pkgs.example.com/private-1.0-py3-none-any.whl',
+      'posthog==7.40.0 \\',
+      '    --hash=sha256:0123abcd',
+      '# a comment \\',
+      'openai>=1.0',
+    ].join('\n');
+    expect(parseRequirementsTxt(content)).toEqual({
+      posthog: '==7.40.0',
+      openai: '>=1.0',
+    });
+  });
+
   it('pyproject.toml: a dependencies array that never closes is not read', () => {
     expect(
       Object.keys(
