@@ -340,9 +340,9 @@ export const config: ProgramConfig = {
   // list to the general-purpose subagent as well, so dispatched subagents
   // can't reach around the parent and ask either.
   disallowedTools: [WIZARD_TOOL_NAMES.wizardAsk],
-  // The orchestrator's warehouse task gets a connect link and lists sources; without the warehouse pair those calls 403.
+  // The orchestrator's warehouse task fetches connect links and lists sources; without the warehouse pair those calls 403.
   oauthScopeAdditions: [...WAREHOUSE_SOURCE_SCOPE_ADDITIONS],
-  // PostHog's connect page takes the credentials and creates the source, so every warehouse tool but the connect-link ones is refused.
+  // PostHog's connect page takes the credentials and creates the source, so every warehouse tool but the listing ones is refused.
   deniedPosthogTools: {
     deniedPrefixes: ['external-data-', 'data-warehouse-', 'warehouse-'],
     allowed: WAREHOUSE_SOURCE_POSTHOG_TOOLS,
@@ -508,10 +508,6 @@ export const config: ProgramConfig = {
       reportFile: SETUP_REPORT_FILE,
       docsUrl: config.metadata.docsUrl,
       errorMessage: 'Integration failed',
-      // The seeded warehouse task's fallback, when a user cannot hand over a
-      // credential, is to give them the pre-filled new-source URL. That only
-      // works if the overlay renders it as a link they can open or copy.
-      richLinks: true,
 
       customPrompt: (ctx) => {
         const additionalLines = config.prompts.getAdditionalContextLines
