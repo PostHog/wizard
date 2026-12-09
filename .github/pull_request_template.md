@@ -11,7 +11,7 @@
 
 <!-- How was this tested? Steps to verify, commands run, or "covered by CI". -->
 
-<!-- Changes what the TUI shows? Attach screenshots or a clip of the real TUI. Make them from a `pnpm wizard-ci-record` recording: https://github.com/PostHog/wizard/blob/main/.claude/skills/exploring-the-wizard/SKILL.md#record-a-clip -->
+<!-- Changes what the TUI shows? Attach real screenshots or a clip: agg renders of a `pnpm wizard-ci-record` recording or captures of a real terminal, never snapshots re-rendered by a script: https://github.com/PostHog/wizard/blob/main/.claude/skills/exploring-the-wizard/SKILL.md#record-a-clip -->
 
 <!-- ## LLM context -->
 
