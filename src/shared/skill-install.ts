@@ -8,7 +8,7 @@ import { logToFile } from '@utils/debug';
 import { analytics } from '@utils/analytics';
 import { fetchWithRetry, type RetryOpts } from '@shared/fetch-retry';
 import { PLAIN_NAME } from '@shared/skill-composition';
-import { fetchSkillMenu, type SkillEntry } from '@shared/skill-menu';
+import { loadSkillMenu, type SkillEntry } from '@shared/skill-menu';
 
 /** Opens a file for writing and refuses a link at its last component, where the platform can. */
 const WRITE_NO_FOLLOW =
@@ -456,14 +456,15 @@ export function removeRunSkills(
  * Structured result for installSkillById.
  * - `ok`: the skill was fetched and extracted; `path` is where it lives
  *   relative to installDir.
- * - `menu-fetch-failed`: couldn't fetch or parse the skill menu.
+ * - `menu-fetch-failed`: couldn't fetch or parse the skill menu; `message`
+ *   has the underlying error.
  * - `skill-not-found`: the menu didn't contain a skill with this id.
  * - `download-failed`: found the skill but download/extract failed;
  *   `message` has the underlying error.
  */
 export type InstallSkillResult =
   | { kind: 'ok'; path: string }
-  | { kind: 'menu-fetch-failed' }
+  | { kind: 'menu-fetch-failed'; message: string }
   | { kind: 'skill-not-found'; skillId: string }
   | { kind: 'download-failed'; message: string };
 
@@ -478,22 +479,33 @@ export async function installSkillById(
   skillsBaseUrl: string,
   options: SkillInstallOptions,
 ): Promise<InstallSkillResult> {
-  const menu = await fetchSkillMenu(skillsBaseUrl);
-  if (!menu) return { kind: 'menu-fetch-failed' };
+  const menu = await loadSkillMenu(skillsBaseUrl);
+  if (menu.kind !== 'ok') {
+    return { kind: 'menu-fetch-failed', message: menu.message };
+  }
 
-  const skill = Object.values(menu.categories)
+  const skill = Object.values(menu.menu.categories)
     .flat()
     .find((s) => s.id === skillId);
   if (!skill) return { kind: 'skill-not-found', skillId };
 
+  return installSkillEntry(skill, installDir, options);
+}
+
+/** Install a skill already resolved from a fetched menu, so a caller holding the menu does not fetch it again. */
+export async function installSkillEntry(
+  skill: SkillEntry,
+  installDir: string,
+  options: SkillInstallOptions,
+): Promise<InstallSkillResult> {
   const result = await downloadSkill(skill, installDir, options);
   if (!result.success) {
     return { kind: 'download-failed', message: result.error ?? 'unknown' };
   }
 
   const relPath = options.skillsRoot
-    ? `${options.skillsRoot}/${skillId}`
-    : `.claude/skills/${skillId}`;
+    ? `${options.skillsRoot}/${skill.id}`
+    : `.claude/skills/${skill.id}`;
   return { kind: 'ok', path: relPath };
 }
 

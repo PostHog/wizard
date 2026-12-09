@@ -36,7 +36,7 @@ export function installFailure(
       integration: integrationLabel,
       error_type: result.kind,
       platform: process.platform,
-      ...(result.kind === 'download-failed'
+      ...('message' in result
         ? { error_detail: result.message.slice(0, 500) }
         : {}),
     },

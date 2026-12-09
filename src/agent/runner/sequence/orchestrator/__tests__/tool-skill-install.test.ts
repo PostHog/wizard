@@ -7,7 +7,10 @@ vi.mock('@utils/analytics', () => ({
   analytics: { wizardCapture: vi.fn(), setTag: vi.fn() },
 }));
 vi.mock('@shared/skill-menu', () => ({
-  fetchSkillMenu: () => Promise.resolve(menu),
+  loadSkillMenu: () =>
+    Promise.resolve(
+      menu ? { kind: 'ok', menu } : { kind: 'failed', message: 'offline' },
+    ),
 }));
 vi.mock('@shared/skill-install', async (importActual) => ({
   ...(await importActual<typeof import('@shared/skill-install')>()),
@@ -121,7 +124,7 @@ describe('installToolSkill', () => {
 
     expect(
       await install('integration-install', { framework: 'nextjs' }),
-    ).toEqual({ kind: 'menu-fetch-failed' });
+    ).toEqual({ kind: 'menu-fetch-failed', message: 'offline' });
 
     expect(installed).toEqual([]);
     expect(fs.existsSync(path.join(dir, '.claude'))).toBe(false);

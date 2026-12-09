@@ -10,7 +10,7 @@ import {
   type InstallSkillResult,
   type SkillScanner,
 } from '@shared/skill-install';
-import { fetchSkillMenu, type SkillEntry } from '@shared/skill-menu';
+import { loadSkillMenu, type SkillEntry } from '@shared/skill-menu';
 import {
   FRAMEWORK_KEY,
   resolveSkill,
@@ -54,9 +54,7 @@ const message = (error: unknown): string =>
 const installFailure = (
   result: Exclude<InstallSkillResult, { kind: 'ok' }>,
 ): string =>
-  result.kind === 'download-failed'
-    ? `${result.kind}: ${result.message}`
-    : result.kind;
+  'message' in result ? `${result.kind}: ${result.message}` : result.kind;
 
 /** The folder a completed skill lands in; throws when one the wizard did not install is already there. */
 function landingFolder(skill: SkillEntry, run: RepackagedSkillRun): string {
@@ -185,9 +183,11 @@ export async function installToolSkill(
   name: string,
   run: ToolSkillInstall,
 ): Promise<ToolSkillResult> {
-  const menu = await fetchSkillMenu(run.skillsBaseUrl);
-  if (!menu) return { kind: 'menu-fetch-failed' };
-  const entries = Object.values(menu.categories).flat();
+  const menu = await loadSkillMenu(run.skillsBaseUrl);
+  if (menu.kind !== 'ok') {
+    return { kind: 'menu-fetch-failed', message: menu.message };
+  }
+  const entries = Object.values(menu.menu.categories).flat();
   const skill = resolveSkill(entries, name, run.matchKeys);
   if (!skill) return { kind: 'skill-not-found', skillId: name };
   const install = (id: string, installDir = run.installDir, root?: string) =>

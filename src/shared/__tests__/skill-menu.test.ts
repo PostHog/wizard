@@ -1,4 +1,8 @@
-import { fetchSkillMenu, type SkillMenu } from '@shared/skill-menu';
+import {
+  fetchSkillMenu,
+  loadSkillMenu,
+  type SkillMenu,
+} from '@shared/skill-menu';
 import { analytics } from '@utils/analytics';
 
 vi.mock('@utils/analytics', () => ({ analytics: { setTag: vi.fn() } }));
@@ -44,6 +48,19 @@ describe('fetchSkillMenu', () => {
 
     expect(attempts).toBe(3);
     expect(result).toBeNull();
+  });
+
+  it('keeps the reason a menu fetch failed', async () => {
+    const result = await loadSkillMenu('http://localhost:8765', {
+      fetchImpl: (() => Promise.reject(new Error('network down'))) as any,
+      sleepImpl: noSleep,
+      maxAttempts: 1,
+    });
+
+    expect(result.kind).toBe('failed');
+    expect(result.kind === 'failed' && result.message).toContain(
+      'network down',
+    );
   });
 
   it('gives each entry the family of its category', async () => {

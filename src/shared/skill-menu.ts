@@ -64,14 +64,16 @@ export function prepareSkillMenu(menu: SkillMenu): SkillMenu {
   return menu;
 }
 
-/**
- * Fetch the skill menu from the skills server.
- * Returns parsed data on success, `null` on failure.
- */
-export async function fetchSkillMenu(
+/** The skill menu, or why it could not be fetched or parsed. */
+export type SkillMenuResult =
+  | { kind: 'ok'; menu: SkillMenu }
+  | { kind: 'failed'; message: string };
+
+/** Fetch the skill menu from the skills server, keeping the error when it fails. */
+export async function loadSkillMenu(
   skillsBaseUrl: string,
   opts: RetryOpts = {},
-): Promise<SkillMenu | null> {
+): Promise<SkillMenuResult> {
   const menuUrl = `${skillsBaseUrl}/skill-menu.json`;
   try {
     logToFile(`fetchSkillMenu: fetching from ${menuUrl}`);
@@ -86,9 +88,22 @@ export async function fetchSkillMenu(
         Object.keys(data.categories).length
       } categories)`,
     );
-    return data;
-  } catch (err: any) {
-    logToFile(`fetchSkillMenu: error: ${err.message}`);
-    return null;
+    return { kind: 'ok', menu: data };
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    logToFile(`fetchSkillMenu: error: ${message}`);
+    return { kind: 'failed', message };
   }
+}
+
+/**
+ * Fetch the skill menu from the skills server.
+ * Returns parsed data on success, `null` on failure.
+ */
+export async function fetchSkillMenu(
+  skillsBaseUrl: string,
+  opts: RetryOpts = {},
+): Promise<SkillMenu | null> {
+  const result = await loadSkillMenu(skillsBaseUrl, opts);
+  return result.kind === 'ok' ? result.menu : null;
 }

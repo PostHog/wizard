@@ -9,6 +9,7 @@
  * The drain loop is independent of how a task actually runs. `runTask` is
  * injected: the real one spins up a fresh agent, the tests use a fake.
  */
+import { WizardError } from '@shared/errors';
 import { analytics } from '@utils/analytics';
 import { RunOutcome, type AgentFailure } from '../../shared/types';
 import { logToFile } from '@utils/debug';
@@ -91,7 +92,11 @@ async function runOne(
     logToFile(`[executor] runTask threw for ${task.type}:`, error);
     analytics.captureException(
       error instanceof Error ? error : new Error(String(error)),
-      { step: 'orchestrator_run_task', task_type: task.type },
+      {
+        ...(error instanceof WizardError ? error.context : {}),
+        step: 'orchestrator_run_task',
+        task_type: task.type,
+      },
     );
   }
 

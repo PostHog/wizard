@@ -10,7 +10,7 @@
  * context-mill. The runner stays product-ignorant: it is the queue, the
  * executor, and the loader.
  */
-import { failed } from '../../shared/errors';
+import { failed, installFailure } from '../../shared/errors';
 import { RunOutcome } from '../../shared/types';
 import { randomUUID } from 'crypto';
 import {
@@ -30,13 +30,13 @@ import {
   WIZARD_CONTACT_EMAIL,
 } from '@shared/constants';
 import { missingSetupScopes } from '@shared/oauth-tokens';
-import { installSkillById } from '@shared/skill-install';
+import { installSkillEntry } from '@shared/skill-install';
 import {
   formatYaraAbortMessage,
   scanInstalledSkill,
   scanInstalledSkillFile,
 } from '../../../yara-hooks';
-import { fetchSkillMenu } from '@shared/skill-menu';
+import { loadSkillMenu } from '@shared/skill-menu';
 import { FRAMEWORK_KEY, resolveSkill } from '@shared/skill-resolution';
 import { analytics } from '@utils/analytics';
 import { ciExcludedTaskTypes } from '@utils/ci-flag-overrides';
@@ -922,28 +922,25 @@ async function executeOrchestrator(
   let examplePath: string | undefined;
   let commandmentsPath: string | undefined;
   let referenceInstallPath: string | undefined;
-  const menu = await fetchSkillMenu(boot.skillsBaseUrl);
+  // One fetch per run: every install resolves against this menu, so a flaky network cannot fail one task after another.
+  const menu = await loadSkillMenu(boot.skillsBaseUrl);
   if (signal?.aborted) return cancelledRun();
-  const menuSkillEntries = menu ? Object.values(menu.categories).flat() : [];
+  const menuSkillEntries =
+    menu.kind === 'ok' ? Object.values(menu.menu.categories).flat() : [];
   // The project's traits are the match keys; their framework is the one the pack resolves for.
   const matchKeys = runMatchKeys(config);
   const framework = matchKeys[FRAMEWORK_KEY]?.[0];
   const pickSkillEntry = (skillId: string) =>
     resolveSkill(menuSkillEntries, skillId, matchKeys);
-  const pickSkillId = (skillId: string) => pickSkillEntry(skillId)?.id;
-  const referenceSkillId = framework
-    ? pickSkillId(FRAMEWORK_PACK_FAMILY)
+  const referenceSkill = framework
+    ? pickSkillEntry(FRAMEWORK_PACK_FAMILY)
     : undefined;
-  if (referenceSkillId) {
-    const ref = await installSkillById(
-      referenceSkillId,
-      input.installDir,
-      boot.skillsBaseUrl,
-      {
-        skillsRoot: path.join(QUEUE_DIR_NAME, 'reference'),
-        scan: (dir) => scanInstalledSkill(dir, boot.triageProvider),
-      },
-    );
+  const referenceSkillId = referenceSkill?.id;
+  if (referenceSkill) {
+    const ref = await installSkillEntry(referenceSkill, input.installDir, {
+      skillsRoot: path.join(QUEUE_DIR_NAME, 'reference'),
+      scan: (dir) => scanInstalledSkill(dir, boot.triageProvider),
+    });
     if (signal?.aborted) return cancelledRun();
     if (ref.kind === 'ok') {
       referenceInstallPath = ref.path;
@@ -1035,6 +1032,14 @@ async function executeOrchestrator(
         '  https://github.com/PostHog/context-mill/releases\n' +
         'or integrate manually here:\n' +
         `  ${docsUrl ?? POSTHOG_DOCS_URL}`,
+      ...(menu.kind === 'ok'
+        ? {}
+        : {
+            detail: {
+              error_type: 'menu-fetch-failed',
+              error_detail: menu.message.slice(0, 500),
+            },
+          }),
       error: new WizardError(
         'Orchestrator preflight: skill variant missing',
         {
@@ -1402,11 +1407,16 @@ async function executeOrchestrator(
     // The run's cache is the wizard's own, so a folder an earlier run left there is replaced.
     ownsSkillsRoot: true,
     referencePath: referenceInstallPath,
-    install: (skillId, dir) =>
-      installSkillById(skillId, dir, boot.skillsBaseUrl, {
+    install: (skillId, dir) => {
+      const skill = menuSkillEntries.find((entry) => entry.id === skillId);
+      if (!skill) {
+        return Promise.resolve({ kind: 'skill-not-found' as const, skillId });
+      }
+      return installSkillEntry(skill, dir, {
         skillsRoot: 'skill',
         scan: (scanned) => scanInstalledSkill(scanned, boot.triageProvider),
-      }),
+      });
+    },
     scanFile: (file) => scanInstalledSkillFile(file, boot.triageProvider),
     onUnavailable: (skill, reason) =>
       reportSkillUnavailable(skill, reason, framework),
@@ -1462,15 +1472,10 @@ async function executeOrchestrator(
           skillPaths.push(path.join(completed, 'SKILL.md'));
           continue;
         }
-        const result = await installSkillById(
-          variantId,
-          input.installDir,
-          boot.skillsBaseUrl,
-          {
-            skillsRoot: taskSkillsRoot,
-            scan: (dir) => scanInstalledSkill(dir, boot.triageProvider),
-          },
-        );
+        const result = await installSkillEntry(picked, input.installDir, {
+          skillsRoot: taskSkillsRoot,
+          scan: (dir) => scanInstalledSkill(dir, boot.triageProvider),
+        });
         if (signal?.aborted) return;
         if (result.kind === 'ok') {
           skillPaths.push(path.join(result.path, 'SKILL.md'));
@@ -1482,10 +1487,13 @@ async function executeOrchestrator(
           // run 91cf40eb's report task started after two EACCES install
           // failures (unwritable external-volume cache) and died silently.
           // The executor catches this, captures the exception, and fails the
-          // task through the normal outcome check.
-          throw new Error(
-            `Skill "${variantId}" for task "${task.type}" could not be installed (${result.kind}). ` +
-              'If this is a permissions error, check that the project directory is writable.',
+          // task through the normal outcome check. The error code, not the
+          // skill or task, names the issue it is grouped under.
+          const failure = installFailure(config.run.integrationLabel, result);
+          throw new WizardError(
+            failure.message,
+            { ...failure.detail, skill: variantId, task_type: task.type },
+            failure.code,
           );
         }
       }
