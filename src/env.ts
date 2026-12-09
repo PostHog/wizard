@@ -92,20 +92,6 @@ type RuntimeEnvKey =
   | 'DEBUG'
   // Agent / MCP
   | 'MCP_URL'
-  | 'AI_AGENT'
-  | 'AMP_CURRENT_THREAD_ID'
-  | 'AUGMENT_AGENT'
-  | 'CLAUDECODE'
-  | 'CLAUDE_CODE_CHILD_SESSION'
-  | 'CLINE_ACTIVE'
-  | 'CODEX_CI'
-  | 'CODEX_SANDBOX'
-  | 'CODEX_THREAD_ID'
-  | 'CURSOR_AGENT'
-  | 'GEMINI_CLI'
-  | 'GOOSE_TERMINAL'
-  | 'OPENCODE'
-  | 'OPENCODE_CLIENT'
   | 'POSTHOG_API_KEY'
   // Platform: terminal detection
   | 'TERM'
@@ -155,61 +141,3 @@ export const TASK_RUN_ID: string | undefined =
   runtimeEnv('POSTHOG_TASK_RUN_ID') || undefined;
 export const TASK_ID: string | undefined =
   runtimeEnv('POSTHOG_TASK_ID') || undefined;
-
-type CallingAgent =
-  | 'amp'
-  | 'augment'
-  | 'claude-code'
-  | 'cline'
-  | 'codex'
-  | 'cursor'
-  | 'gemini-cli'
-  | 'github-copilot'
-  | 'goose'
-  | 'opencode'
-  | 'other'
-  | 'unknown';
-
-const CALLING_AGENT_SIGNALS_MOST_SPECIFIC_FIRST: ReadonlyArray<
-  readonly [CallingAgent, readonly RuntimeEnvKey[]]
-> = [
-  ['amp', ['AMP_CURRENT_THREAD_ID']],
-  ['cursor', ['CURSOR_AGENT']],
-  ['codex', ['CODEX_THREAD_ID', 'CODEX_CI', 'CODEX_SANDBOX']],
-  ['gemini-cli', ['GEMINI_CLI']],
-  ['goose', ['GOOSE_TERMINAL']],
-  ['opencode', ['OPENCODE', 'OPENCODE_CLIENT']],
-  ['cline', ['CLINE_ACTIVE']],
-  ['augment', ['AUGMENT_AGENT']],
-  ['claude-code', ['CLAUDE_CODE_CHILD_SESSION', 'CLAUDECODE']],
-];
-
-const AI_AGENT_VALUE_PREFIXES: ReadonlyArray<readonly [string, CallingAgent]> =
-  [
-    ['amp', 'amp'],
-    ['augment', 'augment'],
-    ['claude', 'claude-code'],
-    ['cline', 'cline'],
-    ['codex', 'codex'],
-    ['cursor', 'cursor'],
-    ['gemini', 'gemini-cli'],
-    ['github-copilot', 'github-copilot'],
-    ['goose', 'goose'],
-    ['opencode', 'opencode'],
-  ];
-
-function detectCallingAgent(): CallingAgent {
-  const signalledAgent = CALLING_AGENT_SIGNALS_MOST_SPECIFIC_FIRST.find(
-    ([, keys]) => keys.some((key) => runtimeEnv(key)),
-  )?.[0];
-  if (signalledAgent) return signalledAgent;
-  const declaredAgent = runtimeEnv('AI_AGENT')?.trim().toLowerCase();
-  if (!declaredAgent) return 'unknown';
-  return (
-    AI_AGENT_VALUE_PREFIXES.find(([prefix]) =>
-      declaredAgent.startsWith(prefix),
-    )?.[1] ?? 'other'
-  );
-}
-
-export const CALLING_AGENT: CallingAgent = detectCallingAgent();

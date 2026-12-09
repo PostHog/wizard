@@ -4,6 +4,7 @@ import {
   invocationProperties,
 } from '@utils/analytics';
 import { setCommandLine } from '@shared/command-line';
+import { AGENT_ENV_KEYS } from '@shared/coding-agent';
 import { PostHog } from 'posthog-node';
 import { v4 as uuidv4 } from 'uuid';
 import { ANALYTICS_TEAM_TAG, WIZARD_FLAG_KEYS } from '@shared/constants';
@@ -34,7 +35,6 @@ vi.mock('@env', async (importOriginal) => ({
   get RUN_SURFACE() {
     return envState.runSurface;
   },
-  CALLING_AGENT: 'unknown',
   get TASK_RUN_ID() {
     return envState.taskRunId;
   },
@@ -52,6 +52,7 @@ describe('Analytics', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    for (const key of AGENT_ENV_KEYS) vi.stubEnv(key, '');
     envState.isProductionBuild = false;
     envState.taskRunId = undefined;
     envState.taskId = undefined;
@@ -81,6 +82,8 @@ describe('Analytics', () => {
 
     analytics = new Analytics();
   });
+
+  afterEach(() => vi.unstubAllEnvs());
 
   describe('captureException', () => {
     it('should capture exception with error object and properties', () => {

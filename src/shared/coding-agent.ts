@@ -36,6 +36,17 @@ export const KNOWN_CODING_AGENTS: ReadonlySet<string> = new Set(
   AGENT_ENV_MARKERS.map(([, agent]) => agent),
 );
 
+/** AI_AGENT is free text the caller chose, so analytics gets only a name from the marker list. */
+export function codingAgentForAnalytics(
+  agent: string | undefined,
+  read: EnvReader = runtimeEnv,
+): string {
+  if (agent === undefined || agent === 'unknown') return 'unknown';
+  if (KNOWN_CODING_AGENTS.has(agent)) return agent;
+  const agentFromMarker = AGENT_ENV_MARKERS.find(([envVar]) => read(envVar));
+  return agentFromMarker?.[1] ?? 'other';
+}
+
 /** Every variable `detectCodingAgent` reads, for a test that has to start from none. */
 export const AGENT_ENV_KEYS: readonly MarkerKey[] = [
   'HOG_AGENT',
