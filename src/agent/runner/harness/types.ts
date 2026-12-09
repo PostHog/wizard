@@ -21,6 +21,7 @@
 
 import type { Harness } from '@shared/constants';
 import type { WizardAskBridge } from '../../wizard-ask-bridge';
+import type { ConnectSourcesAnswerer } from '../../tools/connect-sources';
 import type { AgentErrorType } from '../../agent-interface';
 import type { ProgressEmitter, SpinnerHandle } from '../../progress';
 import type { OrchestratorToolsContext } from '../sequence/orchestrator/queue-tools';
@@ -61,6 +62,7 @@ export interface BackendRunInputs {
   spinner: SpinnerHandle;
   /** Interactive question bridge; undefined in CI/headless (ask disabled). */
   askBridge?: WizardAskBridge;
+  connectSources?: ConnectSourcesAnswerer;
   /** Benchmark middleware, when `--benchmark` is set. */
   middleware?: RunMiddleware;
   /** Gateway model id resolved from the (runner, model) pair. */
@@ -125,6 +127,7 @@ export interface TaskRunInputs {
    * cannot open an overlay while its neighbours run.
    */
   askBridge?: WizardAskBridge;
+  connectSources?: ConnectSourcesAnswerer;
   /** Queue-tools context threaded into the in-process wizard-tools MCP. */
   orchestrator: OrchestratorToolsContext;
   /** Spinner copy. Empty strings suppress the per-task line (queue panel shows progress). */

@@ -60,8 +60,10 @@ export const ErrorCodes = {
   AgentOrchestratorSinkInvariant: 'PHW_AGENT_ORCHESTRATOR_SINK_INVARIANT',
   AgentOrchestratorTaskGraph: 'PHW_AGENT_ORCHESTRATOR_TASK_GRAPH',
   AgentOrchestratorNoPlanner: 'PHW_AGENT_ORCHESTRATOR_NO_PLANNER',
-  /** The backend answered the mint with a deliberate refusal. */
+  /** The backend answered the mint with a deliberate refusal other than the run limit. */
   GatewayMintRefused: 'PHW_GATEWAY_MINT_REFUSED',
+  /** The backend refused the mint because the account has used its Wizard runs for now (HTTP 429). */
+  GatewayRunLimit: 'PHW_GATEWAY_RUN_LIMIT',
   /** The mint was unreachable, errored, or returned an unusable token. */
   GatewayMintFailed: 'PHW_GATEWAY_MINT_FAILED',
   SettingsUnfixableConflict: 'PHW_SETTINGS_UNFIXABLE_CONFLICT',

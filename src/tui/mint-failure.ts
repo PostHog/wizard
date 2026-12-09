@@ -146,6 +146,7 @@ const FAILURE_ROUTES: Record<ErrorCode, FailureRoute> = {
   [ErrorCodes.AgentOrchestratorTaskGraph]: 'run',
   [ErrorCodes.AgentOrchestratorNoPlanner]: 'run',
   [ErrorCodes.GatewayMintRefused]: 'run',
+  [ErrorCodes.GatewayRunLimit]: 'run',
   [ErrorCodes.GatewayMintFailed]: 'capacity',
   [ErrorCodes.SettingsUnfixableConflict]: 'outro',
   [ErrorCodes.InternalUnhandled]: 'run',
