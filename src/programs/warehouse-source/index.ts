@@ -1,3 +1,4 @@
+import { WIZARD_TOOL_NAMES } from '@agent';
 import type { ProgramConfig } from '@programs/program-contract';
 import type { ProgramRun } from '@programs/program-contract';
 import type { ProgramSession } from '@programs/program-contract';
@@ -32,22 +33,21 @@ function buildPrompt(session: ProgramSession): string {
       'names and no `filePath`; it scans every `.env` file in the project.',
     '',
     'Set these up in PostHog. Credentials never pass through the terminal: ' +
-      'this overrides any instruction to collect a credential with ' +
-      '`wizard_ask` or to create a source with a tool call. For each ' +
-      'source, call `data-warehouse-source-connect-link` with its ' +
-      '`source_type` and append `&return_to=index` to the `connect_url` it ' +
-      'returns; with that parameter the page creates the source when the ' +
-      'user saves it. Share every one of those links in one `wizard_ask`, ' +
-      'plus the `index_url` as the place to connect several in a row, and ' +
-      'ask the user to answer when they are done. Then you may call ' +
-      '`external-data-sources-list` to report what was created. Never ask ' +
-      'the user to paste a password, API key, token or connection string, ' +
-      'and never put one in a tool argument; the tools that create a source ' +
-      'from a tool argument are refused. Every source, OAuth ones included, ' +
-      'goes to the connect page; this overrides any skill rule about source ' +
-      'modes or deep links.',
-    'Use the `kind` string exactly as printed above for `source_type` — ' +
-      'PostHog rejects the display label.',
+      'this overrides any instruction to collect a credential from the user ' +
+      'or to create a source with a tool call. After the code work, call ' +
+      '`connect_sources` once with the `kinds` of every source above. The ' +
+      'wizard fetches each PostHog connect page and shows it to the user, ' +
+      'who connects the sources in the browser; the page creates the source ' +
+      'when the user saves it. The tool returns which pages the user opened, ' +
+      'and never a link: do not write a URL for any source. Then you may ' +
+      'call `external-data-sources-list` to report what was created. Never ' +
+      'ask the user to paste a password, API key, token or connection ' +
+      'string, and never put one in a tool argument; the tools that create a ' +
+      'source from a tool argument are refused. Every source, OAuth ones ' +
+      'included, goes to the connect page; this overrides any skill rule ' +
+      'about source modes or deep links.',
+    'Pass each `kind` string exactly as printed above — PostHog rejects ' +
+      'the display label.',
   ].join('\n');
 }
 
@@ -66,21 +66,20 @@ export const config: ProgramConfig = {
   // No health-check screen in the TUI flow; the run skips the readiness check.
   healthCheck: false,
   reportFile: 'posthog-warehouse-report.md',
-  allowedTools: ['Agent'],
+  allowedTools: ['Agent', WIZARD_TOOL_NAMES.connectSources],
+  disallowedTools: [WIZARD_TOOL_NAMES.wizardAsk],
   run: (session: ProgramSession): Promise<ProgramRun> =>
     Promise.resolve({
       skillId: 'data-warehouse-source-setup',
       integrationLabel: 'data-warehouse-source-setup',
       customPrompt: () => buildPrompt(session),
-      successMessage: 'Data warehouse source connected!',
+      successMessage: 'Data warehouse setup finished',
       reportFile: 'posthog-warehouse-report.md',
       docsUrl: 'https://posthog.com/docs/data-warehouse',
       spinnerMessage: 'Connecting your data source...',
       estimatedDurationMinutes: 5,
       // The user leaves the terminal to enter credentials in the browser.
       askTimeoutMs: LONGER_ASK_TIMEOUT_MS,
-      // Rich links let the user open or copy the connect page URL whole.
-      richLinks: true,
       abortCases: WAREHOUSE_ABORT_CASES,
     }),
   requires: ['posthog-integration'],

@@ -327,6 +327,17 @@ export function decideE2eAction(
       };
     }
 
+    case Overlay.ConnectSources: {
+      const pending = state.pendingConnect;
+      if (!pending) return { wait: true };
+      return {
+        action: {
+          id: 'finish_connect',
+          params: { opened: pending.sources.map((source) => source.kind) },
+        },
+      };
+    }
+
     case Overlay.TaskNotice: {
       const notice = state.taskNotice;
       if (!notice) return { wait: true };
@@ -357,6 +368,7 @@ export const E2E_DRIVABLE_SCREENS: readonly string[] = [
   ScreenId.Mcp,
   ScreenId.SlackConnect,
   Overlay.WizardAsk,
+  Overlay.ConnectSources,
   Overlay.TaskNotice,
 ];
 

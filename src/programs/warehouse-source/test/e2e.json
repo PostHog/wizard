@@ -1,6 +1,6 @@
 {
   "program": "warehouse-source",
-  "summary": "Happy path: confirm the intro over the detected sources, keep any task notice, then answer the agent's questions. The agent sends the user to PostHog's connect page for every credential, and a headless run has no browser to finish that page, so no source is created and the run ends with the links. The askAnswers rules remain for a skill release that still asks for a field in the terminal; the program refuses the PostHog tools that take a raw credential. Each value here is a fake, unroutable placeholder.",
+  "summary": "Happy path: confirm the intro over the detected sources, keep any task notice, then finish the connect-sources screen with every source marked opened. The wizard sends the user to PostHog's connect page for every credential, and a headless run has no browser to finish that page, so no source is created. The askAnswers rules are inert while the program disallows wizard_ask, and apply again only if a release allows it; the program refuses the PostHog tools that take a raw credential. Each value here is a fake, unroutable placeholder.",
   "profile": {
     "setup": "first",
     "healthCheck": "dismiss",
@@ -84,11 +84,11 @@
     },
     {
       "screen": "run",
-      "auto": "(external) — the agent runs the data-warehouse-source-setup skill: it sends the user to the PostHog connect page, which creates each source the user saves"
+      "auto": "(external) — the agent runs the data-warehouse-source-setup skill: it calls connect_sources, and the wizard shows each source's PostHog connect page, which creates the source the user saves"
     },
     {
-      "screen": "wizard-ask",
-      "auto": "answer every question in the batch — the connect-link question takes the first option; askAnswers routes any field a skill still asks for to its E2E_* env var, else the 'e2e' sentinel"
+      "screen": "connect-sources",
+      "auto": "finish_connect with every source marked opened"
     },
     { "screen": "outro", "auto": "dismiss" }
   ]
