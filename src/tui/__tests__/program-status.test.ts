@@ -95,7 +95,7 @@ describe('programStatusOf', () => {
     });
   });
 
-  it('is blocked on the login, a question or a notice', () => {
+  it('is blocked on the login, a question, a notice or the connect screen', () => {
     expect(
       root(programStatusOf(view({}, { loginUrl: 'http://localhost/x' }))),
     ).toMatchObject({ state: 'blocked', kind: 'auth', title: TITLE });
@@ -135,6 +135,19 @@ describe('programStatusOf', () => {
       state: 'blocked',
       kind: 'permission',
       msg: 'Connect your warehouse',
+    });
+    expect(
+      root(
+        programStatusOf(
+          view({
+            pendingConnect: { id: 'c', sources: [], indexUrl: 'http://x' },
+          }),
+        ),
+      ),
+    ).toMatchObject({
+      state: 'blocked',
+      kind: 'question',
+      msg: 'Connect your data sources in PostHog',
     });
   });
 

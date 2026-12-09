@@ -139,6 +139,9 @@ function blockedOn({
   if (session.taskNotice) {
     return { kind: 'permission', msg: session.taskNotice.title };
   }
+  if (session.pendingConnect) {
+    return { kind: 'question', msg: 'Connect your data sources in PostHog' };
+  }
   return awaitingAnswer;
 }
 
