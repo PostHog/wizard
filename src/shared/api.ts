@@ -500,6 +500,39 @@ export async function fetchMarkdownNotebook(
   }
 }
 
+const ConnectLinkSchema = z.object({
+  source_type: z.string(),
+  auth_method: z.enum(['oauth', 'credentials']).catch('credentials'),
+  connect_url: z.string(),
+  index_url: z.string(),
+});
+
+type ConnectLink = z.infer<typeof ConnectLinkSchema>;
+
+const CONNECT_LINK_TIMEOUT_MS = 15_000;
+
+export async function fetchConnectLink(
+  accessToken: string,
+  projectId: number,
+  baseUrl: string,
+  sourceType: string,
+  signal?: AbortSignal,
+): Promise<ConnectLink> {
+  const response = await axios.get(
+    `${baseUrl}/api/projects/${projectId}/external_data_sources/connect_link/`,
+    {
+      params: { source_type: sourceType, return_to: 'index' },
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'User-Agent': WIZARD_USER_AGENT,
+      },
+      timeout: CONNECT_LINK_TIMEOUT_MS,
+      signal,
+    },
+  );
+  return ConnectLinkSchema.parse(response.data);
+}
+
 function hostOf(error: AxiosError): string | undefined {
   try {
     return error.config?.url ? new URL(error.config.url).host : undefined;

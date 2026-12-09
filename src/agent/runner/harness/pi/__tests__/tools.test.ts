@@ -217,7 +217,7 @@ describe('pi wizard_ask — sensitive answers are vaulted', () => {
       }
     ).parameters.properties.questions.items.properties.sensitive.description;
     expect(desc).toBe(WIZARD_ASK_SENSITIVE_DESCRIPTION);
-    expect(desc).toMatch(/data-warehouse-source-connect-link/);
+    expect(desc).toMatch(/PostHog connect page/);
   });
 });
 

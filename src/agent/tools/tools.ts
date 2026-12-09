@@ -114,9 +114,8 @@ export const WIZARD_ASK_SENSITIVE_DESCRIPTION =
   'instead of the raw string. Always set it for an API key, token, password ' +
   'or any other secret the user types in. The secretRef is resolved only by ' +
   'wizard-tools that accept it (e.g. set_env_values). Never ask for a ' +
-  'credential a PostHog data warehouse source needs: get a link from ' +
-  'data-warehouse-source-connect-link and have the user enter the ' +
-  'credential on that PostHog page.';
+  'credential a PostHog data warehouse source needs: the user enters it ' +
+  'on the PostHog connect page.';
 
 /**
  * The `wizard_ask` `subject` field description, shared by both harness facades

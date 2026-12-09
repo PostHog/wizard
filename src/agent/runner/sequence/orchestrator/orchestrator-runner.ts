@@ -66,6 +66,10 @@ import {
 import { createEmitSpinner } from '../../shared/progress-collector';
 import { createAskBridge } from '../../shared/ask';
 import {
+  allowsConnectSources,
+  createConnectSourcesAnswerer,
+} from '../../../tools/connect-sources';
+import {
   getHarness,
   resolveHarness,
   type HarnessPick,
@@ -457,6 +461,10 @@ export async function askSeededConsent(
 /** Whether a task's prompt lets it ask the user, and so needs the ask bridge. */
 function canAsk(prompt: AgentPrompt | undefined): boolean {
   return (prompt?.allowedTools ?? []).includes(ASK_TOOL);
+}
+
+function waitsOnPerson(prompt: AgentPrompt | undefined): boolean {
+  return canAsk(prompt) || allowsConnectSources(prompt?.allowedTools);
 }
 
 /** Every task holds publish_handoff, but only the flow's sink owns the run report. */
@@ -1180,7 +1188,7 @@ async function executeOrchestrator(
   const askingTypes = seededTasks
     .filter((task) => seededConsent.get(task.id)?.keep !== false)
     .map((task) => task.type)
-    .filter((type) => canAsk(registry.get(type)));
+    .filter((type) => waitsOnPerson(registry.get(type)));
   analytics.setTag('orchestrator_awaits_user', askingTypes.length > 0);
   analytics.setTag(
     'orchestrator_runner_seeded_types',
@@ -1215,6 +1223,15 @@ async function executeOrchestrator(
         // A task ask waits on a person, and the drain waits it out — the
         // executor holds the task's promise — so this is the only real limit.
         timeoutMs: LONGER_ASK_TIMEOUT_MS,
+      });
+  const connectSources = shouldDisableAsk(input.flags)
+    ? undefined
+    : createConnectSourcesAnswerer(interaction, {
+        timeoutMs: LONGER_ASK_TIMEOUT_MS,
+        beforeShow: () => {
+          metrics.recordAsk(Date.now());
+          ringTerminalBell();
+        },
       });
 
   const spinner = createEmitSpinner(emit);
@@ -1536,6 +1553,11 @@ async function executeOrchestrator(
               disallowedTools: resolved.disallowedTools,
               askBridge: canAsk(registry.get(task.type))
                 ? askBridge
+                : undefined,
+              connectSources: allowsConnectSources(
+                registry.get(task.type)?.allowedTools,
+              )
+                ? connectSources
                 : undefined,
               orchestrator: orchestratorCtx(task.id),
               spinnerMessage: '',

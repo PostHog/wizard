@@ -613,6 +613,7 @@ export const piBackend: AgentHarness = {
           // the user through pi. Threaded from the runner, same path as the
           // anthropic harness. Absent in CI → the tool errors on call.
           askBridge: inputs.askBridge,
+          connectSources: inputs.connectSources,
           maxQuestions: config.maxQuestions,
           onAskPendingChange: (pending) => {
             askState.pending = pending;
