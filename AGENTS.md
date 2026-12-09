@@ -298,6 +298,9 @@ it; see
 - Never write secrets to source code or hardcode API keys. Use the
   `wizard-tools` MCP server (`check_env_keys` / `set_env_values`) for `.env`
   file operations.
+- A PR that changes what the TUI shows includes screenshots or a clip of the
+  real TUI, made from a `pnpm wizard-ci-record` recording; see
+  [record a clip](.claude/skills/exploring-the-wizard/SKILL.md#record-a-clip).
 - Feedback / issues: wizard@posthog.com or
   [GitHub Issues](https://github.com/posthog/wizard/issues).
 

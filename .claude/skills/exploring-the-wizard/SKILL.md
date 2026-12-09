@@ -3,7 +3,8 @@ name: exploring-the-wizard
 description:
   Drive the PostHog wizard headlessly against a throwaway app through wizard-ci
   MCP tools, inspect decisions, and capture the real TUI. Use for detection
-  checks, end-to-end exploration, and recording a TUI clip for a post or doc.
+  checks, end-to-end exploration, and recording a TUI clip or screenshots for a
+  PR, post or doc.
 compatibility:
   Designed for coding agents working on the PostHog wizard codebase with the
   wizard-ci MCP server.
@@ -118,7 +119,7 @@ Pi's continuation and tool-call guards are described in its
 
 ## Record a clip
 
-For a launch post or a doc, record the real TUI instead of screen-recording a
+For a PR that changes the TUI, a launch post or a doc, record the real TUI instead of screen-recording a
 terminal:
 
 ```sh
@@ -153,6 +154,9 @@ agg --font-size 28 /tmp/clip.cast /tmp/clip.gif
 ffmpeg -i /tmp/clip.gif -movflags +faststart -pix_fmt yuv420p \
   -vf "fps=30,scale=trunc(iw/2)*2:trunc(ih/2)*2" -c:v libx264 -crf 18 /tmp/clip.mp4
 ```
+
+GitHub plays the GIF or MP4 inline, so attach either to a PR. For a still
+screenshot, pause the `--html` replay on the screen and capture that frame.
 
 ## Sweep the workbench
 
