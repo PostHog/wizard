@@ -206,6 +206,9 @@ function closingQuoteIndex(text: string, quote: string, from: number): number {
   return -1;
 }
 
+/** The names `parseEnvKeyNames` returns; callers quote them into prompts. */
+const ENV_STYLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
 /**
  * Extract KEY NAMES from a dotenv file's content. Values are intentionally
  * discarded — the right-hand side of `=` is never captured.
@@ -213,7 +216,9 @@ function closingQuoteIndex(text: string, quote: string, from: number): number {
  * Handles the `export KEY=value` form, skips comments and blank lines, and
  * tolerates whitespace around the key. A quoted value can run over several
  * lines, as a private key does. None of those lines is a key, even one that
- * looks like `name=`, so no part of a value is ever returned as a name.
+ * looks like `name=`, so no part of a value is ever returned as a name. A
+ * dotted or dashed name, such as `service.credential`, is read the same way
+ * but not returned.
  */
 export function parseEnvKeyNames(content: string): string[] {
   const keys: string[] = [];
@@ -223,11 +228,10 @@ export function parseEnvKeyNames(content: string): string[] {
   for (let i = 0; i < lines.length; i += 1) {
     const trimmed = lines[i].trim();
     if (!trimmed || trimmed.startsWith('#')) continue;
-    const match = trimmed.match(
-      /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/,
-    );
+    // Any name dotenv reads, so its quoted value is read through; only an env-style name is returned.
+    const match = trimmed.match(/^(?:export\s+)?([\w.-]+)\s*=\s*(.*)$/);
     if (!match) continue;
-    keys.push(match[1]);
+    if (ENV_STYLE_NAME.test(match[1])) keys.push(match[1]);
     const value = match[2];
     const quote = value[0];
     if (quote !== '"' && quote !== "'" && quote !== '`') continue;
