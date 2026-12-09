@@ -12,7 +12,6 @@ import {
   type ScreenName,
 } from '@tui/store';
 import { McpOutcome, RunPhase } from '@shared/run-state';
-import { Sequence } from '@shared/constants';
 import { TaskStatus } from '@shared/task-status';
 import type { ProjectSelection, WizardSession } from '@programs/types';
 import {
@@ -259,11 +258,6 @@ const MUTATIONS: MutationCase[] = [
   {
     name: 'setAuthorizeUrl',
     invoke: (s) => s.setAuthorizeUrl('https://app.posthog.com'),
-    emits: 1,
-  },
-  {
-    name: 'setRunSequence',
-    invoke: (s) => s.setRunSequence(Sequence.orchestrator),
     emits: 1,
   },
   {

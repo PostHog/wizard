@@ -3,7 +3,6 @@
 import type { AuthErrorDetail } from '@agent/types';
 import type { SettingsConflict } from '@shared/claude-settings';
 import type { McpOutcome } from '@shared/run-state';
-import type { Sequence } from '@shared/constants';
 import type { ProjectSelection, WizardSession } from '@programs/types';
 
 /** The launch choices only the TUI takes. */
@@ -29,8 +28,6 @@ export type TuiState = {
   loginUrl: string | null;
   /** Direct PostHog authorize URL, shown in the manual-paste modal for remote shells. */
   authorizeUrl: string | null;
-  /** The sequence the latest agent run resolved, from its `binding` progress event. */
-  runSequence: Sequence | null;
 
   // Screen completion
   mcpComplete: boolean;
@@ -103,7 +100,6 @@ export function initialTuiState(
     setupConfirmed: false,
     loginUrl: null,
     authorizeUrl: null,
-    runSequence: null,
     mcpComplete: false,
     mcpOutcome: null,
     mcpLoginCommands: [],

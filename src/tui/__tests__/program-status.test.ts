@@ -2,7 +2,6 @@ import { WizardStore } from '@tui/store';
 import { programStatusOf, reportProgramStatus } from '@tui/program-status';
 import { buildSession } from '@programs';
 import type { TaskItem } from '@programs/types';
-import { Sequence } from '@shared/constants';
 import { OutroKind } from '@shared/outro';
 import { RunPhase } from '@shared/run-state';
 import { TaskStatus } from '@shared/task-status';
@@ -30,14 +29,14 @@ const view = (
   session: Partial<ReturnType<typeof buildSession>> = {},
   rest: Partial<{
     loginUrl: string | null;
-    runSequence: Sequence | null;
     tasks: TaskItem[];
+    statusMessages: string[];
   }> = {},
 ) => ({
   session: { ...buildSession({}), ...session },
   loginUrl: null,
-  runSequence: null,
   tasks: [],
+  statusMessages: [],
   ...rest,
 });
 
@@ -70,6 +69,23 @@ describe('programStatusOf', () => {
       app: 'posthog-wizard',
       progress: 50,
       msg: 'Doing b',
+    });
+  });
+
+  it('is working with the latest status line when no task is active', () => {
+    const records = programStatusOf(
+      view(
+        { runPhase: RunPhase.Running },
+        {
+          tasks: [task('a', TaskStatus.Pending)],
+          statusMessages: ['Agent initialized', 'Auditing the integration'],
+        },
+      ),
+    );
+    expect(root(records)).toMatchObject({
+      state: 'working',
+      progress: 0,
+      msg: 'Auditing the integration',
     });
   });
 
@@ -139,7 +155,7 @@ describe('programStatusOf', () => {
     ).toEqual({ state: 'error', app: 'posthog-wizard', msg: 'Login failed' });
   });
 
-  it('adds a child record per started orchestrator task', () => {
+  it('adds a child record per started task', () => {
     const tasks = [
       task('run:1', TaskStatus.InProgress, 'Install the SDK'),
       task('run:2', TaskStatus.Completed, 'Capture events'),
@@ -149,10 +165,7 @@ describe('programStatusOf', () => {
     ];
     const children = [
       ...programStatusOf(
-        view(
-          { runPhase: RunPhase.Running },
-          { runSequence: Sequence.orchestrator, tasks },
-        ),
+        view({ runPhase: RunPhase.Running }, { tasks }),
       ).values(),
     ].slice(1);
     expect(children.map((r) => [r.state, 'title' in r && r.title])).toEqual([
@@ -165,17 +178,13 @@ describe('programStatusOf', () => {
     }
   });
 
-  it('adds no child records to a linear run', () => {
-    const records = programStatusOf(
-      view(
-        { runPhase: RunPhase.Running },
-        {
-          runSequence: Sequence.linear,
-          tasks: [task('run:1', TaskStatus.InProgress)],
-        },
-      ),
-    );
-    expect(records.size).toBe(1);
+  it('keys a task without an id by its label', () => {
+    const noId = { ...task('x', TaskStatus.InProgress, 'Read'), id: undefined };
+    const [, child] = programStatusOf(
+      view({ runPhase: RunPhase.Running }, { tasks: [noId] }),
+    ).values();
+    expect(child).toMatchObject({ state: 'working', title: 'Read' });
+    expect(child.id).toMatch(/^tasks\/[0-9a-f]{12}$/);
   });
 });
 
@@ -200,7 +209,6 @@ describe('reportProgramStatus', () => {
 
   it('clears a task record that is no longer shown', () => {
     const { store, reports } = start();
-    store.setRunSequence(Sequence.orchestrator);
     store.setTasks([task('run:1', TaskStatus.InProgress)]);
     const id = (reports.at(-1) as { id: string }).id;
     store.setTasks([]);
@@ -209,7 +217,6 @@ describe('reportProgramStatus', () => {
 
   it('keeps a finished result at exit and drops the task records', () => {
     const { store, reports, stop } = start();
-    store.setRunSequence(Sequence.orchestrator);
     store.setTasks([task('run:1', TaskStatus.Completed)]);
     store.setRunPhase(RunPhase.Running);
     store.setRunPhase(RunPhase.Completed);

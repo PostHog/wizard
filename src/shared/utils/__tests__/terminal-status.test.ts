@@ -52,9 +52,7 @@ describe('formatStatusReport', () => {
       state: 'error',
       msg: 'Line one\nline\ttwo\x1b[31m',
     }) as string;
-    expect(fromB64(field(sequence, 'msg') as string)).toBe(
-      'Line one line two [31m',
-    );
+    expect(fromB64(field(sequence, 'msg') as string)).toBe('Line one line two');
   });
 
   it('shortens text past the byte limit on a character boundary', () => {

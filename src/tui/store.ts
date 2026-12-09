@@ -363,10 +363,6 @@ export class WizardStore implements TuiView {
     return this.$tui.get().authorizeUrl;
   }
 
-  get runSequence(): TuiState['runSequence'] {
-    return this.$tui.get().runSequence;
-  }
-
   get mcpComplete(): TuiState['mcpComplete'] {
     return this.$tui.get().mcpComplete;
   }
@@ -650,10 +646,6 @@ export class WizardStore implements TuiView {
 
   setAuthorizeUrl(url: string | null): void {
     this._write({ authorizeUrl: url });
-  }
-
-  setRunSequence(sequence: TuiState['runSequence']): void {
-    if (this.runSequence !== sequence) this._write({ runSequence: sequence });
   }
 
   setReadinessResult(result: WizardReadinessResult | null): void {

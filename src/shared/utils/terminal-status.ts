@@ -80,7 +80,9 @@ function isValidId(id: string): boolean {
   );
 }
 
-// C0, DEL and C1 controls; terminals discard a report whose text holds one.
+// CSI sequences such as colours, then C0, DEL and C1 controls; terminals discard a report whose text holds one.
+// eslint-disable-next-line no-control-regex
+const CSI = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]+/g;
 
@@ -90,7 +92,11 @@ function encodeText(
   maxBytes: number,
 ): string | undefined {
   if (!text) return undefined;
-  let line = text.replace(CONTROL, ' ').replace(/\s+/g, ' ').trim();
+  let line = text
+    .replace(CSI, '')
+    .replace(CONTROL, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
   if (!line) return undefined;
   if (Buffer.byteLength(line) > maxBytes) {
     const budget = maxBytes - Buffer.byteLength('…');

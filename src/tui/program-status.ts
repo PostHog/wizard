@@ -2,12 +2,11 @@
  * The run's status as terminal records (OSC 7501), derived from the store.
  *
  * The root record follows the run: blocked on the user, working, done or
- * failed. An orchestrator run adds one child record per task under `tasks/`.
+ * failed. Each started task adds a child record under `tasks/`.
  * Nothing reports a status directly; it is read from what the screens read.
  */
 
 import { createHash } from 'node:crypto';
-import { Sequence } from '@shared/constants';
 import { OutroKind } from '@shared/outro';
 import { RunPhase } from '@shared/run-state';
 import { TaskStatus } from '@shared/task-status';
@@ -19,19 +18,18 @@ const APP = 'posthog-wizard';
 const ROOT = '';
 const TASKS = 'tasks';
 
-export type StatusView = Pick<
-  TuiView,
-  'session' | 'loginUrl' | 'runSequence'
-> & { readonly tasks: readonly TaskItem[] };
+export type StatusView = Pick<TuiView, 'session' | 'loginUrl'> & {
+  readonly tasks: readonly TaskItem[];
+  readonly statusMessages: readonly string[];
+};
 
 /** Every record the run should show, keyed by record id; the root is `''`. */
 export function programStatusOf(view: StatusView): Map<string, StatusReport> {
   const records = new Map<string, StatusReport>([[ROOT, rootStatus(view)]]);
-  if (view.runSequence !== Sequence.orchestrator) return records;
   for (const task of view.tasks) {
     const state = TASK_STATE[task.status];
-    if (!state || !task.id) continue;
-    const id = taskRecordId(task.id);
+    if (!state) continue;
+    const id = taskRecordId(task.id ?? task.label);
     records.set(id, { state, id, title: task.label });
   }
   return records;
@@ -81,7 +79,12 @@ const TASK_STATE: Partial<Record<TaskStatus, 'working' | 'done' | 'error'>> = {
   [TaskStatus.Failed]: 'error',
 };
 
-function rootStatus({ session, loginUrl, tasks }: StatusView): StatusReport {
+function rootStatus({
+  session,
+  loginUrl,
+  tasks,
+  statusMessages,
+}: StatusView): StatusReport {
   const progress = progressOf(tasks);
   if (loginUrl) {
     return {
@@ -116,7 +119,7 @@ function rootStatus({ session, loginUrl, tasks }: StatusView): StatusReport {
         state: 'working',
         app: APP,
         progress,
-        msg: active?.activeForm ?? active?.label,
+        msg: active?.activeForm ?? active?.label ?? statusMessages.at(-1),
       };
     }
     case RunPhase.Completed:
@@ -142,8 +145,8 @@ function progressOf(tasks: readonly TaskItem[]): number | undefined {
   return Math.round((finished / tasks.length) * 100);
 }
 
-/** A task id as a protocol id segment, which allows 32 characters and no colon. */
-function taskRecordId(taskId: string): string {
-  const digest = createHash('sha1').update(taskId).digest('hex');
+/** A task's key as a protocol id segment, which allows 32 characters and no colon. */
+function taskRecordId(key: string): string {
+  const digest = createHash('sha1').update(key).digest('hex');
   return `${TASKS}/${digest.slice(0, 12)}`;
 }
