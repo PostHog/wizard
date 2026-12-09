@@ -1,6 +1,27 @@
 /** The CLI owns the process: SIGINT, SIGTERM and SIGHUP abort the host's signal, and the host's code is the exit. */
 import { ErrorCodes, emitWizardError } from '@shared/errors';
 
+/**
+ * Where a run's code goes. Outside `collectEnd` it exits the process. Inside, it
+ * settles the `collectEnd` promise, so a program that runs the Wizard in its own
+ * process, such as hog, keeps its process and gets the code.
+ */
+interface Ending {
+  end(code: number): void;
+  track(work: Promise<unknown>): void;
+}
+
+const EXIT_PROCESS: Ending = {
+  end: (code) => void flushThenExit(code),
+  // The run already ended, and the process exits with its code.
+  track: (work) =>
+    void work.catch((error: unknown) => {
+      if (!(error instanceof RunEnded)) throw error;
+    }),
+};
+
+let ending: Ending = EXIT_PROCESS;
+
 const drain = (stream: NodeJS.WriteStream): Promise<void> =>
   new Promise((resolve) => stream.write('', () => resolve()));
 
@@ -11,20 +32,94 @@ async function flushThenExit(code: number): Promise<void> {
 }
 
 /**
- * Exit with the code `run` resolves; the only way a host's run ends the
- * process. A rejection prints the PHW error line and exits 1.
+ * End with the code `run` resolves; the only way a host's run ends the
+ * process. A rejection prints the PHW error line and ends with 1.
  */
 export function exitWith(run: () => Promise<number>): void {
-  void run().then(
-    (code) => flushThenExit(code),
-    (error: unknown) => {
-      emitWizardError({
-        code: ErrorCodes.InternalUnhandled,
-        message: error instanceof Error ? error.message : String(error),
-      });
-      return flushThenExit(1);
-    },
+  const owner = ending;
+  owner.track(
+    run()
+      .catch((error: unknown) => {
+        if (error instanceof RunEnded) return error.code;
+        emitWizardError({
+          code: ErrorCodes.InternalUnhandled,
+          message: error instanceof Error ? error.message : String(error),
+        });
+        return 1;
+      })
+      .then((code) => owner.end(code)),
   );
+}
+
+/** Thrown by `endWith` so nothing after it runs. `collectEnd` and `exitWith` catch it. */
+export class RunEnded extends Error {
+  constructor(readonly code: number) {
+    super(`The run ended with ${code}.`);
+    this.name = 'RunEnded';
+  }
+}
+
+/** End the run with `code` now, where the CLI would have called `process.exit`. */
+export function endWith(code: number): never {
+  ending.end(code);
+  throw new RunEnded(code);
+}
+
+/** Count `work` as part of the run, so `collectEnd` waits for it. `toCommandModule` passes each handler's returned promise. */
+export function trackWork(work: Promise<unknown>): void {
+  ending.track(work);
+}
+
+/**
+ * Run `start`, which parses a command line, and resolve the code the run ends
+ * with instead of exiting. The first code wins, as the first `process.exit`
+ * would. A run that ends nowhere, such as `--help`, resolves 0 once the work it
+ * started has settled.
+ */
+export async function collectEnd(
+  start: () => void | Promise<void>,
+): Promise<number> {
+  let settle!: (code: number) => void;
+  const ended = new Promise<number>((resolve) => (settle = resolve));
+  let code: number | undefined;
+  const pending = new Set<Promise<unknown>>();
+  const previous = ending;
+  const end = (next: number) => {
+    if (code !== undefined) return;
+    code = next;
+    settle(next);
+  };
+  ending = {
+    end,
+    track(work) {
+      const settled = work.then(
+        () => undefined,
+        (error: unknown) => {
+          if (error instanceof RunEnded) return;
+          emitWizardError({
+            code: ErrorCodes.InternalUnhandled,
+            message: error instanceof Error ? error.message : String(error),
+          });
+          end(1);
+        },
+      );
+      pending.add(settled);
+      void settled.then(() => pending.delete(settled));
+    },
+  };
+  try {
+    try {
+      await start();
+    } catch (error) {
+      if (!(error instanceof RunEnded)) throw error;
+    }
+    while (code === undefined && pending.size > 0) {
+      await Promise.race([ended, ...pending]);
+    }
+    return code ?? 0;
+  } finally {
+    ending = previous;
+  }
 }
 
 /**

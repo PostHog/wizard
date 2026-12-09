@@ -92,9 +92,7 @@ export function familyCommandFactory({
       // in an interactive terminal. In non-TTY/CI, fall through to
       // dispatchFamily, which prints "requires a subcommand" rather than
       // running something unprompted or hanging on a picker that can't render.
-      // runCommandHandler awaits the async work so a rejection surfaces as a
-      // clean error instead of an unhandled promise rejection.
-      runCommandHandler(() =>
+      return runCommandHandler(() =>
         sub || !process.stdout.isTTY
           ? dispatchFamily(family, { ...argv, skill: sub })
           : openFamilyEntry(argv),

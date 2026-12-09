@@ -93,7 +93,7 @@ export const skillCommand: Command = {
   handler: (argv) => {
     // `list` is the positional's one reserved value, not a skill id.
     if (readSkillName(argv) === 'list') return exitWith(listSkills);
-    runCommandHandler(async () => {
+    return runCommandHandler(async () => {
       const skillName = readSkillName(argv);
       await assertSkillExists(skillName);
       // runSkillMode reads `argv.skill`; bridge the positional onto it.

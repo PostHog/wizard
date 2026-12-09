@@ -39,8 +39,10 @@ Each domain has a dedicated boundary:
   [src/shared/README.md](src/shared/README.md)
 - **Host** → `src/host/` (`@host/*`), how the hosts end a run: `startHostExit`,
   `wizardAbort` and `registerShutdown`. Every `wizardAbort` call passes the
-  presenter that shows its outro. A host resolves an exit code and only the CLI
-  calls `process.exit`. It imports env and shared only. Headless, the TUI, the
+  presenter that shows its outro. A host resolves an exit code and only the
+  CLI's exit seam calls `process.exit`, so a program that runs the Wizard in its
+  own process through `run(args)` in `main.ts` keeps that process. It imports
+  env and shared only. Headless, the TUI, the
   CLI and the e2e harness may import it. The agent and the programs may not; see
   [src/host/README.md](src/host/README.md)
 - **Services** → `src/services/`, part of the program layer: what programs
@@ -298,6 +300,13 @@ it; see
 - Never write secrets to source code or hardcode API keys. Use the
   `wizard-tools` MCP server (`check_env_keys` / `set_env_values`) for `.env`
   file operations.
+- Only `bin.ts` and the CLI's exit seam (`src/cli/runners/signals.ts`) end
+  the process, because another program can run the Wizard inside its own
+  process through `run(args)` in `main.ts`. End a run with `endWith(code)`,
+  which throws so nothing after it runs, or by returning; lint rejects
+  `process.exit` anywhere else. A command handler
+  returns its async work (`return dispatchFamily(...)`) so the run waits for
+  it. A promise the handler drops lets the run resolve 0 before the work ends.
 - A PR that changes what the TUI shows includes real screenshots or a clip:
   agg renders of a `pnpm wizard-ci-record` recording or captures of a real
   terminal, at a real terminal's size (about 980x690 for 100x30), never

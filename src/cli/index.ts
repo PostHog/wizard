@@ -1,5 +1,7 @@
 /** The CLI's one entry: `main.ts` runs the `wizard` command line through it. */
+import { setCommandLine } from '@shared/command-line';
 import { Wizard } from './wizard';
+import { collectEnd } from './runners/signals';
 import { basicIntegrationCommand } from './commands/basic-integration';
 import { mcpCommand } from './commands/mcp';
 import { mcpAnalyticsCommand } from './commands/mcp-analytics';
@@ -21,9 +23,23 @@ import { emailCommand } from './commands/email';
 import { skillCommand } from './commands/skill';
 import { supportCommand } from './commands/support';
 
-/** Register every command and run the one `process.argv` names. */
-export function runCli(): void {
-  Wizard.use(basicIntegrationCommand)
+export { exitWith } from './runners/signals';
+
+/**
+ * Register every command, run the one `args` names, and resolve the code the
+ * run ends with. Nothing here exits the process: `main.ts` applies the code.
+ */
+export function runCli(args: readonly string[]): Promise<number> {
+  return collectEnd(() => {
+    const wizard = buildCli(args);
+    setCommandLine(args, wizard.grammar());
+    wizard.init();
+  });
+}
+
+function buildCli(args: readonly string[]): Wizard {
+  return Wizard.for(args)
+    .use(basicIntegrationCommand)
     .use(mcpCommand)
     .use(mcpAnalyticsCommand)
     .use(replayVisionCommand)
@@ -42,6 +58,5 @@ export function runCli(): void {
     .use(featureFlagsCommand)
     .use(emailCommand)
     .use(supportCommand)
-    .use(skillCommand)
-    .init();
+    .use(skillCommand);
 }

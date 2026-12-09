@@ -218,7 +218,7 @@ describe('warehouse family', () => {
   ])(
     '`wizard warehouse` %s runs its program without the registry',
     async (_name, skill, programId, skillId) => {
-      warehouseCommand.handler!(
+      void warehouseCommand.handler!(
         makeArgv({ installDir: '/tmp/some-app', skill }),
       );
       await vi.waitFor(() => expect(mockRunWizard).toHaveBeenCalledTimes(1));
@@ -256,7 +256,7 @@ describe('flat skill commands', () => {
   });
 
   test('migrate dispatches with migrate-statsig skillId', () => {
-    migrateCommand.handler!(makeArgv({ installDir: '/tmp/some-app' }));
+    void migrateCommand.handler!(makeArgv({ installDir: '/tmp/some-app' }));
     const [config, opts] = mockRunWizard.mock.calls[0] as [
       { skillId?: string },
       Record<string, unknown>,
@@ -266,19 +266,19 @@ describe('flat skill commands', () => {
   });
 
   test('revenue-analytics dispatches with revenue-analytics-setup skillId', () => {
-    revenueCommand.handler!(makeArgv({ debug: true }));
+    void revenueCommand.handler!(makeArgv({ debug: true }));
     const [config] = mockRunWizard.mock.calls[0] as [{ skillId?: string }];
     expect(config.skillId).toBe('revenue-analytics-setup');
   });
 
   test('mcp-analytics dispatches with mcp-analytics skillId', () => {
-    mcpAnalyticsCommand.handler!(makeArgv({ debug: true }));
+    void mcpAnalyticsCommand.handler!(makeArgv({ debug: true }));
     const [config] = mockRunWizard.mock.calls[0] as [{ skillId?: string }];
     expect(config.skillId).toBe('mcp-analytics');
   });
 
   test('replay-vision dispatches with replay-vision-setup skillId', () => {
-    replayVisionCommand.handler!(makeArgv({ debug: true }));
+    void replayVisionCommand.handler!(makeArgv({ debug: true }));
     const [config] = mockRunWizard.mock.calls[0] as [{ skillId?: string }];
     expect(config.skillId).toBe('replay-vision-setup');
   });
