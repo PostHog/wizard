@@ -3,6 +3,7 @@ import { runPiTask } from '../task';
 import { getActivePiSessions, STREAM_STALL_EVENT } from '../stream-stall';
 import { AgentSignals, REMARK_INSTRUCTION } from '@agent/signals';
 import { analytics } from '@utils/analytics';
+import { logToFile } from '@utils/debug';
 import { createSecurityExtension } from '../security';
 import { setupPostHogMcp } from '../mcp';
 import { createWizardPiTools } from '../tools';
@@ -44,6 +45,7 @@ const state = vi.hoisted(() => ({
   // Commentary blocks sent before the answer in the same turn.
   preamble: [] as string[],
   toolName: 'find',
+  toolArgs: {} as Record<string, unknown>,
   toolError: undefined as string | undefined,
   toolResult: undefined as string | undefined,
   // A second turn in the same prompt: complete_task runs, then the agent replies.
@@ -190,7 +192,7 @@ vi.mock('@earendil-works/pi-coding-agent', () => ({
             state.listener?.({
               type: 'tool_execution_start',
               toolName: state.toolName,
-              args: {},
+              args: state.toolArgs,
             });
           if (state.toolError ?? state.toolResult)
             state.listener?.({
@@ -347,6 +349,7 @@ beforeEach(() => {
   state.noTools = false;
   state.preamble = [];
   state.toolName = 'find';
+  state.toolArgs = {};
   state.toolError = undefined;
   state.toolResult = undefined;
   state.remark = undefined;
@@ -569,6 +572,23 @@ describe.each(['linear', 'task'] as const)('%s setup signals', (mode) => {
       );
     },
   );
+
+  it('logs the env keys set_env_values writes and none of their values', async () => {
+    state.toolName = 'set_env_values';
+    state.toolArgs = {
+      filePath: '.env',
+      values: { DATABASE_URL: 'app:dsnpass-0001@tcp(db:3306)/app' },
+    };
+    vi.mocked(logToFile).mockClear();
+
+    await run(runInputs(vi.fn(), null));
+
+    const logged = vi.mocked(logToFile).mock.calls.map(([line]) => line);
+    expect(logged.join('\n')).not.toContain('dsnpass-0001');
+    expect(logged).toContainEqual(
+      expect.stringMatching(/set_env_values .*\.env.*DATABASE_URL/),
+    );
+  });
 
   it('does not nudge unfinished work after a fatal setup signal', async () => {
     state.tasks.set('1', { status: 'in_progress' });
@@ -852,7 +872,10 @@ it("installs the program's PostHog tool allowlist in the security gate", async (
   await piBackend.run(inputs);
 
   expect(createSecurityExtension).toHaveBeenCalledWith(
-    expect.objectContaining({ posthogTools: ['batch-export-get'] }),
+    expect.objectContaining({
+      posthogTools: ['batch-export-get'],
+      appHost: 'https://us.posthog.com',
+    }),
   );
 });
 

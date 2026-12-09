@@ -86,35 +86,48 @@ function callTargetAndBody(
   return { target: rest[targetIndex], body };
 }
 
-/** Tool names in the places a tool is dispatched by name: a `tool` field and a `call` target, at any depth of decoded JSON. */
-function dispatchedToolNames(
+const DISPATCH_ARGUMENT_FIELDS: ReadonlySet<string> = new Set([
+  'args',
+  'arguments',
+]);
+
+function namesInPayload(text: string, decodes: number): string[] {
+  if (decodes > MAX_DECODE_DEPTH) return [UNREADABLE_BODY];
+  const parsed =
+    parsedJsonIn(text) ?? parsedJsonIn(withUnicodeEscapesDecoded(text));
+  if (parsed === undefined) return text.trim() === '' ? [] : [UNREADABLE_BODY];
+  if (typeof parsed === 'string') return namesInPayload(parsed, decodes + 1);
+  return dispatchedToolNames(parsed, decodes + 1);
+}
+
+function namesInCommand(command: string, decodes: number): string[] {
+  const call = callTargetAndBody(withUnicodeEscapesDecoded(command));
+  if (!call) return [];
+  if (call.body === '') return [call.target];
+  return [call.target, ...namesInPayload(command, decodes)];
+}
+
+function namesInField(
+  field: string,
   value: unknown,
-  fieldName?: string,
-  depth = 0,
+  decodes: number,
 ): string[] {
-  if (depth > MAX_DECODE_DEPTH) return [];
-  if (typeof value === 'string') {
-    const decoded = withUnicodeEscapesDecoded(value);
-    const call = callTargetAndBody(decoded);
-    const parsed = parsedJsonIn(value) ?? parsedJsonIn(decoded);
-    const carriesArguments = call ? call.body !== '' : fieldName === 'args';
-    const isUnreadable =
-      carriesArguments && parsed === undefined && decoded.trim() !== '';
-    return [
-      ...(fieldName === 'tool' ? [decoded.trim()] : []),
-      ...(call ? [call.target] : []),
-      ...(isUnreadable ? [UNREADABLE_BODY] : []),
-      ...dispatchedToolNames(parsed, undefined, depth + 1),
-    ];
-  }
+  if (typeof value !== 'string') return dispatchedToolNames(value, decodes);
+  if (field === 'tool') return [withUnicodeEscapesDecoded(value).trim()];
+  if (field === 'command') return namesInCommand(value, decodes);
+  if (DISPATCH_ARGUMENT_FIELDS.has(field))
+    return namesInPayload(value, decodes);
+  return [];
+}
+
+/** Tool names in the places a tool is dispatched by name: a `tool` field, a `command` field's `call` target and a dispatch's arguments, at any depth. */
+function dispatchedToolNames(value: unknown, decodes = 0): string[] {
   if (Array.isArray(value)) {
-    return value.flatMap((item) =>
-      dispatchedToolNames(item, undefined, depth + 1),
-    );
+    return value.flatMap((item) => dispatchedToolNames(item, decodes));
   }
   if (value && typeof value === 'object') {
-    return Object.entries(value).flatMap(([key, item]) =>
-      dispatchedToolNames(item, key, depth + 1),
+    return Object.entries(value).flatMap(([field, item]) =>
+      namesInField(field, item, decodes),
     );
   }
   return [];

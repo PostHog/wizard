@@ -124,6 +124,7 @@ export interface ToolGateContext {
   /** PostHog MCP tools the agent may never `call`. Use it when the program has no `posthogTools` list. */
   deniedPosthogTools?: PostHogToolDenyRule;
   refuseTextAsks?: boolean;
+  appHost?: string;
   /** True while a wizard_ask overlay is open (interactive); blocks Write/Edit. */
   getWizardAskPending?: () => boolean;
   /** Scan-triage classifier, resolved once in bootstrap. Absent → every flagged match is acted on. */
@@ -184,6 +185,40 @@ function asksForText(
   return resolveAskQuestionKinds(questions).some(
     (question) => question.kind === 'text',
   );
+}
+
+const LINK_RUN_AT_EVERY_START = /(?=([a-z][a-z0-9+.-]*:\/\/\S*))/gi;
+const TRAILING_PUNCTUATION = /[.,;:!?)\]}>'"]+$/;
+
+function stringsIn(value: unknown): string[] {
+  if (typeof value === 'string') return [value];
+  if (Array.isArray(value)) return value.flatMap(stringsIn);
+  if (value && typeof value === 'object')
+    return Object.values(value).flatMap(stringsIn);
+  return [];
+}
+
+function hostOf(url: string): string | undefined {
+  try {
+    return new URL(url).host;
+  } catch {
+    return undefined;
+  }
+}
+
+function askLinkOffHost(
+  toolName: string,
+  input: Record<string, unknown>,
+  appHost: string | undefined,
+): string | undefined {
+  if (toolName !== 'wizard_ask') return undefined;
+  const allowedHost = appHost && hostOf(appHost);
+  const links = stringsIn(input).flatMap((text) =>
+    [...text.matchAll(LINK_RUN_AT_EVERY_START)].map(([, link]) =>
+      link.replace(TRAILING_PUNCTUATION, ''),
+    ),
+  );
+  return links.find((link) => !allowedHost || hostOf(link) !== allowedHost);
 }
 
 /** A pi tool path as pi opens it: its `resolveToCwd` strips a leading `@` and decodes `file://`. */
@@ -471,6 +506,16 @@ export async function evaluateToolCall(
     if (posthogReason) return { block: true, reason: posthogReason };
     if (ctx.refuseTextAsks && asksForText(toolName, input)) {
       return { block: true, reason: TEXT_ASK_REFUSAL };
+    }
+    const offHostLink =
+      ctx.refuseTextAsks && askLinkOffHost(toolName, input, ctx.appHost);
+    if (offHostLink) {
+      return {
+        block: true,
+        reason: `This run's wizard_ask links may point only at ${
+          ctx.appHost ?? "the run's app host"
+        }. ${offHostLink} is on another host; share the link the PostHog tool returned, unchanged except for added query parameters.`,
+      };
     }
     const policy = toClaudePolicyCall(toolName, input);
     const decision = wizardCanUseTool(policy.name, policy.input, {

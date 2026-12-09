@@ -115,6 +115,29 @@ describe('redactSecrets', () => {
     expect(out).toContain('-P 3306');
   });
 
+  it.each([
+    [
+      JSON.stringify({
+        text: 'DATABASE_DSN=postgres://app@db/app\nDB_PASSWORD="s3cret value"\n',
+      }),
+      String.raw`{"text":"DATABASE_DSN=[redacted]\nDB_PASSWORD=[redacted]\n"}`,
+    ],
+    ['DB_DSN=app@db DB_PASSWORD="hunter22 value"', 'DB_DSN=[redacted]'],
+    [
+      JSON.stringify({ text: 'dsn: app@db\npassword: "hunter22 value"' }),
+      String.raw`{"text":"dsn: [redacted]\npassword: [redacted]"}`,
+    ],
+    [
+      'connect failed: DSN=host=db user=app password=pw123 dbname=app',
+      'connect failed: DSN=[redacted]',
+    ],
+  ])(
+    'masks a quoted secret after a DSN and the DSN to its line end: %s',
+    (logged, masked) => {
+      expect(redactSecrets(logged)).toBe(masked);
+    },
+  );
+
   it('masks the password in a database connection string', () => {
     const out = redactSecrets(
       'connect failed for postgresql://app:s3cretpass@db.example.com:5432/app',

@@ -78,10 +78,6 @@ export const redactSecrets = (raw: string): string =>
     // A log tail or a sliced log line can cut a key block at either end.
     .replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*$/, '[redacted]')
     .replace(/^[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/, '[redacted]')
-    .replace(
-      /\b([A-Za-z0-9_]*(?:CONNECTION[_-]?STRING|DSN)[A-Za-z0-9_]*)(\s*[=:]\s*)(?![\s"'\\])(?:[^\n"\\]|\\[^"])+/gi,
-      '$1$2[redacted]',
-    )
     // The catch-all for providers we have no shape for: a config error prints
     // the offending line, and the variable's own name says it holds a secret.
     // The name is kept — `OPENAI_API_KEY` is wording an expected-failure hint
@@ -108,6 +104,10 @@ export const redactSecrets = (raw: string): string =>
     .replace(
       new RegExp(String.raw`("${SECRET_NAME}"\s*:\s*")(?:[^"\\]|\\.)+`, 'gi'),
       '$1[redacted]',
+    )
+    .replace(
+      /\b([A-Za-z0-9_]*(?:CONNECTION[_-]?STRING|DSN)[A-Za-z0-9_]*)(\s*[=:]\s*)(?![\s"'\\])(?:[^\n"\\]|\\[^"nr])+/gi,
+      '$1$2[redacted]',
     );
 
 /**
