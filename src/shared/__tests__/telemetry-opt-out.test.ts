@@ -49,6 +49,13 @@ describe('argsOptOut', () => {
     [['--telemetry', 'audit'], false],
     [['--no-telemetry', '--telemetry'], false],
     [['--telemetry', '--no-telemetry'], true],
+    // The hidden option's spelling: only `0` and `false` keep telemetry on.
+    [['--noTelemetry'], true],
+    [['--noTelemetry=1'], true],
+    [['--noTelemetry', 'yes'], true],
+    [['--noTelemetry=false'], false],
+    [['--noTelemetry', '0'], false],
+    [['--no-telemetry', '--noTelemetry=0'], true],
     // After `--`, words are data, even when they look like flags.
     [['skill', '--', '--no-telemetry'], false],
     [[], false],

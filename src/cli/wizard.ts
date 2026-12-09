@@ -46,7 +46,7 @@ export const GLOBAL_OPTIONS = {
       'Send usage analytics, errors and run state to PostHog, and request feature flags. Pass --no-telemetry to do none of it\nenv: POSTHOG_WIZARD_NO_TELEMETRY, DO_NOT_TRACK',
     type: 'boolean' as const,
   },
-  // yargs reads POSTHOG_WIZARD_NO_TELEMETRY as this option; declared so strict parsing accepts it.
+  // yargs reads POSTHOG_WIZARD_NO_TELEMETRY and --noTelemetry as this option; resolveNoTelemetry honors both.
   'no-telemetry': {
     describe: 'Read from POSTHOG_WIZARD_NO_TELEMETRY; see --telemetry',
     type: 'string' as const,
@@ -127,6 +127,10 @@ export class Wizard {
     // An empty variable would read as a bare `--test-discovery`, which turns a run into a printout.
     if (process.env.POSTHOG_WIZARD_TEST_DISCOVERY === '') {
       delete process.env.POSTHOG_WIZARD_TEST_DISCOVERY;
+    }
+    // An empty variable would read as a bare `--noTelemetry`, which opts out; empty means unset.
+    if (process.env.POSTHOG_WIZARD_NO_TELEMETRY === '') {
+      delete process.env.POSTHOG_WIZARD_NO_TELEMETRY;
     }
     let cli: Argv = yargs(hideBin(process.argv))
       .env('POSTHOG_WIZARD')

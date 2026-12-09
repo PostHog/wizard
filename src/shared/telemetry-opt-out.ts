@@ -44,26 +44,45 @@ export function envOptsOut(env: NodeJS.ProcessEnv): boolean {
 }
 
 /**
+ * A value of the hidden `--noTelemetry` option, which yargs also fills from
+ * `POSTHOG_WIZARD_NO_TELEMETRY`. Read as that variable is: only `0` and
+ * `false` keep telemetry on. The bare flag, an empty value, opts out, so the
+ * CLI drops an empty variable before yargs reads it.
+ */
+export function noTelemetryOptionOptsOut(value: unknown): boolean {
+  if (typeof value !== 'string') return value === true;
+  return !['0', 'false'].includes(value.toLowerCase());
+}
+
+/**
  * The opt-out on the command line, read before yargs parses it, so a failure
  * before any command runs still sends nothing. It reads at least every form
  * yargs turns off: `--no-telemetry` with any value, and `--telemetry=` with
  * anything but `true`. `--telemetry false` opts out too. The last one wins,
- * as in yargs, and words after `--` are data.
+ * as in yargs, and words after `--` are data. `--noTelemetry` is a separate
+ * option, so its last value opts out on its own.
  */
 export function argsOptOut(args: readonly string[]): boolean {
   const end = args.indexOf('--');
   const options = end === -1 ? args : args.slice(0, end);
-  let optOut = false;
+  let telemetryOff = false;
+  let noTelemetry = false;
   for (let i = 0; i < options.length; i++) {
     const [flag, value] = splitOption(options[i]);
     if (flag === '--no-telemetry') {
-      optOut = true;
+      telemetryOff = true;
     } else if (flag === '--telemetry') {
-      optOut =
+      telemetryOff =
         value === undefined ? options[i + 1] === 'false' : value !== 'true';
+    } else if (flag === '--noTelemetry') {
+      // yargs takes the next word as the value when the flag has none.
+      const next = options[i + 1];
+      const given =
+        value ?? (next !== undefined && !next.startsWith('-') ? next : '');
+      noTelemetry = noTelemetryOptionOptsOut(given);
     }
   }
-  return optOut;
+  return telemetryOff || noTelemetry;
 }
 
 function splitOption(arg: string): [string, string | undefined] {

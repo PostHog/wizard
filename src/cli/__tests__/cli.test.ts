@@ -260,6 +260,18 @@ describe('CLI argument parsing', () => {
         { POSTHOG_WIZARD_NO_TELEMETRY: 'off' },
         true,
       ],
+      [
+        'an empty POSTHOG_WIZARD_NO_TELEMETRY',
+        [],
+        { POSTHOG_WIZARD_NO_TELEMETRY: '' },
+        false,
+      ],
+      // yargs accepts the hidden option's camel-case spelling.
+      ['--noTelemetry', ['--noTelemetry'], {}, true],
+      ['--noTelemetry=1', ['--noTelemetry=1'], {}, true],
+      ['--noTelemetry=yes', ['--noTelemetry=yes'], {}, true],
+      ['--noTelemetry=false', ['--noTelemetry=false'], {}, false],
+      ['--noTelemetry=0', ['--noTelemetry=0'], {}, false],
     ])(
       'opts the run out of telemetry from %s',
       async (_case, args, env, optedOut) => {
