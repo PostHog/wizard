@@ -27,6 +27,7 @@ import {
 } from '@shared/audit-ledger';
 import { CANCELLED_SENTINEL } from '../wizard-ask-bridge';
 import type { SecretVault } from '@shared/secret-vault';
+import { projectRoot } from '@shared/trusted-command';
 
 export const DEFAULT_ASK_MAX_QUESTIONS = 10;
 
@@ -418,24 +419,117 @@ export function resolveEnvPath(
   // Canonicalize first: a trailing-slash or relative root fails the prefix check for every path.
   const root = path.resolve(workingDirectory);
   const resolved = path.resolve(root, filePath);
-  if (!resolved.startsWith(root + path.sep) && resolved !== root) {
-    throw new Error(
-      `Path traversal rejected: "${filePath}" resolves outside working directory "${root}"`,
-    );
-  }
+  if (!isInsideDirectory(root, resolved)) throw traversalError(filePath, root);
   return resolved;
 }
 
 /**
- * Ensure the given env file basename is covered by .gitignore in the working directory.
- * Creates .gitignore if it doesn't exist; appends the entry if missing.
+ * `resolveEnvPath` for a write: the file's real location, or undefined when a
+ * link takes it outside the project root (workingDirectory outside a repo).
  */
-export function ensureGitignoreCoverage(
+export function resolveEnvWritePath(
   workingDirectory: string,
+  filePath: string,
+): string | undefined {
+  return boundedRealPath(
+    workingDirectory,
+    resolveEnvPath(workingDirectory, filePath),
+  );
+}
+
+/** Real location of an absolute path, or undefined when it lies outside the project root. */
+function boundedRealPath(
+  workingDirectory: string,
+  absolutePath: string,
+): string | undefined {
+  const realWorkingDirectory = realpathOfLongestExisting(
+    path.resolve(workingDirectory),
+  );
+  const boundary = realpathOfLongestExisting(
+    projectRoot(workingDirectory) ?? realWorkingDirectory,
+  );
+  const real = realpathOfLongestExisting(absolutePath);
+  return isInsideDirectory(boundary, real) ? real : undefined;
+}
+
+/** Where `set_env_values` may write, or the agent-facing skip note when the file or its `.gitignore` links out of the project. */
+export type EnvWriteTarget =
+  | { ok: true; path: string; gitignorePath: string }
+  | { ok: false; message: string };
+
+/** Shared by both facades. The `.gitignore` is the one beside the real file. The skip note names keys only, never values. */
+export function resolveEnvWriteTarget(
+  workingDirectory: string,
+  filePath: string,
+  keys: string[],
+): EnvWriteTarget {
+  const envPath = resolveEnvWritePath(workingDirectory, filePath);
+  if (envPath === undefined) return skipEnvWrite(filePath, filePath, keys);
+  // A secret in a file the project doesn't ignore gets committed, so a linked-out .gitignore skips the write too.
+  const gitignorePath = boundedRealPath(
+    workingDirectory,
+    path.join(path.dirname(envPath), '.gitignore'),
+  );
+  if (gitignorePath === undefined) {
+    return skipEnvWrite('.gitignore', filePath, keys);
+  }
+  return { ok: true, path: envPath, gitignorePath };
+}
+
+function skipEnvWrite(
+  linkedOut: string,
+  filePath: string,
+  keys: string[],
+): EnvWriteTarget {
+  return {
+    ok: false,
+    message:
+      `Skipped: "${linkedOut}" is a link to a file outside the project, so the wizard did not write ${filePath}. ` +
+      `This is not an error, so carry on with the run. ` +
+      `Tell the user to add these env var names to ${filePath} by hand: ${keys.join(
+        ', ',
+      )}. ` +
+      `List it under the needs-attention block of your report.`,
+  };
+}
+
+function traversalError(filePath: string, root: string): Error {
+  return new Error(
+    `Path traversal rejected: "${filePath}" resolves outside working directory "${root}"`,
+  );
+}
+
+function isInsideDirectory(root: string, candidate: string): boolean {
+  return candidate === root || candidate.startsWith(root + path.sep);
+}
+
+/** realpath of the longest existing prefix plus the missing rest, following dangling links lexically. */
+function realpathOfLongestExisting(target: string, hops = 0): string {
+  const missing: string[] = [];
+  let head = target;
+  for (;;) {
+    try {
+      return path.join(fs.realpathSync(head), ...missing);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+    if (fs.lstatSync(head, { throwIfNoEntry: false })?.isSymbolicLink()) {
+      if (hops >= 40) throw new Error(`Too many links: ${target}`);
+      const linked = path.resolve(path.dirname(head), fs.readlinkSync(head));
+      return realpathOfLongestExisting(path.join(linked, ...missing), hops + 1);
+    }
+    const parent = path.dirname(head);
+    if (parent === head) return target;
+    missing.unshift(path.basename(head));
+    head = parent;
+  }
+}
+
+/** Ensure `gitignorePath` lists the env file's basename, creating the file when missing. */
+export function ensureGitignoreCoverage(
+  gitignorePath: string,
   envFileName: string,
 ): void {
-  const gitignorePath = path.join(workingDirectory, '.gitignore');
-
   if (fs.existsSync(gitignorePath)) {
     const content = fs.readFileSync(gitignorePath, 'utf8');
     // Check if the file (or a glob covering it) is already listed
