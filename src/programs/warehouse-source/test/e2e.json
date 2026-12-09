@@ -84,7 +84,7 @@
     },
     {
       "screen": "run",
-      "auto": "(external) — the agent runs the data-warehouse-source-setup skill: it sends the user to the PostHog connect page, which creates each in-cli source the user saves, and emits a deep link for the rest"
+      "auto": "(external) — the agent runs the data-warehouse-source-setup skill: it sends the user to the PostHog connect page, which creates each source the user saves"
     },
     {
       "screen": "wizard-ask",

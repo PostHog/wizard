@@ -18,8 +18,7 @@ function buildPrompt(session: ProgramSession): string {
   }
 
   const lines = sources.map(
-    (s) =>
-      `- ${s.label} (kind: ${s.kind}, mode: ${s.mode}) — ${s.matchedSignal}`,
+    (s) => `- ${s.label} (kind: ${s.kind}) — ${s.matchedSignal}`,
   );
 
   return [
@@ -33,7 +32,7 @@ function buildPrompt(session: ProgramSession): string {
     'Set these up in PostHog. Credentials never pass through the terminal: ' +
       'this overrides any instruction to collect a credential with ' +
       '`wizard_ask` or to create a source with a tool call. For each ' +
-      '`in-cli` source, call `data-warehouse-source-connect-link` with its ' +
+      'source, call `data-warehouse-source-connect-link` with its ' +
       '`source_type` and append `&return_to=index` to the `connect_url` it ' +
       'returns; with that parameter the page creates the source when the ' +
       'user saves it. Share every one of those links in one `wizard_ask`, ' +
@@ -42,8 +41,9 @@ function buildPrompt(session: ProgramSession): string {
       '`external-data-sources-list` to report what was created. Never ask ' +
       'the user to paste a password, API key, token or connection string, ' +
       'and never put one in a tool argument; the tools that create a source ' +
-      'from a tool argument are refused. For `deep-link` sources, provide ' +
-      'the user the pre-filled new-source URL.',
+      'from a tool argument are refused. Every source, OAuth ones included, ' +
+      'goes to the connect page; this overrides any skill rule about source ' +
+      'modes or deep links.',
     'Use the `kind` string exactly as printed above for `source_type` — ' +
       'PostHog rejects the display label.',
   ].join('\n');

@@ -236,7 +236,7 @@ function warehouseReportInstruction(sess: ProgramSession): string {
  * by `seeded-deps.ts` once the planner has run) — this file only decides whether
  * the task belongs in the run at all.
  *
- * Empty when detection found no `in-cli` source, and in CI and any
+ * Empty when detection found no source, and in CI and any
  * other run where `wizard_ask` is disabled — a credential prompt nobody can
  * answer would burn the task's whole timeout and then fail the run. Empty too
  * when the login came back without the warehouse scopes: every source call
@@ -251,12 +251,9 @@ const warehouseSeedTasks: NonNullable<ProgramConfig['seedTasks']> = (sess) => {
     return [];
   }
   const sources = getDetectedWarehouseSources(sess);
-  // A deep-link source has no credential to ask for, so the outro link is all
-  // the step could give it.
-  const connectable = sources.filter((s) => s.mode === 'in-cli');
-  if (connectable.length === 0) return [];
+  if (sources.length === 0) return [];
 
-  const offered = connectable.slice(0, WAREHOUSE_SEED_LIMIT);
+  const offered = sources.slice(0, WAREHOUSE_SEED_LIMIT);
   const deferred = sources.length - offered.length;
 
   // The task is queued either way. A decline withholds reporting, not the
@@ -278,7 +275,6 @@ const warehouseSeedTasks: NonNullable<ProgramConfig['seedTasks']> = (sess) => {
         sources: offered.map((s) => ({
           kind: s.kind,
           label: s.label,
-          mode: s.mode,
           matchedSignal: s.matchedSignal,
         })),
       },

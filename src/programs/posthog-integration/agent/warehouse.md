@@ -23,9 +23,10 @@ With that parameter the page creates the source when the user saves it. Share
 every one of those links in one `wizard_ask` call, plus the `index_url` as the
 place to connect several in a row. No secret passes through you and you create
 no source with a tool call: the tools that take a credential are refused,
-whatever your skill says. When the user answers that they are done, call
-`external-data-sources-list` to see which sources now exist. A decline ends the
-ask. Do not re-ask.
+whatever your skill says. Every source, OAuth ones included, goes to the connect
+page; this overrides any skill rule about source modes or deep links. When the
+user answers that they are done, call `external-data-sources-list` to see which
+sources now exist. A decline ends the ask. Do not re-ask.
 
 Touch no project code. This step connects data; it does not edit the app.
 
