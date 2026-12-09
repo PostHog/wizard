@@ -9,7 +9,7 @@
 
 import { createHash } from 'node:crypto';
 import { OutroKind } from '@shared/outro';
-import { RunPhase } from '@shared/run-state';
+import { McpOutcome, RunPhase } from '@shared/run-state';
 import { TaskStatus } from '@shared/task-status';
 import {
   ttyStatusTerminal,
@@ -28,7 +28,7 @@ const TASKS = 'tasks';
 
 export type StatusView = Pick<
   TuiView,
-  'session' | 'loginUrl' | 'awaitingAnswer' | 'programLabel'
+  'session' | 'loginUrl' | 'awaitingAnswer' | 'programLabel' | 'mcpOutcome'
 > & {
   readonly tasks: readonly TaskItem[];
   readonly statusMessages: readonly string[];
@@ -182,15 +182,15 @@ function runStatus(view: StatusView): StatusReport {
   }
 }
 
-/** A tool sets no run phase: it works until a screen asks to exit, and its exit code and outro give the result. */
+/** A tool sets no run phase: it works until a screen asks to exit, and its exit code, outro and MCP outcome give the result. */
 function toolStatus(view: StatusView): StatusReport {
-  const { session, statusMessages, exitRequest } = view;
+  const { session, exitRequest, mcpOutcome } = view;
   const root = { app: APP, title: titleOf(view) };
   const outro = session.outroData;
-  if (exitRequest === null) {
-    return { state: 'working', ...root, msg: statusMessages.at(-1) };
-  }
-  if (exitRequest !== 0 || outro?.kind === OutroKind.Error) {
+  if (outro?.kind === OutroKind.Error) return { state: 'error', ...root };
+  // No status history line: it can hold text from outside the wizard, such as an OAuth error.
+  if (exitRequest === null) return { state: 'working', ...root };
+  if (exitRequest !== 0 || mcpOutcome === McpOutcome.Failed) {
     return { state: 'error', ...root };
   }
   if (outro?.kind === OutroKind.Cancel) return { state: 'idle', ...root };

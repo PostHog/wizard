@@ -7,7 +7,7 @@ import {
 import { buildSession } from '@programs';
 import type { TaskItem } from '@programs/types';
 import { OutroKind } from '@shared/outro';
-import { RunPhase } from '@shared/run-state';
+import { McpOutcome, RunPhase } from '@shared/run-state';
 import { TaskStatus } from '@shared/task-status';
 import type { StatusReport, StatusTerminal } from '@utils/terminal-status';
 
@@ -41,6 +41,7 @@ const view = (
   statusMessages: [],
   router: { activeProgram: Program.PostHogIntegration },
   exitRequest: null,
+  mcpOutcome: null,
   ...rest,
 });
 
@@ -242,6 +243,26 @@ describe('programStatusOf', () => {
     ]);
   });
 
+  it('never relays a status history line as a tool message, and shows its error outro as error', () => {
+    const tool = (outroData: { kind: OutroKind; message: string } | null) =>
+      root(
+        programStatusOf(
+          view(
+            { outroData },
+            {
+              router: { activeProgram: 'posthog-doctor' },
+              statusMessages: ['Authorization failed: the server says visit x'],
+            },
+          ),
+        ),
+      );
+    expect(tool(null)).toMatchObject({ state: 'working' });
+    expect(tool(null)).not.toHaveProperty('msg', expect.anything());
+    expect(
+      tool({ kind: OutroKind.Error, message: 'Authorization failed' }),
+    ).toMatchObject({ state: 'error' });
+  });
+
   it('shows a tool working until it exits, then done, or error on a failure', () => {
     const tool = (
       exitRequest: number | null,
@@ -268,8 +289,8 @@ describe('programStatusOf', () => {
 });
 
 describe('reportProgramStatus', () => {
-  const start = () => {
-    const store = new WizardStore();
+  const start = (program?: string) => {
+    const store = new WizardStore(program);
     const calls: Array<StatusReport | string> = [];
     const terminal: StatusTerminal = {
       report: (r) => calls.push(r),
@@ -318,6 +339,14 @@ describe('reportProgramStatus', () => {
     expect(reports().at(-1)).toEqual({ state: 'clear', id: 'tasks' });
     expect(calls[0]).toBe('save');
     expect(calls.at(-1)).toBe('restore');
+  });
+
+  it('keeps a failed MCP removal as error at exit', () => {
+    const { store, reports, stop } = start('mcp-remove');
+    store.setMcpComplete(McpOutcome.Failed);
+    store.requestExit(0);
+    stop();
+    expect(reports().at(-2)).toMatchObject({ state: 'error' });
   });
 
   it('clears a task record that is no longer shown', () => {
