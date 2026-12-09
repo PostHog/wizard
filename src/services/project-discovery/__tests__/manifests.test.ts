@@ -32,19 +32,22 @@ unrelated = ["not-a-dependency"]`;
     ]);
   });
 
-  it('requirements.txt: a URL or a path is no package, and a direct reference keeps only its name', () => {
+  it('requirements.txt: a URL, path or archive file is no package, and a direct reference keeps its name and its file version', () => {
     const content = [
       'posthog>=7.40',
       'git+https://user:secret@git.example.com/org/private.git',
       'https://user:secret@pkgs.example.com/private-1.0-py3-none-any.whl',
       './vendor/local-package',
+      'internal_tools-1.2.3-py3-none-any.whl',
       'internal @ git+https://user:secret@git.example.com/org/internal.git',
       'tools@https://user:secret@pkgs.example.com/tools-2.0.tar.gz',
+      'openai @ https://user:secret@pkgs.example.com/openai-0.28.1-py3-none-any.whl?token=secret',
     ].join('\n');
     expect(parseRequirementsTxt(content)).toEqual({
       posthog: '>=7.40',
       internal: '',
-      tools: '',
+      tools: '==2.0',
+      openai: '==0.28.1',
     });
   });
 

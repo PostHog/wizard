@@ -7,6 +7,19 @@ function normalizePyName(name: string): string {
 
 /** A PEP 508 distribution name. */
 const PY_NAME = /^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$/i;
+/** A wheel or source archive's file name, which pip reads as a path, not a name. */
+const ARCHIVE = /\.(?:whl|zip|tgz|tar\.gz|tar\.bz2|tar\.xz)$/i;
+/** A PEP 440 release with an optional pre, post or dev part. */
+const RELEASE = /^\d+(?:\.\d+)*(?:(?:a|b|rc|\.post|\.dev)\d+)*$/i;
+
+/** The version a direct reference's wheel or source archive names, as `==<version>`, or empty. Nothing else of the URL is kept. */
+function archiveVersion(url: string): string {
+  const file = url.split(/[?#]/)[0].split('/').at(-1) ?? '';
+  const version = file.endsWith('.whl')
+    ? file.split('-').at(1)
+    : /-([^-]+)\.(?:zip|tgz|tar\.gz|tar\.bz2|tar\.xz)$/i.exec(file)?.[1];
+  return version && RELEASE.test(version) ? `==${version}` : '';
+}
 
 /** A PEP 508 requirement as name and specifier: `posthog[sentry]>=7.40,<8; python_version>"3"` is `posthog`, `>=7.40,<8`. */
 function requirement(spec: string): Array<[string, string]> {
@@ -15,11 +28,18 @@ function requirement(spec: string): Array<[string, string]> {
     .split(';')[0]
     .trim();
   const name = bare.split(/[<>=!~@\s]/)[0];
-  // A bare URL or path is no package name, and a URL can hold a credential.
-  if (!PY_NAME.test(name)) return [];
+  // A bare URL, path or archive file is no package name, and a URL can hold a credential.
+  if (!PY_NAME.test(name) || ARCHIVE.test(name)) return [];
   const specifier = bare.slice(name.length).trim();
-  // A direct reference's URL is no version either.
-  return [[normalizePyName(name), specifier.startsWith('@') ? '' : specifier]];
+  // A direct reference keeps only the version its file names, never its URL.
+  return [
+    [
+      normalizePyName(name),
+      specifier.startsWith('@')
+        ? archiveVersion(specifier.slice(1))
+        : specifier,
+    ],
+  ];
 }
 
 /** Lines as pip reads them: a line that ends in a backslash, unless it is a comment, joins the next. */

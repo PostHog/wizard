@@ -112,6 +112,12 @@ describe('detectUnambiguousAioSkill', () => {
   it('returns undefined for pre-1.0 openai pins', () => {
     write('requirements.txt', 'openai==0.28.1\n');
     expect(detectUnambiguousAioSkill(dir)).toBeUndefined();
+    // A direct reference pins the version its wheel names.
+    write(
+      'requirements.txt',
+      'openai @ https://pkgs.example.com/openai-0.28.1-py3-none-any.whl\n',
+    );
+    expect(detectUnambiguousAioSkill(dir)).toBeUndefined();
   });
 
   it('returns undefined when multiple plain providers exist', () => {
