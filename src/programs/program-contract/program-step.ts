@@ -1,6 +1,10 @@
 import type { ProgramSession } from './program-session';
 import type { DiscoveredFeature } from '@shared/discovered-feature';
-import type { ProgramBinding, TaskNotice } from '@agent/types';
+import type {
+  PostHogToolDenyRule,
+  ProgramBinding,
+  TaskNotice,
+} from '@agent/types';
 import type { ProgramRun } from './program-run';
 import type { Integration } from '@shared/constants';
 import type { FrameworkConfig } from './framework-config';
@@ -367,6 +371,9 @@ export interface ProgramConfig {
   disallowedTools?: readonly string[];
   /** When set, the agent may `call` only these PostHog MCP tools. */
   posthogTools?: readonly string[];
+  /** PostHog MCP tools the agent may never `call`. Use it when the program has no `posthogTools` list. */
+  deniedPosthogTools?: PostHogToolDenyRule;
+  refuseTextAsks?: boolean;
   /**
    * Declares this program's place in the wizard CLI surface. See
    * `ProgramCliSurface` for semantics.

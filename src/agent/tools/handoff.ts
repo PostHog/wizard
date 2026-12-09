@@ -10,17 +10,7 @@ import { logToFile } from '@utils/debug';
 import { runtimeEnv } from '@env';
 import { syncHandoffNotebook, type NotebookResult } from './handoff-notebook';
 import { NEEDS_ATTENTION_HEADING } from '@utils/needs-attention';
-import { randomBytes } from 'node:crypto';
-import {
-  closeSync,
-  constants as fsConstants,
-  fchmodSync,
-  lstatSync,
-  openSync,
-  renameSync,
-  unlinkSync,
-  writeSync,
-} from 'node:fs';
+import { NotRegularFileError, writeFileAtomic } from '@utils/atomic-write';
 import path from 'node:path';
 
 // Cap matching the backend serializer (MAX_HANDOFF_TEXT_LENGTH); an oversized push would 400.
@@ -70,11 +60,9 @@ export type HostFileWrite =
  * from the agent, so the write is treated as a trust-boundary crossing:
  * - relative paths are refused (a relative destination would silently resolve
  *   against whatever CWD the wizard happens to run in);
- * - a pre-existing non-regular destination (symlink, directory, FIFO, device)
- *   is refused, so a primed symlink can't redirect the write at another file;
- * - content lands in a unique sibling temp file opened with O_NOFOLLOW |
- *   O_EXCL and is then rename()d over the destination — atomic for a polling
- *   reader, and rename replaces the *link* rather than following it;
+ * - `writeFileAtomic` refuses a pre-existing non-regular destination and
+ *   writes through a no-follow temp file, so a primed symlink can't redirect
+ *   the write, and the rename is atomic for a polling reader;
  * - the final file is chmod'd to 0o600 even when the host pre-created it with
  *   looser permissions (the report quotes the user's code).
  *
@@ -93,52 +81,16 @@ export function writeHostFileAtomically(
     };
   }
 
-  let stat;
   try {
-    stat = lstatSync(targetPath);
-  } catch {
-    stat = undefined; // ENOENT — the write creates it below.
-  }
-  if (stat && !stat.isFile()) {
-    return {
-      ok: false,
-      reason: 'destination is not a regular file',
-      detail: `non-regular destination refused: ${targetPath}`,
-    };
-  }
-
-  const tmpPath = `${targetPath}.tmp-${process.pid}-${randomBytes(6).toString(
-    'hex',
-  )}`;
-  let fd: number | undefined;
-  try {
-    fd = openSync(
-      tmpPath,
-      fsConstants.O_WRONLY |
-        fsConstants.O_CREAT |
-        fsConstants.O_TRUNC |
-        fsConstants.O_NOFOLLOW |
-        fsConstants.O_EXCL,
-      0o600,
-    );
-    writeSync(fd, text, null, 'utf8');
-    fchmodSync(fd, 0o600);
-    closeSync(fd);
-    fd = undefined;
-    renameSync(tmpPath, targetPath);
+    writeFileAtomic(targetPath, text, { mode: 0o600 });
     return { ok: true };
   } catch (err) {
-    if (fd !== undefined) {
-      try {
-        closeSync(fd);
-      } catch {
-        // The write already failed; a close error on top is noise.
-      }
-    }
-    try {
-      unlinkSync(tmpPath);
-    } catch {
-      // Nothing was created at tmpPath, or the rename already consumed it.
+    if (err instanceof NotRegularFileError) {
+      return {
+        ok: false,
+        reason: 'destination is not a regular file',
+        detail: `non-regular destination refused: ${targetPath}`,
+      };
     }
     const errno =
       typeof err === 'object' && err !== null && 'code' in err

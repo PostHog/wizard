@@ -3,8 +3,8 @@
  * exceptions or identify calls, no feature flag request and no run-state
  * upload. Every feature flag reads as its default.
  *
- * `bin.ts` sets it before it loads `main.ts`, so nothing that module graph
- * captures while it loads is sent either.
+ * `run` in `main.ts` sets it before it loads the CLI, so nothing that module
+ * graph captures while it loads is sent either.
  */
 let optedOut = false;
 

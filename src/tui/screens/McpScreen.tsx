@@ -39,6 +39,7 @@ import {
   ALL_FEATURE_VALUES,
   isAllFeaturesSelected,
 } from '@shared/mcp-clients/defaults';
+import { mcpTutorialCommandLine, wizardCommand } from '@shared/launcher';
 
 export type McpMode = 'install' | 'remove';
 
@@ -834,11 +835,13 @@ export const McpScreen = ({
               <>
                 <Text dimColor>
                   Take the guided tour anytime with{' '}
-                  <Text bold>npx @posthog/wizard mcp tutorial</Text>.
+                  <Text bold>
+                    {mcpTutorialCommandLine(store.session.noTelemetry)}
+                  </Text>
                 </Text>
                 <Text dimColor>
                   To remove it, exit and run{' '}
-                  <Text bold>npx @posthog/wizard mcp remove</Text>.
+                  <Text bold>{wizardCommand()} mcp remove</Text>.
                 </Text>
               </>
             )}

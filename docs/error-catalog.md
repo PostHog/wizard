@@ -52,9 +52,8 @@ New codes follow the pattern `PHW_<GROUP>_<NAME>` (see `ERROR_CODE_PATTERN` in
 
 `WizardError(message, context, code)` carries the code alongside its telemetry
 context. Codes are also emitted through `emitWizardError()` where the abort
-funnel doesn't run: the `process.exit` sites in `bin.ts` and the CLI (the Node
-version preflight, arg validation and yargs failures), and the CLI's exit when a
-host rejects.
+funnel doesn't run: `bin.ts`'s Node version preflight, the CLI's early ends
+(arg validation and yargs failures), and the CLI's end when a host rejects.
 
 `errorDetail` is allowlisted (`reason`, `detected`, `platform`) at both egress
 boundaries — the `phw-error:` stderr line and the task-stream push — so fields
@@ -102,6 +101,8 @@ in may be in the part it missed.
 | `PHW_CLI_BAD_ARGS`                             | cli      | yargs strict-mode rejection (unknown command/option)                                                                                                                                                         | no           |
 | `PHW_CLI_FLAG_UNAVAILABLE`                     | cli      | dev-only flag (`--ci`, `--harness`, `--local-*`, …) in a published build                                                                                                                                     | no           |
 | `PHW_CLI_INTERACTIVE_REQUIRED`                 | cli      | command needs an interactive terminal and has no non-interactive fallback                                                                                                                                    | no           |
+| `PHW_CLI_AGENT_USE_HOG`                        | cli      | a coding agent started an interactive setup; agents set up PostHog with `hog setup`                                                                                                                          | no           |
+| `PHW_CLI_NEEDS_CLAUDE_CODE`                    | cli      | the command runs on Claude Code, which the copy of Wizard a launcher such as hog runs leaves out                                                                                                             | no           |
 | `PHW_ARGS_MISSING_API_KEY`                     | args     | non-interactive run without `--api-key`                                                                                                                                                                      | no           |
 | `PHW_ARGS_MISSING_INSTALL_DIR`                 | args     | non-interactive run without `--install-dir`                                                                                                                                                                  | no           |
 | `PHW_ARGS_MISSING_EMAIL`                       | args     | no longer emitted: `--signup` without `--email`, before account provisioning was removed                                                                                                                     | no           |

@@ -4,7 +4,7 @@ The host layer is what the two hosts, the TUI and headless, share about running
 the wizard as a process: how a run ends. It owns:
 
 - **The exit.** A host starts its exit with `startHostExit` and resolves an exit
-  code; only the CLI and `bin.ts` call `process.exit`. `wizardAbort` ends a
+  code; only the CLI's exit seam and `bin.ts` call `process.exit`. `wizardAbort` ends a
   decided failure with the presenter its caller passes, and `registerShutdown`
   adds a hook the end runs first.
 

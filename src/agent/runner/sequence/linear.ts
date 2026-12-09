@@ -29,9 +29,11 @@ import {
   hasNonFrameworkMatchKeys,
   installTraitSkills,
 } from '../shared/trait-skills';
-import { shouldDisableAsk } from '@shared/ask-policy';
+import { LONGER_ASK_TIMEOUT_MS, shouldDisableAsk } from '@shared/ask-policy';
+import { ringTerminalBell } from '@utils/terminal-bell';
 import { createEmitSpinner } from '../shared/progress-collector';
 import { createAskBridge } from '../shared/ask';
+import { createConnectSourcesAnswerer } from '../../tools/connect-sources';
 import { withTranscript } from '../shared/transcript-tail';
 import { getHarness } from '../switchboard';
 
@@ -137,6 +139,12 @@ async function executeLinear(
         timeoutMs: run.askTimeoutMs,
         signal: runSignal,
       });
+  const connectSources = askDisabled
+    ? undefined
+    : createConnectSourcesAnswerer(interaction, {
+        timeoutMs: LONGER_ASK_TIMEOUT_MS,
+        beforeShow: ringTerminalBell,
+      });
 
   const middleware = withTranscript(
     input.flags.benchmark
@@ -182,6 +190,7 @@ async function executeLinear(
     skillPath,
     spinner,
     askBridge: ask,
+    connectSources,
     middleware,
     model,
     thinkingLevel,

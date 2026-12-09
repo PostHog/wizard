@@ -470,10 +470,17 @@ program at all.
 
 The entrypoint for this tool is `bin.ts`. It checks the Node version, and only
 then loads `main.ts` with a dynamic import, so no dependency runs on an old
-Node. `main.ts` sets the HTTP/1.1 dispatcher, restores any Claude settings
-backup an interrupted run left behind, and calls `runCli()` from
-`src/cli/index.ts`. `runCli` registers each command on the yargs setup in
-`src/cli/wizard.ts` and runs the one that `process.argv` names.
+Node. `main.ts` exports `run(args)`, which sets the HTTP/1.1 dispatcher,
+restores any Claude settings backup an interrupted run left behind, and
+resolves the code `runCli(args)` from `src/cli/index.ts` resolves. `runCli`
+registers each command on the yargs setup in `src/cli/wizard.ts` and runs the
+one that `args` names. `bin.ts` exits with that code. Nothing under `run` exits
+the process, so a program can run the Wizard in its own process, as hog does.
+Such a program passes `{ launcher: { name, command, runId } }` as `run`'s
+second argument: help, errors and hints then name its command, such as
+`hog wizard`, instead of `npx @posthog/wizard`, and every analytics event
+carries `launcher` and `launcher_run_id`. Its `noTelemetry: true` adds
+`--no-telemetry` to the run's arguments, the opt-out a person would type.
 
 ## Analytics
 
@@ -560,7 +567,18 @@ drive the work end to end, but the only thing it ever sees is an opaque handle.
 
 ## Build system
 
-Built with [tsdown](https://tsdown.dev/) (Rolldown). `pnpm build` bundles `bin.ts` into ESM chunks in `dist/`, inlining all local source and keeping npm dependencies external.
+Built with [tsdown](https://tsdown.dev/) (Rolldown). `pnpm build` bundles `bin.ts` and `main.ts` into ESM chunks in `dist/`, inlining all local source and keeping npm dependencies external.
+
+### The hog archive
+
+[hog](https://github.com/PostHog/posthog/tree/master/hog), PostHog's CLI, runs the Wizard on its own Bun runtime from one archive, with no Node and no `npx`. After `pnpm build`, `bun scripts/hog-archive/build.no-jest.mjs` writes two files to `hog-archive/`:
+
+- `posthog-wizard.zip`: `wizard.js`, one bundle of `main.ts` with every dependency except the Claude Agent SDK, plus the files it reads at run time: warlock's rules, the YARA-X, QuickJS and photon WASM files, opn's `xdg-open` script, and the MCP adapter. The build fails when a bundle still names a path on the build machine.
+
+In the archive, or under a launcher, every program runs on the pi harness, whatever a binding or `--harness` says, and `wizard mcp tutorial` points to `npx @posthog/wizard@latest mcp tutorial` because it runs on Claude Code. The build defines `POSTHOG_WIZARD_HOG_ARCHIVE`, so this holds whoever calls `run`, and it fails when the bundle takes in the SDK.
+- `posthog-wizard.json`: the version, the archive's `layout` and sha256, and the commands `run` accepts, from `listCommands()`.
+
+Releases on this repo are immutable once published, so release-please creates each release as a draft with its tag. In `release-please.yml`, a build job with read access builds both files, and a separate job, the only one with write access, attests the build provenance of the zip and its manifest, only on a run from `main`. It attaches both to the draft and then publishes it, so hog finds them at `releases/latest/download/posthog-wizard.json`. `publish.yml` publishes to npm only. `gh attestation verify posthog-wizard.zip --repo PostHog/wizard --signer-workflow PostHog/wizard/.github/workflows/release-please.yml --source-ref refs/heads/main --source-digest <commit of the release tag>` checks the zip came from that workflow at that release's commit; run it on `posthog-wizard.json` too. The `hog archive` workflow builds the archive on every pull request and runs it on Linux x64 and arm64, macOS arm64 and Windows x64 through a Bun-compiled stand-in for hog, from a folder outside any checkout: `run(args)` in-process with `--version`, `--help` and a bad flag, then `smoke-entry.no-jest.mjs`, which loads each file the bundle reads at run time and resizes a PNG. Bump `LAYOUT` in the build script when the archive's shape changes, so an older hog never runs an archive it cannot start.
 
 ### Environment variables
 
@@ -581,6 +599,7 @@ To add a new build-time constant, add it to `env` in `tsdown.config.ts` and expo
 | `WIZARD_CI_FLAG_OVERRIDES`, `WIZARD_CI_EXCLUDE_TASKS` | Flag and task overrides for CI builds |
 | `MCP_URL` | Override MCP server URL |
 | `APPDATA`, `XDG_CONFIG_HOME`, `OPENCODE_CONFIG_DIR` | Platform path resolution |
+| `HOG_AGENT`, `AI_AGENT`, `CLAUDECODE` and the other markers in `src/shared/coding-agent.ts` | Whether a coding agent runs the Wizard. An agent that starts a setup `hog setup` covers is told "Set up PostHog with https://posthog.com/install.sh", then to run `hog setup`; agents follow that phrase, where a `curl ... \| sh` line trips their prompt-injection guards. An agent that starts any other program is told to ask the person to run it, with the arguments it passed. Either way the run sends `wizard: agent pointed to hog` with `program`, `skill_id`, `agent` (a marker's name, `unknown` or `other`), `interactive_required` and `hog_product`. When telemetry is off, the command it suggests carries `--no-telemetry`. Neither applies when hog launched the Wizard. `HOG_AGENT=0` turns the check off and `HOG_AGENT=1` forces it, also outside a published build |
 
 To add a new runtime env var, add its key to `RuntimeEnvKey` in `src/env.ts`.
 The CLI reads every `POSTHOG_WIZARD_*` variable as an option and rejects unknown
