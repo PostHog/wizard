@@ -79,7 +79,7 @@ export const redactSecrets = (raw: string): string =>
     .replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*$/, '[redacted]')
     .replace(/^[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/, '[redacted]')
     .replace(
-      /\b([A-Za-z0-9_]*(?:CONNECTION[_-]?STRING|DSN)[A-Za-z0-9_]*)(\s*[=:]\s*)(?!["'\\])(?:[^\n"\\]|\\[^"])+/gi,
+      /\b([A-Za-z0-9_]*(?:CONNECTION[_-]?STRING|DSN)[A-Za-z0-9_]*)(\s*[=:]\s*)(?![\s"'\\])(?:[^\n"\\]|\\[^"])+/gi,
       '$1$2[redacted]',
     )
     // The catch-all for providers we have no shape for: a config error prints

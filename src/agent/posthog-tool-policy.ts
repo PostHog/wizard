@@ -70,34 +70,51 @@ function parsedJsonIn(text: string): unknown {
   return undefined;
 }
 
-function callTarget(command: string): string | undefined {
+const UNREADABLE_BODY = '(unreadable arguments)';
+
+function callTargetAndBody(
+  command: string,
+): { target: string; body: string } | undefined {
   const [verb = '', ...rest] = command.trim().split(/\s+/);
   if (verb.toLowerCase() !== 'call') return undefined;
-  return rest.find((word) => !word.startsWith('--'));
+  const targetIndex = rest.findIndex((word) => !word.startsWith('--'));
+  if (targetIndex === -1) return undefined;
+  const body = rest
+    .slice(targetIndex + 1)
+    .filter((word) => word !== '--json' && word !== '--confirm')
+    .join(' ');
+  return { target: rest[targetIndex], body };
 }
 
 /** Tool names in the places a tool is dispatched by name: a `tool` field and a `call` target, at any depth of decoded JSON. */
 function dispatchedToolNames(
   value: unknown,
-  isToolField = false,
+  fieldName?: string,
   depth = 0,
 ): string[] {
   if (depth > MAX_DECODE_DEPTH) return [];
   if (typeof value === 'string') {
-    const text = withUnicodeEscapesDecoded(value);
-    const target = callTarget(text);
+    const decoded = withUnicodeEscapesDecoded(value);
+    const call = callTargetAndBody(decoded);
+    const parsed = parsedJsonIn(value) ?? parsedJsonIn(decoded);
+    const carriesArguments = call ? call.body !== '' : fieldName === 'args';
+    const isUnreadable =
+      carriesArguments && parsed === undefined && decoded.trim() !== '';
     return [
-      ...(isToolField ? [text.trim()] : []),
-      ...(target ? [target] : []),
-      ...dispatchedToolNames(parsedJsonIn(text), false, depth + 1),
+      ...(fieldName === 'tool' ? [decoded.trim()] : []),
+      ...(call ? [call.target] : []),
+      ...(isUnreadable ? [UNREADABLE_BODY] : []),
+      ...dispatchedToolNames(parsed, undefined, depth + 1),
     ];
   }
   if (Array.isArray(value)) {
-    return value.flatMap((item) => dispatchedToolNames(item, false, depth + 1));
+    return value.flatMap((item) =>
+      dispatchedToolNames(item, undefined, depth + 1),
+    );
   }
   if (value && typeof value === 'object') {
     return Object.entries(value).flatMap(([key, item]) =>
-      dispatchedToolNames(item, key === 'tool', depth + 1),
+      dispatchedToolNames(item, key, depth + 1),
     );
   }
   return [];
@@ -114,10 +131,14 @@ export function posthogDeniedToolReason(
     const [verb] = input.command.trim().split(/\s+/);
     if (DISCOVERY_VERBS.has(verb)) return undefined;
   }
+  const dispatchedNames = dispatchedToolNames(input);
+  if (dispatchedNames.includes(UNREADABLE_BODY)) {
+    return 'This PostHog call has arguments that are not valid JSON. Send the arguments as one JSON object.';
+  }
   const isDenied = (name: string) =>
     rule.deniedPrefixes.some((prefix) => name.startsWith(prefix)) &&
     !rule.allowed.includes(name);
-  const deniedTool = [toolName, ...dispatchedToolNames(input)]
+  const deniedTool = [toolName, ...dispatchedNames]
     .map(normalizePostHogToolName)
     .find(isDenied);
   return deniedTool && posthogToolNotAllowed(deniedTool);

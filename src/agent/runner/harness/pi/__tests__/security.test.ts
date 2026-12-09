@@ -1045,6 +1045,20 @@ describe('pi-security: PostHog MCP tool denylist', () => {
         )}`,
       },
     ],
+    [
+      'posthog_exec',
+      {
+        command:
+          'call posthog-connection-call {"tool":"external-data-sources-create","arguments":{"pad":"\\u0022"}}',
+      },
+    ],
+    [
+      'mcp',
+      {
+        tool: 'posthog_exec',
+        args: String.raw`{"command":"call external-data-sources-create {\"pad\":\"\\u0022\"}"}`,
+      },
+    ],
   ])('refuses a denied tool through %s: %j', async (toolName, input) => {
     const decision = await evaluateToolCall(toolName, input, {
       deniedPosthogTools,
@@ -1071,7 +1085,8 @@ describe('pi-security: PostHog MCP tool denylist', () => {
           'call dashboard-create {"name":"External-data-sources overview"}',
         )
       ).block,
-    ]).toEqual([false, true, false, false, false]);
+      (await decide('call posthog-connection-call {"tool":')).block,
+    ]).toEqual([false, true, false, false, false, true]);
   });
 });
 

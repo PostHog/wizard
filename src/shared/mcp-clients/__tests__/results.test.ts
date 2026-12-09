@@ -106,9 +106,10 @@ describe('redactSecrets', () => {
       'DATABASE_DSN=Driver={ODBC Driver 18};Server=db;PWD=dsnvalue-0003\n',
       'mysql -h db -P 3306 -u root -pmysqlpass-0004 app',
       JSON.stringify({ command: `mysqldump -u root -p'quoted"0005' app` }),
+      'GO_DSN = "app:dsnpass-0006@tcp(db)/app"',
     ].join(' ');
     const out = redactSecrets(logged);
-    for (const secret of ['0001', '0002', '0003', '0004', '0005']) {
+    for (const secret of ['0001', '0002', '0003', '0004', '0005', '0006']) {
       expect(out).not.toContain(secret);
     }
     expect(out).toContain('-P 3306');
