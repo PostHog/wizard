@@ -518,17 +518,19 @@ export async function fetchConnectLink(
   sourceType: string,
   signal?: AbortSignal,
 ): Promise<ConnectLink> {
-  const response = await axios.get(
-    `${baseUrl}/api/projects/${projectId}/external_data_sources/connect_link/`,
-    {
-      params: { source_type: sourceType, return_to: 'index' },
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'User-Agent': WIZARD_USER_AGENT,
+  const response = await retryTransient(() =>
+    axios.get(
+      `${baseUrl}/api/projects/${projectId}/external_data_sources/connect_link/`,
+      {
+        params: { source_type: sourceType, return_to: 'index' },
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'User-Agent': WIZARD_USER_AGENT,
+        },
+        timeout: CONNECT_LINK_TIMEOUT_MS,
+        signal,
       },
-      timeout: CONNECT_LINK_TIMEOUT_MS,
-      signal,
-    },
+    ),
   );
   return ConnectLinkSchema.parse(response.data);
 }

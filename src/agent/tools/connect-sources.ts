@@ -119,9 +119,8 @@ function describeFailure(error: unknown): string {
 function isOnAppHost(url: string, appHost: string): boolean {
   try {
     const parsed = new URL(url);
-    return (
-      parsed.protocol === 'https:' && parsed.host === new URL(appHost).host
-    );
+    const app = new URL(appHost);
+    return parsed.protocol === app.protocol && parsed.host === app.host;
   } catch {
     return false;
   }
