@@ -357,6 +357,7 @@ export const ACTION_REGISTRY: Partial<Record<string, DriverAction[]>> = {
   ],
 
   // ── Overlays ──────────────────────────────────────────────────────────
+  [Overlay.ConnectSources]: [],
   [Overlay.WizardAsk]: [
     {
       id: 'answer_question',

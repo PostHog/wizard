@@ -22,6 +22,7 @@ import { DiscoveredFeature } from '@shared/discovered-feature';
 import { OutroKind } from '@shared/outro';
 import {
   type AskAnswers,
+  type PendingConnect,
   type PendingQuestion,
   type TaskNotice,
 } from '@agent/types';
@@ -105,6 +106,12 @@ const PENDING_QUESTION: PendingQuestion = {
 };
 
 const ANSWERS: AskAnswers = { a: 'yes' };
+
+const PENDING_CONNECT: PendingConnect = {
+  id: 'connect-1',
+  sources: [],
+  indexUrl: 'https://us.posthog.com/project/1/data-warehouse/sources',
+};
 
 const aiUser = (approved: boolean): WizardSession['apiUser'] =>
   ({ organization: { is_ai_data_processing_approved: approved } } as never);
@@ -349,6 +356,24 @@ const MUTATIONS: MutationCase[] = [
     name: 'cancelPendingQuestion',
     prepare: (s) => void s.requestQuestion(PENDING_QUESTION),
     invoke: (s) => s.cancelPendingQuestion(),
+    emits: 1,
+  },
+  {
+    name: 'requestConnect',
+    invoke: (store) => void store.requestConnect(PENDING_CONNECT),
+    emits: 1,
+  },
+  {
+    name: 'resolvePendingConnect',
+    prepare: (store) => void store.requestConnect(PENDING_CONNECT),
+    invoke: (store) =>
+      store.resolvePendingConnect({ outcome: 'done', opened: [] }),
+    emits: 1,
+  },
+  {
+    name: 'cancelPendingConnect',
+    prepare: (store) => void store.requestConnect(PENDING_CONNECT),
+    invoke: (store) => store.cancelPendingConnect(),
     emits: 1,
   },
   {

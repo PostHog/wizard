@@ -13,6 +13,8 @@ import { atom, map, type MapStore } from 'nanostores';
 import type {
   AgentProgress,
   AskAnswers,
+  ConnectResult,
+  PendingConnect,
   PendingQuestion,
   TaskNotice,
 } from '@agent/types';
@@ -94,6 +96,9 @@ export class SessionStore {
   private resolvePendingQuestionFn: ((answers: AskAnswers) => void) | null =
     null;
   private resolveTaskNoticeFn: ((keep: boolean) => void) | null = null;
+  private resolvePendingConnectFn:
+    | ((connectResult: ConnectResult) => void)
+    | null = null;
 
   constructor(session: WizardSession) {
     this.$session = map<WizardSession>(session);
@@ -556,6 +561,35 @@ export class SessionStore {
     const cancelled: AskAnswers = {};
     for (const q of pending.questions) cancelled[q.id] = '__cancelled__';
     this.resolvePendingQuestion(cancelled);
+  }
+
+  requestConnect(request: PendingConnect): Promise<ConnectResult> {
+    if (this.resolvePendingConnectFn) {
+      throw new Error(
+        'requestConnect called while another connect request is pending',
+      );
+    }
+    const finished = new Promise<ConnectResult>((resolve) => {
+      this.resolvePendingConnectFn = resolve;
+    });
+    this.set('pendingConnect', request);
+    analytics.wizardCapture('connect sources shown', {
+      source_count: request.sources.length,
+      kinds: request.sources.map((source) => source.kind),
+    });
+    return finished;
+  }
+
+  resolvePendingConnect(connectResult: ConnectResult): void {
+    const resolve = this.resolvePendingConnectFn;
+    this.resolvePendingConnectFn = null;
+    this.set('pendingConnect', null);
+    resolve?.(connectResult);
+  }
+
+  cancelPendingConnect(): void {
+    if (!this.session.pendingConnect) return;
+    this.resolvePendingConnect({ outcome: 'skipped', opened: [] });
   }
 
   /**

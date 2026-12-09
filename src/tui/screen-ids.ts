@@ -27,5 +27,6 @@ export enum Overlay {
   AuthError = 'auth-error',
   SessionTimeout = 'session-timeout',
   WizardAsk = 'wizard-ask',
+  ConnectSources = 'connect-sources',
   TaskNotice = 'task-notice',
 }

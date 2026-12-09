@@ -17,6 +17,10 @@ export function storeInteraction(store: SessionStore): AgentInteraction {
       dismissOnAbort(store.showTaskNotice(notice), signal, () =>
         store.resolveTaskNotice(false),
       ),
+    connectSources: (request, { signal }) =>
+      dismissOnAbort(store.requestConnect(request), signal, () =>
+        store.cancelPendingConnect(),
+      ),
   };
 }
 

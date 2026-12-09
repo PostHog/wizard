@@ -54,6 +54,23 @@ export interface TaskNotice {
   prompt: string;
 }
 
+export type ConnectSourceLink = {
+  kind: string;
+  authMethod: 'oauth' | 'credentials';
+  connectUrl: string;
+};
+
+export type PendingConnect = {
+  id: string;
+  sources: ConnectSourceLink[];
+  indexUrl: string;
+};
+
+export type ConnectResult = {
+  outcome: 'done' | 'skipped';
+  opened: string[];
+};
+
 /** Map of question id → answer (string for single/text, string[] for multi). */
 export type AskAnswers = Record<string, string | string[]>;
 
@@ -222,4 +239,8 @@ export interface AgentInteraction {
     notice: TaskNotice,
     context: { signal: AbortSignal },
   ) => Promise<boolean>;
+  connectSources?: (
+    request: PendingConnect,
+    context: { signal: AbortSignal },
+  ) => Promise<ConnectResult>;
 }
