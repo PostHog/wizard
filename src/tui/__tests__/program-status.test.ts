@@ -1,11 +1,15 @@
 import { WizardStore } from '@tui/store';
-import { programStatusOf, reportProgramStatus } from '@tui/program-status';
+import {
+  programStatusOf,
+  reportProgramStatus,
+  type StatusView,
+} from '@tui/program-status';
 import { buildSession } from '@programs';
 import type { TaskItem } from '@programs/types';
 import { OutroKind } from '@shared/outro';
 import { RunPhase } from '@shared/run-state';
 import { TaskStatus } from '@shared/task-status';
-import type { StatusReport } from '@utils/terminal-status';
+import type { StatusReport, StatusTerminal } from '@utils/terminal-status';
 
 vi.mock('@utils/analytics.js', () => ({
   analytics: {
@@ -27,26 +31,26 @@ const task = (id: string, status: TaskStatus, label = id): TaskItem => ({
 
 const view = (
   session: Partial<ReturnType<typeof buildSession>> = {},
-  rest: Partial<{
-    loginUrl: string | null;
-    tasks: TaskItem[];
-    statusMessages: string[];
-  }> = {},
-) => ({
+  rest: Partial<Omit<StatusView, 'session'>> = {},
+): StatusView => ({
   session: { ...buildSession({}), ...session },
   loginUrl: null,
+  awaitingAnswer: null,
+  programLabel: 'audit',
   tasks: [],
   statusMessages: [],
   ...rest,
 });
 
 const root = (records: Map<string, StatusReport>) => records.get('');
+const TITLE = 'PostHog Wizard · audit';
 
 describe('programStatusOf', () => {
-  it('is idle before the run starts', () => {
+  it('is idle before the run starts, titled with the program', () => {
     expect(root(programStatusOf(view()))).toEqual({
       state: 'idle',
       app: 'posthog-wizard',
+      title: TITLE,
     });
   });
 
@@ -67,6 +71,7 @@ describe('programStatusOf', () => {
     expect(root(records)).toEqual({
       state: 'working',
       app: 'posthog-wizard',
+      title: TITLE,
       progress: 50,
       msg: 'Doing b',
     });
@@ -92,7 +97,7 @@ describe('programStatusOf', () => {
   it('is blocked on the login, a question or a notice', () => {
     expect(
       root(programStatusOf(view({}, { loginUrl: 'http://localhost/x' }))),
-    ).toMatchObject({ state: 'blocked', kind: 'auth' });
+    ).toMatchObject({ state: 'blocked', kind: 'auth', title: TITLE });
     expect(
       root(
         programStatusOf(
@@ -132,6 +137,30 @@ describe('programStatusOf', () => {
     });
   });
 
+  it('is blocked while an input on screen waits for an answer', () => {
+    expect(
+      root(
+        programStatusOf(
+          view(
+            {},
+            {
+              awaitingAnswer: {
+                kind: 'question',
+                msg: 'Which app should we set up?',
+              },
+            },
+          ),
+        ),
+      ),
+    ).toEqual({
+      state: 'blocked',
+      kind: 'question',
+      app: 'posthog-wizard',
+      title: TITLE,
+      msg: 'Which app should we set up?',
+    });
+  });
+
   it('ends done or error with the outro headline', () => {
     expect(
       root(
@@ -142,7 +171,12 @@ describe('programStatusOf', () => {
           }),
         ),
       ),
-    ).toEqual({ state: 'done', app: 'posthog-wizard', msg: 'All set' });
+    ).toEqual({
+      state: 'done',
+      app: 'posthog-wizard',
+      title: TITLE,
+      msg: 'All set',
+    });
     expect(
       root(
         programStatusOf(
@@ -152,7 +186,7 @@ describe('programStatusOf', () => {
           }),
         ),
       ),
-    ).toEqual({ state: 'error', app: 'posthog-wizard', msg: 'Login failed' });
+    ).toMatchObject({ state: 'error', msg: 'Login failed' });
   });
 
   it('adds a child record per started task', () => {
@@ -191,46 +225,83 @@ describe('programStatusOf', () => {
 describe('reportProgramStatus', () => {
   const start = () => {
     const store = new WizardStore();
-    const reports: StatusReport[] = [];
-    const stop = reportProgramStatus(store, (r) => reports.push(r));
-    return { store, reports, stop };
+    const calls: Array<StatusReport | string> = [];
+    const terminal: StatusTerminal = {
+      report: (r) => calls.push(r),
+      setTitle: (t) => calls.push(`title:${t}`),
+      saveTitle: () => calls.push('save'),
+      restoreTitle: () => calls.push('restore'),
+    };
+    const stop = reportProgramStatus(store, terminal);
+    const reports = () =>
+      calls.filter((c): c is StatusReport => typeof c !== 'string');
+    return { store, calls, reports, stop };
   };
+
+  it('saves the window title, then sets it as the program changes', () => {
+    const { store, calls } = start();
+    expect(calls.slice(0, 2)).toEqual(['save', 'title:PostHog Wizard']);
+    store.launch(buildSession({}), {}, 'audit');
+    expect(calls.filter((c) => typeof c === 'string')).toEqual([
+      'save',
+      'title:PostHog Wizard',
+      `title:${TITLE}`,
+    ]);
+  });
 
   it('reports only what changed', () => {
     const { store, reports } = start();
-    expect(reports).toEqual([{ state: 'idle', app: 'posthog-wizard' }]);
+    expect(reports()).toEqual([
+      { state: 'idle', app: 'posthog-wizard', title: 'PostHog Wizard' },
+    ]);
     store.setLoginUrl(null);
     store.pushStatus('unrelated line');
-    expect(reports).toHaveLength(1);
+    expect(reports()).toHaveLength(1);
     store.setRunPhase(RunPhase.Running);
-    expect(reports.at(-1)).toMatchObject({ state: 'working' });
-    expect(reports).toHaveLength(2);
+    expect(reports().at(-1)).toMatchObject({ state: 'working' });
+    expect(reports()).toHaveLength(2);
+  });
+
+  it('reports an input waiting for an answer', () => {
+    const { store, reports } = start();
+    store.setAwaitingAnswer({ kind: 'question', msg: 'Pick an app' });
+    expect(reports().at(-1)).toMatchObject({
+      state: 'blocked',
+      kind: 'question',
+      msg: 'Pick an app',
+    });
+    store.setAwaitingAnswer(null);
+    expect(reports().at(-1)).toMatchObject({ state: 'idle' });
   });
 
   it('clears a task record that is no longer shown', () => {
     const { store, reports } = start();
     store.setTasks([task('run:1', TaskStatus.InProgress)]);
-    const id = (reports.at(-1) as { id: string }).id;
+    const id = (reports().at(-1) as { id: string }).id;
     store.setTasks([]);
-    expect(reports.at(-1)).toEqual({ state: 'clear', id });
+    expect(reports().at(-1)).toEqual({ state: 'clear', id });
   });
 
-  it('keeps a finished result at exit and drops the task records', () => {
-    const { store, reports, stop } = start();
+  it('keeps a finished result at exit, even with a picker open', () => {
+    const { store, calls, stop } = start();
     store.setTasks([task('run:1', TaskStatus.Completed)]);
     store.setRunPhase(RunPhase.Running);
     store.setRunPhase(RunPhase.Completed);
+    store.setAwaitingAnswer({ kind: 'question', msg: 'Install the MCP?' });
     stop();
-    expect(reports.at(-1)).toEqual({ state: 'clear', id: 'tasks' });
-    expect(reports.at(-2)).toMatchObject({ state: 'done' });
+    expect(calls.slice(-3)).toEqual([
+      expect.objectContaining({ state: 'done' }),
+      { state: 'clear', id: 'tasks' },
+      'restore',
+    ]);
   });
 
   it('clears everything when the run is interrupted', () => {
-    const { store, reports, stop } = start();
+    const { store, calls, stop } = start();
     store.setRunPhase(RunPhase.Running);
     stop();
     stop();
-    expect(reports.at(-1)).toEqual({ state: 'clear' });
-    expect(reports.filter((r) => r.state === 'clear')).toHaveLength(1);
+    expect(calls.slice(-2)).toEqual([{ state: 'clear' }, 'restore']);
+    expect(calls.filter((c) => c === 'restore')).toHaveLength(1);
   });
 });

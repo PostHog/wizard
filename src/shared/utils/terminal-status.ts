@@ -59,15 +59,38 @@ export function formatStatusReport(report: StatusReport): string | null {
   return `\x1b]7501;${pairs.join(':')}\x1b\\`;
 }
 
-/** Write `report` to stderr when it is a TTY; Ink owns stdout and repaints whole frames. */
-export function writeStatusReport(report: StatusReport): void {
+/** Where a host sends the run's status: the records and the window title. */
+export type StatusTerminal = {
+  report(report: StatusReport): void;
+  /** Set the window title (OSC 2). */
+  setTitle(title: string): void;
+  /** Push the window title on the terminal's title stack. */
+  saveTitle(): void;
+  /** Pop the title `saveTitle` pushed. */
+  restoreTitle(): void;
+};
+
+/** The terminal on stderr, written only when stderr is a TTY. */
+export const ttyStatusTerminal: StatusTerminal = {
+  report: (report) => {
+    const sequence = formatStatusReport(report);
+    if (sequence) writeTerminal(sequence);
+  },
+  setTitle: (title) => {
+    const line = oneLine(title);
+    if (line) writeTerminal(`\x1b]2;${line}\x1b\\`);
+  },
+  saveTitle: () => writeTerminal('\x1b[22;2t'),
+  restoreTitle: () => writeTerminal('\x1b[23;2t'),
+};
+
+/** Write to stderr when it is a TTY; Ink owns stdout and repaints whole frames. */
+function writeTerminal(sequence: string): void {
   if (!process.stderr.isTTY) return;
-  const sequence = formatStatusReport(report);
-  if (!sequence) return;
   try {
     process.stderr.write(sequence);
   } catch {
-    // A status report is a nicety. It must never be the thing that ends a run.
+    // Terminal status is a nicety. It must never be the thing that ends a run.
   }
 }
 
@@ -91,12 +114,7 @@ function encodeText(
   text: string | undefined,
   maxBytes: number,
 ): string | undefined {
-  if (!text) return undefined;
-  let line = text
-    .replace(CSI, '')
-    .replace(CONTROL, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  let line = oneLine(text);
   if (!line) return undefined;
   if (Buffer.byteLength(line) > maxBytes) {
     const budget = maxBytes - Buffer.byteLength('…');
@@ -110,4 +128,13 @@ function encodeText(
     line = kept.trimEnd() + '…';
   }
   return Buffer.from(line, 'utf8').toString('base64');
+}
+
+/** `text` on one line, with escape sequences and control characters removed. */
+function oneLine(text: string | undefined): string {
+  return (text ?? '')
+    .replace(CSI, '')
+    .replace(CONTROL, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }

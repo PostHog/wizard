@@ -1,5 +1,5 @@
 import type { MockInstance } from 'vitest';
-import { formatStatusReport, writeStatusReport } from '@utils/terminal-status';
+import { formatStatusReport, ttyStatusTerminal } from '@utils/terminal-status';
 
 const b64 = (text: string) => Buffer.from(text, 'utf8').toString('base64');
 const fromB64 = (text: string) => Buffer.from(text, 'base64').toString('utf8');
@@ -66,7 +66,7 @@ describe('formatStatusReport', () => {
   });
 });
 
-describe('writeStatusReport', () => {
+describe('ttyStatusTerminal', () => {
   let write: MockInstance<typeof process.stderr.write>;
   const isTTY = process.stderr.isTTY;
   const setTTY = (value: boolean) =>
@@ -84,15 +84,28 @@ describe('writeStatusReport', () => {
     setTTY(isTTY);
   });
 
-  it('writes to stderr on a TTY', () => {
+  it('writes reports to stderr on a TTY', () => {
     setTTY(true);
-    writeStatusReport({ state: 'idle' });
+    ttyStatusTerminal.report({ state: 'idle' });
     expect(write).toHaveBeenCalledWith('\x1b]7501;state=idle\x1b\\');
+  });
+
+  it('sets, saves and restores the window title', () => {
+    setTTY(true);
+    ttyStatusTerminal.saveTitle();
+    ttyStatusTerminal.setTitle('PostHog\nWizard\x07');
+    ttyStatusTerminal.restoreTitle();
+    expect(write.mock.calls.map(([s]) => s)).toEqual([
+      '\x1b[22;2t',
+      '\x1b]2;PostHog Wizard\x1b\\',
+      '\x1b[23;2t',
+    ]);
   });
 
   it('writes nothing when stderr is not a TTY', () => {
     setTTY(false);
-    writeStatusReport({ state: 'idle' });
+    ttyStatusTerminal.report({ state: 'idle' });
+    ttyStatusTerminal.setTitle('PostHog Wizard');
     expect(write).not.toHaveBeenCalled();
   });
 });

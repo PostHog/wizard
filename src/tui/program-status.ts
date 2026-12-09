@@ -2,15 +2,20 @@
  * The run's status as terminal records (OSC 7501), derived from the store.
  *
  * The root record follows the run: blocked on the user, working, done or
- * failed. Each started task adds a child record under `tasks/`.
- * Nothing reports a status directly; it is read from what the screens read.
+ * failed, titled with the program. Each started task adds a child record under
+ * `tasks/`. The window title carries the same title. Nothing reports a status
+ * directly; it is read from what the screens read.
  */
 
 import { createHash } from 'node:crypto';
 import { OutroKind } from '@shared/outro';
 import { RunPhase } from '@shared/run-state';
 import { TaskStatus } from '@shared/task-status';
-import { writeStatusReport, type StatusReport } from '@utils/terminal-status';
+import {
+  ttyStatusTerminal,
+  type StatusReport,
+  type StatusTerminal,
+} from '@utils/terminal-status';
 import type { TaskItem } from '@programs/types';
 import type { TuiView } from './tui-state.js';
 
@@ -18,7 +23,10 @@ const APP = 'posthog-wizard';
 const ROOT = '';
 const TASKS = 'tasks';
 
-export type StatusView = Pick<TuiView, 'session' | 'loginUrl'> & {
+export type StatusView = Pick<
+  TuiView,
+  'session' | 'loginUrl' | 'awaitingAnswer' | 'programLabel'
+> & {
   readonly tasks: readonly TaskItem[];
   readonly statusMessages: readonly string[];
 };
@@ -38,20 +46,27 @@ export function programStatusOf(view: StatusView): Map<string, StatusReport> {
 /** Report the store's status as it changes; the returned stop sends the final report. */
 export function reportProgramStatus(
   store: StatusView & { subscribe(callback: () => void): () => void },
-  write: (report: StatusReport) => void = writeStatusReport,
+  terminal: StatusTerminal = ttyStatusTerminal,
 ): () => void {
   const sent = new Map<string, string>();
+  let shownTitle: string | null = null;
   const sync = () => {
+    const title = titleOf(store);
+    if (title !== shownTitle) {
+      if (shownTitle === null) terminal.saveTitle();
+      terminal.setTitle(title);
+      shownTitle = title;
+    }
     const records = programStatusOf(store);
     for (const id of sent.keys()) {
       if (records.has(id)) continue;
-      write({ state: 'clear', id });
+      terminal.report({ state: 'clear', id });
       sent.delete(id);
     }
     for (const [id, report] of records) {
       const key = JSON.stringify(report);
       if (sent.get(id) === key) continue;
-      write(report);
+      terminal.report(report);
       sent.set(id, key);
     }
   };
@@ -62,15 +77,21 @@ export function reportProgramStatus(
     if (stopped) return;
     stopped = true;
     unsubscribe();
-    sync();
     // A finished run keeps its result in the terminal; an interrupted one leaves nothing.
-    const { state } = programStatusOf(store).get(ROOT) as StatusReport;
-    if (state === 'done' || state === 'error') {
-      write({ state: 'clear', id: TASKS });
+    const final = runStatus(store);
+    if (final.state === 'done' || final.state === 'error') {
+      terminal.report(final);
+      terminal.report({ state: 'clear', id: TASKS });
     } else {
-      write({ state: 'clear' });
+      terminal.report({ state: 'clear' });
     }
+    if (shownTitle !== null) terminal.restoreTitle();
   };
+}
+
+/** The run's title: the window title and the root record's label. */
+export function titleOf({ programLabel }: Pick<StatusView, 'programLabel'>) {
+  return programLabel ? `PostHog Wizard · ${programLabel}` : 'PostHog Wizard';
 }
 
 const TASK_STATE: Partial<Record<TaskStatus, 'working' | 'done' | 'error'>> = {
@@ -79,59 +100,66 @@ const TASK_STATE: Partial<Record<TaskStatus, 'working' | 'done' | 'error'>> = {
   [TaskStatus.Failed]: 'error',
 };
 
-function rootStatus({
+/** The root record: what the user must answer, else where the run is. */
+function rootStatus(view: StatusView): StatusReport {
+  const blocked = blockedOn(view);
+  if (!blocked) return runStatus(view);
+  return {
+    state: 'blocked',
+    app: APP,
+    title: titleOf(view),
+    progress: progressOf(view.tasks),
+    ...blocked,
+  };
+}
+
+function blockedOn({
   session,
   loginUrl,
-  tasks,
-  statusMessages,
-}: StatusView): StatusReport {
-  const progress = progressOf(tasks);
+  awaitingAnswer,
+}: StatusView): Pick<
+  StatusReport & { state: 'blocked' },
+  'kind' | 'msg'
+> | null {
   if (loginUrl) {
-    return {
-      state: 'blocked',
-      kind: 'auth',
-      app: APP,
-      msg: 'Log in to PostHog in your browser',
-    };
+    return { kind: 'auth', msg: 'Log in to PostHog in your browser' };
   }
   if (session.pendingQuestion) {
     return {
-      state: 'blocked',
       kind: 'question',
-      app: APP,
-      progress,
       msg: session.pendingQuestion.questions[0]?.prompt,
     };
   }
   if (session.taskNotice) {
-    return {
-      state: 'blocked',
-      kind: 'permission',
-      app: APP,
-      progress,
-      msg: session.taskNotice.title,
-    };
+    return { kind: 'permission', msg: session.taskNotice.title };
   }
+  return awaitingAnswer;
+}
+
+/** Where the run is, leaving out anything it waits on the user for. */
+function runStatus(view: StatusView): StatusReport {
+  const { session, tasks, statusMessages } = view;
+  const root = { app: APP, title: titleOf(view) };
   switch (session.runPhase) {
     case RunPhase.Running: {
       const active = tasks.find((t) => t.status === TaskStatus.InProgress);
       return {
         state: 'working',
-        app: APP,
-        progress,
+        ...root,
+        progress: progressOf(tasks),
         msg: active?.activeForm ?? active?.label ?? statusMessages.at(-1),
       };
     }
     case RunPhase.Completed:
       return {
         state: session.outroData?.kind === OutroKind.Error ? 'error' : 'done',
-        app: APP,
+        ...root,
         msg: session.outroData?.message,
       };
     case RunPhase.Error:
-      return { state: 'error', app: APP, msg: session.outroData?.message };
+      return { state: 'error', ...root, msg: session.outroData?.message };
     default:
-      return { state: 'idle', app: APP };
+      return { state: 'idle', ...root };
   }
 }
 

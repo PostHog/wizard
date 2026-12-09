@@ -96,3 +96,7 @@ To build screens or primitives, follow the
 [ink-tui](../../.claude/skills/ink-tui/SKILL.md) skill. To give a program its
 own TUI folder, follow
 [adding-skill-program](../../.claude/skills/adding-skill-program/SKILL.md).
+
+`PickerMenu` and `ConfirmationInput` tell the terminal the run waits for the
+user while they are mounted. An input built any other way calls
+[`useAwaitsAnswer`](hooks/useAwaitsAnswer.tsx) itself.
