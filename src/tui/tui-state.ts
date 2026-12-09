@@ -4,6 +4,7 @@ import type { AuthErrorDetail } from '@agent/types';
 import type { SettingsConflict } from '@shared/claude-settings';
 import type { McpOutcome } from '@shared/run-state';
 import type { ProjectSelection, WizardSession } from '@programs/types';
+import type { HogInstallOutcome, HogInstallPlan } from '@shared/hog-install';
 
 /** The launch choices only the TUI takes. */
 export type TuiLaunchChoices = {
@@ -47,6 +48,15 @@ export type TuiState = {
   emailSetup: { lead: string; command: string; workflowsUrl: string } | null;
   /** True once the person installed hog, skipped it, or nothing here could install it. */
   hogInstallDone: boolean;
+  /**
+   * The hog install the person started, and its outcome once it ends. The
+   * project picker can cover the install screen mid-install, so the install
+   * lives here rather than in the screen.
+   */
+  hogInstall: {
+    plan: HogInstallPlan;
+    outcome: HogInstallOutcome | null;
+  } | null;
 
   /**
    * Self-driving only: whether to integrate PostHog as part of this run.
@@ -113,6 +123,7 @@ export function initialTuiState(
     emailProviderOfferDone: false,
     emailSetup: null,
     hogInstallDone: false,
+    hogInstall: null,
     // `--integrate` forces integration (skip the question); otherwise the
     // integration-check screen resolves it from null.
     integrate: choices.integrate === true ? true : null,

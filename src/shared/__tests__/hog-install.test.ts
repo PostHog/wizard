@@ -152,6 +152,28 @@ describe('hogMachine.install', () => {
     expect(process.env.PATH).toBe(`/usr/bin${path.delimiter}/trusted`);
   });
 
+  it("finds the hog.exe the Windows install script leaves in a folder that isn't on the PATH", async () => {
+    const originalPlatform = process.platform;
+    const scriptHog = path.join(os.homedir(), '.local', 'bin', 'hog.exe');
+    vi.mocked(findTrustedCommand).mockImplementation((_name, _dir, preferred) =>
+      preferred?.includes(scriptHog)
+        ? { executable: scriptHog, prefixArgs: [], env: {} }
+        : null,
+    );
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+
+    try {
+      const outcome = await hogMachine.install(
+        shellPlan('exit 0'),
+        os.tmpdir(),
+      );
+
+      expect(outcome).toMatchObject({ ok: true, hog: { path: scriptHog } });
+    } finally {
+      Object.defineProperty(process, 'platform', { value: originalPlatform });
+    }
+  });
+
   it('fails when the command fails, keeping its output for the log', async () => {
     machineHas('hog');
 

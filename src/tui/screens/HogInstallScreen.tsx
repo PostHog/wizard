@@ -6,7 +6,7 @@
 
 import { Box, Text } from 'ink';
 import { Spinner } from '@inkjs/ui';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { WizardStore } from '@tui/store';
 import { Colors, Icons } from '@tui/styles';
 import { PickerMenu } from '@tui/primitives/index';
@@ -45,9 +45,13 @@ const CHOICES = [
 ];
 
 export const HogInstallScreen = ({ store }: HogInstallScreenProps) => {
-  const [{ hog, plan }] = useState(() =>
-    hogMachine.check(store.session.installDir),
-  );
+  // A started install keeps its plan, so a remount shows its progress rather than the offer.
+  const [{ hog, plan }] = useState(() => {
+    const started = store.hogInstall;
+    return started
+      ? { hog: null, plan: started.plan }
+      : hogMachine.check(store.session.installDir);
+  });
 
   useEffect(() => {
     // The run's readers take the hog found here rather than look again.
@@ -67,23 +71,27 @@ const Offer = ({
   store: WizardStore;
 }) => {
   const visible = useScreenVisible();
-  const [installing, setInstalling] = useState(false);
-  const [result, setResult] = useState<HogInstallOutcome | null>(null);
+  const install = useSyncExternalStore(
+    (cb) => store.subscribe(cb),
+    () => store.hogInstall,
+  );
+  const installing = install !== null && install.outcome === null;
+  const result = install?.outcome ?? null;
   const shown = useRef(false);
   const answered = useRef(false);
   const quietSince = useRef(Date.now());
 
   useEffect(() => {
     quietSince.current = Date.now();
-    if (!visible || shown.current) return;
+    if (!visible || shown.current || store.hogInstall) return;
     shown.current = true;
     analytics.wizardCapture('hog install offer shown', {
       method: plan.method,
     });
-  }, [plan, visible]);
+  }, [plan, store, visible]);
 
   const answer = (choice: Answer): void => {
-    if (!visible || answered.current) return;
+    if (!visible || answered.current || store.hogInstall) return;
     answered.current = true;
     analytics.wizardCapture('hog install offer answered', {
       method: plan.method,
@@ -95,7 +103,7 @@ const Offer = ({
       return;
     }
 
-    setInstalling(true);
+    store.startHogInstall(plan);
     void hogMachine.install(plan, store.session.installDir).then((done) => {
       analytics.wizardCapture('hog install finished', {
         method: plan.method,
@@ -109,7 +117,7 @@ const Offer = ({
         HOG_OFFER_CONTEXT_KEY,
         done.ok ? HogOfferAnswer.Installed : HogOfferAnswer.Failed,
       );
-      setResult(done);
+      store.finishHogInstall(done);
     });
   };
 
