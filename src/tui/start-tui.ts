@@ -14,6 +14,7 @@ import { enterDarkTerminal, releaseTerminal } from './terminal.js';
 import { analytics } from '@utils/analytics';
 import { logToFile } from '@utils/debug';
 import { getExitLine } from './exit-line.js';
+import { reportProgramStatus } from './program-status.js';
 import { ErrorCodes, WizardError } from '@shared/errors';
 
 export { releaseTerminal };
@@ -46,6 +47,8 @@ export function startTUI(
     createElement(App, { store }),
   );
 
+  const stopStatus = reportProgramStatus(store);
+
   analytics.setTag('program_id', program);
   // The launch marker — the first event of every TUI run, captured under
   // the run's anonymous id and merged into the user once they log in.
@@ -77,6 +80,7 @@ export function startTUI(
     );
     inkUnmount();
     releaseTerminal();
+    stopStatus();
     process.stdout.write(getExitLine(store) + '\n');
   };
   process.on('exit', cleanup);

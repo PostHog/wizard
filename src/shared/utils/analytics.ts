@@ -20,18 +20,24 @@ import { VERSION } from '@shared/version';
 import { WizardError } from '@shared/errors';
 import { logToFile } from './debug';
 import { applyCiFlagOverrides } from './ci-flag-overrides';
+import { commandLine, commandWord } from '@shared/command-line';
+import { ownsProcess } from '@shared/process-owner';
 
 /**
- * The invocation, reduced to flag-safe strings: the command word (first
- * positional, 'default' for the bare flow) and the sorted option NAMES.
- * Option values never leave the machine — they carry paths, emails, keys.
+ * The invocation, reduced to flag-safe strings: the command word and the
+ * sorted option NAMES. Option values never leave the machine — they carry
+ * paths, emails, keys, which is why `commandWord` skips each option's value.
+ * 'default' for the bare flow.
  */
-function invocationProperties(): { command: string; cli_flags: string } {
-  const args = process.argv.slice(2);
-  const command = args.find((a) => !a.startsWith('-')) ?? 'default';
+export function invocationProperties(): { command: string; cli_flags: string } {
+  const args = commandLine();
+  const command = commandWord() ?? 'default';
+  // Everything after `--` is positional data, even when it starts with dashes.
+  const end = args.indexOf('--');
+  const options = end === -1 ? args : args.slice(0, end);
   const flags = [
     ...new Set(
-      args
+      options
         .filter((a) => a.startsWith('--'))
         .map((a) => a.slice(2).split('=')[0]),
     ),
@@ -139,7 +145,8 @@ export class Analytics {
       host: ANALYTICS_HOST_URL,
       flushAt: 1,
       flushInterval: 0,
-      enableExceptionAutocapture: true,
+      // Only the Wizard's own process: under `run(args)`, the host's uncaught errors are not the Wizard's to report.
+      enableExceptionAutocapture: ownsProcess(),
       beforeSend: (event) => {
         if (!event) return event;
         if (Object.keys(this.groups).length > 0) {

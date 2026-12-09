@@ -1,6 +1,7 @@
 import { isAbsolute, relative, sep } from 'node:path';
 import { getCommandPath, getSubcommandPrograms, Program } from '@programs';
 import type { EmailProviderOffer } from '@programs/posthog-integration';
+import { wizardCommand } from '@shared/launcher';
 
 /** `lead` says where to run `command` in text, so no shell has to parse the directory. */
 export type EmailSetupCommand = { lead: string; command: string };
@@ -33,7 +34,7 @@ export function emailSetupCommand(
   );
   if (!program) throw new Error('The email program has no command');
   // `--install-dir=.` outranks an exported POSTHOG_WIZARD_INSTALL_DIR, so the command runs where it is pasted.
-  const command = `npx @posthog/wizard@latest ${getCommandPath(
+  const command = `${wizardCommand({ latest: true })} ${getCommandPath(
     program,
   )} --project-id ${projectId} --install-dir=.`;
 

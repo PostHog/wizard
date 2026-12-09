@@ -15,6 +15,7 @@ import { oauthLoginKey } from '@shared/oauth-session';
 import { checkLlmGatewayHealth } from '@shared/health-checks/endpoints';
 import { ServiceHealthStatus } from '@shared/health-checks/types';
 import { IS_PRODUCTION_BUILD } from '@env';
+import { wizardCommand } from '@shared/launcher';
 
 export interface GatewayAuth {
   /** Base URL for model calls (no `/v1`; transports append their route). */
@@ -352,9 +353,13 @@ function mintRefusalMessage(status: number, detail?: string): string {
       // The only 400 the mint answers is the exactly-one-project check.
       return 'Your PostHog login must cover exactly one project. Re-authenticate and try again.';
     case 401:
-      return 'PostHog did not accept this login. Re-authenticate with `npx @posthog/wizard@latest`.';
+      return `PostHog did not accept this login. Re-authenticate with \`${wizardCommand(
+        { latest: true },
+      )}\`.`;
     case 404:
-      return 'This PostHog instance does not issue gateway tokens. Upgrade with `npx @posthog/wizard@latest` and try again.';
+      return `This PostHog instance does not issue gateway tokens. Upgrade with \`${wizardCommand(
+        { latest: true },
+      )}\` and try again.`;
     default:
       return 'The PostHog gateway refused this run.';
   }

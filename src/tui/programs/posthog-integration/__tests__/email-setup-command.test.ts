@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { setLauncher } from '@shared/launcher';
 import { emailSetupCommand } from '@tui/programs/posthog-integration/email-setup-command';
 
 const CWD = path.resolve('/home/dev/monorepo');
@@ -39,6 +40,19 @@ describe('emailSetupCommand', () => {
       expect(ending(setup.lead, where)).toBe(where);
     },
   );
+
+  it("starts with the launcher's command when another program ran the Wizard", () => {
+    setLauncher({ name: 'hog', command: 'hog wizard' });
+    try {
+      const setup = emailSetupCommand({ projectId: 42, installDir: CWD }, CWD);
+
+      expect(setup.command).toBe(
+        'hog wizard email --project-id 42 --install-dir=.',
+      );
+    } finally {
+      setLauncher(undefined);
+    }
+  });
 
   it.each([
     'http://localhost:8010',

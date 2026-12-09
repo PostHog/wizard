@@ -11,6 +11,7 @@ import {
   noFrameworkHelp,
   type NoFrameworkGuidance,
 } from './abort-no-framework';
+import { wizardCommand } from '@shared/launcher';
 
 export const HAS_POSTHOG: ProjectExclusion = {
   reason: 'has-posthog',
@@ -24,7 +25,7 @@ export const NEEDS_POSTHOG: ProjectExclusion = {
   guess: true,
   help: {
     message: 'Nothing to set up: PostHog is not installed here yet',
-    instruction: 'Run `npx @posthog/wizard` first to install PostHog.',
+    instruction: `Run \`${wizardCommand()}\` first to install PostHog.`,
   },
 };
 

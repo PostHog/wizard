@@ -1,4 +1,9 @@
-import { Analytics, groupsFromUser } from '@utils/analytics';
+import {
+  Analytics,
+  groupsFromUser,
+  invocationProperties,
+} from '@utils/analytics';
+import { setCommandLine } from '@shared/command-line';
 import { PostHog } from 'posthog-node';
 import { v4 as uuidv4 } from 'uuid';
 import { ANALYTICS_TEAM_TAG, WIZARD_FLAG_KEYS } from '@shared/constants';
@@ -828,5 +833,46 @@ describe('Analytics', () => {
         },
       });
     });
+  });
+});
+
+describe('invocationProperties', () => {
+  afterEach(() => setCommandLine(undefined as unknown as string[]));
+
+  // Option values carry keys and paths, so a value after an option is never the command word.
+  test.each([
+    [['audit', '--debug'], 'audit', 'debug'],
+    [['--debug', 'audit'], 'audit', 'debug'],
+    [['--no-debug', '-h', 'audit'], 'audit', 'no-debug'],
+    [['--debug', 'false', 'audit'], 'audit', 'debug'],
+    [['--region', 'eu', 'audit'], 'audit', 'region'],
+    [['--region=eu', 'audit'], 'audit', 'region'],
+    [
+      ['--api-key', 'phx_not_a_command', '--install-dir', '.'],
+      'default',
+      'api-key,install-dir',
+    ],
+    [['--install-dir', '/home/someone/app'], 'default', 'install-dir'],
+    [['--unknown', 'value_not_a_command'], 'default', 'unknown'],
+    [['--debug', 'phx_not_a_command'], 'default', 'debug'],
+    [
+      ['--region', 'us', '--headless', '--api-key', 'phx_not_a_command'],
+      'default',
+      'api-key,headless,region',
+    ],
+    [
+      ['--headless', '--api-key', 'phx_not_a_command', 'audit'],
+      'audit',
+      'api-key,headless',
+    ],
+    [['--debug', '--', '--private/project', 'audit'], 'default', 'debug'],
+    [[], 'default', ''],
+  ])('reads %j as %s', (args, command, flags) => {
+    setCommandLine(args, {
+      flags: new Set(['debug', 'help', 'h']),
+      commands: new Set(['audit']),
+    });
+
+    expect(invocationProperties()).toEqual({ command, cli_flags: flags });
   });
 });

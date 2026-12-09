@@ -7,7 +7,6 @@ on:
   workflow_dispatch:
 
 permissions:
-  id-token: write
   contents: read
 
 jobs:
@@ -33,6 +32,12 @@ jobs:
     timeout-minutes: 10
     needs: check-package-version
     if: needs.check-package-version.outputs.is-new-version == 'true'
+    # Only this job gets an OIDC token for npm's trusted publisher, and the npm
+    # environment lets it run from main alone.
+    environment: npm
+    permissions:
+      id-token: write
+      contents: read
     env:
       COMMITTED_VERSION: ${{ needs.check-package-version.outputs.committed-version }}
       PUBLISHED_VERSION: ${{ needs.check-package-version.outputs.published-version }}
@@ -41,6 +46,7 @@ jobs:
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up Node
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -56,9 +62,17 @@ jobs:
 
       - name: Build the package
         run: pnpm build
-        
+
+      # npm's own output stays above the annotation, which only adds the likely
+      # cause when the trusted publisher and this job disagree.
       - name: Publish the package in the npm registry
-        run: pnpm publish --access public
+        run: |
+          status=0
+          pnpm publish --access public || status=$?
+          if [ "$status" -ne 0 ]; then
+            echo "::error::If the error above is about authentication or trusted publishing, the npm registry refused the publish. npm's trusted publisher for @posthog/wizard must name the repository PostHog/wizard, workflow publish.yml and environment npm, matching this job."
+            exit "$status"
+          fi
 
       - name: Notify Slack of npm publish
         uses: slackapi/slack-github-action@485a9d42d3a73031f12ec201c457e2162c45d02d # v2.0.0
