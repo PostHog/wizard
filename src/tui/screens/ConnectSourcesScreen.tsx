@@ -1,7 +1,214 @@
+import { Box, Text } from 'ink';
+import { useState, useSyncExternalStore } from 'react';
 import type { WizardStore } from '@tui/store';
+import { ModalOverlay, osc8Hyperlink } from '@tui/primitives/index';
+import { Colors, Icons } from '@tui/styles';
+import { KeyMatch, useKeyBindings } from '@tui/hooks/useKeyBindings';
+import { copyToClipboard, openInBrowser } from '@utils/clipboard';
+import { getDetectedWarehouseSources, type DetectedSource } from '@programs';
+import type { ConnectSourceLink, PendingConnect } from '@agent/types';
 
 interface ConnectSourcesScreenProps {
   store: WizardStore;
 }
 
-export const ConnectSourcesScreen = (_props: ConnectSourcesScreenProps) => null;
+type ConnectRow = ConnectSourceLink & { label: string; signal: string };
+
+function toConnectRows(
+  pending: PendingConnect,
+  detected: DetectedSource[],
+): ConnectRow[] {
+  const detectedByKind = new Map(
+    detected.map((source) => [source.kind, source]),
+  );
+  return pending.sources.map((link) => {
+    const match = detectedByKind.get(link.kind);
+    return {
+      ...link,
+      label: match?.label ?? link.kind,
+      signal: match?.matchedSignal.replaceAll('`', '') ?? '',
+    };
+  });
+}
+
+function connectTip(row: ConnectRow): string {
+  if (row.authMethod === 'oauth') {
+    return `sign in with ${row.label} on the PostHog page`;
+  }
+  return `enter the ${row.label} connection details on the PostHog page, never here`;
+}
+
+export const ConnectSourcesScreen = ({ store }: ConnectSourcesScreenProps) => {
+  useSyncExternalStore(
+    (cb) => store.subscribe(cb),
+    () => store.getSnapshot(),
+  );
+
+  const pending = store.session.pendingConnect;
+  if (!pending || pending.sources.length === 0) return null;
+
+  const rows = toConnectRows(
+    pending,
+    getDetectedWarehouseSources(store.session),
+  );
+  return (
+    <ConnectSourcesCard
+      key={pending.id}
+      store={store}
+      rows={rows}
+      indexUrl={pending.indexUrl}
+    />
+  );
+};
+
+interface ConnectSourcesCardProps {
+  store: WizardStore;
+  rows: ConnectRow[];
+  indexUrl: string;
+}
+
+const ConnectSourcesCard = ({
+  store,
+  rows,
+  indexUrl,
+}: ConnectSourcesCardProps) => {
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const [openedKinds, setOpenedKinds] = useState<ReadonlySet<string>>(
+    new Set(),
+  );
+
+  const selected = rows[selectedIndex];
+  const markOpened = (kind: string) =>
+    setOpenedKinds((previous) => new Set(previous).add(kind));
+  const openedInRowOrder = () =>
+    rows.map((row) => row.kind).filter((kind) => openedKinds.has(kind));
+
+  useKeyBindings('connect-sources', [
+    {
+      match: [KeyMatch.UpArrow, KeyMatch.DownArrow],
+      label: '↑↓',
+      action: 'select',
+      priority: 0,
+      handler: (_input, key) => {
+        const step = key.upArrow ? -1 : 1;
+        setSelectedIndex(
+          (current) => (current + step + rows.length) % rows.length,
+        );
+      },
+    },
+    {
+      match: 'o',
+      label: 'o',
+      action: 'open',
+      priority: 1,
+      handler: () => {
+        void openInBrowser(selected.connectUrl).then((didOpen) => {
+          if (didOpen) markOpened(selected.kind);
+        });
+      },
+    },
+    {
+      match: 'c',
+      label: 'c',
+      action: 'copy link',
+      priority: 2,
+      handler: () => {
+        void copyToClipboard(selected.connectUrl).then((didCopy) => {
+          if (didCopy) markOpened(selected.kind);
+        });
+      },
+    },
+    {
+      match: 'a',
+      label: 'a',
+      action: 'all sources page',
+      priority: 3,
+      handler: () => void openInBrowser(indexUrl),
+    },
+    {
+      match: KeyMatch.Return,
+      label: 'enter',
+      action: 'done',
+      priority: 4,
+      handler: () =>
+        store.resolvePendingConnect({
+          outcome: 'done',
+          opened: openedInRowOrder(),
+        }),
+    },
+    {
+      match: KeyMatch.Escape,
+      label: 'esc',
+      action: 'skip',
+      priority: 5,
+      handler: () =>
+        store.resolvePendingConnect({
+          outcome: 'skipped',
+          opened: openedInRowOrder(),
+        }),
+    },
+  ]);
+
+  const labelWidth = Math.max(...rows.map((row) => row.label.length)) + 2;
+
+  return (
+    <ModalOverlay
+      borderColor={Colors.primary}
+      title="Connect your data sources"
+      width={76}
+      footer={
+        <Box flexDirection="column">
+          <Text>
+            <Text bold>{selected.label}</Text>
+            <Text dimColor>{'  tip: '}</Text>
+            {connectTip(selected)}
+          </Text>
+          <Text color={Colors.accent} underline wrap="wrap">
+            {osc8Hyperlink(selected.connectUrl)}
+          </Text>
+        </Box>
+      }
+    >
+      <Box justifyContent="flex-end">
+        <Text dimColor>
+          {openedKinds.size} of {rows.length} opened
+        </Text>
+      </Box>
+      <Text>
+        Open each source in PostHog. You enter keys there, never here.
+      </Text>
+      <Box flexDirection="column" marginTop={1}>
+        {rows.map((row, index) => {
+          const isSelected = index === selectedIndex;
+          const isOpened = openedKinds.has(row.kind);
+          return (
+            <Box key={row.kind}>
+              <Box width={2} flexShrink={0}>
+                <Text color={Colors.accent}>
+                  {isSelected ? Icons.triangleSmallRight : ' '}
+                </Text>
+              </Box>
+              <Box width={labelWidth} flexShrink={0}>
+                <Text bold color={isSelected ? Colors.accent : undefined}>
+                  {row.label}
+                </Text>
+              </Box>
+              <Box flexGrow={1} flexShrink={1}>
+                <Text dimColor wrap="truncate-end">
+                  {row.signal}
+                </Text>
+              </Box>
+              <Box flexShrink={0} marginLeft={1}>
+                {isOpened ? (
+                  <Text color={Colors.success}>{Icons.check} opened</Text>
+                ) : (
+                  <Text color={Colors.accent}>○ to do</Text>
+                )}
+              </Box>
+            </Box>
+          );
+        })}
+      </Box>
+    </ModalOverlay>
+  );
+};

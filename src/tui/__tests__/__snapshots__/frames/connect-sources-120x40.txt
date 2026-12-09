@@ -1,3 +1,39 @@
  PostHog Wizard v0.0.0-test                                                                Feedback: wizard@posthog.com
 
  Cost (running): $0.00 · no agent turns yet                                                              Ctrl+T to hide
+
+
+
+
+
+
+
+
+
+                      ╭──────────────────────────────────────────────────────────────────────────╮
+                      │                                                                          │
+                      │                        Connect your data sources                         │
+                      │                                                                          │
+                      │                                                          0 of 2 opened   │
+                      │   Open each source in PostHog. You enter keys there, never here.         │
+                      │                                                                          │
+                      │   ▸ Postgres                                                   ○ to do   │
+                      │     Stripe    found STRIPE_SECRET_KEY in apps/api/.env         ○ to do   │
+                      │                                                                          │
+                      │   ────────────────────────────────────────────────────────────────────   │
+                      │                                                                          │
+                      │   Postgres  tip: enter the Postgres connection details on the PostHog    │
+                      │   page, never here                                                       │
+                      │   https://us.posthog.com/project/1/data-warehouse/connect/Postgres?utm   │
+                      │   _source=wizard&return_to=index                                         │
+                      │                                                                          │
+                      ╰──────────────────────────────────────────────────────────────────────────╯
+
+
+
+
+
+
+
+
+  ↑↓ select  o open  c copy link  a all sources page  enter done  esc skip

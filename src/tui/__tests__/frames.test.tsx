@@ -407,7 +407,15 @@ const FIXTURES: Record<string, Fixture> = {
   },
   [Overlay.ConnectSources]: {
     program: Program.PostHogIntegration,
-    arrange: (store) =>
+    arrange: (store) => {
+      store.setFrameworkContext('detectedWarehouseSources', [
+        {
+          kind: 'Stripe',
+          label: 'Stripe',
+          mode: 'deep-link',
+          matchedSignal: 'found `STRIPE_SECRET_KEY` in `apps/api/.env`',
+        },
+      ]);
       void store.requestConnect({
         id: 'c1',
         indexUrl:
@@ -426,7 +434,8 @@ const FIXTURES: Record<string, Fixture> = {
               'https://us.posthog.com/project/1/data-warehouse/connect/Stripe?utm_source=wizard&return_to=index',
           },
         ],
-      }),
+      });
+    },
   },
   [Overlay.WizardAsk]: {
     program: Program.PostHogIntegration,
