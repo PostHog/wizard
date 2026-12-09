@@ -362,6 +362,33 @@ describe('CLI argument parsing', { timeout: CLI_TEST_TIMEOUT_MS }, () => {
       expect(analytics.setTag).toHaveBeenCalledWith('launcher', undefined);
     });
 
+    // The tutorial streams through the Claude Agent SDK, which the archive leaves out.
+    // A new process would not see this run's opt-out, so the command carries it.
+    test.each([
+      ['', false, /npx @posthog\/wizard@latest mcp tutorial$/m],
+      [
+        ' with the opt-out',
+        true,
+        /npx @posthog\/wizard@latest mcp tutorial --no-telemetry$/m,
+      ],
+    ])(
+      'sends the MCP tutorial back to npx under a launcher%s',
+      async (_case, noTelemetry, command) => {
+        const { setLauncher } = await import('@shared/launcher');
+        const tui = await import('@tui');
+        const runTuiTool = vi.spyOn(tui, 'runTuiTool').mockResolvedValue(0);
+        const { runCli } = await import('../index');
+        setLauncher({ name: 'hog', command: 'hog wizard', runId: 'run-1' });
+
+        await expect(
+          runCli(['mcp', 'tutorial'], { noTelemetry }),
+        ).resolves.toBe(1);
+
+        expect(printed.join('\n')).toMatch(command);
+        expect(runTuiTool).not.toHaveBeenCalled();
+      },
+    );
+
     // A person reading these under hog types hog's command, not npx's.
     test.each([
       ['cli add help', ['cli', 'add', '--help'], 'hog wizard cli add --all'],

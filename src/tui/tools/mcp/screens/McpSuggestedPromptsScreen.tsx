@@ -73,7 +73,7 @@ import type {
   McpPromptChunk,
   McpSuggestedPromptsServices,
 } from '../services/suggested-prompts.js';
-import { wizardCommand } from '@shared/launcher';
+import { mcpTutorialCommandLine } from '@shared/launcher';
 
 interface McpSuggestedPromptsScreenProps {
   store: WizardStore;
@@ -688,6 +688,7 @@ export const McpSuggestedPromptsScreen = ({
             profile={profile}
             engaged={branchHistory.length > 0}
             loginCommands={store.mcpLoginCommands}
+            noTelemetry={session.noTelemetry}
             onClose={closeWizard}
           />
         )}
@@ -1252,6 +1253,8 @@ interface GoodbyePhaseProps {
   engaged: boolean;
   /** Editor-owned login commands still to run (e.g. `claude mcp login posthog`). */
   loginCommands: string[];
+  /** The run's telemetry opt-out, which the re-run command keeps. */
+  noTelemetry: boolean;
   onClose: () => void;
 }
 
@@ -1262,6 +1265,7 @@ const GoodbyePhase = ({
   profile,
   engaged,
   loginCommands,
+  noTelemetry,
   onClose,
 }: GoodbyePhaseProps) => {
   // Three "next time you open your IDE, try this" reminders. Prefer quests
@@ -1342,7 +1346,7 @@ const GoodbyePhase = ({
       <Box marginBottom={1}>
         <Text dimColor>
           Re-run this tutorial anytime with{' '}
-          <Text bold>{wizardCommand()} mcp tutorial</Text>.
+          <Text bold>{mcpTutorialCommandLine(noTelemetry)}</Text>
         </Text>
       </Box>
 

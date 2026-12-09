@@ -4,6 +4,7 @@ export const ErrorCodes = {
   CliFlagUnavailable: 'PHW_CLI_FLAG_UNAVAILABLE',
   CliInteractiveRequired: 'PHW_CLI_INTERACTIVE_REQUIRED',
   CliAgentUseHog: 'PHW_CLI_AGENT_USE_HOG',
+  CliNeedsClaudeCode: 'PHW_CLI_NEEDS_CLAUDE_CODE',
   ArgsMissingApiKey: 'PHW_ARGS_MISSING_API_KEY',
   ArgsMissingInstallDir: 'PHW_ARGS_MISSING_INSTALL_DIR',
   /** No longer emitted: account provisioning is gone. Kept because released codes stay in the catalog. */

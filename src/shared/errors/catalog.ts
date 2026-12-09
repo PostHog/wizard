@@ -29,6 +29,12 @@ export const ERROR_CATALOG: Record<ErrorCode, ErrorCatalogEntry> = {
     description:
       'A coding agent started an interactive setup. Agents set up PostHog with `hog setup`.',
   },
+  [ErrorCodes.CliNeedsClaudeCode]: {
+    group: 'cli',
+    retry: 'no',
+    description:
+      'The command runs on Claude Code, which the copy of Wizard a launcher such as hog runs leaves out.',
+  },
   [ErrorCodes.ArgsMissingApiKey]: {
     group: 'args',
     retry: 'no',
