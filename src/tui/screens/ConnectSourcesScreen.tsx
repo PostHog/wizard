@@ -176,6 +176,12 @@ const ConnectSourcesCard = ({
         </Text>
       </Box>
       <Text>Open each source in PostHog to finish connecting it.</Text>
+      <Text wrap="wrap">
+        <Text dimColor>All sources: </Text>
+        <Text color={Colors.accent} underline>
+          {osc8Hyperlink(indexUrl)}
+        </Text>
+      </Text>
       <Box flexDirection="column" marginTop={1}>
         {rows.map((row, index) => {
           const isSelected = index === selectedIndex;
