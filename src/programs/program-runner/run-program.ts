@@ -17,9 +17,8 @@ import {
 import { listSkillFolders, removeRunSkills } from '@shared/skill-install';
 import { classifyRunFailure, ErrorCodes, type ErrorCode } from '@shared/errors';
 import {
-  backupAndFixClaudeSettings,
-  checkAllSettingsConflicts,
-  classifySettingsConflicts,
+  preflightClaudeSettings,
+  unfixableSettingsMessage,
   restoreClaudeSettings,
 } from '@shared/claude-settings';
 import {
@@ -1277,28 +1276,24 @@ async function checkSettingsConflicts(
   installDir: string,
   context: StepContext,
 ): Promise<{ backedUp: boolean } | { failure: Failure }> {
-  const settingsConflicts = checkAllSettingsConflicts(installDir);
+  const { conflicts, warnOnly, neutralized, unfixable } =
+    preflightClaudeSettings(installDir);
   logToFile(
     `[agent-runner] settings conflicts: ${
-      settingsConflicts.length > 0
-        ? settingsConflicts
-            .map((c) => `${c.source}(${c.keys.join(',')})`)
-            .join('; ')
+      conflicts.length > 0
+        ? conflicts.map((c) => `${c.source}(${c.keys.join(',')})`).join('; ')
         : 'none'
     }`,
   );
-  if (settingsConflicts.length === 0) return { backedUp: false };
+  if (conflicts.length === 0) return { backedUp: false };
 
-  for (const conflict of settingsConflicts) {
+  for (const conflict of conflicts) {
     const level = conflict.source === 'managed' ? 'org' : conflict.source;
     analytics.wizardCapture('settings conflict detected', {
       level,
       keys: conflict.keys,
     });
   }
-
-  const { autoFix, failClosed, warnOnly } =
-    classifySettingsConflicts(settingsConflicts);
 
   // User-global and project-local files are already neutralized — the agent
   // runs with settingSources:['project'], so the SDK never reads them. Record
@@ -1314,56 +1309,47 @@ async function checkSettingsConflicts(
     });
   }
 
-  // Writable project settings.json — the SDK *does* read it, but it can be
-  // backed up and removed for the run. Neutralize without prompting.
-  let backedUp = false;
-  let unfixable = failClosed;
-  if (autoFix.length > 0) {
-    backedUp = backupAndFixClaudeSettings(installDir);
-    if (backedUp) {
-      logToFile('[agent-runner] auto-neutralized writable settings conflict');
-      analytics.wizardCapture('settings conflict auto-neutralized', {
-        keys: autoFix.flatMap((c) => c.keys),
-      });
-    } else {
-      // Couldn't remove it — don't run into the redirect; fail closed instead.
-      logToFile(
-        '[agent-runner] could not back up writable settings conflict — failing closed',
-      );
-      unfixable = [...failClosed, ...autoFix];
-    }
+  // Writable project settings files were backed up and removed for the run.
+  let backedUp = neutralized.length > 0;
+  if (backedUp) {
+    logToFile('[agent-runner] auto-neutralized writable settings conflict');
+    analytics.wizardCapture('settings conflict auto-neutralized', {
+      keys: neutralized.flatMap((c) => c.keys),
+    });
   }
   if (unfixable.length === 0) return { backedUp };
 
   // What can't be neutralized (org-managed, or a writable file that failed to
   // back up) must be fixed by the user, through the host, or the run stops.
+  logToFile('[agent-runner] unneutralized settings conflict — failing closed');
   const failure: Failure = {
     code: ErrorCodes.SettingsUnfixableConflict,
-    message:
-      'Cannot start — a Claude settings file redirects the agent away ' +
-      'from the PostHog gateway and cannot be neutralized automatically:\n' +
-      unfixable
-        .map((c) => `  - ${c.source} (${c.path}): ${c.keys.join(', ')}`)
-        .join('\n') +
-      '\n\nRemove the conflicting keys and re-run the wizard.',
+    message: unfixableSettingsMessage(unfixable),
   };
-  if (!context.workflow) return { failure };
-  const resolved = await context.park(
-    context.workflow.confirmStep(
-      {
-        kind: 'settings-conflict',
-        programId,
-        installDir,
-        conflicts: unfixable,
-        fix: () => {
-          const fixed = backupAndFixClaudeSettings(installDir);
-          backedUp ||= fixed;
-          return fixed;
-        },
-      },
-      { signal: context.signal },
-    ),
-  );
+  // The run owns the restore only once this returns success; until then, put moved files back here.
+  let resolved = false;
+  try {
+    if (context.workflow) {
+      resolved = await context.park(
+        context.workflow.confirmStep(
+          {
+            kind: 'settings-conflict',
+            programId,
+            installDir,
+            conflicts: unfixable,
+            fix: () => {
+              const retry = preflightClaudeSettings(installDir);
+              backedUp ||= retry.neutralized.length > 0;
+              return retry.unfixable.length === 0;
+            },
+          },
+          { signal: context.signal },
+        ),
+      );
+    }
+  } finally {
+    if (!resolved && backedUp) restoreClaudeSettings(installDir);
+  }
   if (!resolved) return { failure };
   logToFile('[agent-runner] settings override resolved');
   return { backedUp };
