@@ -30,7 +30,7 @@ The wizard uses **AI models from Anthropic or OpenAI**, routed through PostHog's
 
 - **Source files** are sent to the selected model provider as part of the agent's context.
 - **`.env*` files and secrets** stay on your machine. The wizard's security scanner blocks anything it identifies as a secret from being read by the agent.
-- **Telemetry** (usage analytics, errors, and run metadata such as the phase, task list and planned events) is sent to PostHog by default. Pass `--no-telemetry`, or set `POSTHOG_WIZARD_NO_TELEMETRY=1` or `DO_NOT_TRACK=1`, to send none of it. The wizard then requests no feature flags either, and uses each flag's default.
+- **Telemetry** (usage analytics, errors, and run metadata such as the phase, task list and planned events) is sent to PostHog by default. Pass `--no-telemetry`, or set `POSTHOG_WIZARD_NO_TELEMETRY=1` or `DO_NOT_TRACK=1`, to send none of it. The wizard then requests no feature flags either, uses each flag's default, and skips the optional AI Observability and Logs setup steps.
 - **AI opt-in**: for existing organizations in interactive runs, the wizard checks `is_ai_data_processing_approved` and waits for approval before agent work. CI runs bypass this interactive gate.
 - **Prefer your own AI?** The wizard's integration knowledge ships as a context-mill skill you can download and run inside your own agent.
 
@@ -497,7 +497,8 @@ remote transport and every analytics event, exception and identify call. As
 in hog, any `DO_NOT_TRACK` value but `0`, `false`, `no`, `off` or an empty one
 opts out; any `POSTHOG_WIZARD_NO_TELEMETRY` value but `0`, `false` or an empty
 one does. Unlike hog, the wizard then sends no feature flag request and uses
-each flag's default.
+each flag's default. An opted-out run also skips the optional AI Observability
+and Logs steps, which `wizard-default-aio-logs` would otherwise control.
 
 ## Leave rules behind
 

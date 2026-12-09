@@ -91,6 +91,20 @@ function mcpAnalyticsStepOn(
   );
 }
 
+/**
+ * The AI Observability and Logs steps run unless their kill switch reads an
+ * explicit 'false' or the run opted out of telemetry. An opted-out run asks for
+ * no flags, so it would otherwise always get them.
+ */
+function aioLogsStepsOn(
+  flags: Record<string, string>,
+  sess: Pick<ProgramSession, 'noTelemetry'>,
+): boolean {
+  return (
+    flags[WIZARD_DEFAULT_AIO_LOGS_FLAG_KEY] !== 'false' && !sess.noTelemetry
+  );
+}
+
 /** The scan's candidates as the fact the planner and the mcp-analytics task read. */
 function mcpServerFact(candidates: readonly string[]): string {
   const shown = candidates
@@ -358,12 +372,11 @@ export const config: ProgramConfig = {
   ],
 
   // AI Observability and Logs are a kill switch over a shipped default: only an
-  // explicit 'false' excludes them. MCP analytics is a launch flag: it needs
-  // 'true', so a failed flag fetch leaves it out, and a server from the scan.
+  // explicit 'false' or the telemetry opt-out excludes them. MCP analytics is a
+  // launch flag: it needs 'true', so a failed flag fetch leaves it out, and a
+  // server from the scan.
   excludedTaskTypes: (flags, sess) => [
-    ...(flags[WIZARD_DEFAULT_AIO_LOGS_FLAG_KEY] === 'false'
-      ? ['ai-observability', 'logs']
-      : []),
+    ...(aioLogsStepsOn(flags, sess) ? [] : ['ai-observability', 'logs']),
     ...(mcpAnalyticsStepOn(flags, sess) ? [] : [MCP_ANALYTICS_TASK_TYPE]),
     ...SDK_FEATURE_TASKS.filter(([, feature]) =>
       sdkFeatureGaps(sess, [feature]).some((gap) => gap.blocking),
@@ -469,12 +482,12 @@ export const config: ProgramConfig = {
     // gated here for linear/composed runs, which assemble their own prompt —
     // without this, disabling the flag would not reach this path and the
     // prompt would still instruct installing the AIO and Logs skills. Only an
-    // explicit 'false' excludes, so a failed flag fetch keeps the default.
+    // explicit 'false' or the telemetry opt-out excludes, so a failed flag fetch
+    // keeps the default.
     const wizardFlags = await analytics.getAllFlagsForWizard();
-    const skillCategoryInstruction =
-      wizardFlags[WIZARD_DEFAULT_AIO_LOGS_FLAG_KEY] !== 'false'
-        ? `Choose a skill from the \`integration\` category that matches this project's framework. Start with this framework skill; load the AI Observability and Logs skills when its workflow calls for them, and follow each installed skill's own steps to completion — framework first, then AI Observability, then Logs — before verification and the setup report. Both are included by default where applicable; the skills define applicability and how to report skipped work. These three categories — \`integration\`, \`ai-observability\`, \`logs\` — are the only ones this run uses. Do NOT load or install skills from any other category (llm-analytics, error-tracking, feature-flags, audit, etc.) — those are handled separately. In particular, \`ai-observability\` is the category for AI Observability; do not substitute \`llm-analytics\`.`
-        : `Choose a skill from the \`integration\` category that matches this project's framework. The \`integration\` category is the ONLY one this run uses. Do NOT load or install skills from any other category (ai-observability, logs, llm-analytics, error-tracking, feature-flags, audit, etc.) — those are handled separately. If the installed skill's workflow contains an "AI Observability and Logs" section, skip that entire section: this run excludes both products.`;
+    const skillCategoryInstruction = aioLogsStepsOn(wizardFlags, session)
+      ? `Choose a skill from the \`integration\` category that matches this project's framework. Start with this framework skill; load the AI Observability and Logs skills when its workflow calls for them, and follow each installed skill's own steps to completion — framework first, then AI Observability, then Logs — before verification and the setup report. Both are included by default where applicable; the skills define applicability and how to report skipped work. These three categories — \`integration\`, \`ai-observability\`, \`logs\` — are the only ones this run uses. Do NOT load or install skills from any other category (llm-analytics, error-tracking, feature-flags, audit, etc.) — those are handled separately. In particular, \`ai-observability\` is the category for AI Observability; do not substitute \`llm-analytics\`.`
+      : `Choose a skill from the \`integration\` category that matches this project's framework. The \`integration\` category is the ONLY one this run uses. Do NOT load or install skills from any other category (ai-observability, logs, llm-analytics, error-tracking, feature-flags, audit, etc.) — those are handled separately. If the installed skill's workflow contains an "AI Observability and Logs" section, skip that entire section: this run excludes both products.`;
 
     const frameworkContext = session.frameworkContext;
     const contextTags = config.analytics.getTags(frameworkContext);
