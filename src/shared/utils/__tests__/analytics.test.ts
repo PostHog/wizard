@@ -29,6 +29,7 @@ vi.mock('@env', async (importOriginal) => ({
   get RUN_SURFACE() {
     return envState.runSurface;
   },
+  CALLING_AGENT: 'unknown',
   get TASK_RUN_ID() {
     return envState.taskRunId;
   },
@@ -91,6 +92,7 @@ describe('Analytics', () => {
           build: 'dev',
           run_id: 'run-uuid',
           run_surface: 'local',
+          calling_agent: 'unknown',
           version: VERSION,
           ...properties,
         },
@@ -162,6 +164,7 @@ describe('Analytics', () => {
           build: 'dev',
           run_id: 'run-uuid',
           run_surface: 'local',
+          calling_agent: 'unknown',
           version: VERSION,
           testTag: 'testValue',
           ...properties,
@@ -184,6 +187,7 @@ describe('Analytics', () => {
           build: 'dev',
           run_id: 'run-uuid',
           run_surface: 'local',
+          calling_agent: 'unknown',
           version: VERSION,
           $session_id: 'session-uuid',
         },
@@ -203,6 +207,7 @@ describe('Analytics', () => {
           build: 'dev',
           run_id: 'run-uuid',
           run_surface: 'local',
+          calling_agent: 'unknown',
           version: VERSION,
         },
       });
@@ -225,6 +230,7 @@ describe('Analytics', () => {
           build: 'dev',
           run_id: 'run-uuid',
           run_surface: 'local',
+          calling_agent: 'unknown',
           version: VERSION,
           environment: 'test',
           framework_version: '1.0.0',
@@ -249,6 +255,7 @@ describe('Analytics', () => {
           build: 'dev',
           run_id: 'run-uuid',
           run_surface: 'local',
+          calling_agent: 'unknown',
           version: VERSION,
           integration: 'react',
         },
@@ -268,6 +275,7 @@ describe('Analytics', () => {
           build: 'dev',
           run_id: 'run-uuid',
           run_surface: 'local',
+          calling_agent: 'unknown',
           version: VERSION,
         },
       });
@@ -380,6 +388,7 @@ describe('Analytics', () => {
         $app_name: 'wizard',
         run_id: 'run-uuid',
         run_surface: 'local',
+        calling_agent: 'unknown',
         build: 'dev',
       });
     });
@@ -601,6 +610,7 @@ describe('Analytics', () => {
         build: 'dev',
         run_id: 'run-uuid',
         run_surface: 'local',
+        calling_agent: 'unknown',
         version: VERSION,
         command: 'slack',
         $exception_list: [{ type: 'Error' }],
@@ -796,6 +806,7 @@ describe('Analytics', () => {
           build: 'dev',
           run_id: 'run-uuid',
           run_surface: 'local',
+          calling_agent: 'unknown',
           version: VERSION,
           integration: 'nextjs',
           localMcp: true,
@@ -822,6 +833,7 @@ describe('Analytics', () => {
           build: 'dev',
           run_id: 'run-uuid',
           run_surface: 'local',
+          calling_agent: 'unknown',
           version: VERSION,
           $session_id: 'session-uuid',
           integration: 'svelte',
