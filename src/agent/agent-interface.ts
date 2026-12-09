@@ -58,6 +58,7 @@ import {
   createWizardToolsServer,
   realpathOfLongestExisting,
   WIZARD_TOOL_NAMES,
+  type EnvWriteRun,
 } from './tools';
 import {
   createPreToolUseYaraHooks,
@@ -235,6 +236,8 @@ export type AgentConfig = {
   programId: string;
   /** Whether this program's `publish_handoff` mirrors the report into a PostHog notebook. */
   handoffNotebook?: boolean;
+  /** The run's `set_env_values` state, from the boot. */
+  envWrites?: EnvWriteRun;
   /** The run's match keys, which `install_skill` picks the framework's pack with. */
   matchKeys?: () => MatchKeys;
   /** Program identifier — selects the model for that program. */
@@ -750,6 +753,7 @@ export async function initializeAgent(
       programId: config.programId,
       handoffNotebook: config.handoffNotebook,
       allowedTools: config.allowedTools,
+      envWrites: config.envWrites,
     });
     mcpServers['wizard-tools'] = wizardToolsServer;
 

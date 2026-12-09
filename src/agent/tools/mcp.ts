@@ -61,6 +61,8 @@ import {
   resolveAskQuestionKinds,
   resolveAuditChecks,
   setEnvValues as setEnvValuesCore,
+  createEnvWriteRun,
+  type EnvWriteRun,
   seedAuditChecks,
   vaultSensitiveAnswers,
   AUDIT_ADD_CHECKS_DESCRIPTION,
@@ -168,6 +170,9 @@ export interface WizardToolsOptions {
 
   /** The run's allow list; opt-in tools such as `publish_program_result` register only when it names them. */
   allowedTools?: readonly string[];
+
+  /** The run's `set_env_values` state. Absent → this server keeps its own, with no public values. */
+  envWrites?: EnvWriteRun;
 }
 
 /** Default per-run cap on wizard_ask calls when no override is provided. */
@@ -187,6 +192,7 @@ export async function createWizardToolsServer(options: WizardToolsOptions) {
     askBridge,
     askMaxQuestions = DEFAULT_ASK_MAX_QUESTIONS,
     secretVault = createSecretVault(),
+    envWrites = createEnvWriteRun(),
     orchestrator,
     triageProvider,
     emit,
@@ -269,6 +275,7 @@ export async function createWizardToolsServer(options: WizardToolsOptions) {
         args.filePath,
         args.values,
         secretVault,
+        envWrites,
       );
       return {
         content: [{ type: 'text' as const, text: result.text }],

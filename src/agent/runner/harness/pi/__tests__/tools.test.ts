@@ -26,6 +26,8 @@ import {
   WIZARD_ASK_SENSITIVE_DESCRIPTION,
   WIZARD_ASK_SUBJECT_DESCRIPTION,
   WIZARD_ASK_TOOL_DESCRIPTION,
+  createEnvWriteRun,
+  type EnvWriteRun,
 } from '@agent/tools/tools';
 
 const SECRET = 'phx_live_zendesk_token_123';
@@ -34,6 +36,7 @@ const makeTools = (
   answers: Record<string, string | string[]>,
   maxQuestions?: number,
   timedOut = false,
+  envWrites?: EnvWriteRun,
 ) => {
   const request = vi.fn().mockResolvedValue({ answers, timedOut });
   const workingDirectory = mkdtempSync(join(tmpdir(), 'pi-tools-vault-'));
@@ -42,6 +45,7 @@ const makeTools = (
     skillsBaseUrl: 'http://localhost:0',
     askBridge: { request } as unknown as WizardAskBridge,
     maxQuestions,
+    envWrites,
   });
   const byName = (name: string) => {
     const tool = tools.find((t) => t.name === name);
@@ -400,7 +404,6 @@ describe('pi set_env_values — resolves vault refs host-side', () => {
     const { wizardAsk, setEnvValues, workingDirectory } = makeTools({
       token: SECRET,
     });
-    spawnSync('git', ['init', '-q'], { cwd: workingDirectory });
     const asked = await call(wizardAsk, {
       questions: [
         { id: 'token', prompt: 'Zendesk token', kind: 'text', sensitive: true },
@@ -508,7 +511,6 @@ describe('pi set_env_values — resolves vault refs host-side', () => {
     const { wizardAsk, setEnvValues, workingDirectory } = makeTools({
       token: SECRET,
     });
-    spawnSync('git', ['init', '-q'], { cwd: workingDirectory });
     const asked = await call(wizardAsk, {
       questions: [
         { id: 'token', prompt: 'Zendesk token', kind: 'text', sensitive: true },
@@ -608,13 +610,25 @@ describe('pi set_env_values — resolves vault refs host-side', () => {
   });
 });
 
-describe('pi set_env_values — only public values go to files Git does not ignore', () => {
+describe("pi set_env_values — only the run's own values go to files Git would commit", () => {
   const git = (cwd: string, ...args: string[]) =>
     spawnSync('git', args, { cwd, stdio: 'ignore' });
 
   /** A Git repo with a tracked `.env`, an ignored `.env.local`, and a vaulted ref for SECRET. */
   const setup = async () => {
-    const tools = makeTools({ token: SECRET });
+    const tools = makeTools(
+      { token: SECRET },
+      undefined,
+      false,
+      createEnvWriteRun({
+        projectApiKey: 'phc_public',
+        projectId: 12345,
+        host: {
+          apiHost: 'https://us.i.posthog.com',
+          appHost: 'https://us.posthog.com',
+        },
+      }),
+    );
     const dir = tools.workingDirectory;
     git(dir, 'init', '-q');
     await writeFile(join(dir, '.gitignore'), '.env.local\n');

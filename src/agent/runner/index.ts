@@ -21,6 +21,7 @@
  * handling it the way it always did. `runProgram` is the program layer's caller.
  */
 
+import path from 'node:path';
 import { Sequence } from '@shared/constants';
 import { RunOutcome } from './shared/types';
 export { RunOutcome } from './shared/types';
@@ -43,6 +44,7 @@ import { resolveRunConfig } from './switchboard/resolve-run';
 import { flushScanReport } from '../yara-hooks';
 import { registerCleanup } from '@utils/cleanup';
 import { useRunGatewayCredential } from '../gateway-session';
+import { warnOfExposedSecrets } from '../tools/handoff';
 
 export type {
   AbortCase,
@@ -170,6 +172,19 @@ export async function runAgent(
       signal: options.signal,
       transcript,
     });
+    try {
+      // Git may have stopped ignoring an env file since this run wrote a secret to it.
+      if (boot.envWrites) {
+        warnOfExposedSecrets(
+          boot.envWrites,
+          collector.snapshot().handoffText,
+          path.join(input.installDir, config.run.reportFile),
+          emit,
+        );
+      }
+    } catch {
+      // The warning is best effort once the run's outcome is decided.
+    }
     result = {
       ...(options.signal?.aborted &&
       sequenceResult.outcome === RunOutcome.Success

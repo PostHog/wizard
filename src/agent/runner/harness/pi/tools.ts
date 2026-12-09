@@ -40,6 +40,8 @@ import {
   normaliseAskSubject,
   resolveAskQuestionKinds,
   setEnvValues as setEnvValuesCore,
+  createEnvWriteRun,
+  type EnvWriteRun,
   vaultSensitiveAnswers,
   WIZARD_ASK_KIND_DESCRIPTION,
   WIZARD_ASK_SENSITIVE_DESCRIPTION,
@@ -122,6 +124,8 @@ export interface PiToolsContext {
   programId?: string;
   /** The program mirrors the handoff report into a PostHog notebook. */
   handoffNotebook?: boolean;
+  /** The run's `set_env_values` state. Absent → this tool set keeps its own, with no public values. */
+  envWrites?: EnvWriteRun;
 }
 
 export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
@@ -142,6 +146,7 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
   // Session-scoped secret vault, same contract as the MCP server: wizard_ask
   // mints `{secretRef}` for sensitive answers, set_env_values resolves them.
   const secretVault = createSecretVault();
+  const envWrites = ctx.envWrites ?? createEnvWriteRun();
 
   // Fetch the skill menu at most once per run — the agent calls load_skill_menu
   // 2-3× otherwise, each a fresh HTTP round-trip (profiled slowness).
@@ -269,6 +274,7 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
           args.filePath,
           args.values,
           secretVault,
+          envWrites,
         ).text,
       );
     },

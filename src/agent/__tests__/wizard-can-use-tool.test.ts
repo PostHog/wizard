@@ -86,7 +86,13 @@ describe('wizardCanUseTool — scoped rm inside the project', () => {
 describe('wizardCanUseTool — .env guard ignores case', () => {
   it('denies Read, Write, and Edit of .env in any case', () => {
     for (const tool of ['Read', 'Write', 'Edit']) {
-      for (const file_path of ['.ENV', 'app/.Env.local']) {
+      for (const file_path of [
+        '.ENV',
+        'app/.Env.local',
+        'sub/../.env',
+        '.env.',
+        '.env ',
+      ]) {
         expect(wizardCanUseTool(tool, { file_path }).behavior).toBe('deny');
       }
     }

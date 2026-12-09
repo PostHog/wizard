@@ -32,3 +32,24 @@ export function readNeedsAttention(markdown: string): string[] {
   }
   return items;
 }
+
+/** `markdown` with `item` as the first bullet of its warning block, which is added under the H1 when missing. */
+export function addNeedsAttention(markdown: string, item: string): string {
+  const lines = markdown.split('\n');
+  const start = lines.findIndex((line) => BLOCK_START.test(line));
+  if (start !== -1) {
+    lines.splice(start + 1, 0, `> - ${item}`);
+  } else {
+    const at = lines.findIndex((line) => /^#\s/.test(line)) + 1;
+    lines.splice(
+      at,
+      0,
+      ...(at === 0 ? [] : ['']),
+      `> ⚠️ **${NEEDS_ATTENTION_HEADING}**`,
+      `> - ${item}`,
+      // A blank line ends the quote, so the next paragraph isn't read as part of it.
+      ...(lines[at]?.trim() ? [''] : []),
+    );
+  }
+  return lines.join('\n');
+}

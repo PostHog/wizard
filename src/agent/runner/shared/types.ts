@@ -287,6 +287,8 @@ export interface BootstrapResult {
   programId: string;
   /** Whether `publish_handoff` mirrors the report into a PostHog notebook. */
   handoffNotebook?: boolean;
+  /** The run's `set_env_values` state: its public values and the env files it wrote a secret to. */
+  envWrites?: import('../../tools/tools').EnvWriteRun;
   wizardFlags: Record<string, string>;
   /** Flag payloads from the same snapshot (e.g. the self-driving pi `{model, effort?, harness?, sequence?}`). */
   wizardFlagPayloads: Record<string, unknown>;
