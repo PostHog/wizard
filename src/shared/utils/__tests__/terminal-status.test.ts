@@ -85,4 +85,10 @@ describe('ttyStatusTerminal', () => {
     ttyStatusTerminal.report({ state: 'idle' });
     expect(write).toHaveBeenCalledWith('\x1b]7501;state=idle\x1b\\');
   });
+
+  it('resets the window title before popping the saved one', () => {
+    setTTY(true);
+    ttyStatusTerminal.restoreTitle();
+    expect(write).toHaveBeenCalledWith('\x1b]2;\x1b\\\x1b[23;2t');
+  });
 });

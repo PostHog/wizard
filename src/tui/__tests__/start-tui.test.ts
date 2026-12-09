@@ -70,7 +70,7 @@ describe('startTUI', () => {
 
     tui.unmount();
 
-    expect(stderr).toHaveBeenLastCalledWith('\x1b[23;2t');
+    expect(stderr).toHaveBeenLastCalledWith('\x1b]2;\x1b\\\x1b[23;2t');
     expect(stderr).toHaveBeenCalledWith('\x1b]7501;state=clear\x1b\\');
   });
 });

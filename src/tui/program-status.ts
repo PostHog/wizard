@@ -107,8 +107,11 @@ const TASK_STATE: Partial<Record<TaskStatus, 'working' | 'done' | 'error'>> = {
 
 /** The root record: what the user must answer, else where the run is. */
 function rootStatus(view: StatusView): StatusReport {
+  const run = runStatus(view);
+  // Once the run has a result, the optional screens after it don't make the run wait again.
+  if (run.state === 'done' || run.state === 'error') return run;
   const blocked = blockedOn(view);
-  if (!blocked) return runStatus(view);
+  if (!blocked) return run;
   return {
     state: 'blocked',
     app: APP,

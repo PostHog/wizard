@@ -303,6 +303,7 @@ describe('reportProgramStatus', () => {
     store.setAwaitingAnswer({ kind: 'question', msg: 'Pick an app' });
     store.setAwaitingAnswer(null);
     finish(store);
+    store.setAwaitingAnswer({ kind: 'question', msg: 'Install the MCP?' });
     stop();
     expect(reports().map((r) => r.state)).toEqual([
       'idle',
