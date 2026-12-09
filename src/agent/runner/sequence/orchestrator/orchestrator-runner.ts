@@ -126,6 +126,7 @@ import {
   type OrchestratorPromptContext,
   accountOwnerFromEnv,
 } from '../../../agent-prompt-loader';
+import { wizardCommand } from '@shared/launcher';
 
 /** Docs page (`django.md`, `nuxt-js-3-6.md`) — steps start with a digit, agent artifacts (`SKILL.md`, `EXAMPLE*`, `COMMANDMENTS.md`) have uppercase. */
 const isDocPage = (name: string): boolean =>
@@ -1036,7 +1037,7 @@ async function executeOrchestrator(
         (outdated
           ? 'This version of the wizard uses setup instructions that are no longer published.\n' +
             'Run the latest version and try again:\n' +
-            '  npx @posthog/wizard@latest\n\n'
+            `  ${wizardCommand({ latest: true })}\n\n`
           : 'Setup instructions for this project failed to download.\n' +
             'Please try again, or contact wizard@posthog.com.\n\n') +
         'You can also set up with your agent by downloading the skills here:\n' +

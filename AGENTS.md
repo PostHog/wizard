@@ -307,6 +307,11 @@ it; see
   `process.exit` anywhere else. A command handler
   returns its async work (`return dispatchFamily(...)`) so the run waits for
   it. A promise the handler drops lets the run resolve 0 before the work ends.
+- Text that tells a person to run the Wizard builds the command with
+  `wizardCommand()` from `@shared/launcher` (`wizardCommand({ latest: true })`
+  for `@latest`), never a literal `npx @posthog/wizard`. A program that runs
+  the Wizard passes its own command, such as `hog wizard`, and the text must
+  name it.
 - A PR that changes what the TUI shows includes real screenshots or a clip:
   agg renders of a `pnpm wizard-ci-record` recording or captures of a real
   terminal, at a real terminal's size (about 980x690 for 100x30), never

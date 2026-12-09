@@ -143,13 +143,16 @@ describe('CLI argument parsing', { timeout: CLI_TEST_TIMEOUT_MS }, () => {
   /**
    * Helper to run the CLI with given arguments
    */
-  async function runCLI(args: string[]) {
+  async function runCLI(
+    args: string[],
+    options?: import('../index').CliOptions,
+  ) {
     process.argv = ['node', 'bin.ts', ...args];
 
     // vi.resetModules() (afterEach) clears the registry, so this builds the
     // command line fresh on every call, as bin.ts does.
     const { exitWith, runCli } = await import('../index');
-    exitWith(() => runCli(args));
+    exitWith(() => runCli(args, options));
 
     await settle();
   }
@@ -295,6 +298,48 @@ describe('CLI argument parsing', { timeout: CLI_TEST_TIMEOUT_MS }, () => {
       expect(mockRunHeadlessCli).not.toHaveBeenCalled();
     });
 
+    test("names the launcher's command in help and tags its run on analytics", async () => {
+      const { setLauncher } = await import('@shared/launcher');
+      const { analytics } = await import('@utils/analytics');
+      const { runCli } = await import('../index');
+      setLauncher({ name: 'hog', command: 'hog wizard', runId: 'run-1' });
+
+      await expect(runCli(['--help'])).resolves.toBe(0);
+
+      expect(printed.join('')).toMatch(/^hog wizard\b/m);
+      expect(analytics.setTag).toHaveBeenCalledWith('launcher', 'hog');
+      expect(analytics.setTag).toHaveBeenCalledWith('launcher_run_id', 'run-1');
+
+      // A later run in the same process without a launcher clears both tags.
+      setLauncher(undefined);
+      await runCli(['--help']);
+
+      expect(analytics.setTag).toHaveBeenLastCalledWith(
+        'launcher_run_id',
+        undefined,
+      );
+      expect(analytics.setTag).toHaveBeenCalledWith('launcher', undefined);
+    });
+
+    // A person reading these under hog types hog's command, not npx's.
+    test.each([
+      ['cli add help', ['cli', 'add', '--help'], 'hog wizard cli add --all'],
+      ['an empty skill name', ['skill', ''], 'hog wizard skill audit-events'],
+    ])("names the launcher's command for %s", async (_case, args, hint) => {
+      // hog sets its launcher before the CLI loads, and help examples are built on load.
+      vi.resetModules();
+      const { setLauncher } = await import('@shared/launcher');
+      setLauncher({ name: 'hog', command: 'hog wizard' });
+      const { runCli } = await import('../index');
+
+      await runCli(args);
+      setLauncher(undefined);
+
+      const output = printed.join('');
+      expect(output).toContain(hint);
+      expect(output).not.toMatch(/npx @posthog\/wizard|`wizard /);
+    });
+
     // Analytics reports the command word, so a no-value flag before it must not hide it.
     test('reads the command word after a flag', async () => {
       const { runCli } = await import('../index');
@@ -304,6 +349,19 @@ describe('CLI argument parsing', { timeout: CLI_TEST_TIMEOUT_MS }, () => {
 
       expect(commandWord()).toBe('audit');
     });
+
+    // hog hands over its own opt-out, which has to mean what --no-telemetry means.
+    test.each([
+      ['with', { noTelemetry: true }, true],
+      ['without', {}, false],
+    ])(
+      "hands the session the launcher's opt-out %s it",
+      async (_case, options, noTelemetry) => {
+        await runCLI(['--install-dir', '/tmp/test'], options);
+
+        expect(getLastBuildSessionArgs().noTelemetry).toBe(noTelemetry);
+      },
+    );
   });
 
   describe('backward compatibility', () => {

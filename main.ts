@@ -1,6 +1,19 @@
 import { hideBin } from 'yargs/helpers';
+import { setLauncher, type Launcher } from '@shared/launcher';
 import { claimProcess } from '@shared/process-owner';
 import { withoutProjectBins } from '@shared/project-bin-path';
+
+export type { Launcher };
+
+export interface RunOptions {
+  /** The program running the Wizard in its own process. Leave it out for the `wizard` binary. */
+  launcher?: Launcher;
+  /**
+   * The launcher's own telemetry opt-out, such as hog's `--no-telemetry`. The
+   * run treats it as `--no-telemetry` on the command line.
+   */
+  noTelemetry?: boolean;
+}
 
 /**
  * Run one `wizard` command line in this process and resolve its exit code.
@@ -13,7 +26,12 @@ import { withoutProjectBins } from '@shared/project-bin-path';
  * process-wide: overlapping runs end through each other's owner, and a later
  * run inherits the first run's analytics tags and sends no finished event.
  */
-export async function run(args: readonly string[]): Promise<number> {
+export async function run(
+  args: readonly string[],
+  options: RunOptions = {},
+): Promise<number> {
+  // Before any module that builds text naming the Wizard's command loads.
+  setLauncher(options.launcher);
   await prepareProcess();
 
   const [{ recoverOrphanedSettingsBackups }, { runCli }] = await Promise.all([
@@ -27,7 +45,7 @@ export async function run(args: readonly string[]): Promise<number> {
   // read directly from the arguments because yargs hasn't parsed yet.
   recoverOrphanedSettingsBackups(resolveInstallDir(args));
 
-  return runCli(args);
+  return runCli(args, { noTelemetry: options.noTelemetry });
 }
 
 /** The `wizard` binary: run `process.argv` and exit with its code. */

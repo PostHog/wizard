@@ -53,6 +53,7 @@ import {
   WAREHOUSE_SOURCE_SCOPE_ADDITIONS,
 } from '../shared/program-scopes';
 import { detectUnambiguousAioSkill } from '../shared/detect-aio-skill';
+import { wizardCommand } from '@shared/launcher';
 
 const WAREHOUSE_SOURCES_DOCS_URL =
   'https://posthog.com/docs/data-warehouse/sources';
@@ -190,7 +191,7 @@ function buildWarehouseNextSteps(
   if (remaining > 0) {
     items.push(`And ${remaining} more we found in this project.`);
   }
-  items.push('Connect them all at once with: npx @posthog/wizard warehouse');
+  items.push(`Connect them all at once with: ${wizardCommand()} warehouse`);
 
   return { heading: 'Query your other data in PostHog:', items };
 }
@@ -225,7 +226,7 @@ function warehouseReportInstruction(sess: ProgramSession): string {
   if (sources.length === 0) return '';
 
   const labels = sources.map((s) => s.label).join(', ');
-  return `Finally: this project also contains data sources PostHog can import (${labels}). In the setup report's "Verify before merging" checklist, add one item noting these were found and that \`npx @posthog/wizard warehouse\` will connect them to PostHog's data warehouse. Do not attempt to set them up yourself in this run.`;
+  return `Finally: this project also contains data sources PostHog can import (${labels}). In the setup report's "Verify before merging" checklist, add one item noting these were found and that \`${wizardCommand()} warehouse\` will connect them to PostHog's data warehouse. Do not attempt to set them up yourself in this run.`;
 }
 
 /**

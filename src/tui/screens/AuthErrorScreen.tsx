@@ -16,6 +16,7 @@ import { useSyncExternalStore } from 'react';
 import type { WizardStore } from '@tui/store';
 import { Colors } from '@tui/styles';
 import { useDismissOnAnyKey } from '@tui/hooks/useDismissOnAnyKey';
+import { wizardCommand } from '@shared/launcher';
 
 interface AuthErrorScreenProps {
   store: WizardStore;
@@ -58,7 +59,7 @@ export const AuthErrorScreen = ({ store }: AuthErrorScreenProps) => {
           </Box>
 
           <Box flexDirection="column" marginTop={1} paddingLeft={2}>
-            <Text color="cyan">npx @posthog/wizard</Text>
+            <Text color="cyan">{wizardCommand()}</Text>
           </Box>
 
           <Box marginTop={1}>

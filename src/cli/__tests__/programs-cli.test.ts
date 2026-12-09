@@ -37,6 +37,8 @@ import type { Command } from '../commands/command';
 import { fetchSkillMenu, type CliEntry } from '@shared/skill-menu';
 import { Program } from '@programs';
 import { parseCommand } from './helpers/parse-command.no-jest';
+import { setLauncher } from '@shared/launcher';
+import { collectEnd } from '../runners/signals';
 
 const mockFetchSkillMenu = fetchSkillMenu as MockedFunction<
   typeof fetchSkillMenu
@@ -112,6 +114,24 @@ describe('top-level command shapes', () => {
 describe('dispatchFamily', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  test("names the launcher's command when the subcommand is missing", async () => {
+    const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    setLauncher({ name: 'hog', command: 'hog wizard' });
+
+    try {
+      await expect(
+        collectEnd(() => dispatchFamily('audit', makeArgv())),
+      ).resolves.toBe(1);
+
+      expect(stderr.mock.calls.join('')).toContain(
+        '`hog wizard audit` requires a subcommand',
+      );
+    } finally {
+      setLauncher(undefined);
+      stderr.mockRestore();
+    }
   });
 
   test('routes a skill-backed subcommand to runWizard with the resolved skillId', async () => {
