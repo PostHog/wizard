@@ -1,4 +1,4 @@
-import { WizardStore } from '@tui/store';
+import { Program, WizardStore } from '@tui/store';
 import {
   programStatusOf,
   reportProgramStatus,
@@ -39,6 +39,7 @@ const view = (
   programLabel: 'audit',
   tasks: [],
   statusMessages: [],
+  router: { activeProgram: Program.PostHogIntegration },
   ...rest,
 });
 
@@ -186,7 +187,76 @@ describe('programStatusOf', () => {
           }),
         ),
       ),
-    ).toMatchObject({ state: 'error', msg: 'Login failed' });
+    ).toMatchObject({ state: 'error', msg: "PostHog isn't set up yet" });
+  });
+
+  it('shows the failure headline, never the raw diagnostic', () => {
+    const report = root(
+      programStatusOf(
+        view({
+          runPhase: RunPhase.Error,
+          outroData: {
+            kind: OutroKind.Error,
+            message: 'Build failed: connect to db.internal:5432 refused',
+          },
+        }),
+      ),
+    );
+    expect(report).toMatchObject({
+      state: 'error',
+      msg: "PostHog isn't set up yet",
+    });
+  });
+
+  it('is idle, not failed, once cancelled or interrupted', () => {
+    for (const outroData of [
+      null,
+      { kind: OutroKind.Cancel, message: 'Cancelled' },
+    ]) {
+      expect(
+        root(programStatusOf(view({ runPhase: RunPhase.Error, outroData }))),
+      ).toMatchObject({ state: 'idle' });
+    }
+  });
+
+  it('drops a stale login once the run has failed', () => {
+    expect(
+      root(
+        programStatusOf(
+          view(
+            {
+              runPhase: RunPhase.Error,
+              outroData: { kind: OutroKind.Error, message: 'Login failed' },
+            },
+            { loginUrl: 'http://localhost/x' },
+          ),
+        ),
+      ),
+    ).toMatchObject({ state: 'error' });
+  });
+
+  it('leaves out the prompt of a sensitive question', () => {
+    const report = root(
+      programStatusOf(
+        view({
+          runPhase: RunPhase.Running,
+          pendingQuestion: {
+            id: 'q',
+            source: 'skill',
+            questions: [
+              {
+                id: 'key',
+                prompt: 'API key for https://posthog.internal.example',
+                kind: 'text',
+                sensitive: true,
+              },
+            ],
+          },
+        }),
+      ),
+    );
+    expect(report).toMatchObject({ state: 'blocked', kind: 'question' });
+    expect(report).not.toHaveProperty('msg', expect.anything());
   });
 
   it('adds a child record per started task', () => {
@@ -294,6 +364,14 @@ describe('reportProgramStatus', () => {
       { state: 'clear', id: 'tasks' },
       'restore',
     ]);
+  });
+
+  it('clears everything on Ctrl+C, which marks a running run as failed', () => {
+    const { store, calls, stop } = start();
+    store.setRunPhase(RunPhase.Running);
+    store.setRunPhase(RunPhase.Error);
+    stop();
+    expect(calls.slice(-2)).toEqual([{ state: 'clear' }, 'restore']);
   });
 
   it('clears everything when the run is interrupted', () => {

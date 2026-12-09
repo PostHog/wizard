@@ -18,6 +18,8 @@ import {
 } from '@utils/terminal-status';
 import type { TaskItem } from '@programs/types';
 import type { TuiView } from './tui-state.js';
+import type { ProgramId } from './store.js';
+import { failureCopy } from './mint-failure.js';
 
 const APP = 'posthog-wizard';
 const ROOT = '';
@@ -29,6 +31,7 @@ export type StatusView = Pick<
 > & {
   readonly tasks: readonly TaskItem[];
   readonly statusMessages: readonly string[];
+  readonly router: { readonly activeProgram: ProgramId };
 };
 
 /** Every record the run should show, keyed by record id; the root is `''`. */
@@ -121,13 +124,16 @@ function blockedOn({
   StatusReport & { state: 'blocked' },
   'kind' | 'msg'
 > | null {
-  if (loginUrl) {
+  // A failed login aborts without clearing its URL.
+  if (loginUrl && session.runPhase !== RunPhase.Error) {
     return { kind: 'auth', msg: 'Log in to PostHog in your browser' };
   }
   if (session.pendingQuestion) {
+    const { questions } = session.pendingQuestion;
+    const sensitive = questions.some((q) => q.sensitive);
     return {
       kind: 'question',
-      msg: session.pendingQuestion.questions[0]?.prompt,
+      msg: sensitive ? undefined : questions[0]?.prompt,
     };
   }
   if (session.taskNotice) {
@@ -151,13 +157,17 @@ function runStatus(view: StatusView): StatusReport {
       };
     }
     case RunPhase.Completed:
-      return {
-        state: session.outroData?.kind === OutroKind.Error ? 'error' : 'done',
-        ...root,
-        msg: session.outroData?.message,
-      };
     case RunPhase.Error:
-      return { state: 'error', ...root, msg: session.outroData?.message };
+      // The exit line's headline, never the raw diagnostic.
+      if (session.outroData?.kind === OutroKind.Error) {
+        const { headline } = failureCopy(session, view.router.activeProgram);
+        return { state: 'error', ...root, msg: headline };
+      }
+      if (session.runPhase === RunPhase.Completed) {
+        return { state: 'done', ...root, msg: session.outroData?.message };
+      }
+      // Cancelled, or interrupted with no outro.
+      return { state: 'idle', ...root };
     default:
       return { state: 'idle', ...root };
   }
