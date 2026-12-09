@@ -46,6 +46,12 @@ export const GLOBAL_OPTIONS = {
       'Send usage analytics, errors and run state to PostHog, and request feature flags. Pass --no-telemetry to do none of it\nenv: POSTHOG_WIZARD_NO_TELEMETRY, DO_NOT_TRACK',
     type: 'boolean' as const,
   },
+  // yargs reads POSTHOG_WIZARD_NO_TELEMETRY as this option; declared so strict parsing accepts it.
+  'no-telemetry': {
+    describe: 'Read from POSTHOG_WIZARD_NO_TELEMETRY; see --telemetry',
+    type: 'string' as const,
+    hidden: true,
+  },
   'api-key': {
     describe:
       'PostHog personal API key (phx_xxx) for authentication\nenv: POSTHOG_WIZARD_API_KEY',

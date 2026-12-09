@@ -268,10 +268,16 @@ describe('CLI argument parsing', () => {
         for (const [name, value] of Object.entries(env)) {
           vi.stubEnv(name, value);
         }
+        // A real exit ends the process; the suite's no-op stub would hide strict parsing rejecting the variable.
+        process.exit = vi.fn(() => {
+          throw new Error('process.exit');
+        }) as unknown as typeof process.exit;
 
         await runCLI(args);
 
         const { telemetryOptedOut } = await import('@shared/telemetry-opt-out');
+        expect(process.exit).not.toHaveBeenCalled();
+        expect(getLastBuildSessionArgs().noTelemetry).toBe(optedOut);
         expect(telemetryOptedOut()).toBe(optedOut);
         vi.unstubAllEnvs();
       },
