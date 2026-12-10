@@ -136,11 +136,11 @@ jobs:
           path: /tmp/wizard-smoke.*/**
           if-no-files-found: ignore
 
-  # Deletes the test app artifact once the smoke test has finished with it.
+  # Deletes the test app artifact once the smoke test has passed; a failed run keeps it for re-runs.
   remove-app:
     name: Remove test app artifact
     needs: [fetch-app, smoke-test]
-    if: always()
+    if: needs.smoke-test.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

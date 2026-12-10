@@ -111,6 +111,8 @@ jobs:
             echo "EOF"
           } >> $GITHUB_OUTPUT
 
+          echo "app_count=$APP_COUNT" >> $GITHUB_OUTPUT
+
       - name: Post wizard-ci hint
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
@@ -169,6 +171,12 @@ jobs:
               issue_number: prNumber,
               body
             });
+
+      - name: Fail when the app list could not be read
+        if: steps.fetch-apps.outputs.app_count == '0'
+        run: |
+          echo "::error::Could not read the app list from wizard-workbench"
+          exit 1
 
   # ============================================================================
   # HANDLE COMMAND: Parse /wizard-ci and trigger workflow
