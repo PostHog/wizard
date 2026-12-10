@@ -4,6 +4,7 @@ import {
   invocationProperties,
 } from '@utils/analytics';
 import { setCommandLine } from '@shared/command-line';
+import { AGENT_ENV_KEYS } from '@shared/coding-agent';
 import { PostHog } from 'posthog-node';
 import { v4 as uuidv4 } from 'uuid';
 import { ANALYTICS_TEAM_TAG, WIZARD_FLAG_KEYS } from '@shared/constants';
@@ -51,6 +52,7 @@ describe('Analytics', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    for (const key of AGENT_ENV_KEYS) vi.stubEnv(key, '');
     envState.isProductionBuild = false;
     envState.taskRunId = undefined;
     envState.taskId = undefined;
@@ -81,6 +83,8 @@ describe('Analytics', () => {
     analytics = new Analytics();
   });
 
+  afterEach(() => vi.unstubAllEnvs());
+
   describe('captureException', () => {
     it('should capture exception with error object and properties', () => {
       const error = new Error('Test error');
@@ -96,6 +100,7 @@ describe('Analytics', () => {
           build: 'dev',
           run_id: 'run-uuid',
           run_surface: 'local',
+          calling_agent: 'none',
           version: VERSION,
           ...properties,
         },
@@ -167,6 +172,7 @@ describe('Analytics', () => {
           build: 'dev',
           run_id: 'run-uuid',
           run_surface: 'local',
+          calling_agent: 'none',
           version: VERSION,
           testTag: 'testValue',
           ...properties,
@@ -189,6 +195,7 @@ describe('Analytics', () => {
           build: 'dev',
           run_id: 'run-uuid',
           run_surface: 'local',
+          calling_agent: 'none',
           version: VERSION,
           $session_id: 'session-uuid',
         },
@@ -208,6 +215,7 @@ describe('Analytics', () => {
           build: 'dev',
           run_id: 'run-uuid',
           run_surface: 'local',
+          calling_agent: 'none',
           version: VERSION,
         },
       });
@@ -230,6 +238,7 @@ describe('Analytics', () => {
           build: 'dev',
           run_id: 'run-uuid',
           run_surface: 'local',
+          calling_agent: 'none',
           version: VERSION,
           environment: 'test',
           framework_version: '1.0.0',
@@ -254,6 +263,7 @@ describe('Analytics', () => {
           build: 'dev',
           run_id: 'run-uuid',
           run_surface: 'local',
+          calling_agent: 'none',
           version: VERSION,
           integration: 'react',
         },
@@ -273,6 +283,7 @@ describe('Analytics', () => {
           build: 'dev',
           run_id: 'run-uuid',
           run_surface: 'local',
+          calling_agent: 'none',
           version: VERSION,
         },
       });
@@ -385,6 +396,7 @@ describe('Analytics', () => {
         $app_name: 'wizard',
         run_id: 'run-uuid',
         run_surface: 'local',
+        calling_agent: 'none',
         build: 'dev',
       });
     });
@@ -606,6 +618,7 @@ describe('Analytics', () => {
         build: 'dev',
         run_id: 'run-uuid',
         run_surface: 'local',
+        calling_agent: 'none',
         version: VERSION,
         command: 'slack',
         $exception_list: [{ type: 'Error' }],
@@ -801,6 +814,7 @@ describe('Analytics', () => {
           build: 'dev',
           run_id: 'run-uuid',
           run_surface: 'local',
+          calling_agent: 'none',
           version: VERSION,
           integration: 'nextjs',
           localMcp: true,
@@ -827,6 +841,7 @@ describe('Analytics', () => {
           build: 'dev',
           run_id: 'run-uuid',
           run_surface: 'local',
+          calling_agent: 'none',
           version: VERSION,
           $session_id: 'session-uuid',
           integration: 'svelte',

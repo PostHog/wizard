@@ -16,6 +16,10 @@ import type { Integration } from '@shared/constants';
 import type { ApiUser } from '@shared/api';
 import { v4 as uuidv4 } from 'uuid';
 import { IS_PRODUCTION_BUILD, RUN_SURFACE, TASK_ID, TASK_RUN_ID } from '@env';
+import {
+  codingAgentForAnalytics,
+  detectCodingAgent,
+} from '@shared/coding-agent';
 import { VERSION } from '@shared/version';
 import { WizardError } from '@shared/errors';
 import { logToFile } from './debug';
@@ -205,6 +209,9 @@ export class Analytics {
     this.tags.build = IS_PRODUCTION_BUILD ? 'prod' : 'dev';
 
     this.tags.run_surface = RUN_SURFACE;
+    this.tags.calling_agent = codingAgentForAnalytics(
+      detectCodingAgent().agent,
+    );
 
     // The build this run came from. Already sent as a flag-evaluation person
     // property; tagging it makes every event attributable to a release, so a
