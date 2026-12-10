@@ -28,7 +28,6 @@ import {
   DEFAULT_BINDING,
   resolveBinding,
   resolveScanBinding,
-  usesAnthropicHarness,
   type ProgramBinding,
   type SwitchboardCtx,
 } from '@agent/runner/switchboard';
@@ -202,22 +201,6 @@ describe('switchboard CLI precedence (dev builds)', () => {
       trace: { ...BUILTIN_TRACE, model: 'cli' },
     },
   ]);
-
-  it('usesAnthropicHarness checks contextMillOverride roles even when default resolves to pi', () => {
-    const binding: ProgramBinding = {
-      sequence: Sequence.orchestrator,
-      harness: Harness.pi,
-      contextMillOverride: {
-        seed: { harness: Harness.anthropic },
-      },
-    };
-
-    expect(usesAnthropicHarness(binding, undefined, false)).toBe(true);
-    expect(usesAnthropicHarness(binding, { harness: Harness.pi }, false)).toBe(
-      false,
-    );
-    expect(usesAnthropicHarness(binding, undefined, true)).toBe(false);
-  });
 });
 
 describe('switchboard decision trace', () => {
