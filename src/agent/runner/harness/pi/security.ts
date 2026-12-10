@@ -25,8 +25,10 @@ import type { LLMProvider, ScanMatch } from '@posthog/warlock';
 import { wizardCanUseTool } from '../../../agent-interface';
 import { POSTHOG_MCP_TOOL } from '../../../agent-prompt-loader';
 import {
+  posthogDeniedToolReason,
   posthogExecBlockReason,
   posthogToolNotAllowed,
+  type PostHogToolDenyRule,
 } from '../../../posthog-tool-policy';
 import {
   createRepeatBlockTracker,
@@ -42,6 +44,11 @@ import {
   scanVerdict,
   type ScanContext,
 } from '../../../yara-policy';
+import {
+  resolveAskQuestionKinds,
+  type AskQuestionKind,
+} from '../../../tools/tools';
+import { isOnAppHost } from '@shared/host-resolution';
 import { logToFile } from '@utils/debug';
 import { analytics } from '@utils/analytics';
 
@@ -115,6 +122,10 @@ export interface ToolGateContext {
   disallowedTools?: readonly string[];
   /** When set, the agent may `call` only these PostHog MCP tools. */
   posthogTools?: readonly string[];
+  /** PostHog MCP tools the agent may never `call`. Use it when the program has no `posthogTools` list. */
+  deniedPosthogTools?: PostHogToolDenyRule;
+  refuseTextAsks?: boolean;
+  appHost?: string;
   /** True while a wizard_ask overlay is open (interactive); blocks Write/Edit. */
   getWizardAskPending?: () => boolean;
   /** Scan-triage classifier, resolved once in bootstrap. Absent → every flagged match is acted on. */
@@ -147,18 +158,81 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 // The pi-mcp-adapter proxy tool, registered when `posthog_exec` fails to resolve; it can call any MCP tool.
 const MCP_PROXY_TOOL = 'mcp';
 
-/** Why a PostHog MCP call is refused under the program's allowlist, or undefined. */
+/** Why a PostHog MCP call is refused under the program's allowlist or denylist, or undefined. */
 function posthogToolBlock(
   toolName: string,
   input: Record<string, unknown>,
-  allowed: readonly string[] | undefined,
+  ctx: ToolGateContext,
 ): string | undefined {
-  if (!allowed) return undefined;
+  const { posthogTools: allowed, deniedPosthogTools: denyRule } = ctx;
+  const reachesPosthog =
+    toolName === MCP_PROXY_TOOL || toolName.startsWith('posthog_');
+  if (!reachesPosthog) return undefined;
+  const deniedReason =
+    denyRule && posthogDeniedToolReason(toolName, input, denyRule);
+  if (deniedReason || !allowed) return deniedReason;
   if (toolName === POSTHOG_MCP_TOOL)
     return posthogExecBlockReason(input, allowed);
-  if (toolName === MCP_PROXY_TOOL || toolName.startsWith('posthog_'))
-    return posthogToolNotAllowed(toolName);
-  return undefined;
+  return posthogToolNotAllowed(toolName);
+}
+
+const TEXT_ASK_REFUSAL =
+  'This run takes no typed answers through wizard_ask. Ask only single or multi choice questions.';
+
+function asksForText(
+  toolName: string,
+  input: Record<string, unknown>,
+): boolean {
+  if (toolName !== 'wizard_ask') return false;
+  const questions = Array.isArray(input.questions)
+    ? (input.questions as { kind?: AskQuestionKind; options?: unknown[] }[])
+    : [];
+  return resolveAskQuestionKinds(questions).some(
+    (question) => question.kind === 'text',
+  );
+}
+
+const LINK_RUN_AT_EVERY_START = /(?=([a-z][a-z0-9+.-]*:\/\/\S*))/gi;
+const TRAILING_PUNCTUATION = /[.,;:!?)\]}>'"]+$/;
+const SCHEME_CHARACTER = /[a-z0-9+.-]/i;
+const WEB_SCHEME = /^https?:/i;
+
+function stringsIn(value: unknown): string[] {
+  if (typeof value === 'string') return [value];
+  if (Array.isArray(value)) return value.flatMap(stringsIn);
+  if (value && typeof value === 'object')
+    return Object.values(value).flatMap(stringsIn);
+  return [];
+}
+
+function hostOf(url: string): string | undefined {
+  try {
+    return new URL(url).host;
+  } catch {
+    return undefined;
+  }
+}
+
+function askLinkOffHost(
+  toolName: string,
+  input: Record<string, unknown>,
+  appHost: string | undefined,
+): string | undefined {
+  if (toolName !== 'wizard_ask') return undefined;
+  const links = stringsIn(input).flatMap((text) =>
+    [...text.matchAll(LINK_RUN_AT_EVERY_START)].map(({ 1: link, index }) => ({
+      link: link.replace(TRAILING_PUNCTUATION, ''),
+      startsInsideScheme:
+        SCHEME_CHARACTER.test(text.charAt(index - 1)) && !WEB_SCHEME.test(link),
+    })),
+  );
+  return links.find(
+    ({ link, startsInsideScheme }) =>
+      !appHost ||
+      (startsInsideScheme
+        ? hostOf(link) !== hostOf(appHost)
+        : !isOnAppHost(link, appHost)),
+  )?.link;
 }
 
 /** A pi tool path as pi opens it: its `resolveToCwd` strips a leading `@` and decodes `file://`. */
@@ -442,8 +516,21 @@ export async function evaluateToolCall(
         reason: `Tool ${toolName} is disabled for read-only runs.`,
       };
     }
-    const posthogReason = posthogToolBlock(toolName, input, ctx.posthogTools);
+    const posthogReason = posthogToolBlock(toolName, input, ctx);
     if (posthogReason) return { block: true, reason: posthogReason };
+    if (ctx.refuseTextAsks && asksForText(toolName, input)) {
+      return { block: true, reason: TEXT_ASK_REFUSAL };
+    }
+    const offHostLink =
+      ctx.refuseTextAsks && askLinkOffHost(toolName, input, ctx.appHost);
+    if (offHostLink) {
+      return {
+        block: true,
+        reason: `This run's wizard_ask links may point only at ${
+          ctx.appHost ?? "the run's app host"
+        }. ${offHostLink} is on another host; share the link the PostHog tool returned, unchanged except for added query parameters.`,
+      };
+    }
     const policy = toClaudePolicyCall(toolName, input);
     const decision = wizardCanUseTool(policy.name, policy.input, {
       disallowedTools: ctx.disallowedTools,

@@ -22,6 +22,7 @@ import { DiscoveredFeature } from '@shared/discovered-feature';
 import { OutroKind } from '@shared/outro';
 import {
   type AskAnswers,
+  type PendingConnect,
   type PendingQuestion,
   type TaskNotice,
 } from '@agent/types';
@@ -37,6 +38,7 @@ import { FRAMEWORK_REGISTRY, buildSession, PROGRAM_REGISTRY } from '@programs';
 import { analytics } from '@utils/analytics';
 import type { SettingsConflict } from '@shared/claude-settings';
 import { PostHogIntegrationScreenId } from '@tui/programs/posthog-integration';
+import { HogInstallMethod, type HogInstallPlan } from '@shared/hog-install';
 
 vi.mock('@utils/analytics.js', () => ({
   analytics: {
@@ -66,6 +68,14 @@ vi.mock('@shared/health-checks/readiness.js', () => ({
   SERVICE_LABELS: {},
   getBlockingServiceKeys: vi.fn(() => []),
 }));
+
+const HOG_PLAN: HogInstallPlan = {
+  method: HogInstallMethod.Homebrew,
+  command: 'brew install posthog/tap/hog',
+  executable: '/opt/homebrew/bin/brew',
+  args: ['install', 'posthog/tap/hog'],
+  env: {},
+};
 
 const wizardCaptureMock = analytics.wizardCapture as Mock;
 const setTagMock = analytics.setTag as Mock;
@@ -105,6 +115,12 @@ const PENDING_QUESTION: PendingQuestion = {
 };
 
 const ANSWERS: AskAnswers = { a: 'yes' };
+
+const PENDING_CONNECT: PendingConnect = {
+  id: 'connect-1',
+  sources: [],
+  indexUrl: 'https://us.posthog.com/project/1/data-warehouse/sources',
+};
 
 const aiUser = (approved: boolean): WizardSession['apiUser'] =>
   ({ organization: { is_ai_data_processing_approved: approved } } as never);
@@ -235,6 +251,18 @@ const MUTATIONS: MutationCase[] = [
     emits: 2,
   },
   {
+    name: 'markConnectSourceOpened',
+    invoke: (store) => {
+      void store.requestConnect({
+        id: 'connect-1',
+        indexUrl: 'https://us.posthog.com/project/1/data-warehouse',
+        sources: [],
+      });
+      store.markConnectSourceOpened('connect-1', 'Stripe');
+    },
+    emits: 2,
+  },
+  {
     name: 'setMintHandoff',
     invoke: (s) => s.setMintHandoff('continue'),
     emits: 1,
@@ -258,6 +286,11 @@ const MUTATIONS: MutationCase[] = [
   {
     name: 'setAuthorizeUrl',
     invoke: (s) => s.setAuthorizeUrl('https://app.posthog.com'),
+    emits: 1,
+  },
+  {
+    name: 'setAwaitingAnswer',
+    invoke: (s) => s.setAwaitingAnswer({ kind: 'question', msg: 'Pick one' }),
     emits: 1,
   },
   {
@@ -352,6 +385,24 @@ const MUTATIONS: MutationCase[] = [
     emits: 1,
   },
   {
+    name: 'requestConnect',
+    invoke: (store) => void store.requestConnect(PENDING_CONNECT),
+    emits: 1,
+  },
+  {
+    name: 'resolvePendingConnect',
+    prepare: (store) => void store.requestConnect(PENDING_CONNECT),
+    invoke: (store) =>
+      store.resolvePendingConnect({ outcome: 'done', opened: [] }),
+    emits: 1,
+  },
+  {
+    name: 'cancelPendingConnect',
+    prepare: (store) => void store.requestConnect(PENDING_CONNECT),
+    invoke: (store) => store.cancelPendingConnect(),
+    emits: 1,
+  },
+  {
     name: 'backupAndFixSettingsOverride',
     prepare: (s) =>
       void s.showSettingsOverride([SETTINGS_CONFLICT], () => true),
@@ -435,6 +486,19 @@ const MUTATIONS: MutationCase[] = [
     name: 'setHogInstallDone',
     invoke: (s) => s.setHogInstallDone(),
     emits: 1,
+  },
+  {
+    name: 'startHogInstall',
+    invoke: (s) => s.startHogInstall(HOG_PLAN),
+    emits: 1,
+  },
+  {
+    name: 'finishHogInstall',
+    invoke: (s) => {
+      s.startHogInstall(HOG_PLAN);
+      s.finishHogInstall({ ok: false, output: '', hog: null });
+    },
+    emits: 2,
   },
   {
     name: 'setEmailSetup',
@@ -560,6 +624,7 @@ const NON_MUTATING = [
   'sendFailureReport',
   'getSnapshot',
   'getVersion',
+  'connectOpenedKinds',
   'runInitHooks',
   'runReadyHooks',
   'getGate',

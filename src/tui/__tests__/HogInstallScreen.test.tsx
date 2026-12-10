@@ -28,7 +28,10 @@ import { OutroKind } from '@shared/outro';
 import { RunPhase } from '@shared/run-state';
 import { WizardReadiness } from '@shared/health-checks/readiness';
 import { analytics } from '@utils/analytics';
-import { buildSession } from '@programs';
+import { buildSession, Program } from '@programs';
+import { ScreenContainer } from '@tui/primitives/ScreenContainer';
+import { createScreens, createServices } from '@tui/screen-registry';
+import type { ProjectSelection } from '@programs/types';
 
 vi.mock('ink', () => vi.importActual<typeof import('ink')>('ink-actual'));
 
@@ -196,5 +199,62 @@ describe('the hog install offer', () => {
     const store = storeAtHogInstall(true);
 
     expect(store.router.resolve(store)).not.toBe(ScreenId.HogInstall);
+  });
+});
+
+describe('the hog install offer before a source maps upload', () => {
+  /** A monorepo whose discovery finishes after the hog offer is answered. */
+  const MONOREPO: ProjectSelection = {
+    repoType: 'monorepo',
+    workspaceTool: 'pnpm',
+    isDiscoveryComplete: true,
+    selectedProjectPath: '.',
+    projects: [
+      { path: '.', eligible: true },
+      { path: 'apps/web', eligible: true },
+    ],
+  };
+
+  it('runs one install when the project picker covers the screen mid-install', async () => {
+    const store = new WizardStore(Program.ErrorTrackingUploadSourceMaps);
+    store.session = buildSession({ installDir: '/app' });
+    store.completeSetup();
+    store.setCredentials({
+      accessToken: 'token',
+      projectApiKey: 'phc_example',
+      host: HostResolution.fromApiHost('https://us.posthog.com'),
+      projectId: 42,
+    });
+    vi.spyOn(hogMachine, 'check').mockReturnValue({ hog: null, plan: PLAN });
+    const install = vi
+      .spyOn(hogMachine, 'install')
+      .mockReturnValue(new Promise(() => undefined));
+    const app = render(
+      <ScreenContainer
+        store={store}
+        screens={createScreens(store, createServices(store))}
+      />,
+    );
+    const pressEnter = async () => {
+      await delay();
+      vi.setSystemTime(Date.now() + 1000);
+      app.stdin.write(ENTER);
+      await delay();
+    };
+
+    expect(store.router.resolve(store)).toBe(ScreenId.HogInstall);
+
+    await pressEnter();
+    store.showProjectPicker(MONOREPO);
+    await delay();
+
+    expect(store.router.resolve(store)).toBe(ScreenId.ProjectPicker);
+
+    store.confirmProjectPick('.');
+    await pressEnter();
+
+    expect(store.router.resolve(store)).toBe(ScreenId.HogInstall);
+    expect(install).toHaveBeenCalledTimes(1);
+    expect(app.lastFrame()).toContain('Installing hog...');
   });
 });

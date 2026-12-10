@@ -130,10 +130,19 @@ const OUTPUT_LIMIT = 4000;
 
 const VERSION_TIMEOUT_MS = 10_000;
 
+/** The hog the install script leaves, which is `hog.exe` on Windows. */
+function scriptHogPath(platform: NodeJS.Platform): string {
+  const file = platform === 'win32' ? `${HOG_PACKAGE}.exe` : HOG_PACKAGE;
+  return path.join(SCRIPT_BIN_DIR, file);
+}
+
 /** The machine's hog: the install script's folder first, then the trusted PATH. */
-function locate(installDir: string): InstalledHog | null {
+function locate(
+  installDir: string,
+  platform: NodeJS.Platform,
+): InstalledHog | null {
   const machine = findTrustedCommand(HOG_PACKAGE, installDir, [
-    path.join(SCRIPT_BIN_DIR, HOG_PACKAGE),
+    scriptHogPath(platform),
   ]);
   if (!machine) return null;
 
@@ -247,7 +256,7 @@ export const hogMachine = {
     installDir: string,
     { platform = process.platform }: { platform?: NodeJS.Platform } = {},
   ): HogCheck {
-    const hog = locate(installDir);
+    const hog = locate(installDir, platform);
     if (hog) return { hog, plan: null };
 
     return {
@@ -269,7 +278,7 @@ export const hogMachine = {
       cwd: installDir,
       env: plan.env,
     });
-    const hog = done.ok ? locate(installDir) : null;
+    const hog = done.ok ? locate(installDir, process.platform) : null;
     if (hog) putHogOnPath(hog);
     return { ok: hog !== null, output: done.output, hog };
   },

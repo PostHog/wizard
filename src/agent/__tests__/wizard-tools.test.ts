@@ -460,24 +460,24 @@ describe('ensureGitignoreCoverage', () => {
   afterEach(() => cleanup(tmpDir));
 
   it('creates or appends missing entries and does not duplicate trimmed matches', () => {
-    ensureGitignoreCoverage(tmpDir, '.env.local');
+    ensureGitignoreCoverage(path.join(tmpDir, '.gitignore'), '.env.local');
     expect(fs.readFileSync(path.join(tmpDir, '.gitignore'), 'utf8')).toBe(
       '.env.local\n',
     );
 
-    ensureGitignoreCoverage(tmpDir, '.env.local');
+    ensureGitignoreCoverage(path.join(tmpDir, '.gitignore'), '.env.local');
     expect(fs.readFileSync(path.join(tmpDir, '.gitignore'), 'utf8')).toBe(
       '.env.local\n',
     );
 
     fs.writeFileSync(path.join(tmpDir, '.gitignore'), 'node_modules');
-    ensureGitignoreCoverage(tmpDir, '.env');
+    ensureGitignoreCoverage(path.join(tmpDir, '.gitignore'), '.env');
     expect(fs.readFileSync(path.join(tmpDir, '.gitignore'), 'utf8')).toBe(
       'node_modules\n.env\n',
     );
 
     fs.writeFileSync(path.join(tmpDir, '.gitignore'), '  .env.local  \n');
-    ensureGitignoreCoverage(tmpDir, '.env.local');
+    ensureGitignoreCoverage(path.join(tmpDir, '.gitignore'), '.env.local');
     expect(fs.readFileSync(path.join(tmpDir, '.gitignore'), 'utf8')).toBe(
       '  .env.local  \n',
     );

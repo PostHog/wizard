@@ -3,7 +3,9 @@
 import type { AuthErrorDetail } from '@agent/types';
 import type { SettingsConflict } from '@shared/claude-settings';
 import type { McpOutcome } from '@shared/run-state';
+import type { BlockedKind } from '@utils/terminal-status';
 import type { ProjectSelection, WizardSession } from '@programs/types';
+import type { HogInstallOutcome, HogInstallPlan } from '@shared/hog-install';
 
 /** The launch choices only the TUI takes. */
 export type TuiLaunchChoices = {
@@ -12,6 +14,9 @@ export type TuiLaunchChoices = {
   /** `--integrate`: integrate PostHog without asking. */
   integrate?: boolean;
 };
+
+/** An input on screen that waits for the user's answer, and what it asks. */
+export type AnswerWait = { kind: BlockedKind; msg?: string };
 
 export type TuiState = {
   /** `mcp add --features`: the features to preselect. */
@@ -28,6 +33,8 @@ export type TuiState = {
   loginUrl: string | null;
   /** Direct PostHog authorize URL, shown in the manual-paste modal for remote shells. */
   authorizeUrl: string | null;
+  /** The input on screen that waits for the user, from `useAwaitsAnswer`. */
+  awaitingAnswer: AnswerWait | null;
 
   // Screen completion
   mcpComplete: boolean;
@@ -47,6 +54,15 @@ export type TuiState = {
   emailSetup: { lead: string; command: string; workflowsUrl: string } | null;
   /** True once the person installed hog, skipped it, or nothing here could install it. */
   hogInstallDone: boolean;
+  /**
+   * The hog install the person started, and its outcome once it ends. The
+   * project picker can cover the install screen mid-install, so the install
+   * lives here rather than in the screen.
+   */
+  hogInstall: {
+    plan: HogInstallPlan;
+    outcome: HogInstallOutcome | null;
+  } | null;
 
   /**
    * Self-driving only: whether to integrate PostHog as part of this run.
@@ -77,6 +93,7 @@ export type TuiState = {
   spellbook: { path: string; skillsIncluded: boolean } | null;
   /** How the user left the mint-failure screen; null until then. */
   mintHandoff: 'continue' | 'exit' | null;
+  connectOpened: { requestId: string; kinds: string[] } | null;
   /** The project picker's state; null until the run offers several projects. */
   projectSelection: ProjectPickerView | null;
 };
@@ -102,6 +119,7 @@ export function initialTuiState(
     setupConfirmed: false,
     loginUrl: null,
     authorizeUrl: null,
+    awaitingAnswer: null,
     mcpComplete: false,
     mcpOutcome: null,
     mcpLoginCommands: [],
@@ -113,6 +131,7 @@ export function initialTuiState(
     emailProviderOfferDone: false,
     emailSetup: null,
     hogInstallDone: false,
+    hogInstall: null,
     // `--integrate` forces integration (skip the question); otherwise the
     // integration-check screen resolves it from null.
     integrate: choices.integrate === true ? true : null,
@@ -127,6 +146,7 @@ export function initialTuiState(
     portConflictProcess: null,
     spellbook: null,
     mintHandoff: null,
+    connectOpened: null,
     projectSelection: null,
   };
 }

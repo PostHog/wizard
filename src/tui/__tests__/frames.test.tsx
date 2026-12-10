@@ -419,6 +419,38 @@ const FIXTURES: Record<string, Fixture> = {
     program: Program.PostHogIntegration,
     arrange: (s) => s.showSessionTimeout(),
   },
+  [Overlay.ConnectSources]: {
+    program: Program.PostHogIntegration,
+    arrange: (store) => {
+      store.setFrameworkContext('detectedWarehouseSources', [
+        {
+          kind: 'Stripe',
+          label: 'Stripe',
+          mode: 'deep-link',
+          matchedSignal: 'found `STRIPE_SECRET_KEY` in `apps/api/.env`',
+        },
+      ]);
+      void store.requestConnect({
+        id: 'c1',
+        indexUrl:
+          'https://us.posthog.com/project/1/data-warehouse/sources?utm_source=wizard',
+        sources: [
+          {
+            kind: 'Postgres',
+            authMethod: 'credentials',
+            connectUrl:
+              'https://us.posthog.com/project/1/data-warehouse/connect/Postgres?utm_source=wizard&return_to=index',
+          },
+          {
+            kind: 'Stripe',
+            authMethod: 'oauth',
+            connectUrl:
+              'https://us.posthog.com/project/1/data-warehouse/connect/Stripe?utm_source=wizard&return_to=index',
+          },
+        ],
+      });
+    },
+  },
   [Overlay.WizardAsk]: {
     program: Program.PostHogIntegration,
     arrange: (s) =>

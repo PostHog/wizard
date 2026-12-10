@@ -48,7 +48,12 @@ import type { HostResolution } from '@shared/host-resolution';
 import { getDetectedWarehouseSources } from '@services/warehouse-sources';
 import { buildCodingAgentPrompt } from './handoff.js';
 import { EVENT_PLAN_FILE } from './constants.js';
-import { WAREHOUSE_SOURCE_SCOPE_ADDITIONS } from '../shared/program-scopes';
+import {
+  WAREHOUSE_SOURCE_POSTHOG_TOOLS,
+  WAREHOUSE_SOURCE_SCOPE_ADDITIONS,
+} from '../shared/program-scopes';
+import { detectUnambiguousAioSkill } from '../shared/detect-aio-skill';
+import { wizardCommand } from '@shared/launcher';
 
 const WAREHOUSE_SOURCES_DOCS_URL =
   'https://posthog.com/docs/data-warehouse/sources';
@@ -186,7 +191,7 @@ function buildWarehouseNextSteps(
   if (remaining > 0) {
     items.push(`And ${remaining} more we found in this project.`);
   }
-  items.push('Connect them all at once with: npx @posthog/wizard warehouse');
+  items.push(`Connect them all at once with: ${wizardCommand()} warehouse`);
 
   return { heading: 'Query your other data in PostHog:', items };
 }
@@ -221,7 +226,7 @@ function warehouseReportInstruction(sess: ProgramSession): string {
   if (sources.length === 0) return '';
 
   const labels = sources.map((s) => s.label).join(', ');
-  return `Finally: this project also contains data sources PostHog can import (${labels}). In the setup report's "Verify before merging" checklist, add one item noting these were found and that \`npx @posthog/wizard warehouse\` will connect them to PostHog's data warehouse. Do not attempt to set them up yourself in this run.`;
+  return `Finally: this project also contains data sources PostHog can import (${labels}). In the setup report's "Verify before merging" checklist, add one item noting these were found and that \`${wizardCommand()} warehouse\` will connect them to PostHog's data warehouse. Do not attempt to set them up yourself in this run.`;
 }
 
 /**
@@ -236,7 +241,7 @@ function warehouseReportInstruction(sess: ProgramSession): string {
  * by `seeded-deps.ts` once the planner has run) — this file only decides whether
  * the task belongs in the run at all.
  *
- * Empty when detection found no `in-cli` source, and in CI and any
+ * Empty when detection found no source, and in CI and any
  * other run where `wizard_ask` is disabled — a credential prompt nobody can
  * answer would burn the task's whole timeout and then fail the run. Empty too
  * when the login came back without the warehouse scopes: every source call
@@ -251,12 +256,9 @@ const warehouseSeedTasks: NonNullable<ProgramConfig['seedTasks']> = (sess) => {
     return [];
   }
   const sources = getDetectedWarehouseSources(sess);
-  // A deep-link source has no credential to ask for, so the outro link is all
-  // the step could give it.
-  const connectable = sources.filter((s) => s.mode === 'in-cli');
-  if (connectable.length === 0) return [];
+  if (sources.length === 0) return [];
 
-  const offered = connectable.slice(0, WAREHOUSE_SEED_LIMIT);
+  const offered = sources.slice(0, WAREHOUSE_SEED_LIMIT);
   const deferred = sources.length - offered.length;
 
   // The task is queued either way. A decline withholds reporting, not the
@@ -278,7 +280,6 @@ const warehouseSeedTasks: NonNullable<ProgramConfig['seedTasks']> = (sess) => {
         sources: offered.map((s) => ({
           kind: s.kind,
           label: s.label,
-          mode: s.mode,
           matchedSignal: s.matchedSignal,
         })),
       },
@@ -289,7 +290,7 @@ const warehouseSeedTasks: NonNullable<ProgramConfig['seedTasks']> = (sess) => {
         // it, minutes later. So this must not read as "expect a prompt any
         // moment now", and equally must not read as "walk away for the run".
         body: [
-          'We detected some warehouse sources we can connect to enrich your PostHog data. Answer now, and we connect them at the end of the run, after your code changes. We will ask you for the credentials at that point, and beep when we do.',
+          'We detected some warehouse sources we can connect to enrich your PostHog data. Answer now, and we connect them at the end of the run, after your code changes. We will send you a secure PostHog link to connect them at that point, and beep when we do.',
           ...(deferred > 0
             ? [
                 `We found ${deferred} more we can connect. Those are listed with a link each at the end, so this step stays short.`,
@@ -340,10 +341,14 @@ export const config: ProgramConfig = {
   // list to the general-purpose subagent as well, so dispatched subagents
   // can't reach around the parent and ask either.
   disallowedTools: [WIZARD_TOOL_NAMES.wizardAsk],
-  // When detection finds data sources, the orchestrator's warehouse task
-  // creates them through `external-data-sources-create`. Without the
-  // warehouse pair that call 403s on a token the user already granted.
+  // The orchestrator's warehouse task fetches connect links and lists sources; without the warehouse pair those calls 403.
   oauthScopeAdditions: [...WAREHOUSE_SOURCE_SCOPE_ADDITIONS],
+  // PostHog's connect page takes the credentials and creates the source, so every warehouse tool but the listing ones is refused.
+  deniedPosthogTools: {
+    deniedPrefixes: ['external-data-', 'data-warehouse-', 'warehouse-'],
+    allowed: WAREHOUSE_SOURCE_POSTHOG_TOOLS,
+  },
+  refuseTextAsks: true,
 
   seedTasks: warehouseSeedTasks,
   decisions: [
@@ -465,6 +470,10 @@ export const config: ProgramConfig = {
       const versionBucket = config.detection.getVersionBucket(frameworkVersion);
       analytics.setTag(`${config.metadata.integration}-version`, versionBucket);
     }
+    const versionWarning = config.detection.getVersionWarning?.({
+      installDir: session.installDir,
+    });
+    if (versionWarning) runner.log.warn(versionWarning);
     // The same kill switch the orchestrator applies via excludedTaskTypes,
     // gated here for linear/composed runs, which assemble their own prompt —
     // without this, disabling the flag would not reach this path and the
@@ -482,8 +491,16 @@ export const config: ProgramConfig = {
       analytics.setTag(key, value);
     });
 
+    const aioSkill =
+      wizardFlags[WIZARD_DEFAULT_AIO_LOGS_FLAG_KEY] !== 'false'
+        ? detectUnambiguousAioSkill(session.installDir)
+        : undefined;
+
     return {
       integrationLabel: config.metadata.integration,
+      ...(aioSkill && {
+        optionalTaskSkills: { 'ai-observability': [aioSkill] },
+      }),
       additionalMcpServers: config.metadata.additionalMcpServers,
       detectPackageManager: config.detection.detectPackageManager,
       spinnerMessage: SPINNER_MESSAGE,
@@ -492,10 +509,6 @@ export const config: ProgramConfig = {
       reportFile: SETUP_REPORT_FILE,
       docsUrl: config.metadata.docsUrl,
       errorMessage: 'Integration failed',
-      // The seeded warehouse task's fallback, when a user cannot hand over a
-      // credential, is to give them the pre-filled new-source URL. That only
-      // works if the overlay renders it as a link they can open or copy.
-      richLinks: true,
 
       customPrompt: (ctx) => {
         const additionalLines = config.prompts.getAdditionalContextLines

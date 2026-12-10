@@ -58,6 +58,7 @@ import {
   setupSignalFailure,
 } from './completion';
 import { bindPiCancellation } from './cancellation';
+import { loggedToolArgs } from './logged-tool-args';
 import { structuredOutputExtension } from './structured-output';
 import { classifyRunFailure, ErrorCodes } from '@shared/errors';
 import { machineHogPath } from '@shared/hog-install';
@@ -463,6 +464,9 @@ export const piBackend: AgentHarness = {
         readOnly: config.readOnly,
         disallowedTools: runConfig.disallowedTools,
         posthogTools: runConfig.posthogTools,
+        deniedPosthogTools: runConfig.deniedPosthogTools,
+        refuseTextAsks: runConfig.refuseTextAsks,
+        appHost: boot.credentials.host.appHost,
         getWizardAskPending: () => askState.pending,
         triageProvider: boot.triageProvider,
         // Where pi's bash runs; the rm allowance is confined to this tree.
@@ -491,7 +495,8 @@ export const piBackend: AgentHarness = {
       // not the intent — a hardcoded `true` told the agent to call a tool the
       // failed handshake never registered. `task.ts` has always done this.
       let posthogMcp = false;
-      if (!config.readOnly) {
+      // An empty posthogTools allowlist means the program uses no PostHog MCP tools.
+      if (!config.readOnly && runConfig.posthogTools?.length !== 0) {
         try {
           const { setupPostHogMcp, fetchInstructions } = await import('./mcp');
           const mcpToken = await currentAccessToken(boot.credentials);
@@ -612,6 +617,7 @@ export const piBackend: AgentHarness = {
           // the user through pi. Threaded from the runner, same path as the
           // anthropic harness. Absent in CI → the tool errors on call.
           askBridge: inputs.askBridge,
+          connectSources: inputs.connectSources,
           maxQuestions: config.maxQuestions,
           onAskPendingChange: (pending) => {
             askState.pending = pending;
@@ -740,7 +746,7 @@ export const piBackend: AgentHarness = {
           }
           case 'tool_execution_start': {
             toolCalls += 1;
-            const args = JSON.stringify(event.args ?? {}).slice(0, 200);
+            const args = loggedToolArgs(event.toolName, event.args);
             logToFile(`[pi] → ${event.toolName} ${args}`);
             if (structured) {
               inputs.middleware?.onMessage({
