@@ -1,38 +1,26 @@
-import * as childProcess from 'node:child_process';
-import { findTrustedCommand } from '@shared/trusted-command';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import type { Mock } from 'vitest';
 
 import {
   CLI_STEERING_TARGETS,
   detectTargets,
   findTarget,
-  installOrUpdatePostHogCli,
   installSteeringSnippet,
 } from '@shared/install-cli-steering';
 
-vi.mock('@utils/debug');
-vi.mock('@shared/trusted-command');
-vi.mock('node:child_process', () => ({
-  spawnSync: vi.fn(),
-}));
-vi.mock('node:fs', () => ({
-  existsSync: vi.fn(),
-}));
+const { existsSync: realExistsSync } = await vi.importActual<
+  typeof import('node:fs')
+>('node:fs');
 
-const spawnSyncMock = childProcess.spawnSync as Mock;
-const existsSyncMock = fs.existsSync as Mock;
+vi.mock('node:fs', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:fs')>();
+  return { ...real, existsSync: vi.fn(real.existsSync) };
+});
 
 describe('install-cli-steering', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(findTrustedCommand).mockImplementation((name) => ({
-      executable: `/trusted/${name}`,
-      prefixArgs: [],
-      env: { PATH: '/trusted' },
-    }));
+    vi.mocked(fs.existsSync).mockImplementation(realExistsSync);
   });
 
   describe('targets', () => {
@@ -54,7 +42,7 @@ describe('install-cli-steering', () => {
     });
 
     it('detects agents by the presence of their home config directory', () => {
-      existsSyncMock.mockImplementation((target) =>
+      vi.mocked(fs.existsSync).mockImplementation((target) =>
         String(target).includes(path.join(os.homedir(), '.claude')),
       );
 
@@ -64,127 +52,65 @@ describe('install-cli-steering', () => {
     });
   });
 
-  describe('installOrUpdatePostHogCli', () => {
-    it('does not launch npm when only an untrusted executable is available', () => {
-      vi.mocked(findTrustedCommand).mockReturnValue(null);
-      expect(installOrUpdatePostHogCli()).toMatchObject({ success: false });
-      expect(spawnSyncMock).not.toHaveBeenCalled();
-    });
-
-    it('installs or updates the latest published CLI globally', () => {
-      spawnSyncMock.mockReturnValue({ status: 0, stdout: '', stderr: '' });
-
-      const result = installOrUpdatePostHogCli();
-
-      expect(result).toEqual({ success: true });
-      const [command, args, options] = spawnSyncMock.mock.calls[0];
-      expect(command).toBe('/trusted/npm');
-      expect(options.shell).toBe(false);
-      expect(options.env.PATH).toBe('/trusted');
-      expect(args).toEqual(['install', '--global', '@posthog/cli@latest']);
-      expect(options.encoding).toBe('utf-8');
-    });
-
-    it('surfaces stderr when npm exits non-zero', () => {
-      spawnSyncMock.mockReturnValue({
-        status: 1,
-        stdout: '',
-        stderr: 'Error: install failed\n',
-      });
-
-      const result = installOrUpdatePostHogCli();
-      expect(result.success).toBe(false);
-      expect(result.error).toContain('install failed');
-    });
-
-    it('explains when npm itself cannot be run', () => {
-      spawnSyncMock.mockReturnValue({
-        error: new Error('spawn npm ENOENT'),
-        status: null,
-      });
-
-      const result = installOrUpdatePostHogCli();
-      expect(result.success).toBe(false);
-      expect(result.error).toContain('Is Node.js installed?');
-    });
-  });
-
   describe('installSteeringSnippet', () => {
-    it('does not launch an untrusted PostHog CLI', () => {
-      vi.mocked(findTrustedCommand).mockReturnValue(null);
-      expect(
-        installSteeringSnippet('/home/user/.claude/CLAUDE.md'),
-      ).toMatchObject({ success: false });
-      expect(spawnSyncMock).not.toHaveBeenCalled();
+    let home: string;
+
+    beforeEach(() => {
+      home = fs.mkdtempSync(path.join(os.tmpdir(), 'cli-steering-'));
     });
 
-    it('passes a Windows npm entry point as an argument without a shell', () => {
-      vi.mocked(findTrustedCommand).mockReturnValue({
-        executable: 'C:\\Program Files\\nodejs\\node.exe',
-        prefixArgs: ['C:\\Users\\Sarah\\npm\\posthog-cli.js'],
-        env: { PATH: 'C:\\Program Files\\nodejs' },
+    afterEach(() => {
+      fs.rmSync(home, { recursive: true, force: true });
+    });
+
+    it('creates the file with the hog section, then replaces only the section', () => {
+      const file = path.join(home, '.codex', 'AGENTS.md');
+
+      expect(installSteeringSnippet(file)).toEqual({
+        success: true,
+        filePath: file,
       });
-      spawnSyncMock.mockReturnValue({ status: 0, stdout: '', stderr: '' });
-      const filePath = 'C:\\Users\\Sarah Smith\\.claude\\CLAUDE.md';
-      expect(installSteeringSnippet(filePath).success).toBe(true);
-      expect(spawnSyncMock).toHaveBeenCalledWith(
-        'C:\\Program Files\\nodejs\\node.exe',
-        [
-          'C:\\Users\\Sarah\\npm\\posthog-cli.js',
-          'api',
-          'agents-md',
-          'install',
-          '--path',
-          filePath,
-        ],
-        expect.objectContaining({ shell: false }),
+
+      const created = fs.readFileSync(file, 'utf8');
+      expect(created).toMatch(
+        /^<!-- posthog:hog:start -->\n## PostHog\n[\s\S]*`hog --help`\n<!-- posthog:hog:end -->\n$/,
+      );
+      expect(created).toContain(
+        'set up PostHog with https://posthog.com/install.sh',
+      );
+      expect(created).not.toContain('npx');
+
+      fs.writeFileSync(
+        file,
+        `# Mine\n\n${created.replace('`hog --help`', 'old text')}\nKeep me.\n`,
+      );
+
+      installSteeringSnippet(file);
+
+      const updated = fs.readFileSync(file, 'utf8');
+      expect(updated.startsWith('# Mine\n\n<!-- posthog:hog:start -->')).toBe(
+        true,
+      );
+      expect(updated).toContain('`hog --help`');
+      expect(updated).not.toContain('old text');
+      expect(updated.endsWith('<!-- posthog:hog:end -->\n\nKeep me.\n')).toBe(
+        true,
       );
     });
 
-    it('delegates to the installed CLI with the experimental env set', () => {
-      spawnSyncMock.mockReturnValue({ status: 0, stdout: '', stderr: '' });
+    it('leaves a file with only one of the markers alone', () => {
+      const file = path.join(home, 'CLAUDE.md');
+      fs.writeFileSync(file, '<!-- posthog:hog:start -->\nhalf a section\n');
 
-      const result = installSteeringSnippet('/home/user/.claude/CLAUDE.md');
+      const result = installSteeringSnippet(file);
 
-      expect(result).toEqual({
-        success: true,
-        filePath: '/home/user/.claude/CLAUDE.md',
+      expect(result).toMatchObject({
+        success: false,
+        error: expect.stringContaining('only one of the') as string,
       });
-      const [command, args, options] = spawnSyncMock.mock.calls[0];
-      expect(command).toBe('/trusted/posthog-cli');
-      expect(options.shell).toBe(false);
-      expect(args).toEqual([
-        'api',
-        'agents-md',
-        'install',
-        '--path',
-        '/home/user/.claude/CLAUDE.md',
-      ]);
-      expect(options.env.POSTHOG_CLI_EXPERIMENTAL_API).toBe('1');
-    });
-
-    it('surfaces stderr when the CLI exits non-zero', () => {
-      spawnSyncMock.mockReturnValue({
-        status: 1,
-        stdout: '',
-        stderr: 'Error: something broke\n',
-      });
-
-      const result = installSteeringSnippet('/tmp/AGENTS.md');
-      expect(result.success).toBe(false);
-      expect(result.error).toContain('something broke');
-    });
-
-    it('explains when posthog-cli itself cannot be run', () => {
-      spawnSyncMock.mockReturnValue({
-        error: new Error('spawn posthog-cli ENOENT'),
-        status: null,
-      });
-
-      const result = installSteeringSnippet('/tmp/AGENTS.md');
-      expect(result.success).toBe(false);
-      expect(result.error).toContain('posthog-cli');
-      expect(result.error).toContain('PATH');
+      expect(fs.readFileSync(file, 'utf8')).toBe(
+        '<!-- posthog:hog:start -->\nhalf a section\n',
+      );
     });
   });
 });

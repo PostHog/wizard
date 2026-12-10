@@ -45,7 +45,7 @@ const settles = async (work: Promise<unknown>): Promise<boolean> => {
 };
 
 describe('tuiWorkflow', () => {
-  it('holds the source-maps run until the shared project picker settles', async () => {
+  it('holds the source-maps run until the shared project picker and the hog install offer settle', async () => {
     const store = new WizardStore('error-tracking-upload-source-maps');
     loggedIn(store);
     store.showProjectPicker({
@@ -66,7 +66,13 @@ describe('tuiWorkflow', () => {
       { signal: new AbortController().signal },
     );
     expect(await settles(run)).toBe(false);
+
     store.confirmProjectPick('apps/web');
+
+    expect(await settles(run)).toBe(false);
+
+    store.setHogInstallDone();
+
     await expect(run).resolves.toBe(true);
   });
 

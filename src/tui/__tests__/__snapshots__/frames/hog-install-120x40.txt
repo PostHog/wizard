@@ -1,0 +1,39 @@
+ PostHog Wizard v0.0.0-test                                                                Feedback: wizard@posthog.com
+
+ Cost (running): $0.00 · no agent turns yet                                                              Ctrl+T to hide
+
+
+ Install hog, the PostHog command line? Coding agents use it for PostHog work in this project, and builds use it to
+ upload source maps and symbols.
+
+ This runs:
+ curl -fsSL https://posthog.com/install.sh | sh
+
+ ▸ Install hog
+   Not now
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ↑↓ navigate  esc skip  enter select

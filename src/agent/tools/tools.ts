@@ -1070,11 +1070,23 @@ export const WIZARD_TOOL_NAMES = {
   connectSources: `mcp__${SERVER_NAME}__connect_sources`,
   publishHandoff: `mcp__${SERVER_NAME}__publish_handoff`,
   publishProgramResult: `mcp__${SERVER_NAME}__publish_program_result`,
+  installHog: `mcp__${SERVER_NAME}__install_hog`,
   enqueueTask: `mcp__${SERVER_NAME}__enqueue_task`,
   completeTask: `mcp__${SERVER_NAME}__complete_task`,
   readHandoffs: `mcp__${SERVER_NAME}__read_handoffs`,
   hogSetupReference: `mcp__${SERVER_NAME}__hog_setup_reference`,
 } as const;
+
+/** Whether a run's allow list names an opt-in wizard tool, by its MCP name or its bare one. */
+export function allowsWizardTool(
+  allowedTools: readonly string[] | undefined,
+  sdkName: string,
+  bareName: string,
+): boolean {
+  return (allowedTools ?? []).some(
+    (name) => name === sdkName || name === bareName,
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Test-only exports

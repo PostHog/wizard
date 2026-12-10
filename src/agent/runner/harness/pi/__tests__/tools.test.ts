@@ -426,7 +426,7 @@ describe('pi set_env_values — resolves vault refs host-side', () => {
 
     await call(setEnvValues, {
       filePath: '.env',
-      values: { POSTHOG_CLI_HOST: 'https://us.posthog.com' },
+      values: { POSTHOG_HOST: 'https://us.posthog.com' },
     });
 
     const gitignore = await readFile(

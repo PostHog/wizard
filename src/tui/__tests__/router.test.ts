@@ -379,7 +379,7 @@ describe('WizardRouter', () => {
   });
 
   describe('error-tracking flow', () => {
-    it('goes from login to the run, with no picker of its own', () => {
+    it('goes from login to the hog install offer and then the run, with no picker of its own', () => {
       const view = baseView();
       view.setupConfirmed = true;
       view.session.readinessResult = {
@@ -394,6 +394,11 @@ describe('WizardRouter', () => {
         projectId: 1,
       };
       const router = new WizardRouter(Program.ErrorTracking);
+
+      expect(router.resolve(view)).toBe(ScreenId.HogInstall);
+
+      view.hogInstallDone = true;
+
       expect(router.resolve(view)).toBe(ScreenId.Run);
     });
   });

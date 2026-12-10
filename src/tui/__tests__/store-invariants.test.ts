@@ -38,6 +38,7 @@ import { FRAMEWORK_REGISTRY, buildSession, PROGRAM_REGISTRY } from '@programs';
 import { analytics } from '@utils/analytics';
 import type { SettingsConflict } from '@shared/claude-settings';
 import { PostHogIntegrationScreenId } from '@tui/programs/posthog-integration';
+import { HogInstallMethod, type HogInstallPlan } from '@shared/hog-install';
 
 vi.mock('@utils/analytics.js', () => ({
   analytics: {
@@ -67,6 +68,14 @@ vi.mock('@shared/health-checks/readiness.js', () => ({
   SERVICE_LABELS: {},
   getBlockingServiceKeys: vi.fn(() => []),
 }));
+
+const HOG_PLAN: HogInstallPlan = {
+  method: HogInstallMethod.Homebrew,
+  command: 'brew install posthog/tap/hog',
+  executable: '/opt/homebrew/bin/brew',
+  args: ['install', 'posthog/tap/hog'],
+  env: {},
+};
 
 const wizardCaptureMock = analytics.wizardCapture as Mock;
 const setTagMock = analytics.setTag as Mock;
@@ -472,6 +481,24 @@ const MUTATIONS: MutationCase[] = [
     name: 'setEmailProviderOfferDone',
     invoke: (s) => s.setEmailProviderOfferDone(),
     emits: 1,
+  },
+  {
+    name: 'setHogInstallDone',
+    invoke: (s) => s.setHogInstallDone(),
+    emits: 1,
+  },
+  {
+    name: 'startHogInstall',
+    invoke: (s) => s.startHogInstall(HOG_PLAN),
+    emits: 1,
+  },
+  {
+    name: 'finishHogInstall',
+    invoke: (s) => {
+      s.startHogInstall(HOG_PLAN);
+      s.finishHogInstall({ ok: false, output: '', hog: null });
+    },
+    emits: 2,
   },
   {
     name: 'setEmailSetup',

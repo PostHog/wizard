@@ -6,7 +6,7 @@ description:
   the hours and days after it to compare the new version with the previous one.
 compatibility:
   Coding agents with read access to PostHog project 2 (US), through the PostHog
-  MCP server or `posthog-cli api`.
+  MCP server or `hog api`.
 metadata:
   author: posthog
   version: '1.0'
