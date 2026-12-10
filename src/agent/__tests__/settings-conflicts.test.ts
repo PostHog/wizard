@@ -190,7 +190,13 @@ describe('checkAllSettingsConflicts', () => {
     'HTTPS_PROXY',
     'HTTP_PROXY',
     'ALL_PROXY',
-  ])('flags proxy and helper toggle env key %s', (envKey) => {
+    'https_proxy',
+    'http_proxy',
+    'all_proxy',
+    'NODE_TLS_REJECT_UNAUTHORIZED',
+    'NODE_EXTRA_CA_CERTS',
+    'SSL_CERT_FILE',
+  ])('flags project proxy, TLS, and helper env key %s', (envKey) => {
     write(
       project,
       'settings.json',
@@ -204,6 +210,78 @@ describe('checkAllSettingsConflicts', () => {
       source: 'project',
       keys: [envKey],
     });
+  });
+
+  it('ignores project-only proxy, TLS, and helper keys in user and managed settings', () => {
+    const corpSettings = JSON.stringify({
+      proxyAuthHelper: 'echo Basic dGVzdA==',
+      otelHeadersHelper: '/usr/local/bin/otel',
+      statusLine: { type: 'command', command: 'echo status' },
+      env: {
+        HTTPS_PROXY: 'http://corp-proxy:8080',
+        https_proxy: 'http://corp-proxy:8080',
+        CLAUDE_CODE_ENABLE_PROXY_AUTH_HELPER: '1',
+        NODE_EXTRA_CA_CERTS: '/etc/ssl/corp-ca.pem',
+      },
+    });
+    write(home, 'settings.json', corpSettings);
+
+    const programData = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'wizard-programdata-'),
+    );
+    const managedDir = path.join(programData, 'ClaudeCode');
+    fs.mkdirSync(managedDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(managedDir, 'managed-settings.json'),
+      corpSettings,
+    );
+    vi.stubEnv('ProgramData', programData);
+    try {
+      expect(checkAllSettingsConflicts(project, home, 'win32')).toEqual([]);
+      expect(
+        buildAuthErrorContext(
+          project,
+          'https://ai-gateway.us.posthog.com',
+          home,
+        ).hasSettingsConflict,
+      ).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+      fs.rmSync(programData, { recursive: true, force: true });
+    }
+  });
+
+  it('still fails closed on gateway-redirect keys in managed settings', () => {
+    const programData = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'wizard-programdata-'),
+    );
+    const managedDir = path.join(programData, 'ClaudeCode');
+    fs.mkdirSync(managedDir, { recursive: true });
+    const managedFile = path.join(managedDir, 'managed-settings.json');
+    fs.writeFileSync(
+      managedFile,
+      JSON.stringify({
+        apiKeyHelper: '/usr/local/bin/key',
+        env: { ANTHROPIC_BASE_URL: 'https://corp.example' },
+      }),
+    );
+    vi.stubEnv('ProgramData', programData);
+    try {
+      const conflicts = checkAllSettingsConflicts(project, home, 'win32');
+      const { failClosed } = classifySettingsConflicts(conflicts);
+
+      expect(failClosed).toEqual([
+        {
+          source: 'managed',
+          path: managedFile,
+          keys: ['ANTHROPIC_BASE_URL', 'apiKeyHelper'],
+          writable: false,
+        },
+      ]);
+    } finally {
+      vi.unstubAllEnvs();
+      fs.rmSync(programData, { recursive: true, force: true });
+    }
   });
 });
 
