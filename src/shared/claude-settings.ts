@@ -157,32 +157,6 @@ function checkSettingsFile(filePath: string, strict: boolean): string[] {
   return [...new Set(matched)];
 }
 
-/**
- * Org-managed (IT/MDM-deployed) settings path, per platform. Readable by all
- * users, writable only by root/admin. Claude Code always reads this file
- * regardless of `settingSources`, so an `apiKeyHelper` / `env` override here
- * redirects the agent off the gateway and the wizard cannot remove it — it
- * must fail closed. Checking only the macOS path (the prior behavior) let a
- * Linux/Windows managed override slip past the fail-closed gate undetected.
- */
-export function managedSettingsPath(
-  platform: NodeJS.Platform = process.platform,
-): string {
-  switch (platform) {
-    case 'darwin':
-      return '/Library/Application Support/ClaudeCode/managed-settings.json';
-    case 'win32':
-      return path.join(
-        process.env.ProgramData || 'C:\\ProgramData',
-        'ClaudeCode',
-        'managed-settings.json',
-      );
-    default:
-      // Linux and other POSIX platforms.
-      return '/etc/claude-code/managed-settings.json';
-  }
-}
-
 /** Org-managed settings directories Claude Code checks on `platform`. */
 export function managedSettingsDirs(
   platform: NodeJS.Platform = process.platform,
@@ -531,14 +505,29 @@ export function backupAndFixClaudeSettings(
     const stat = fs.lstatSync(original);
     if (!stat.isFile()) return false;
     const store = backupStoreDir(claudeDir, homeDir);
-    const existing = readBackupRecord(store);
-    // Refuse to clobber another live run's store or an unrecovered orphan backup.
-    if (
-      existing &&
-      existing.pid !== process.pid &&
-      (processAlive(existing.pid) || existing.files.length > 0)
-    ) {
-      return false;
+    let existing = readBackupRecord(store);
+    if (existing && existing.pid !== process.pid) {
+      if (processAlive(existing.pid)) return false;
+      recoverOrphanedSettingsBackups(workingDirectory, homeDir);
+      existing = readBackupRecord(store);
+      if (existing && existing.pid !== process.pid) {
+        const stale = existing;
+        if (processAlive(stale.pid)) return false;
+        const recordedIdentity = projectClaudeDirIdentity(
+          stale.claudeDir,
+          homeDir,
+        );
+        const dirChanged =
+          !recordedIdentity ||
+          recordedIdentity.dev !== stale.dev ||
+          recordedIdentity.ino !== stale.ino;
+        const allFilesPresent = stale.files.every((f) =>
+          pathPresent(path.join(stale.claudeDir, f.name)),
+        );
+        if (!dirChanged && !allFilesPresent) return false;
+        fs.rmSync(store, { recursive: true, force: true });
+        existing = null;
+      }
     }
     const ownExisting =
       existing &&
@@ -560,17 +549,38 @@ export function backupAndFixClaudeSettings(
       const text = readSettingsText(original, { follow: false });
       if (typeof text !== 'string') return false;
       fs.mkdirSync(store, { recursive: true, mode: 0o700 });
+      let claimedStore = false;
+      let wroteSaved = false;
+      if (!priorRecord) {
+        try {
+          fs.writeFileSync(
+            path.join(store, RECORD_FILE),
+            JSON.stringify(record),
+            { flag: 'wx', mode: 0o600 },
+          );
+          claimedStore = true;
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+            return false;
+          }
+          throw error;
+        }
+      }
       try {
         fs.writeFileSync(savedPath, text, { mode: 0o600 });
+        wroteSaved = true;
         record.files.push({ name, mode: stat.mode & 0o777 });
         writeBackupRecord(store, record);
         fs.unlinkSync(original);
       } catch (error) {
         try {
-          fs.rmSync(savedPath, { force: true });
+          if (wroteSaved) fs.rmSync(savedPath, { force: true });
           if (priorRecord && priorRecord.files.length > 0) {
             writeBackupRecord(store, priorRecord);
-          } else {
+          } else if (
+            claimedStore &&
+            readBackupRecord(store)?.pid === process.pid
+          ) {
             fs.rmSync(store, { recursive: true, force: true });
           }
         } catch {

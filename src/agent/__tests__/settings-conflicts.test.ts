@@ -9,7 +9,6 @@ vi.mock('@utils/analytics', () => ({
 import {
   checkAllSettingsConflicts,
   managedSettingsDirs,
-  managedSettingsPath,
   managedSettingsPaths,
   classifySettingsConflicts,
 } from '@shared/claude-settings';
@@ -170,17 +169,23 @@ describe('checkAllSettingsConflicts', () => {
   });
 });
 
-describe('managedSettingsPath', () => {
-  it('resolves the org-managed path per platform', () => {
-    expect(managedSettingsPath('darwin')).toBe(
+describe('managedSettingsPaths', () => {
+  it('resolves the org-managed settings paths per platform', () => {
+    expect(managedSettingsPaths('darwin')).toContain(
       '/Library/Application Support/ClaudeCode/managed-settings.json',
     );
-    // Linux/POSIX — the path that was previously unchecked.
-    expect(managedSettingsPath('linux')).toBe(
+    expect(managedSettingsPaths('linux')).toContain(
       '/etc/claude-code/managed-settings.json',
     );
-    expect(managedSettingsPath('win32')).toMatch(
-      /ClaudeCode[\\/]managed-settings\.json$/,
+    expect(managedSettingsPaths('win32')).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(
+          /Program Files[\\/]ClaudeCode[\\/]managed-settings\.json$/,
+        ),
+        expect.stringMatching(
+          /ProgramData[\\/]ClaudeCode[\\/]managed-settings\.json$/,
+        ),
+      ]),
     );
   });
 

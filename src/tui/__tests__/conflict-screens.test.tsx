@@ -101,6 +101,26 @@ describe('conflict and auth screens name what to fix', () => {
     );
   });
 
+  it('ManagedSettingsScreen: unmovable project conflict names project settings clearly', () => {
+    const projectConflict: SettingsConflict = {
+      source: 'project',
+      path: '/repo/.claude/settings.json',
+      keys: ['apiKeyHelper'],
+      writable: false,
+    };
+    expectFrame(
+      <ManagedSettingsScreen
+        store={fakeStore({ settingsConflicts: [projectConflict] })}
+      />,
+      [
+        'Project settings (cannot be backed up automatically)',
+        projectConflict.path,
+        'apiKeyHelper',
+      ],
+      ['IT administrator'],
+    );
+  });
+
   it('ProgressList: not-needed tasks leave the list and long rows truncate', () => {
     expectFrame(
       <Box width={34}>

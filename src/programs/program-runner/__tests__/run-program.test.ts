@@ -1202,6 +1202,36 @@ describe('runProgram', () => {
       expect(result.outcome).toBe(RunOutcome.Success);
       expect(runAgent).toHaveBeenCalledTimes(1);
     });
+
+    it('runs Claude settings preflight after prep for a prepared runStep bound to Anthropic', async () => {
+      vi.mocked(preflightClaudeSettings).mockReturnValueOnce(
+        preflight({
+          conflicts: [projectConflict],
+          neutralized: [projectConflict],
+        }),
+      );
+      const host = workflow();
+      const result = await runProgram(
+        'metrics',
+        input({
+          credentials,
+          config: {
+            run,
+            appliesTo: undefined,
+            binding: anthropicBinding,
+            runSteps: { prep: { onRunPrep: vi.fn() } },
+          },
+        }),
+        { workflow: host },
+      );
+
+      expect(preflightClaudeSettings).toHaveBeenCalledExactlyOnceWith(
+        '/project',
+      );
+      expect(restoreClaudeSettings).toHaveBeenCalledWith('/project');
+      expect(result.outcome).toBe(RunOutcome.Success);
+      expect(runAgent).toHaveBeenCalledTimes(1);
+    });
   });
 
   const closed = () => Promise.reject(new Error('caller closed'));

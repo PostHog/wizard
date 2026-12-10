@@ -151,24 +151,94 @@ describe('claude settings backup/restore', () => {
       );
     });
 
-    it('refuses to overwrite an unrecovered store from another dead PID', () => {
+    it('refuses to overwrite an existing store owned by another live PID even with empty files', () => {
       write(SETTINGS, '{"first":true}');
       expect(backup(SETTINGS)).toBe(true);
-      const dead = deadPid();
-      orphan(dead);
+      const storeDir = path.join(storeRoot(), records()[0]);
+      const recordPath = path.join(storeDir, 'record.json');
+      const existing = JSON.parse(fs.readFileSync(recordPath, 'utf-8'));
+      fs.writeFileSync(
+        recordPath,
+        JSON.stringify({ ...existing, pid: process.ppid, files: [] }),
+      );
       write(EXTENSIONLESS, '{"second":true}');
 
       expect(backup(EXTENSIONLESS)).toBe(false);
       expect(exists(EXTENSIONLESS)).toBe(true);
-
-      const storeDir = path.join(storeRoot(), records()[0]);
-      const record = JSON.parse(
-        fs.readFileSync(path.join(storeDir, 'record.json'), 'utf-8'),
+      expect(JSON.parse(fs.readFileSync(recordPath, 'utf-8')).pid).toBe(
+        process.ppid,
       );
-      expect(record.pid).toBe(dead);
-      expect(record.files.map((f: { name: string }) => f.name)).toEqual([
-        SETTINGS,
-      ]);
+    });
+
+    it('evicts a dead-PID orphan record when every recorded file is already back on disk', () => {
+      write(SETTINGS, '{"old":true}');
+      expect(backup(SETTINGS)).toBe(true);
+      orphan();
+      // User restored the file out of band (e.g. git checkout).
+      write(SETTINGS, '{"checkedOut":true}');
+
+      expect(backup(SETTINGS)).toBe(true);
+      expect(exists(SETTINGS)).toBe(false);
+
+      restore();
+      expect(read(SETTINGS)).toBe('{"checkedOut":true}');
+      expect(records()).toEqual([]);
+    });
+
+    it('evicts a dead-PID orphan record when .claude was replaced with a new inode', () => {
+      write(SETTINGS, '{"old":true}');
+      expect(backup(SETTINGS)).toBe(true);
+      orphan();
+      fs.rmSync(claudeDir, { recursive: true, force: true });
+      fs.mkdirSync(claudeDir);
+      write(SETTINGS, '{"newDir":true}');
+
+      expect(backup(SETTINGS)).toBe(true);
+      expect(exists(SETTINGS)).toBe(false);
+
+      restore();
+      expect(read(SETTINGS)).toBe('{"newDir":true}');
+      expect(records()).toEqual([]);
+    });
+
+    it('recovers a dead-PID orphan inline before backing up a newly flagged file', () => {
+      write(SETTINGS, '{"first":true}');
+      expect(backup(SETTINGS)).toBe(true);
+      orphan();
+      write(EXTENSIONLESS, '{"second":true}');
+
+      expect(backup(EXTENSIONLESS)).toBe(true);
+      expect(read(SETTINGS)).toBe('{"first":true}');
+      expect(exists(EXTENSIONLESS)).toBe(false);
+
+      restore();
+      expect(read(EXTENSIONLESS)).toBe('{"second":true}');
+      expect(records()).toEqual([]);
+    });
+
+    it('refuses to clobber a dead-PID backup when inline recovery cannot restore the missing file', () => {
+      write(SETTINGS, '{"onlyCopy":true}');
+      expect(backup(SETTINGS)).toBe(true);
+      const dead = deadPid();
+      orphan(dead);
+      const storeDir = path.join(storeRoot(), records()[0]);
+      const savedCopy = path.join(storeDir, SETTINGS);
+      fs.chmodSync(savedCopy, 0o000);
+      write(EXTENSIONLESS, '{"second":true}');
+      try {
+        expect(backup(EXTENSIONLESS)).toBe(false);
+        expect(exists(EXTENSIONLESS)).toBe(true);
+        const record = JSON.parse(
+          fs.readFileSync(path.join(storeDir, 'record.json'), 'utf-8'),
+        );
+        expect(record.pid).toBe(dead);
+        expect(record.files.map((f: { name: string }) => f.name)).toEqual([
+          SETTINGS,
+        ]);
+      } finally {
+        fs.chmodSync(savedCopy, 0o600);
+      }
+      expect(fs.readFileSync(savedCopy, 'utf-8')).toBe('{"onlyCopy":true}');
     });
 
     it('rolls back backup copy and store dir when unlink fails on the first file', () => {

@@ -477,7 +477,7 @@ async function invokeProgram(
       payloads: { ...input.wizardFlagPayloads },
     };
     try {
-      // A plain run's settings are checked before login. A prepared or composed run checks its own after its prep.
+      // Pre-login Claude settings preflight runs only when a plain planned step resolves to the Anthropic harness. Prepared or composed steps check after prep.
       if (
         !input.discoveryOnly &&
         plannedRuns.some(
