@@ -13,6 +13,8 @@ import {
   parseContextMillVersion,
 } from '@shared/context-mill-version';
 import { configureLogFile } from '@utils/debug';
+import { setTelemetryOptOut } from '@shared/telemetry-opt-out';
+import { resolveNoTelemetry } from './runners/resolve-no-telemetry';
 import { getLauncher, wizardCommand } from '@shared/launcher';
 import { VERSION } from '@shared/version';
 import { commandKeys, toCommandModule, type Command } from './commands/command';
@@ -44,8 +46,14 @@ export const GLOBAL_OPTIONS = {
   telemetry: {
     default: true,
     describe:
-      'Send wizard run state to PostHog (pass --no-telemetry to disable)\nenv: POSTHOG_WIZARD_TELEMETRY',
+      'Send usage analytics, errors and run state to PostHog, and request feature flags. Pass --no-telemetry to do none of it\nenv: POSTHOG_WIZARD_NO_TELEMETRY, DO_NOT_TRACK',
     type: 'boolean' as const,
+  },
+  // yargs reads POSTHOG_WIZARD_NO_TELEMETRY and --noTelemetry as this option; resolveNoTelemetry honors both.
+  'no-telemetry': {
+    describe: 'Read from POSTHOG_WIZARD_NO_TELEMETRY; see --telemetry',
+    type: 'string' as const,
+    hidden: true,
   },
   'api-key': {
     describe:
@@ -124,6 +132,10 @@ export class Wizard {
     // An empty variable would read as a bare `--test-discovery`, which turns a run into a printout.
     if (process.env.POSTHOG_WIZARD_TEST_DISCOVERY === '') {
       delete process.env.POSTHOG_WIZARD_TEST_DISCOVERY;
+    }
+    // An empty variable would read as a bare `--noTelemetry`, which opts out; empty means unset.
+    if (process.env.POSTHOG_WIZARD_NO_TELEMETRY === '') {
+      delete process.env.POSTHOG_WIZARD_NO_TELEMETRY;
     }
     let cli: Argv = yargs([...args])
       .env('POSTHOG_WIZARD')
@@ -238,6 +250,9 @@ export class Wizard {
         // getLocalDev().
         initLocalDev(argv);
         initContextMillVersion(argv.contextMillVersion);
+        // `run` scanned the command line and the environment before yargs;
+        // this catches any other form of the opt-out yargs accepts.
+        if (resolveNoTelemetry(argv)) setTelemetryOptOut(true);
 
         // Temporary.
         const notice = localMcpSkillsNotice({

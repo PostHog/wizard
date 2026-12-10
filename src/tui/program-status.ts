@@ -20,18 +20,17 @@ import type { TaskItem } from '@programs/types';
 import type { TuiView } from './tui-state.js';
 import type { ProgramId } from './store.js';
 import { failureCopy } from './mint-failure.js';
+import { getTuiTool } from '@tui/tools/index';
 
 const APP = 'posthog-wizard';
 const ROOT = '';
 const TASKS = 'tasks';
 
-export type StatusView = Pick<
-  TuiView,
-  'session' | 'loginUrl' | 'awaitingAnswer' | 'programLabel'
-> & {
+export type StatusView = TuiView & {
   readonly tasks: readonly TaskItem[];
   readonly statusMessages: readonly string[];
   readonly router: { readonly activeProgram: ProgramId };
+  readonly exitRequest: number | null;
 };
 
 /** Every record the run should show, keyed by record id; the root is `''`. */
@@ -105,8 +104,11 @@ const TASK_STATE: Partial<Record<TaskStatus, 'working' | 'done' | 'error'>> = {
 
 /** The root record: what the user must answer, else where the run is. */
 function rootStatus(view: StatusView): StatusReport {
+  const run = runStatus(view);
+  // Once the run has a result, the optional screens after it don't make the run wait again.
+  if (run.state === 'done' || run.state === 'error') return run;
   const blocked = blockedOn(view);
-  if (!blocked) return runStatus(view);
+  if (!blocked) return run;
   return {
     state: 'blocked',
     app: APP,
@@ -149,6 +151,7 @@ function blockedOn({
 function runStatus(view: StatusView): StatusReport {
   const { session, tasks, statusMessages } = view;
   const root = { app: APP, title: titleOf(view) };
+  if (getTuiTool(view.router.activeProgram)) return toolStatus(view);
   switch (session.runPhase) {
     case RunPhase.Running: {
       const active = tasks.find((t) => t.status === TaskStatus.InProgress);
@@ -174,6 +177,24 @@ function runStatus(view: StatusView): StatusReport {
     default:
       return { state: 'idle', ...root };
   }
+}
+
+/** A tool sets no run phase: it works until a screen asks to exit, then reports what its registry entry says it achieved. */
+function toolStatus(view: StatusView): StatusReport {
+  const { session, exitRequest } = view;
+  const root = { app: APP, title: titleOf(view) };
+  const outro = session.outroData;
+  if (outro?.kind === OutroKind.Error) return { state: 'error', ...root };
+  // No status history line: it can hold text from outside the wizard, such as an OAuth error.
+  if (exitRequest === null) return { state: 'working', ...root };
+  if (exitRequest !== 0) return { state: 'error', ...root };
+  const result = getTuiTool(view.router.activeProgram)?.result?.(view);
+  if (result === 'done') {
+    const msg = outro?.kind === OutroKind.Success ? outro.message : undefined;
+    return { state: 'done', ...root, msg };
+  }
+  if (result === 'error') return { state: 'error', ...root };
+  return { state: 'idle', ...root };
 }
 
 /** Percent of tasks finished; undefined with no tasks. */

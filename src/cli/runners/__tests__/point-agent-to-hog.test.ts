@@ -267,6 +267,19 @@ describe('pointAgentToHog', () => {
     expect(sent).toBe(true);
   });
 
+  it('names the agent from its marker when AI_AGENT is not a known name', async () => {
+    build.production = true;
+    vi.stubEnv('AI_AGENT', 'claude-code_2-1-341_agent');
+    vi.stubEnv('CLAUDECODE', '1');
+
+    await collectEnd(() => pointAgentToHog({}));
+
+    expect(mockAnalytics.wizardCapture).toHaveBeenCalledWith(
+      'agent pointed to hog',
+      expect.objectContaining({ agent: 'claude-code' }),
+    );
+  });
+
   // AI_AGENT and an unchecked skill name are free text, so only known shapes are counted as themselves.
   it.each([
     ['claude-code', 'instrument-logs', 'claude-code', 'instrument-logs'],
