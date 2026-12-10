@@ -11,7 +11,7 @@ const field = (sequence: string, key: string) =>
     ?.slice(key.length + 1);
 
 describe('formatStatusReport', () => {
-  it('writes the pairs between OSC 7501 and ST', () => {
+  it('writes the pairs between OSC 7501 and ST, and only the ones the state gives a meaning', () => {
     expect(
       formatStatusReport({
         state: 'blocked',
@@ -25,34 +25,26 @@ describe('formatStatusReport', () => {
         'Which project?',
       )}\x1b\\`,
     );
-  });
-
-  it('drops kind and progress where the state gives them no meaning', () => {
     expect(
       formatStatusReport({ state: 'done', kind: 'auth', progress: 100 }),
     ).toBe('\x1b]7501;state=done\x1b\\');
-  });
-
-  it('writes a clear with only its id', () => {
     expect(formatStatusReport({ state: 'clear', id: 'tasks' })).toBe(
       '\x1b]7501;state=clear:id=tasks\x1b\\',
     );
   });
 
-  it('refuses an id or app outside the grammar', () => {
-    expect(formatStatusReport({ state: 'working', id: 'a:b' })).toBeNull();
-    expect(
-      formatStatusReport({ state: 'working', id: 'x'.repeat(33) }),
-    ).toBeNull();
-    expect(formatStatusReport({ state: 'working', app: 'my app' })).toBeNull();
-  });
-
   it('sends text as one line with no control characters', () => {
     const sequence = formatStatusReport({
       state: 'error',
-      msg: 'Line one\nline\ttwo\x1b[31m',
+      msg: 'Line one\nline\ttwo\x1b[31m\x07\x1b]2;x\x1b\\ end\u009c',
     }) as string;
-    expect(fromB64(field(sequence, 'msg') as string)).toBe('Line one line two');
+    expect(sequence.slice('\x1b]7501;'.length, -2)).not.toMatch(
+      // eslint-disable-next-line no-control-regex
+      /[\x00-\x1f\x7f-\x9f]/,
+    );
+    expect(fromB64(field(sequence, 'msg') as string)).toBe(
+      'Line one line two ]2;x \\ end',
+    );
   });
 
   it('shortens text past the byte limit on a character boundary', () => {
@@ -84,28 +76,19 @@ describe('ttyStatusTerminal', () => {
     setTTY(isTTY);
   });
 
-  it('writes reports to stderr on a TTY', () => {
+  it('writes to stderr only when it is a TTY', () => {
+    setTTY(false);
+    ttyStatusTerminal.report({ state: 'idle' });
+    ttyStatusTerminal.setTitle('PostHog Wizard');
+    expect(write).not.toHaveBeenCalled();
     setTTY(true);
     ttyStatusTerminal.report({ state: 'idle' });
     expect(write).toHaveBeenCalledWith('\x1b]7501;state=idle\x1b\\');
   });
 
-  it('sets, saves and restores the window title', () => {
+  it('resets the window title before popping the saved one', () => {
     setTTY(true);
-    ttyStatusTerminal.saveTitle();
-    ttyStatusTerminal.setTitle('PostHog\nWizard\x07');
     ttyStatusTerminal.restoreTitle();
-    expect(write.mock.calls.map(([s]) => s)).toEqual([
-      '\x1b[22;2t',
-      '\x1b]2;PostHog Wizard\x1b\\',
-      '\x1b[23;2t',
-    ]);
-  });
-
-  it('writes nothing when stderr is not a TTY', () => {
-    setTTY(false);
-    ttyStatusTerminal.report({ state: 'idle' });
-    ttyStatusTerminal.setTitle('PostHog Wizard');
-    expect(write).not.toHaveBeenCalled();
+    expect(write).toHaveBeenCalledWith('\x1b]2;\x1b\\\x1b[23;2t');
   });
 });

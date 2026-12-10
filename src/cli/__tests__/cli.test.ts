@@ -256,6 +256,52 @@ describe('CLI argument parsing', { timeout: CLI_TEST_TIMEOUT_MS }, () => {
 
       expect(mockRunTuiCli).toHaveBeenCalled();
     });
+
+    test.each([
+      ['nothing', [], {}, false],
+      ['--no-telemetry', ['--no-telemetry'], {}, true],
+      ['--telemetry=0', ['--telemetry=0'], {}, true],
+      ['DO_NOT_TRACK', [], { DO_NOT_TRACK: '1' }, true],
+      [
+        'POSTHOG_WIZARD_NO_TELEMETRY',
+        [],
+        { POSTHOG_WIZARD_NO_TELEMETRY: 'off' },
+        true,
+      ],
+      [
+        'an empty POSTHOG_WIZARD_NO_TELEMETRY',
+        [],
+        { POSTHOG_WIZARD_NO_TELEMETRY: '' },
+        false,
+      ],
+      // yargs accepts the hidden option's camel-case spelling.
+      ['--noTelemetry', ['--noTelemetry'], {}, true],
+      ['--noTelemetry=1', ['--noTelemetry=1'], {}, true],
+      ['--noTelemetry=yes', ['--noTelemetry=yes'], {}, true],
+      ['--noTelemetry=false', ['--noTelemetry=false'], {}, false],
+      ['--noTelemetry=0', ['--noTelemetry=0'], {}, false],
+    ])(
+      'opts the run out of telemetry from %s',
+      async (_case, args, env, optedOut) => {
+        vi.stubEnv('DO_NOT_TRACK', undefined);
+        vi.stubEnv('POSTHOG_WIZARD_NO_TELEMETRY', undefined);
+        for (const [name, value] of Object.entries(env)) {
+          vi.stubEnv(name, value);
+        }
+        // A real exit ends the process; the suite's no-op stub would hide strict parsing rejecting the variable.
+        process.exit = vi.fn(() => {
+          throw new Error('process.exit');
+        }) as unknown as typeof process.exit;
+
+        await runCLI(args);
+
+        const { telemetryOptedOut } = await import('@shared/telemetry-opt-out');
+        expect(process.exit).not.toHaveBeenCalled();
+        expect(getLastBuildSessionArgs().noTelemetry).toBe(optedOut);
+        expect(telemetryOptedOut()).toBe(optedOut);
+        vi.unstubAllEnvs();
+      },
+    );
   });
 
   describe('as a library', () => {

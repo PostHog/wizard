@@ -385,6 +385,10 @@ export class WizardStore implements TuiView {
     return this.$tui.get().mcpOutcome;
   }
 
+  get mcpFailedClients(): TuiState['mcpFailedClients'] {
+    return this.$tui.get().mcpFailedClients;
+  }
+
   get mcpLoginCommands(): TuiState['mcpLoginCommands'] {
     return this.$tui.get().mcpLoginCommands;
   }
@@ -915,6 +919,7 @@ export class WizardStore implements TuiView {
     installedClients: string[] = [],
     featuresSelected?: 'all' | string[],
     loginCommands: string[] = [],
+    failedClients: string[] = [],
   ): void {
     this.reportMcpOutcome(outcome, installedClients, featuresSelected);
     this._write({
@@ -922,6 +927,7 @@ export class WizardStore implements TuiView {
       mcpOutcome: outcome,
       mcpLoginCommands: loginCommands,
       mcpInstalledClients: installedClients,
+      mcpFailedClients: failedClients,
     });
   }
 
