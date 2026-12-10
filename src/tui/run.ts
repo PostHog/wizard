@@ -148,8 +148,6 @@ export async function runTui(
       if (code === null || handedOff || exitInProgress || signalled) return;
       exitInProgress = true;
       launch.signal.removeEventListener('abort', onAbort);
-      // Restore moved settings or temp files before unmount and async flush.
-      runCleanups();
       activeTui.unmount();
       const report = async (): Promise<void> => {
         try {
@@ -204,7 +202,6 @@ export async function runTui(
         if (signalled || exit.ended) return;
         exitInProgress = true;
         launch.signal.removeEventListener('abort', onAbort);
-        runCleanups();
         activeTui.unmount();
         await flushAnalytics();
         exit.end(code);

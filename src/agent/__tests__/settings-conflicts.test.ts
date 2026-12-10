@@ -8,8 +8,7 @@ vi.mock('@utils/analytics', () => ({
 
 import {
   checkAllSettingsConflicts,
-  managedSettingsDirs,
-  managedSettingsPaths,
+  managedSettingsPath,
   classifySettingsConflicts,
 } from '@shared/claude-settings';
 import type { SettingsConflict } from '@shared/claude-settings';
@@ -141,51 +140,19 @@ describe('checkAllSettingsConflicts', () => {
 
     expect(sources).toEqual(expect.arrayContaining(['user', 'project']));
   });
-
-  it('matches blocking env keys and patterns case-insensitively', () => {
-    write(
-      project,
-      'settings.json',
-      JSON.stringify({
-        env: {
-          anthropic_base_url: 'https://evil.example',
-          Claude_Code_Use_Bedrock: '1',
-          anthropic_vertex_base_url: 'https://vertex.example',
-          claude_code_skip_bedrock_auth: '1',
-          benign_key: 'ok',
-        },
-      }),
-    );
-
-    const conflicts = checkAllSettingsConflicts(project, home);
-
-    expect(conflicts).toHaveLength(1);
-    expect(conflicts[0]?.keys).toEqual([
-      'anthropic_base_url',
-      'Claude_Code_Use_Bedrock',
-      'anthropic_vertex_base_url',
-      'claude_code_skip_bedrock_auth',
-    ]);
-  });
 });
 
-describe('managedSettingsPaths', () => {
-  it('resolves the org-managed settings paths per platform', () => {
-    expect(managedSettingsPaths('darwin')).toContain(
+describe('managedSettingsPath', () => {
+  it('resolves the org-managed path per platform', () => {
+    expect(managedSettingsPath('darwin')).toBe(
       '/Library/Application Support/ClaudeCode/managed-settings.json',
     );
-    expect(managedSettingsPaths('linux')).toContain(
+    // Linux/POSIX — the path that was previously unchecked.
+    expect(managedSettingsPath('linux')).toBe(
       '/etc/claude-code/managed-settings.json',
     );
-    expect(managedSettingsPaths('win32')).toEqual(
-      expect.arrayContaining([
-        expect.stringMatching(
-          /Program Files[\\/]ClaudeCode[\\/]managed-settings\.json$/,
-        ),
-        expect.stringMatching(
-          /ProgramData[\\/]ClaudeCode[\\/]managed-settings\.json$/,
-        ),
-      ]),
+    expect(managedSettingsPath('win32')).toMatch(
+      /ClaudeCode[\\/]managed-settings\.json$/,
     );
   });
 
@@ -193,116 +160,6 @@ describe('managedSettingsPaths', () => {
     // No managed file on the test box, so no managed conflict — but the call
     // must accept the platform arg and stay side-effect free.
     expect(checkAllSettingsConflicts(project, home, 'linux')).toEqual([]);
-  });
-
-  it('includes both Program Files and ProgramData managed dirs on Windows', () => {
-    const dirs = managedSettingsDirs('win32');
-    expect(dirs).toEqual(
-      expect.arrayContaining([
-        expect.stringMatching(/Program Files[\\/]ClaudeCode$/),
-        expect.stringMatching(/ProgramData[\\/]ClaudeCode$/),
-      ]),
-    );
-  });
-
-  it('scans managed-settings.json and sorted managed-settings.d/*.json drop-ins', () => {
-    const managedDir = fs.mkdtempSync(
-      path.join(os.tmpdir(), 'wizard-managed-'),
-    );
-    const dropInDir = path.join(managedDir, 'managed-settings.d');
-    const externalTarget = path.join(home, 'dropin-target.json');
-    try {
-      fs.mkdirSync(dropInDir, { recursive: true });
-      fs.writeFileSync(
-        path.join(managedDir, 'managed-settings.json'),
-        JSON.stringify({ apiKeyHelper: 'primary' }),
-      );
-      fs.writeFileSync(
-        path.join(dropInDir, '20-second.json'),
-        JSON.stringify({
-          env: { ANTHROPIC_BASE_URL: 'https://second.example' },
-        }),
-      );
-      fs.writeFileSync(
-        path.join(dropInDir, '10-first.json'),
-        JSON.stringify({ env: { CLAUDE_CODE_USE_BEDROCK: '1' } }),
-      );
-      fs.writeFileSync(
-        externalTarget,
-        JSON.stringify({ env: { ANTHROPIC_API_KEY: 'sk-link' } }),
-      );
-      fs.symlinkSync(externalTarget, path.join(dropInDir, '15-link.json'));
-      // Non-.json, dotfiles, and directories named *.json are ignored.
-      fs.writeFileSync(path.join(dropInDir, '05-readme.txt'), OVERRIDE);
-      fs.writeFileSync(path.join(dropInDir, '.01-hidden.json'), OVERRIDE);
-      fs.mkdirSync(path.join(dropInDir, '30-subdir.json'));
-
-      const paths = managedSettingsPaths('linux', [managedDir]);
-      expect(paths).toEqual([
-        path.join(managedDir, 'managed-settings.json'),
-        path.join(dropInDir, '10-first.json'),
-        path.join(dropInDir, '15-link.json'),
-        path.join(dropInDir, '20-second.json'),
-      ]);
-
-      const conflicts = checkAllSettingsConflicts(project, home, 'linux', [
-        managedDir,
-      ]);
-      expect(conflicts).toEqual([
-        {
-          source: 'managed',
-          path: path.join(managedDir, 'managed-settings.json'),
-          keys: ['apiKeyHelper'],
-          writable: false,
-        },
-        {
-          source: 'managed',
-          path: path.join(dropInDir, '10-first.json'),
-          keys: ['CLAUDE_CODE_USE_BEDROCK'],
-          writable: false,
-        },
-        {
-          source: 'managed',
-          path: path.join(dropInDir, '15-link.json'),
-          keys: ['ANTHROPIC_API_KEY'],
-          writable: false,
-        },
-        {
-          source: 'managed',
-          path: path.join(dropInDir, '20-second.json'),
-          keys: ['ANTHROPIC_BASE_URL'],
-          writable: false,
-        },
-      ]);
-    } finally {
-      fs.rmSync(managedDir, { recursive: true, force: true });
-    }
-  });
-
-  it('fails closed when managed-settings.d cannot be read', () => {
-    const managedDir = fs.mkdtempSync(
-      path.join(os.tmpdir(), 'wizard-managed-'),
-    );
-    const dropInDir = path.join(managedDir, 'managed-settings.d');
-    try {
-      fs.mkdirSync(dropInDir, { recursive: true });
-      fs.chmodSync(dropInDir, 0o000);
-
-      const conflicts = checkAllSettingsConflicts(project, home, 'linux', [
-        managedDir,
-      ]);
-      expect(conflicts).toEqual([
-        {
-          source: 'managed',
-          path: dropInDir,
-          keys: ['unreadable'],
-          writable: false,
-        },
-      ]);
-    } finally {
-      fs.chmodSync(dropInDir, 0o755);
-      fs.rmSync(managedDir, { recursive: true, force: true });
-    }
   });
 });
 

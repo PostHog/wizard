@@ -129,21 +129,15 @@ function checkSettingsFile(filePath: string, strict: boolean): string[] {
   const matched: string[] = [];
 
   // Check env block for blocking env keys (exact names + provider-variant
-  // patterns like ANTHROPIC_*_BASE_URL / CLAUDE_CODE_SKIP_*_AUTH), case-insensitively.
+  // patterns like ANTHROPIC_*_BASE_URL / CLAUDE_CODE_SKIP_*_AUTH).
   const envBlock = settings.env;
-  if (envBlock && typeof envBlock === 'object' && !Array.isArray(envBlock)) {
-    const blockingEnvKeys = new Set(
-      BLOCKING_ENV_KEYS.map((key) => key.toUpperCase()),
+  if (envBlock && typeof envBlock === 'object') {
+    matched.push(...BLOCKING_ENV_KEYS.filter((key) => key in envBlock));
+    matched.push(
+      ...Object.keys(envBlock).filter((key) =>
+        BLOCKED_AGENT_ENV_PATTERNS.some((pattern) => pattern.test(key)),
+      ),
     );
-    for (const rawKey of Object.keys(envBlock)) {
-      const upper = rawKey.toUpperCase();
-      if (
-        blockingEnvKeys.has(upper) ||
-        BLOCKED_AGENT_ENV_PATTERNS.some((pattern) => pattern.test(upper))
-      ) {
-        matched.push(rawKey);
-      }
-    }
   }
 
   // Check top-level settings keys
@@ -157,65 +151,30 @@ function checkSettingsFile(filePath: string, strict: boolean): string[] {
   return [...new Set(matched)];
 }
 
-/** Org-managed settings directories Claude Code checks on `platform`. */
-export function managedSettingsDirs(
+/**
+ * Org-managed (IT/MDM-deployed) settings path, per platform. Readable by all
+ * users, writable only by root/admin. Claude Code always reads this file
+ * regardless of `settingSources`, so an `apiKeyHelper` / `env` override here
+ * redirects the agent off the gateway and the wizard cannot remove it — it
+ * must fail closed. Checking only the macOS path (the prior behavior) let a
+ * Linux/Windows managed override slip past the fail-closed gate undetected.
+ */
+export function managedSettingsPath(
   platform: NodeJS.Platform = process.platform,
-): string[] {
+): string {
   switch (platform) {
     case 'darwin':
-      return ['/Library/Application Support/ClaudeCode'];
+      return '/Library/Application Support/ClaudeCode/managed-settings.json';
     case 'win32':
-      return [
-        ...new Set([
-          path.join(
-            process.env.ProgramFiles || 'C:\\Program Files',
-            'ClaudeCode',
-          ),
-          path.join(process.env.ProgramData || 'C:\\ProgramData', 'ClaudeCode'),
-        ]),
-      ];
+      return path.join(
+        process.env.ProgramData || 'C:\\ProgramData',
+        'ClaudeCode',
+        'managed-settings.json',
+      );
     default:
       // Linux and other POSIX platforms.
-      return ['/etc/claude-code'];
+      return '/etc/claude-code/managed-settings.json';
   }
-}
-
-/**
- * Every org-managed settings file Claude Code loads on `platform`: primary
- * `managed-settings.json` plus lexicographically sorted `managed-settings.d/*.json`
- * drop-ins. An unreadable `managed-settings.d` directory is included so strict
- * scanning fails closed on it.
- */
-export function managedSettingsPaths(
-  platform: NodeJS.Platform = process.platform,
-  dirs: readonly string[] = managedSettingsDirs(platform),
-): string[] {
-  const paths: string[] = [];
-  for (const dir of dirs) {
-    paths.push(path.join(dir, 'managed-settings.json'));
-    const dropInDir = path.join(dir, 'managed-settings.d');
-    try {
-      const entries = fs
-        .readdirSync(dropInDir, { withFileTypes: true })
-        .filter(
-          (entry) =>
-            (entry.isFile() || entry.isSymbolicLink()) &&
-            entry.name.endsWith('.json') &&
-            !entry.name.startsWith('.'),
-        )
-        .map((entry) => entry.name)
-        .sort();
-      for (const name of entries) {
-        paths.push(path.join(dropInDir, name));
-      }
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code !== 'ENOENT' && code !== 'ENOTDIR') {
-        paths.push(dropInDir);
-      }
-    }
-  }
-  return paths;
 }
 
 /**
@@ -229,7 +188,6 @@ export function checkAllSettingsConflicts(
   workingDirectory: string,
   homeDir: string = os.homedir(),
   platform: NodeJS.Platform = process.platform,
-  managedDirs?: readonly string[],
 ): SettingsConflict[] {
   const conflicts: SettingsConflict[] = [];
   const home = homeDir;
@@ -241,7 +199,7 @@ export function checkAllSettingsConflicts(
   }[] = [
     {
       source: 'managed',
-      paths: managedSettingsPaths(platform, managedDirs),
+      paths: [managedSettingsPath(platform)],
       writable: false,
     },
     {
@@ -444,11 +402,7 @@ export function preflightClaudeSettings(
     conflicts,
     warnOnly,
     neutralized,
-    unfixable: settingsConflictsInForce(
-      workingDirectory,
-      homeDir,
-      platform,
-    ).map((conflict) => ({ ...conflict, writable: false })),
+    unfixable: settingsConflictsInForce(workingDirectory, homeDir, platform),
   };
 }
 
@@ -505,92 +459,24 @@ export function backupAndFixClaudeSettings(
     const stat = fs.lstatSync(original);
     if (!stat.isFile()) return false;
     const store = backupStoreDir(claudeDir, homeDir);
-    let existing = readBackupRecord(store);
-    if (existing && existing.pid !== process.pid) {
-      if (processAlive(existing.pid)) return false;
-      recoverOrphanedSettingsBackups(workingDirectory, homeDir);
-      existing = readBackupRecord(store);
-      if (existing && existing.pid !== process.pid) {
-        const stale = existing;
-        if (processAlive(stale.pid)) return false;
-        const recordedIdentity = projectClaudeDirIdentity(
-          stale.claudeDir,
-          homeDir,
-        );
-        const dirChanged =
-          !recordedIdentity ||
-          recordedIdentity.dev !== stale.dev ||
-          recordedIdentity.ino !== stale.ino;
-        const allFilesPresent = stale.files.every((f) =>
-          pathPresent(path.join(stale.claudeDir, f.name)),
-        );
-        if (!dirChanged && !allFilesPresent) return false;
-        fs.rmSync(store, { recursive: true, force: true });
-        existing = null;
-      }
-    }
-    const ownExisting =
+    fs.mkdirSync(store, { recursive: true, mode: 0o700 });
+    const existing = readBackupRecord(store);
+    const record: BackupRecord =
       existing &&
       existing.pid === process.pid &&
       existing.dev === identity.dev &&
       existing.ino === identity.ino
         ? existing
-        : null;
-    const priorRecord: BackupRecord | null = ownExisting
-      ? { ...ownExisting, files: [...ownExisting.files] }
-      : null;
-    const record: BackupRecord = ownExisting
-      ? { ...ownExisting, files: [...ownExisting.files] }
-      : { claudeDir, ...identity, pid: process.pid, files: [] };
+        : { claudeDir, ...identity, pid: process.pid, files: [] };
     // Don't clobber a copy this process already holds: it's the pristine original.
-    const added = !record.files.some((f) => f.name === name);
-    const savedPath = path.join(store, name);
-    if (added) {
+    if (!record.files.some((f) => f.name === name)) {
       const text = readSettingsText(original, { follow: false });
       if (typeof text !== 'string') return false;
-      fs.mkdirSync(store, { recursive: true, mode: 0o700 });
-      let claimedStore = false;
-      let wroteSaved = false;
-      if (!priorRecord) {
-        try {
-          fs.writeFileSync(
-            path.join(store, RECORD_FILE),
-            JSON.stringify(record),
-            { flag: 'wx', mode: 0o600 },
-          );
-          claimedStore = true;
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
-            return false;
-          }
-          throw error;
-        }
-      }
-      try {
-        fs.writeFileSync(savedPath, text, { mode: 0o600 });
-        wroteSaved = true;
-        record.files.push({ name, mode: stat.mode & 0o777 });
-        writeBackupRecord(store, record);
-        fs.unlinkSync(original);
-      } catch (error) {
-        try {
-          if (wroteSaved) fs.rmSync(savedPath, { force: true });
-          if (priorRecord && priorRecord.files.length > 0) {
-            writeBackupRecord(store, priorRecord);
-          } else if (
-            claimedStore &&
-            readBackupRecord(store)?.pid === process.pid
-          ) {
-            fs.rmSync(store, { recursive: true, force: true });
-          }
-        } catch {
-          // Best-effort rollback before reporting the original failure.
-        }
-        throw error;
-      }
-    } else {
-      fs.unlinkSync(original);
+      fs.writeFileSync(path.join(store, name), text, { mode: 0o600 });
+      record.files.push({ name, mode: stat.mode & 0o777 });
+      writeBackupRecord(store, record);
     }
+    fs.unlinkSync(original);
     analytics.wizardCapture('backedup-claude-settings');
     registerCleanup(() => {
       try {

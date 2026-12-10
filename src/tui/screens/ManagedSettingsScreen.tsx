@@ -1,8 +1,7 @@
 /**
  * ManagedSettingsScreen — Modal for read-only settings conflicts that block
  * the Wizard from reaching the PostHog LLM Gateway: org-managed settings, the
- * user's global `~/.claude` config, gitignored project-local overrides, and
- * unmovable project settings.
+ * user's global `~/.claude` config, and gitignored project-local overrides.
  *
  * Unlike SettingsOverrideScreen, the wizard cannot safely back up or remove
  * these files for the user, so it names the exact file and key and asks the
@@ -26,8 +25,6 @@ function sourceLabel(source: SettingsConflict['source']): string {
       return 'Your global Claude Code settings';
     case 'project-local':
       return 'Project-local settings';
-    case 'project':
-      return 'Project settings (cannot be backed up automatically)';
     default:
       return source;
   }
