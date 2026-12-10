@@ -1121,6 +1121,10 @@ export async function runAgent(
     agentConfig.capture?.setInitialPrompt(prompt);
 
     const runQuery = async (resume?: string): Promise<'done' | 'remint'> => {
+      // Await before the gate so no token refresh sits between it and the SDK.
+      const posthogMcpToken =
+        (await agentConfig.currentPosthogApiKey?.()) ??
+        agentConfig.posthogApiKey;
       // Last gate before the SDK reads project settings: the runner's preflight
       // normally left nothing, so refuse rather than move a file the run wrote.
       const unfixable = settingsConflictsInForce(agentConfig.workingDirectory);
@@ -1157,6 +1161,8 @@ export async function runAgent(
               },
           // Load skills from project's .claude/skills/ directory
           settingSources: agentConfig.readOnly ? [] : ['project'],
+          // Ignore project .mcp.json and other on-disk MCP configs.
+          strictMcpConfig: true,
           // The SDK approves file tools inside the project without canUseTool, so env files are
           // denied as rules, which the sandbox applies to commands too. Repo hooks would bypass both.
           settings: {
@@ -1253,9 +1259,7 @@ export async function runAgent(
             CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
             // The MCP config resolves this in the child; sending the value would
             // put it on the CLI's argv.
-            POSTHOG_MCP_TOKEN:
-              (await agentConfig.currentPosthogApiKey?.()) ??
-              agentConfig.posthogApiKey,
+            POSTHOG_MCP_TOKEN: posthogMcpToken,
             // SDK 0.3.142 made MCP servers connect in the background by default;
             // the agent may start its first turn before posthog-wizard is ready
             // (audit programs call audit_seed_checks on turn 1, integration

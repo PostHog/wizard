@@ -21,9 +21,8 @@ import { sanitizeAgentSubprocessEnv } from '@shared/agent-env-isolation';
 import { createIsolatedAgentConfigDir } from './stored-login';
 import { analytics } from '@utils/analytics';
 import {
-  preflightClaudeSettings,
-  restoreClaudeSettings,
-  settingsConflictsInForce,
+  checkAllSettingsConflicts,
+  classifySettingsConflicts,
   unfixableSettingsMessage,
   type SettingsConflict,
 } from '@shared/claude-settings';
@@ -234,8 +233,10 @@ type McpPromptArgs = {
   integration?: string;
 };
 
-/** Tutorial streams running per directory; the last one out restores the settings. */
-const activeStreams = new Map<string, number>();
+/** Managed conflicts the SDK still loads even with `settingSources: []`. */
+function managedConflictsInForce(cwd: string): SettingsConflict[] {
+  return classifySettingsConflicts(checkAllSettingsConflicts(cwd)).failClosed;
+}
 
 /** The error chunk for settings the SDK would still apply. */
 function settingsErrorChunk(inForce: SettingsConflict[]): McpPromptChunk {
@@ -248,25 +249,13 @@ export async function* streamMcpPrompt(
   args: McpPromptArgs,
 ): AsyncIterable<McpPromptChunk> {
   const cwd = process.cwd();
-  activeStreams.set(cwd, (activeStreams.get(cwd) ?? 0) + 1);
-  try {
-    // The SDK reads this directory's project settings, so neutralize them
-    // before minting a token or loading the SDK, and never start it on what's left.
-    const { unfixable } = preflightClaudeSettings(cwd);
-    if (unfixable.length > 0) {
-      yield settingsErrorChunk(unfixable);
-      return;
-    }
-    yield* streamQuery(args, cwd);
-  } finally {
-    // The tutorial owns no outro, so put the user's files back once no stream needs them moved.
-    const left = (activeStreams.get(cwd) ?? 1) - 1;
-    if (left > 0) activeStreams.set(cwd, left);
-    else {
-      activeStreams.delete(cwd);
-      restoreClaudeSettings(cwd);
-    }
+  // Claude Code still reads org-managed settings when `settingSources: []`.
+  const managed = managedConflictsInForce(cwd);
+  if (managed.length > 0) {
+    yield settingsErrorChunk(managed);
+    return;
   }
+  yield* streamQuery(args, cwd);
 }
 
 async function* streamQuery(
@@ -349,8 +338,8 @@ async function* streamQuery(
     });
   };
 
-  // Settings can change while the token mints and the SDK loads.
-  const inForce = settingsConflictsInForce(cwd);
+  // Managed settings can change while the token mints and the SDK loads.
+  const inForce = managedConflictsInForce(cwd);
   if (inForce.length > 0) {
     yield settingsErrorChunk(inForce);
     return;
@@ -364,16 +353,17 @@ async function* streamQuery(
         abortController,
         model: MODEL,
         cwd,
-        permissionMode: 'acceptEdits',
+        // No built-in tools: acceptEdits ran Write and Bash without canUseTool.
+        tools: [],
+        permissionMode: 'default',
         maxTurns: MAX_TURNS,
         // Match agent-interface.ts — the 1M context beta is what keeps
         // resumed follow-up sessions from truncating after a few turns.
         betas: ['context-1m-2025-08-07'],
-        // Only load project-level skills/settings. Without this the SDK
-        // defaults to ['user', 'project'] and a user's
-        // `~/.claude/settings.json` (apiKeyHelper / env block) can
-        // override the OAuth routing we set above.
-        settingSources: ['project'],
+        // Load no user or project settings/skills; org-managed settings still apply.
+        settingSources: [],
+        // Ignore project .mcp.json and other on-disk MCP configs.
+        strictMcpConfig: true,
         // Repo hooks would run as the developer outside the MCP-only gate.
         settings: { disableAllHooks: true },
         // When set, the SDK replays the named session's turns into the
@@ -381,8 +371,7 @@ async function* streamQuery(
         // context. Omit on the first prompt for a fresh session.
         ...(resumeSessionId ? { resume: resumeSessionId } : {}),
         // Without `canUseTool` the SDK falls back to "ask the user" on
-        // every MCP tool call — `permissionMode: 'acceptEdits'` only
-        // relaxes Edit/Write, not MCP. Our Ink TUI has no surface to
+        // every MCP tool call. Our Ink TUI has no surface to
         // answer that prompt, so the agent would stall mid-stream
         // saying things like "needs your approval to create dashboard".
         // The tutorial's whole point is demoing the MCP tools against
