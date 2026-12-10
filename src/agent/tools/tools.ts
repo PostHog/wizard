@@ -13,6 +13,7 @@ import { readProjectFile, walkProjectFiles } from '@utils/bounded-fs';
 import {
   collectProjectEnvKeys,
   isTemplateEnvFileName,
+  parseEnvAssignments,
   parseEnvKeyNames,
   toPromptSafeRelativePath,
   type EnvKeyDefinition,
@@ -399,7 +400,7 @@ export const ENV_FILE_PATH_DESCRIPTION =
 
 /** Shared `check_env_keys` tool description — both facades declare the same contract. */
 export const CHECK_ENV_KEYS_DESCRIPTION =
-  'Check which environment variable keys the project already sets, and in which file. By default it scans the .env files in the project (including .env.local and nested ones such as apps/api/.env, but not ones inside dependency or hidden directories), so it agrees with the source detection the wizard reports. Returns, per key, { "status": "present" | "missing", "foundIn": [file paths] }. "present" means a real env file sets the key; a key found only in a committed template (.env.example, .env.sample, .env.template, .env.dist) is "missing", because a template documents a key rather than setting it — so "missing" with a non-empty "foundIn" means the project expects this key and you still need to collect it. A template listed in "foundIn" is NEVER a write target: it is committed to the repository, so writing a real credential there would publish it. Write to .env or .env.local instead. Key NAMES and file paths only — it never reads or reveals a value.';
+  'Check which environment variable keys the project already sets, and in which file. By default it scans the .env files in the project (including .env.local and nested ones such as apps/api/.env, but not ones inside dependency or hidden directories), so it agrees with the source detection the wizard reports. Returns, per key, { "status": "present" | "missing", "foundIn": [file paths] }. "present" means a real env file sets the key to a value. A key assigned no value (KEY=) is "missing", and so is a key found only in a committed template (.env.example, .env.sample, .env.template, .env.dist), because a template documents a key rather than setting it — so "missing" with a non-empty "foundIn" means the project expects this key and you still need to collect it. A template listed in "foundIn" is NEVER a write target: it is committed to the repository, so writing a real credential there would publish it. Write to .env or .env.local instead. Key NAMES and file paths only — it never reads or reveals a value.';
 
 /**
  * `filePath` on `check_env_keys` is optional — omitting it scans the whole
@@ -561,8 +562,9 @@ export function parseEnvKeys(content: string): Set<string> {
 /** Whether a requested key is set, and which env files mention it. */
 export interface EnvKeyPresence {
   /**
-   * `present` only when a real env file sets the key. A key declared solely in
-   * a committed template is `missing` — documented, not set.
+   * `present` only when a real env file sets the key to a value. A key
+   * assigned no value (`KEY=`), or declared solely in a committed template, is
+   * `missing` — named, not set.
    */
   status: 'present' | 'missing';
   /**
@@ -590,8 +592,9 @@ export interface EnvKeyPresence {
  *    kept for callers that already pass a path.
  *
  * In both modes `status` answers "is this key set?", which is not the same as
- * "does some file mention it": a committed template declares keys without
- * setting them, so it never makes a key `present`. `foundIn` still lists it.
+ * "does some file mention it": a committed template or an empty `KEY=`
+ * declares a key without setting it, so it never makes the key `present`.
+ * `foundIn` still lists the file.
  *
  * SECURITY: returns key NAMES and file paths only. A `.env` value is never
  * read into the result and never logged.
@@ -624,7 +627,9 @@ export function checkEnvKeys(
       // already configured and stop it collecting one — the same failure as
       // the "missing" answer this tool was fixed to stop giving, inverted.
       // Nearly every project has a template, so this is the common case.
-      status: definitions.some((d) => !d.template) ? 'present' : 'missing',
+      status: definitions.some((d) => !d.template && !d.empty)
+        ? 'present'
+        : 'missing',
       foundIn: definitions.map((d) => d.file),
     };
   }
@@ -646,15 +651,14 @@ function readSingleEnvFile(
   const locations: EnvKeyLocations = new Map();
   if (content === null) return locations;
 
-  const definition: EnvKeyDefinition = {
-    file: toPromptSafeRelativePath(workingDirectory, resolved),
-    // The template rule holds however the file was reached, so `status` means
-    // one thing in both modes. `foundIn` still names the file, so an explicit
-    // check of a template is answered rather than silently empty.
-    template: isTemplateEnvFileName(path.basename(resolved)),
-  };
-  for (const key of parseEnvKeyNames(content)) {
-    if (!locations.has(key)) locations.set(key, [definition]);
+  const file = toPromptSafeRelativePath(workingDirectory, resolved);
+  // The template rule holds however the file was reached, so `status` means
+  // one thing in both modes. `foundIn` still names the file, so an explicit
+  // check of a template is answered rather than silently empty.
+  const template = isTemplateEnvFileName(path.basename(resolved));
+  for (const { name, empty } of parseEnvAssignments(content)) {
+    const definition: EnvKeyDefinition = { file, template, empty };
+    if (!locations.has(name)) locations.set(name, [definition]);
   }
   return locations;
 }
