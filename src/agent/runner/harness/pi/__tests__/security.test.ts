@@ -174,6 +174,23 @@ describe('pi-security: blocked-action corpus (parity with the anthropic fence)',
     ).toBe(true);
   });
 
+  test("runs hog only by the machine hog's path, and logs it in only to the run's app", async () => {
+    const hog = '/home/example/.local/bin/hog';
+    const ctx = {
+      appHost: 'https://posthog.example.com',
+      hogPath: () => hog,
+    };
+    const blocked = async (command: string) =>
+      (await evaluateToolCall('bash', { command }, ctx)).block;
+
+    expect(
+      await blocked(
+        `${hog} auth login --host https://posthog.example.com -o json`,
+      ),
+    ).toBe(false);
+    expect(await blocked('hog auth login --region us -o json')).toBe(true);
+  });
+
   test('allows the `i` install shorthand without widening to other i-commands', async () => {
     expect(
       await block('bash', { command: 'npm i posthog-js --no-audit --no-fund' }),

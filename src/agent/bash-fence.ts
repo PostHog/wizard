@@ -27,6 +27,15 @@ export type BashFenceDecision =
 export type BashFenceOptions = {
   /** Project root. A plain `rm` of files inside it and package manager directory flags naming a folder inside it are allowed; absent, both are denied. */
   projectRoot?: string;
+  /** The run's PostHog app. `hog auth login --host` may name only this host. */
+  appHost?: string;
+  /**
+   * The absolute path of the hog installed on the machine, looked up when a
+   * command runs it, since `install_hog` can install it mid-run. Only that
+   * exact path runs hog: a bare `hog` resolves through a PATH the project can
+   * shape.
+   */
+  hogPath?: () => string | null;
 };
 
 const NODE_MANAGERS = new Set(['npm', 'pnpm', 'yarn', 'bun']);
@@ -183,6 +192,64 @@ const ALLOWED_TOOLS_SUMMARY =
 
 function deny(analyticsReason: string, message: string): BashFenceDecision {
   return { allowed: false, message, analyticsReason };
+}
+
+// hog, the PostHog command line, as error tracking's CI trust request runs it: a login, and the request.
+// A preset as hog takes it: a bare name, or a name and a value such as `branch_push=main`, with no glob.
+const HOG_PRESET = /^[a-z][a-z0-9_]*(=[\w./:@+-]+)?$/i;
+const HOG_SHAPES =
+  "Allowed hog shapes, with hog run by the path install_hog or the task's `hog` line gives: auth login [--region us|eu] [--host <this run's PostHog https URL>] [--wait] [-o json], and ci setup --scope error_tracking:write [--preset <name>=<value>]... [-o json].";
+
+const withoutTrailingSlash = (url: string) => url.replace(/\/$/, '');
+
+/** Whether `value` is this run's PostHog app, over https. */
+function isRunHost(value: string | undefined, appHost: string | undefined) {
+  if (!value || !appHost) return false;
+  try {
+    return (
+      new URL(value).protocol === 'https:' &&
+      withoutTrailingSlash(value) === withoutTrailingSlash(appHost)
+    );
+  } catch {
+    return false;
+  }
+}
+
+// Characters a shell reads literally. A path with any other, such as a glob's `[`, could expand to another file.
+const LITERAL_PATH = /^[\w./@+-]+$/;
+
+/** Whether `executable` is the machine's hog, by its exact absolute path. */
+function isMachineHog(executable: string, options: BashFenceOptions) {
+  if (!path.isAbsolute(executable) || path.basename(executable) !== 'hog') {
+    return false;
+  }
+  if (!LITERAL_PATH.test(executable)) return false;
+  return options.hogPath?.() === executable;
+}
+
+function hogDecision(
+  parts: string[],
+  command: string,
+  options: BashFenceOptions,
+): BashFenceDecision {
+  const [, group, action, ...rest] = parts;
+  const login = group === 'auth' && action === 'login';
+  const ciSetup = group === 'ci' && action === 'setup';
+  if (!login && !ciSetup) return denyCommand(command, HOG_SHAPES);
+
+  for (let i = 0; i < rest.length; i++) {
+    const [flag, value] = [rest[i], rest[i + 1]];
+    if (login && flag === '--wait') continue;
+    const valid =
+      ((flag === '-o' || flag === '--output') && value === 'json') ||
+      (login && flag === '--host' && isRunHost(value, options.appHost)) ||
+      (login && flag === '--region' && (value === 'us' || value === 'eu')) ||
+      (ciSetup && flag === '--scope' && value === 'error_tracking:write') ||
+      (ciSetup && flag === '--preset' && HOG_PRESET.test(value ?? ''));
+    if (!valid) return denyCommand(command, HOG_SHAPES);
+    i++;
+  }
+  return { allowed: true };
 }
 
 function denyCommand(command: string, feedback: string): BashFenceDecision {
@@ -399,6 +466,7 @@ function commandDecision(
   if (GRADLE_MANAGERS.has(bin)) return gradleDecision(parts, command);
   if (MAVEN_MANAGERS.has(bin)) return mavenDecision(parts, command);
   if (bin === 'xcodebuild') return xcodebuildDecision(parts, command);
+  if (isMachineHog(raw, options)) return hogDecision(parts, command, options);
   if (bin === 'rm') {
     return denyCommand(
       command,
