@@ -86,6 +86,8 @@ export type { AgentSignal } from './signals';
 export { AgentOutputSignals } from './output-signals';
 import {
   checkAllSettingsConflicts,
+  settingsConflictsInForce,
+  unfixableSettingsMessage,
   type SettingsConflict,
   type SettingsConflictSource,
 } from '@shared/claude-settings';
@@ -1120,6 +1122,12 @@ export async function runAgent(
     agentConfig.capture?.setInitialPrompt(prompt);
 
     const runQuery = async (resume?: string): Promise<'done' | 'remint'> => {
+      // Last gate before the SDK reads project settings: the runner's preflight
+      // normally left nothing, so refuse rather than move a file the run wrote.
+      const unfixable = settingsConflictsInForce(agentConfig.workingDirectory);
+      if (unfixable.length > 0) {
+        throw new Error(unfixableSettingsMessage(unfixable));
+      }
       const response = query({
         prompt: createPromptStream(resume ? RESUME_INSTRUCTION : prompt),
         options: {

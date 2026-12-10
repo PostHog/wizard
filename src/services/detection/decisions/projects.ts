@@ -7,6 +7,7 @@
  */
 
 import { redactSecretLines } from '@agent';
+import type { ErrorCode } from '@shared/errors';
 import { logToFile } from '@utils/debug';
 import type { ProgramSession } from '@programs/program-contract';
 import type {
@@ -27,7 +28,7 @@ import {
   projectTargetQuestion,
 } from './questions';
 import { renderDecisionState } from './input';
-import { decisionsTransport } from './service';
+import { resolveTransport } from './service';
 import type { DecisionQuestionSpec, DecisionsTransport } from './types';
 
 /** Folders classified in one call: what the gateway takes, less the two fixed questions. */
@@ -65,11 +66,14 @@ function hasPostHogIn(scan: RepoFiles, dir: string): boolean {
   );
 }
 
+/** A judgment of the repo, or null and the refusal's code when the mint refused the run's gateway token. */
+export type ProjectJudging = {
+  judged: JudgedProjects | null;
+  mintRefused?: ErrorCode;
+};
+
 /** Each walk's judgment by what was asked of it, so the trait source and the agent scan's comparison share one call. */
-const JUDGED = new WeakMap<
-  RepoFiles,
-  Map<string, Promise<JudgedProjects | null>>
->();
+const JUDGED = new WeakMap<RepoFiles, Map<string, Promise<ProjectJudging>>>();
 
 /**
  * Classify the repo's candidate apps. Returns null when the call can't be made
@@ -77,11 +81,20 @@ const JUDGED = new WeakMap<
  * the run directory's by default. The same question of the same walk is asked
  * once per run.
  */
-export function detectProjectsWithDecisions(
+export async function detectProjectsWithDecisions(
   session: ProgramSession,
   options: JudgeProjectsOptions,
   scan: RepoFiles = getRepoFiles(session),
 ): Promise<JudgedProjects | null> {
+  return (await judgeRepoProjects(session, options, scan)).judged;
+}
+
+/** {@link detectProjectsWithDecisions}, and whether the mint refused the token, so nothing was asked. */
+export function judgeRepoProjects(
+  session: ProgramSession,
+  options: JudgeProjectsOptions,
+  scan: RepoFiles = getRepoFiles(session),
+): Promise<ProjectJudging> {
   const asked = JSON.stringify([
     options.programId,
     options.targets.map((target) => target.id),
@@ -94,15 +107,19 @@ export function detectProjectsWithDecisions(
   const kept = known.get(asked);
   // A stand-in network function is a test's; it always asks.
   if (kept && !options.fetchImpl) return kept;
-  const judging = (async () => {
-    const transport = await decisionsTransport(session, options.programId);
-    if (!transport) return null;
-    return judgeProjects(scan, transport, options);
+  const judging = (async (): Promise<ProjectJudging> => {
+    const { transport, mintRefused } = await resolveTransport(
+      session,
+      options.programId,
+    );
+    if (!transport)
+      return { judged: null, ...(mintRefused && { mintRefused }) };
+    return { judged: await judgeProjects(scan, transport, options) };
   })();
   known.set(asked, judging);
   // A call that gave no answer is asked again next time.
   void judging.then(
-    (judged) => judged ?? known.delete(asked),
+    ({ judged }) => judged ?? known.delete(asked),
     () => known.delete(asked),
   );
   return judging;

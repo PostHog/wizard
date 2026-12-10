@@ -5,10 +5,15 @@ on:
 
 name: release-please
 
+permissions: {}
+
 jobs:
   release-please:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      release-created: ${{ steps.release.outputs.release_created }}
+      tag-name: ${{ steps.release.outputs.tag_name }}
     steps:
       - name: Get app token
         id: app-token
@@ -17,7 +22,134 @@ jobs:
           app-id: ${{ secrets.GH_APP_WIZARD_RELEASER_APP_ID }}
           private-key: ${{ secrets.GH_APP_WIZARD_RELEASER_PRIVATE_KEY }}
 
-      - uses: googleapis/release-please-action@16a9c90856f42705d54a6fda1823352bdc62cf38 # v4.4.0
+      # Settings live in .release-please-config.json. Releases on this repo are
+      # immutable once published, so release-please creates a draft and its
+      # tag, and attach-hog-archive publishes it after adding the archive.
+      - name: Open the release pull request or create the draft release
+        id: release
+        uses: googleapis/release-please-action@5c625bfb5d1ff62eadeeb3772007f7f66fdcf071 # v4.4.1
         with:
           token: ${{ steps.app-token.outputs.token }}
-          release-type: node
+
+  build-hog-archive:
+    name: Build the hog archive
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    needs: release-please
+    if: needs.release-please.outputs.release-created == 'true'
+    permissions:
+      contents: read
+    outputs:
+      artifact-id: ${{ steps.hand-archive.outputs.artifact-id }}
+    steps:
+      - name: Checkout the repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: 'package.json'
+
+      - name: Install pnpm
+        run: npm install -g pnpm@10.34.9
+
+      - name: Install package.json dependencies with pnpm
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the package
+        run: pnpm build
+
+      # The archive ships in a release, so Bun runs only once its download
+      # matches the checked-in digest, from SHASUMS256.txt in the bun-v1.4.2
+      # release.
+      - name: Set up Bun
+        env:
+          BUN_VERSION: 1.4.2
+          BUN_SHA256: 36368faef7527875d5ffa52e53cd48021741f2a83eb6208a8dd64068d422a913
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/bun.zip" "https://github.com/oven-sh/bun/releases/download/bun-v$BUN_VERSION/bun-linux-x64.zip"
+          echo "$BUN_SHA256  $RUNNER_TEMP/bun.zip" | sha256sum --check --strict -
+          unzip -q "$RUNNER_TEMP/bun.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/bun-linux-x64" >> "$GITHUB_PATH"
+
+      - name: Build the archive hog runs
+        run: bun scripts/hog-archive/build.no-jest.mjs
+
+      - name: Hand the archive to the attach job
+        id: hand-archive
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: hog-archive
+          path: |
+            hog-archive/posthog-wizard.zip
+            hog-archive/posthog-wizard.json
+          if-no-files-found: error
+
+  # hog reads releases/latest/download/posthog-wizard.json, so the release is
+  # published only once it carries both files. A job of its own keeps the write
+  # token away from the install and build steps above, and "Re-run failed jobs"
+  # retries only what failed.
+  attach-hog-archive:
+    name: Attach the hog archive and publish the release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    needs: [release-please, build-hog-archive]
+    # Only main is reviewed, so another ref signs and publishes nothing.
+    if: needs.release-please.outputs.release-created == 'true' && github.ref == 'refs/heads/main'
+    # One release at a time, so two runs never race to mark theirs latest.
+    concurrency:
+      group: publish-release
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.release-please.outputs.tag-name }}
+    steps:
+      # By ID, so only the upload from the build job can be signed and attached.
+      - name: Download the archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build-hog-archive.outputs.artifact-id }}
+
+      # Before the attestation, so the files are signed only for the commit
+      # they were built from.
+      - name: Check the release tag points to the commit built
+        run: |
+          tagged=$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)
+          if [ "$tagged" != "$GITHUB_SHA" ]; then
+            echo "::error::$TAG points to $tagged, but this run built $GITHUB_SHA"
+            exit 1
+          fi
+
+      # hog can check with `gh attestation verify` that both files came from
+      # this workflow. The manifest names the zip and its sha256, so it is signed too.
+      - name: Attest the archive's build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            posthog-wizard.zip
+            posthog-wizard.json
+
+      - name: Attach the archive and its manifest to the draft release
+        run: gh release upload "$TAG" posthog-wizard.zip posthog-wizard.json --clobber
+
+      # With GITHUB_TOKEN, so publishing starts no other workflow. None in this
+      # repo runs on a published release. A draft older than the latest release,
+      # such as one re-run after a newer release, is published without becoming
+      # latest, so hog keeps downloading the newest archive.
+      - name: Publish the release
+        run: |
+          latest=$(gh release view --json tagName --jq .tagName 2>/dev/null || true)
+          newest=$(printf '%s\n%s\n' "${latest#v}" "${TAG#v}" | sort -V | tail -n 1)
+          if [ -n "$latest" ] && [ "$newest" != "${TAG#v}" ]; then
+            echo "::warning::$TAG is older than the latest release $latest, so it is published without becoming latest"
+            gh release edit "$TAG" --draft=false --latest=false
+          else
+            gh release edit "$TAG" --draft=false --latest
+          fi

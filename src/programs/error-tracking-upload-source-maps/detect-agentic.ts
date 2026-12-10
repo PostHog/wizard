@@ -27,6 +27,7 @@ import {
   GO_SDK_MODULE,
   type SkillVariant,
 } from './detect.js';
+import { wizardCommand } from '@shared/launcher';
 
 export type { DetectEvent };
 
@@ -403,7 +404,7 @@ function classifyProject(
     // The wizard's default flow can't install the Go/Rust SDKs, so don't
     // point users at it for those stacks.
     const install =
-      MANUAL_SDK_INSTALL[p.targetId] ?? 'run `npx @posthog/wizard` first';
+      MANUAL_SDK_INSTALL[p.targetId] ?? `run \`${wizardCommand()}\` first`;
     return {
       ...base,
       variant: p.targetId,

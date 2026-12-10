@@ -38,6 +38,13 @@ export const IS_DEV =
  */
 export const IS_PRODUCTION_BUILD = process.env.NODE_ENV === 'production';
 
+/**
+ * True in the archive hog runs. Its build script defines
+ * `process.env.POSTHOG_WIZARD_HOG_ARCHIVE` as `"1"` when it bundles `dist/`,
+ * and the archive leaves out the Claude Agent SDK.
+ */
+export const IS_HOG_ARCHIVE = process.env.POSTHOG_WIZARD_HOG_ARCHIVE === '1';
+
 /** 'cloud' when launched with the experimental headless flag, else 'local' — resolved once from argv at launch. */
 export const RUN_SURFACE: 'cloud' | 'local' = process.argv.some(
   (a) => a === `--${HEADLESS_FLAG}` || a.startsWith(`--${HEADLESS_FLAG}=`),
@@ -100,7 +107,25 @@ type RuntimeEnvKey =
   | 'OPENCODE_CONFIG_DIR'
   | 'XDG_CONFIG_HOME'
   // Platform: where MCP client CLIs are looked up (mcp-clients/trusted-binary.ts).
-  | 'PATH';
+  | 'PATH'
+  // Coding agent detection (shared/coding-agent.ts). HOG_AGENT is hog's override,
+  // honored here so both tools agree on who is at the keyboard.
+  | 'HOG_AGENT'
+  | 'AI_AGENT'
+  | 'CLAUDECODE'
+  | 'CLAUDE_CODE'
+  | 'CODEX_SANDBOX'
+  | 'CODEX_CI'
+  | 'CODEX_THREAD_ID'
+  | 'CURSOR_AGENT'
+  | 'GEMINI_CLI'
+  | 'CLINE_ACTIVE'
+  | 'OPENCODE'
+  | 'OPENCODE_CLIENT'
+  | 'AUGMENT_AGENT'
+  | 'ANTIGRAVITY_AGENT'
+  | 'COPILOT_MODEL'
+  | 'COPILOT_ALLOW_ALL';
 
 /** Read a runtime environment variable. Only allowlisted keys compile. */
 export function runtimeEnv(key: RuntimeEnvKey): string | undefined {
