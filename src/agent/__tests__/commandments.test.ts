@@ -62,6 +62,24 @@ describe('commandments by axis', () => {
       }
     });
 
+    it('tells every run that changes PostHog to record the project for hog, and to leave what hog wrote alone', () => {
+      for (const [, harness, sequence] of COMBOS) {
+        const text = prompt(harness, sequence);
+
+        expect(text).toContain('call the `hog_setup_reference` tool');
+        expect(text).toContain(
+          'Write in the project directory only, except for an existing `posthog.json` in a parent folder of the same repository',
+        );
+        expect(text).toContain(
+          'ask the person with `wizard_ask` before you switch it',
+        );
+        expect(text).toContain(
+          '`posthog:setup:start` / `posthog:setup:end` section, leave it alone',
+        );
+        expect(text).toContain('such as an audit or an analysis');
+      }
+    });
+
     it('adds program guidance only for the program that declares it', () => {
       expect(prompt(Harness.pi, Sequence.linear, 'self-driving')).toMatch(
         /custom-scout proposal/,
