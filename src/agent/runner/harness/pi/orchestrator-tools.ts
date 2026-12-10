@@ -140,12 +140,13 @@ export function createPiOrchestratorTools(
     label: 'Complete task',
     description: COMPLETE_TASK_DESCRIPTION,
     promptSnippet:
-      'complete_task(status, handoff) — report your outcome exactly once when done, with goals/did/forNextAgent nested inside handoff',
+      'complete_task(status, handoff) — your last action: report your outcome exactly once, with goals/did/forNextAgent nested inside handoff',
     parameters: COMPLETE_PARAMS,
     execute(_id, args) {
       const res = applyComplete(ctx, args as CompleteArgs);
       if (!res.ok) return Promise.resolve(text(`Error: ${res.message}`));
-      return Promise.resolve(text('ok'));
+      // The report ends the task: no model turn follows it.
+      return Promise.resolve({ ...text('ok'), terminate: true });
     },
   });
 

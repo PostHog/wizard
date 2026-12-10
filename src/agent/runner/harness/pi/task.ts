@@ -579,6 +579,7 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
     capture.setInitialPrompt(taskPrompt);
 
     let terminal = turns.terminalFailure();
+    let nudges = 0;
     try {
       if (inputs.signal?.aborted)
         return {
@@ -592,7 +593,6 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
       // pi's prompt() resolves the moment a turn carries no tool call — which
       // an agent mid-plan does emit. While the work has not reached its
       // terminal state (task not reported, seed queue still empty), nudge.
-      let nudges = 0;
       while (
         nudges < MAX_TASK_NUDGES &&
         !security.state.criticalViolation &&
@@ -702,6 +702,7 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
       ...durations,
       model: modelId,
       num_turns: assistantTurns,
+      completion_nudges: nudges,
       input_tokens: stats.tokens.input,
       output_tokens: stats.tokens.output,
       cache_creation_input_tokens: stats.tokens.cacheWrite,
