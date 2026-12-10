@@ -3,6 +3,7 @@
  * server): sensitive text answers come back as `{secretRef}` — never the raw
  * value — and set_env_values resolves refs host-side into the .env file.
  */
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
@@ -25,6 +26,8 @@ import {
   WIZARD_ASK_SENSITIVE_DESCRIPTION,
   WIZARD_ASK_SUBJECT_DESCRIPTION,
   WIZARD_ASK_TOOL_DESCRIPTION,
+  createEnvWriteRun,
+  type EnvWriteRun,
 } from '@agent/tools/tools';
 
 const SECRET = 'phx_live_zendesk_token_123';
@@ -33,6 +36,7 @@ const makeTools = (
   answers: Record<string, string | string[]>,
   maxQuestions?: number,
   timedOut = false,
+  envWrites?: EnvWriteRun,
 ) => {
   const request = vi.fn().mockResolvedValue({ answers, timedOut });
   const workingDirectory = mkdtempSync(join(tmpdir(), 'pi-tools-vault-'));
@@ -41,6 +45,7 @@ const makeTools = (
     skillsBaseUrl: 'http://localhost:0',
     askBridge: { request } as unknown as WizardAskBridge,
     maxQuestions,
+    envWrites,
   });
   const byName = (name: string) => {
     const tool = tools.find((t) => t.name === name);
@@ -466,7 +471,7 @@ describe('pi set_env_values — resolves vault refs host-side', () => {
       values: { POSTHOG_KEY: 'phc_test' },
     });
 
-    expect(textOf(result)).toContain('Wrote 1 key(s)');
+    expect(textOf(result)).toContain('Updated 1 key(s)');
     expect(await readFile(join(workingDirectory, '.env'), 'utf8')).toMatch(
       /^POSTHOG_KEY=.*phc_test/m,
     );
@@ -484,7 +489,7 @@ describe('pi set_env_values — resolves vault refs host-side', () => {
       values: { POSTHOG_KEY: 'phc_test' },
     });
 
-    expect(textOf(result)).toContain('Wrote 1 key(s)');
+    expect(textOf(result)).toContain('Updated 1 key(s)');
   });
 
   it('does not count NEXT_PUBLIC_POSTHOG_KEY as a read of POSTHOG_KEY', async () => {
@@ -602,6 +607,96 @@ describe('pi set_env_values — resolves vault refs host-side', () => {
       values: { ZENDESK_TOKEN: answers.token },
     });
     expect(textOf(result)).toMatch(/not known to the vault/);
+  });
+});
+
+describe("pi set_env_values — only the run's own values go to files Git would commit", () => {
+  const git = (cwd: string, ...args: string[]) =>
+    spawnSync('git', args, { cwd, stdio: 'ignore' });
+
+  /** A Git repo with a tracked `.env`, an ignored `.env.local`, and a vaulted ref for SECRET. */
+  const setup = async () => {
+    const tools = makeTools(
+      { token: SECRET },
+      undefined,
+      false,
+      createEnvWriteRun({
+        projectApiKey: 'phc_public',
+        projectId: 12345,
+        host: {
+          apiHost: 'https://us.i.posthog.com',
+          appHost: 'https://us.posthog.com',
+        },
+      }),
+    );
+    const dir = tools.workingDirectory;
+    git(dir, 'init', '-q');
+    await writeFile(join(dir, '.gitignore'), '.env.local\n');
+    await writeFile(join(dir, '.env'), 'EXISTING=1\n');
+    git(dir, 'add', '-f', '.env');
+    const asked = await call(tools.wizardAsk, {
+      questions: [
+        {
+          id: 'token',
+          prompt: 'Personal API key',
+          kind: 'text',
+          sensitive: true,
+        },
+      ],
+    });
+    const { answers } = JSON.parse(textOf(asked)) as {
+      answers: { token: { secretRef: string } };
+    };
+    return { ...tools, ref: answers.token };
+  };
+
+  it('skips a phx key for a tracked .env and asks for a warning', async () => {
+    const { setEnvValues, workingDirectory, ref } = await setup();
+
+    const result = await call(setEnvValues, {
+      filePath: '.env',
+      values: { POSTHOG_CLI_API_KEY: ref, POSTHOG_PERSONAL_KEY: 'phx_literal' },
+    });
+
+    expect(textOf(result)).toContain(
+      'Skipped POSTHOG_CLI_API_KEY, POSTHOG_PERSONAL_KEY',
+    );
+    expect(textOf(result)).toContain('Needs your attention');
+    const env = await readFile(join(workingDirectory, '.env'), 'utf8');
+    expect(env).not.toContain(SECRET);
+    expect(env).not.toContain('phx_literal');
+  });
+
+  it('writes the token, host and project ID into a tracked .env', async () => {
+    const { setEnvValues, workingDirectory } = await setup();
+
+    const result = await call(setEnvValues, {
+      filePath: '.env',
+      values: {
+        VITE_PUBLIC_POSTHOG_KEY: 'phc_public',
+        VITE_PUBLIC_POSTHOG_HOST: 'https://us.i.posthog.com',
+        POSTHOG_CLI_PROJECT_ID: '12345',
+      },
+    });
+
+    expect(textOf(result)).not.toContain('Skipped');
+    const env = await readFile(join(workingDirectory, '.env'), 'utf8');
+    expect(env).toContain('VITE_PUBLIC_POSTHOG_KEY=phc_public');
+    expect(env).toContain('VITE_PUBLIC_POSTHOG_HOST=https://us.i.posthog.com');
+    expect(env).toContain('POSTHOG_CLI_PROJECT_ID=12345');
+  });
+
+  it('writes any value into an ignored .env.local', async () => {
+    const { setEnvValues, workingDirectory, ref } = await setup();
+
+    await call(setEnvValues, {
+      filePath: '.env.local',
+      values: { POSTHOG_CLI_API_KEY: ref, OTHER_SETTING: 'anything' },
+    });
+
+    const env = await readFile(join(workingDirectory, '.env.local'), 'utf8');
+    expect(env).toContain(`POSTHOG_CLI_API_KEY=${SECRET}`);
+    expect(env).toContain('OTHER_SETTING=anything');
   });
 });
 

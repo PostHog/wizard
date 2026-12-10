@@ -21,6 +21,7 @@
  * handling it the way it always did. `runProgram` is the program layer's caller.
  */
 
+import path from 'node:path';
 import { Sequence } from '@shared/constants';
 import { RunOutcome } from './shared/types';
 export { RunOutcome } from './shared/types';
@@ -31,6 +32,7 @@ import type {
   RunConfig,
   RunInput,
   RunResult,
+  SequenceResult,
 } from './shared/types';
 import { prepareRun } from './shared/bootstrap';
 import { createProgressCollector } from './shared/progress-collector';
@@ -43,6 +45,7 @@ import { resolveRunConfig } from './switchboard/resolve-run';
 import { flushScanReport } from '../yara-hooks';
 import { registerCleanup } from '@utils/cleanup';
 import { useRunGatewayCredential } from '../gateway-session';
+import { warnOfExposedSecrets } from '../tools/handoff';
 
 export type {
   AbortCase,
@@ -161,15 +164,32 @@ export async function runAgent(
     } catch {
       // Logging is best effort.
     }
-    const sequenceResult = await getSequence(config.binding.sequence).run({
-      config,
-      input,
-      boot,
-      emit,
-      interaction: options.interaction,
-      signal: options.signal,
-      transcript,
-    });
+    let sequenceResult: SequenceResult;
+    try {
+      sequenceResult = await getSequence(config.binding.sequence).run({
+        config,
+        input,
+        boot,
+        emit,
+        interaction: options.interaction,
+        signal: options.signal,
+        transcript,
+      });
+    } finally {
+      // A run that throws still warns: Git may have stopped ignoring an env file it wrote a secret to.
+      try {
+        if (boot.envWrites) {
+          warnOfExposedSecrets(
+            boot.envWrites,
+            collector.snapshot().handoffText,
+            path.join(input.installDir, config.run.reportFile),
+            emit,
+          );
+        }
+      } catch {
+        // The warning is best effort and never replaces the run's own outcome.
+      }
+    }
     result = {
       ...(options.signal?.aborted &&
       sequenceResult.outcome === RunOutcome.Success

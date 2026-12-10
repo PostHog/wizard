@@ -17,6 +17,7 @@ import { VERSION } from '@shared/version';
 import { mcpUrlFor } from '@shared/host-resolution';
 import type { WizardRunOptions } from '@utils/types';
 import { runMatchKeys } from './match-keys';
+import { createEnvWriteRun } from '../../tools/tools';
 import type { BootstrapResult, ResolvedRunConfig, RunInput } from './types';
 
 // ── Helpers ──────────────────────────────────────────────────────────
@@ -80,6 +81,7 @@ export async function prepareRun(
     // minted for, rather than digging it back out of the metadata bag.
     programId,
     handoffNotebook: config.handoffNotebook,
+    envWrites: createEnvWriteRun(credentials),
     wizardFlags,
     wizardFlagPayloads,
     wizardMetadata,

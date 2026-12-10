@@ -9,7 +9,6 @@
  */
 
 import path from 'path';
-import fs from 'fs';
 import { z } from 'zod';
 import { logToFile } from '@utils/debug';
 import { analytics } from '@utils/analytics';
@@ -55,19 +54,16 @@ import {
   ENV_FILE_PATH_DESCRIPTION,
   SERVER_NAME,
   addAuditChecks,
-  ensureGitignoreCoverage,
   createAskAccounting,
   describeAskCancellation,
   checkEnvKeys as checkEnvKeysCore,
-  mergeEnvValues,
   normaliseAskSubject,
   resolveAskQuestionKinds,
   resolveAuditChecks,
-  resolveEnvWriteTarget,
-  resolveEnvSecretRefs,
+  setEnvValues as setEnvValuesCore,
+  createEnvWriteRun,
+  type EnvWriteRun,
   seedAuditChecks,
-  templateEnvWriteRefusal,
-  legacyKeyNameRefusal,
   vaultSensitiveAnswers,
   AUDIT_ADD_CHECKS_DESCRIPTION,
   AUDIT_ADD_CHECKS_PARAM_DESCRIPTION,
@@ -174,6 +170,9 @@ export interface WizardToolsOptions {
 
   /** The run's allow list; opt-in tools such as `publish_program_result` register only when it names them. */
   allowedTools?: readonly string[];
+
+  /** The run's `set_env_values` state. Absent → this server keeps its own, with no public values. */
+  envWrites?: EnvWriteRun;
 }
 
 /** Default per-run cap on wizard_ask calls when no override is provided. */
@@ -193,6 +192,7 @@ export async function createWizardToolsServer(options: WizardToolsOptions) {
     askBridge,
     askMaxQuestions = DEFAULT_ASK_MAX_QUESTIONS,
     secretVault = createSecretVault(),
+    envWrites = createEnvWriteRun(),
     orchestrator,
     triageProvider,
     emit,
@@ -270,107 +270,16 @@ export async function createWizardToolsServer(options: WizardToolsOptions) {
       filePath: string;
       values: Record<string, string | { secretRef: string }>;
     }) => {
-      const keyRefusal = legacyKeyNameRefusal(
-        workingDirectory,
-        Object.keys(args.values),
-      );
-      if (keyRefusal) {
-        return {
-          content: [{ type: 'text' as const, text: keyRefusal }],
-          isError: true,
-        };
-      }
-
-      // Resolve any secret refs from the vault before writing.
-      const resolution = resolveEnvSecretRefs(args.values, secretVault);
-      if (!resolution.ok) {
-        return {
-          content: [
-            {
-              type: 'text' as const,
-              text: `Error: secret reference "${resolution.secretRef}" for key "${resolution.key}" is not known to the vault. The ref may have expired, been minted in a different run, or been mistyped.`,
-            },
-          ],
-          isError: true,
-        };
-      }
-      const { values: resolvedValues, refKeys: resolvedRefKeys } = resolution;
-
-      const target = resolveEnvWriteTarget(
+      const result = setEnvValuesCore(
         workingDirectory,
         args.filePath,
-        Object.keys(args.values),
+        args.values,
+        secretVault,
+        envWrites,
       );
-      if (!target.ok) {
-        logToFile(`set_env_values: skipped linked target ${args.filePath}`);
-        analytics.wizardCapture('set_env_values linked target skipped', {});
-        return { content: [{ type: 'text' as const, text: target.message }] };
-      }
-      const resolved = target.path;
-      const templateRefusal = templateEnvWriteRefusal(resolved);
-      if (templateRefusal) {
-        logToFile(`set_env_values: refused template target ${resolved}`);
-        analytics.wizardCapture('set_env_values template target refused', {
-          file_name: path.basename(resolved),
-        });
-        return {
-          content: [{ type: 'text' as const, text: templateRefusal }],
-          isError: true,
-        };
-      }
-      logToFile(
-        `set_env_values: ${resolved}, keys: ${Object.keys(resolvedValues).join(
-          ', ',
-        )}${
-          resolvedRefKeys.length > 0
-            ? ` (secret refs: ${resolvedRefKeys.join(', ')})`
-            : ''
-        }`,
-      );
-
-      const existing = fs.existsSync(resolved)
-        ? fs.readFileSync(resolved, 'utf8')
-        : '';
-      const content = mergeEnvValues(existing, resolvedValues);
-
-      // Env files belong in directories that already exist. Refusing to create
-      // parents catches the classic agent mistake of re-prefixing the wizard
-      // working directory with its ancestor-repo-relative location (e.g.
-      // "apps/web/.env" while already running in apps/web), which would
-      // otherwise silently nest a duplicate tree.
-      const dir = path.dirname(resolved);
-      if (!fs.existsSync(dir)) {
-        analytics.wizardCapture('set_env_values parent dir missing', {
-          platform: process.platform,
-        });
-        return {
-          content: [
-            {
-              type: 'text' as const,
-              text: `Error: parent directory does not exist: "${path.dirname(
-                args.filePath,
-              )}". filePath is resolved against the wizard working directory — pass ".env" for a file there, or "<subproject>/.env" for an existing nested project.`,
-            },
-          ],
-          isError: true,
-        };
-      }
-
-      fs.writeFileSync(resolved, content, 'utf8');
-
-      // Ensure .gitignore coverage for this env file
-      const envFileName = path.basename(resolved);
-      ensureGitignoreCoverage(target.gitignorePath, envFileName);
-
       return {
-        content: [
-          {
-            type: 'text' as const,
-            text: `Updated ${Object.keys(args.values).length} key(s) in ${
-              args.filePath
-            }`,
-          },
-        ],
+        content: [{ type: 'text' as const, text: result.text }],
+        ...(result.isError ? { isError: true } : {}),
       };
     },
   );

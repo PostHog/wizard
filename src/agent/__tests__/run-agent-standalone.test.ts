@@ -6,6 +6,7 @@
  * The agent layer cannot import a UI at all; its tsconfig layer has no path
  * to one.
  */
+import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -186,6 +187,9 @@ import { initLogFile } from '@utils/debug';
 import { flushScanReport } from '@agent/yara-hooks';
 import { useRunGatewayCredential } from '@agent/gateway-session';
 import { QUEUE_DIR_NAME } from '../runner/sequence/orchestrator/queue';
+import { setEnvValues } from '@agent/tools/tools';
+import { createSecretVault } from '@shared/secret-vault';
+import { readNeedsAttention } from '@utils/needs-attention';
 
 let tmp: string;
 
@@ -608,6 +612,57 @@ describe('runAgent standalone', () => {
     } finally {
       vi.mocked(analytics.wizardCapture).mockReset();
     }
+  });
+
+  it('warns at the top of the report when Git stops ignoring an env file the run wrote a secret to', async () => {
+    execFileSync('git', ['init', '-q'], { cwd: tmp });
+    harnessState.run = (inputs) => {
+      const { envWrites } = inputs.boot;
+      if (!envWrites) throw new Error('the boot carries the env write state');
+      setEnvValues(
+        tmp,
+        '.env',
+        { POSTHOG_CLI_API_KEY: 'phx_secret' },
+        createSecretVault(),
+        envWrites,
+      );
+      inputs.emit({ kind: 'handoff', text: '# Report\n\nDone.\n' });
+      // The agent then empties .gitignore, which un-ignores the file.
+      fs.writeFileSync(path.join(tmp, '.gitignore'), '');
+      return Promise.resolve<AgentResult>({ kind: 'success' });
+    };
+
+    const result = await runAgent(config(), input());
+
+    expect(result.outcome).toBe(RunOutcome.Success);
+    expect(readNeedsAttention(result.snapshot.handoffText ?? '')).toEqual([
+      expect.stringMatching(/secret to \.env, and Git no longer ignores/),
+    ]);
+  });
+
+  it('still warns when the run throws after Git stops ignoring the env file', async () => {
+    execFileSync('git', ['init', '-q'], { cwd: tmp });
+    harnessState.run = (inputs) => {
+      const { envWrites } = inputs.boot;
+      if (!envWrites) throw new Error('the boot carries the env write state');
+      setEnvValues(
+        tmp,
+        '.env',
+        { POSTHOG_CLI_API_KEY: 'phx_secret' },
+        createSecretVault(),
+        envWrites,
+      );
+      inputs.emit({ kind: 'handoff', text: '# Report\n\nDone.\n' });
+      fs.writeFileSync(path.join(tmp, '.gitignore'), '');
+      throw new Error('the harness crashed');
+    };
+
+    const result = await runAgent(config(), input());
+
+    expect(result.outcome).not.toBe(RunOutcome.Success);
+    expect(readNeedsAttention(result.snapshot.handoffText ?? '')).toEqual([
+      expect.stringMatching(/secret to \.env, and Git no longer ignores/),
+    ]);
   });
 
   it('cancels an open question when the linear harness ends the run', async () => {

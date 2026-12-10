@@ -9,9 +9,15 @@ import { analytics } from '@utils/analytics';
 import { logToFile } from '@utils/debug';
 import { runtimeEnv } from '@env';
 import { syncHandoffNotebook, type NotebookResult } from './handoff-notebook';
-import { NEEDS_ATTENTION_HEADING } from '@utils/needs-attention';
+import {
+  addNeedsAttention,
+  NEEDS_ATTENTION_HEADING,
+  readNeedsAttention,
+} from '@utils/needs-attention';
 import { NotRegularFileError, writeFileAtomic } from '@utils/atomic-write';
+import fs from 'node:fs';
 import path from 'node:path';
+import { exposedSecretFiles, type EnvWriteRun } from './tools';
 
 // Cap matching the backend serializer (MAX_HANDOFF_TEXT_LENGTH); an oversized push would 400.
 export const MAX_HANDOFF_TEXT_CHARS = 64 * 1024;
@@ -195,4 +201,37 @@ export async function publishHandoff(
       opts.taskAgent ? TASK_REPORTING_NOTE : ''
     }`,
   };
+}
+
+/** At a run's end: warn atop the report (the published handoff, else `reportPath`) when Git stopped ignoring an env file the run wrote a secret to. */
+export function warnOfExposedSecrets(
+  run: EnvWriteRun,
+  handoffText: string | undefined,
+  reportPath: string,
+  emit: ProgressEmitter,
+): void {
+  const exposed = exposedSecretFiles(run);
+  if (exposed.length === 0) return;
+  logToFile(`[env] secret no longer ignored: ${exposed.join(', ')}`);
+  const warn = (markdown: string) =>
+    exposed.reduce(
+      (text, file) =>
+        addNeedsAttention(
+          text,
+          `The wizard wrote a secret to ${file}, and Git no longer ignores that file. Add it back to .gitignore, and untrack it if it was added, before you commit.`,
+        ),
+      markdown,
+    );
+  if (handoffText !== undefined) {
+    const text = warn(handoffText);
+    emit({ kind: 'handoff', text });
+    const hostPath = runtimeEnv('POSTHOG_HANDOFF_OUTPUT_PATH');
+    if (hostPath) writeHostFileAtomically(hostPath, text);
+  } else if (fs.existsSync(reportPath)) {
+    writeFileAtomic(reportPath, warn(fs.readFileSync(reportPath, 'utf8')));
+  } else {
+    for (const message of readNeedsAttention(warn(''))) {
+      emit({ kind: 'log', level: 'warn', message });
+    }
+  }
 }

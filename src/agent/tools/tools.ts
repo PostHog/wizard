@@ -6,12 +6,17 @@
  * cannot drift between harnesses.
  */
 
+import { spawnSync } from 'child_process';
 import path from 'path';
 import fs from 'fs';
 import { logToFile } from '@utils/debug';
+import { analytics } from '@utils/analytics';
+import { NotRegularFileError, writeFileAtomic } from '@utils/atomic-write';
+import { NEEDS_ATTENTION_HEADING } from '@utils/needs-attention';
 import { readProjectFile, walkProjectFiles } from '@utils/bounded-fs';
 import {
   collectProjectEnvKeys,
+  isEnvFileName,
   isTemplateEnvFileName,
   parseEnvKeyNames,
   toPromptSafeRelativePath,
@@ -441,19 +446,22 @@ function boundedRealPath(
   workingDirectory: string,
   absolutePath: string,
 ): string | undefined {
-  const realWorkingDirectory = realpathOfLongestExisting(
-    path.resolve(workingDirectory),
-  );
-  const boundary = realpathOfLongestExisting(
-    projectRoot(workingDirectory) ?? realWorkingDirectory,
-  );
   const real = realpathOfLongestExisting(absolutePath);
-  return isInsideDirectory(boundary, real) ? real : undefined;
+  return isInsideDirectory(realProjectRoot(workingDirectory), real)
+    ? real
+    : undefined;
+}
+
+/** Real path of the project root: the outermost Git root at or above the working directory, else that directory. */
+function realProjectRoot(workingDirectory: string): string {
+  return realpathOfLongestExisting(
+    projectRoot(workingDirectory) ?? path.resolve(workingDirectory),
+  );
 }
 
 /** Where `set_env_values` may write, or the agent-facing skip note when the file or its `.gitignore` links out of the project. */
 export type EnvWriteTarget =
-  | { ok: true; path: string; gitignorePath: string }
+  | { ok: true; path: string; gitignorePath: string; root: string }
   | { ok: false; message: string };
 
 /** Shared by both facades. The `.gitignore` is the one beside the real file. The skip note names keys only, never values. */
@@ -472,7 +480,12 @@ export function resolveEnvWriteTarget(
   if (gitignorePath === undefined) {
     return skipEnvWrite('.gitignore', filePath, keys);
   }
-  return { ok: true, path: envPath, gitignorePath };
+  return {
+    ok: true,
+    path: envPath,
+    gitignorePath,
+    root: realProjectRoot(workingDirectory),
+  };
 }
 
 function skipEnvWrite(
@@ -502,13 +515,13 @@ function isInsideDirectory(root: string, candidate: string): boolean {
   return candidate === root || candidate.startsWith(root + path.sep);
 }
 
-/** realpath of the longest existing prefix plus the missing rest, following dangling links lexically. */
-function realpathOfLongestExisting(target: string, hops = 0): string {
+/** realpath, in its on-disk case, of the longest existing prefix plus the missing rest, following dangling links lexically. */
+export function realpathOfLongestExisting(target: string, hops = 0): string {
   const missing: string[] = [];
   let head = target;
   for (;;) {
     try {
-      return path.join(fs.realpathSync(head), ...missing);
+      return path.join(fs.realpathSync.native(head), ...missing);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
@@ -676,7 +689,8 @@ function readSingleEnvFile(
  */
 export function templateEnvWriteRefusal(resolvedPath: string): string | null {
   const name = path.basename(resolvedPath);
-  if (!isTemplateEnvFileName(name)) return null;
+  // Lowercase, because APFS and NTFS open `.env.EXAMPLE` as `.env.example`.
+  if (!isTemplateEnvFileName(name.toLowerCase())) return null;
   return (
     `Error: "${name}" is a committed template that documents key names, so it is not a valid target for set_env_values — ` +
     `a credential written there would be published with the repository. ` +
@@ -849,6 +863,209 @@ export function resolveEnvSecretRefs(
     refKeys.push(key);
   }
   return { ok: true, values: resolved, refKeys };
+}
+
+/** An env var name. Anything else could carry a second line, and so a second key, into the file. */
+const ENV_KEY_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** One run's `set_env_values` state, shared by every tool set the run builds. */
+export interface EnvWriteRun {
+  /** The run's own project token, hosts and project ID: the only values written to an env file Git would commit. */
+  publicValues: readonly string[];
+  /** Real path → path as asked and project root, for each env file that received any other value. */
+  secretFiles: Map<string, { asked: string; root: string }>;
+}
+
+/** A host or token as compared: `https://us.i.posthog.com/` is the run's `https://us.i.posthog.com`. */
+const withoutTrailingSlash = (value: string) => value.replace(/\/+$/, '');
+
+export function createEnvWriteRun(credentials?: {
+  projectApiKey: string;
+  projectId: number;
+  host: { apiHost: string; appHost: string };
+}): EnvWriteRun {
+  return {
+    publicValues: credentials
+      ? [
+          credentials.projectApiKey,
+          String(credentials.projectId),
+          credentials.host.apiHost,
+          credentials.host.appHost,
+        ].map(withoutTrailingSlash)
+      : [],
+    secretFiles: new Map(),
+  };
+}
+
+/** Outcome of `set_env_values`: the agent-facing text, and whether it is an error. */
+export interface SetEnvValuesResult {
+  text: string;
+  isError: boolean;
+}
+
+/**
+ * `set_env_values`, the only tool that writes an env file. Shared by both facades.
+ * The real file must sit inside the project root and carry a non-template `.env*` name.
+ * A file Git would commit gets only the run's `publicValues`; a `secretRef` never counts as public.
+ */
+export function setEnvValues(
+  workingDirectory: string,
+  filePath: string,
+  values: Record<string, string | { secretRef: string }>,
+  vault: SecretVault,
+  run: EnvWriteRun,
+): SetEnvValuesResult {
+  const fail = (text: string) => ({ text, isError: true });
+  const keys = Object.keys(values);
+  if (!keys.every((key) => ENV_KEY_NAME.test(key))) {
+    return fail(
+      'Error: an env var name may hold only letters, digits and underscores, and may not start with a digit. Nothing was written.',
+    );
+  }
+  const keyRefusal = legacyKeyNameRefusal(workingDirectory, keys);
+  if (keyRefusal) return fail(keyRefusal);
+  const resolution = resolveEnvSecretRefs(values, vault);
+  if (!resolution.ok) {
+    return fail(
+      `Error: secret reference "${resolution.secretRef}" for key "${resolution.key}" is not known to the vault. The ref may have expired, been minted in a different run, or been mistyped.`,
+    );
+  }
+
+  const target = resolveEnvWriteTarget(workingDirectory, filePath, keys);
+  if (!target.ok) {
+    logToFile(`set_env_values: skipped linked target ${filePath}`);
+    analytics.wizardCapture('set_env_values linked target skipped', {});
+    return { text: target.message, isError: false };
+  }
+  const resolved = target.path;
+  for (const name of [path.basename(filePath), path.basename(resolved)]) {
+    const templateRefusal = templateEnvWriteRefusal(name);
+    if (templateRefusal) {
+      logToFile(`set_env_values: refused template target ${resolved}`);
+      analytics.wizardCapture('set_env_values template target refused', {
+        file_name: name,
+      });
+      return fail(templateRefusal);
+    }
+    if (!isEnvFileName(name)) {
+      return fail(
+        `Error: "${name}" is not an env file, so it is not a valid target for set_env_values. Write to .env or .env.local instead.`,
+      );
+    }
+  }
+  // Refusing to create parents catches an agent re-prefixing the working directory ("apps/web/.env" from apps/web).
+  if (!fs.existsSync(path.dirname(resolved))) {
+    analytics.wizardCapture('set_env_values parent dir missing', {
+      platform: process.platform,
+    });
+    return fail(
+      `Error: parent directory does not exist: "${path.dirname(
+        filePath,
+      )}". filePath is resolved against the wizard working directory — pass ".env" for a file there, or "<subproject>/.env" for an existing nested project.`,
+    );
+  }
+
+  // The usual pass runs first, so a new env file is ignored before the check.
+  ensureGitignoreCoverage(target.gitignorePath, path.basename(resolved));
+  const secretKeys = keys.filter(
+    (key) =>
+      resolution.refKeys.includes(key) ||
+      !run.publicValues.includes(withoutTrailingSlash(resolution.values[key])),
+  );
+  const withheld =
+    secretKeys.length === 0 || isKeptOutOfGit(target.root, resolved)
+      ? []
+      : secretKeys;
+  const written = Object.fromEntries(
+    Object.entries(resolution.values).filter(
+      ([key]) => !withheld.includes(key),
+    ),
+  );
+  logToFile(
+    `set_env_values: ${resolved}, keys: ${Object.keys(written).join(', ')}${
+      withheld.length > 0 ? ` (withheld: ${withheld.join(', ')})` : ''
+    }`,
+  );
+
+  if (Object.keys(written).length > 0) {
+    const existing = fs.existsSync(resolved)
+      ? fs.readFileSync(resolved, 'utf8')
+      : '';
+    try {
+      writeFileAtomic(resolved, mergeEnvValues(existing, written));
+    } catch (error) {
+      if (!(error instanceof NotRegularFileError)) throw error;
+      return fail(
+        `Error: ${filePath} is not a regular file, so set_env_values did not write it.`,
+      );
+    }
+    // Checked again when the run ends, in case Git stops ignoring the file.
+    if (secretKeys.length > withheld.length) {
+      run.secretFiles.set(resolved, { asked: filePath, root: target.root });
+    }
+  }
+
+  const summary = `Updated ${
+    Object.keys(written).length
+  } key(s) in ${filePath}.`;
+  if (withheld.length === 0) return { text: summary, isError: false };
+  const skipped = withheld.join(', ');
+  return {
+    text:
+      `${summary} Skipped ${skipped}: Git doesn't ignore ${filePath}, so only this run's project token, host and project ID are written there. ` +
+      `Open the run report, right under the H1, with a \`> ⚠️ **${NEEDS_ATTENTION_HEADING}**\` block containing this bullet: ` +
+      `"Add ${skipped} to ${filePath} by hand. The wizard didn't write it because Git doesn't ignore that file."`,
+    isError: false,
+  };
+}
+
+/**
+ * Whether Git leaves the file at real path `p` out of a commit. Asked from the project root,
+ * where a `.git` planted beside the file changes nothing, and from the file's folder, where a repo nested in the project answers.
+ */
+function isKeptOutOfGit(root: string, p: string): boolean {
+  const dir = path.dirname(p);
+  const views = [
+    gitView(root, path.relative(root, p).split(path.sep).join('/')),
+    ...(dir === root ? [] : [gitView(dir, path.basename(p))]),
+  ].filter((view) => view !== 'no repo');
+  // No view found a repo. That is proof of none only without a `.git` entry, which a broken one still is.
+  if (views.length === 0) return !hasGitEntryAtOrAbove(dir);
+  return views.every((view) => view === 'kept out');
+}
+
+/** What the repo around `cwd` does with `file`: `kept out` when ignored and untracked, `no repo` on Git's exit 128. */
+function gitView(
+  cwd: string,
+  file: string,
+): 'kept out' | 'commits' | 'no repo' {
+  const git = (...args: string[]) =>
+    spawnSync('git', args, { cwd, stdio: 'ignore', timeout: 10_000 }).status;
+  const ignored = git('check-ignore', '-q', '--', file);
+  if (ignored === 128) return 'no repo';
+  // `check-ignore` passes a tracked file asked for in another case, so ask the index, case ignored.
+  return ignored === 0 &&
+    git('ls-files', '--error-unmatch', '--', `:(icase)${file}`) === 1
+    ? 'kept out'
+    : 'commits';
+}
+
+function hasGitEntryAtOrAbove(dir: string): boolean {
+  for (let current = dir; ; current = path.dirname(current)) {
+    if (fs.lstatSync(path.join(current, '.git'), { throwIfNoEntry: false })) {
+      return true;
+    }
+    if (path.dirname(current) === current) return false;
+  }
+}
+
+/** The env files, as asked for, that hold a secret this run wrote and that Git no longer keeps out of a commit. */
+export function exposedSecretFiles(run: EnvWriteRun): string[] {
+  return [...run.secretFiles]
+    .filter(
+      ([real, { root }]) => fs.existsSync(real) && !isKeptOutOfGit(root, real),
+    )
+    .map(([, { asked }]) => asked);
 }
 
 // ---------------------------------------------------------------------------

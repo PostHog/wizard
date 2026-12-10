@@ -6,6 +6,7 @@ import * as path from 'node:path';
 import type { LLMProvider } from '@posthog/warlock';
 import { createWizardPiTools } from '@agent/runner/harness/pi/tools';
 import { createWizardToolsServer } from '../mcp';
+import { createEnvWriteRun, type EnvWriteRun } from '../tools';
 
 vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
   tool: ((
@@ -27,10 +28,14 @@ const SKIPPED =
 
 type Invoke = (name: string, args: unknown) => Promise<string>;
 
-const piFacade = (workingDirectory: string): Invoke => {
+const piFacade = (
+  workingDirectory: string,
+  envWrites?: EnvWriteRun,
+): Invoke => {
   const tools = createWizardPiTools({
     workingDirectory,
     skillsBaseUrl: 'http://localhost:0',
+    envWrites,
   });
   return async (name, args) => {
     const tool = tools.find((t) => t.name === name);
@@ -42,12 +47,16 @@ const piFacade = (workingDirectory: string): Invoke => {
   };
 };
 
-const mcpFacade = async (workingDirectory: string): Promise<Invoke> => {
+const mcpFacade = async (
+  workingDirectory: string,
+  envWrites?: EnvWriteRun,
+): Promise<Invoke> => {
   const server = (await createWizardToolsServer({
     workingDirectory,
     detectPackageManager: vi.fn(),
     skillsBaseUrl: 'http://localhost:0',
     triageProvider: {} as LLMProvider,
+    envWrites,
   })) as unknown as {
     tools: { name: string; handler: (args: unknown) => Promise<unknown> }[];
   };
@@ -187,7 +196,11 @@ describe.each([
 });
 
 describe.each([
-  ['pi', (dir: string) => Promise.resolve(piFacade(dir))],
+  [
+    'pi',
+    (dir: string, envWrites?: EnvWriteRun) =>
+      Promise.resolve(piFacade(dir, envWrites)),
+  ],
   ['mcp', mcpFacade],
 ])('%s facade env writes in a git monorepo', (_name, make) => {
   let root: string;
@@ -245,18 +258,58 @@ describe.each([
   it('ignores the real file name beside the real file', async () => {
     fs.mkdirSync(path.join(repo, 'config'));
     fs.symlinkSync(
-      path.join('..', '..', 'config', 'secrets.env'),
+      path.join('..', '..', 'config', '.env.shared'),
       path.join(app, '.env'),
     );
 
     expect(await setEnv()).not.toMatch(SKIPPED);
 
     expect(
-      fs.readFileSync(path.join(repo, 'config', 'secrets.env'), 'utf8'),
+      fs.readFileSync(path.join(repo, 'config', '.env.shared'), 'utf8'),
     ).toBe('POSTHOG_HOST=https://us.posthog.com\n');
     expect(
       fs.readFileSync(path.join(repo, 'config', '.gitignore'), 'utf8'),
-    ).toBe('secrets.env\n');
+    ).toBe('.env.shared\n');
+  });
+
+  it('refuses a link to a file whose real name is not an env file', async () => {
+    fs.mkdirSync(path.join(repo, 'config'));
+    const config = path.join(repo, 'config', 'settings.json');
+    fs.writeFileSync(config, '{}\n');
+    fs.symlinkSync(
+      path.join('..', '..', 'config', 'settings.json'),
+      path.join(app, '.env'),
+    );
+
+    expect(await setEnv()).toMatch(/is not an env file/);
+
+    expect(fs.readFileSync(config, 'utf8')).toBe('{}\n');
+  });
+
+  it("writes only the run's own values to a tracked .env", async () => {
+    fs.writeFileSync(path.join(app, '.env'), 'A=1\n');
+    execFileSync('git', ['add', '-f', '.env'], { cwd: app });
+    const withRun = await make(
+      app,
+      createEnvWriteRun({
+        projectApiKey: 'phc_run',
+        projectId: 7,
+        host: {
+          apiHost: 'https://eu.i.posthog.com',
+          appHost: 'https://eu.posthog.com',
+        },
+      }),
+    );
+
+    const message = await attempt(withRun, 'set_env_values', {
+      filePath: '.env',
+      values: { TOKEN: 'phc_run', OTHER: 'phc_other' },
+    });
+
+    expect(message).toContain('Skipped OTHER');
+    expect(fs.readFileSync(path.join(app, '.env'), 'utf8')).toBe(
+      'A=1\nTOKEN=phc_run\n',
+    );
   });
 
   it('skips when the .gitignore beside the real file links out of the repo', async () => {

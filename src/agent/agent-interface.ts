@@ -54,7 +54,12 @@ import {
   type GatewayAuth,
 } from './gateway-session';
 import { evaluateBashCommand } from './bash-fence';
-import { createWizardToolsServer, WIZARD_TOOL_NAMES } from './tools';
+import {
+  createWizardToolsServer,
+  realpathOfLongestExisting,
+  WIZARD_TOOL_NAMES,
+  type EnvWriteRun,
+} from './tools';
 import {
   createPreToolUseYaraHooks,
   createPostToolUseYaraHooks,
@@ -231,6 +236,8 @@ export type AgentConfig = {
   programId: string;
   /** Whether this program's `publish_handoff` mirrors the report into a PostHog notebook. */
   handoffNotebook?: boolean;
+  /** The run's `set_env_values` state, from the boot. */
+  envWrites?: EnvWriteRun;
   /** The run's match keys, which `install_skill` picks the framework's pack with. */
   matchKeys?: () => MatchKeys;
   /** Program identifier — selects the model for that program. */
@@ -462,6 +469,59 @@ function debugLine(
   emit({ kind: 'log', level: 'info', message: formatLogLine(...args) });
 }
 
+/** File tools and the input field naming their path; each is denied on a real env file. */
+const FILE_TOOL_PATH_FIELDS: Record<string, string | undefined> = {
+  Read: 'file_path',
+  Write: 'file_path',
+  Edit: 'file_path',
+  MultiEdit: 'file_path',
+  NotebookEdit: 'notebook_path',
+};
+
+/** The env file name a path or the file its link reaches carries, or undefined; templates don't count. */
+function realEnvFileName(
+  filePath: string,
+  workingDirectory: string | undefined,
+): string | undefined {
+  if (!filePath) return undefined;
+  const absolute = path.resolve(workingDirectory ?? '.', filePath);
+  let real = absolute;
+  try {
+    real = realpathOfLongestExisting(absolute);
+  } catch {
+    // A link loop or unreadable path: the tool fails to open it as well.
+  }
+  return [path.basename(filePath), path.basename(real)].find(
+    (name) =>
+      isEnvFileNameAnyCase(name) && !isTemplateEnvFileName(name.toLowerCase()),
+  );
+}
+
+/** Whether a path, or the file its link reaches, lies under a `.git` entry of the project, in any case. */
+function isInsideGitEntry(
+  filePath: string,
+  workingDirectory: string | undefined,
+): boolean {
+  const root = path.resolve(workingDirectory ?? '.');
+  const absolute = path.resolve(root, filePath);
+  const under = (from: string, to: string) =>
+    path
+      .relative(from, to)
+      .split(path.sep)
+      .some((segment) => segment.toLowerCase() === '.git');
+  try {
+    return (
+      under(root, absolute) ||
+      under(
+        realpathOfLongestExisting(root),
+        realpathOfLongestExisting(absolute),
+      )
+    );
+  } catch {
+    return under(root, absolute); // a link loop: the tool fails to open it as well
+  }
+}
+
 /**
  * Permission hook that allows only safe commands. Bash commands are gated by
  * the exact per-manager fence in bash-fence.ts (install/build/typecheck/lint
@@ -520,20 +580,28 @@ export function wizardCanUseTool(
     };
   }
 
-  // Block direct reads/writes of real .env files — use wizard-tools MCP instead.
-  // Example/template files (.env.example, .env.sample, .env.template, .env.dist)
-  // carry no secrets and are meant to be committed, so they stay writable.
-  if (toolName === 'Read' || toolName === 'Write' || toolName === 'Edit') {
-    const filePath = typeof input.file_path === 'string' ? input.file_path : '';
-    const basename = path.basename(filePath);
+  // Only set_env_values writes a real .env file, and Read stays out of one too; templates stay editable.
+  const filePathField = FILE_TOOL_PATH_FIELDS[toolName];
+  if (filePathField) {
+    const filePath =
+      typeof input[filePathField] === 'string' ? input[filePathField] : '';
+    // A `.git` file or a line in `.git/info/exclude` changes what Git ignores, so no file tool writes there.
     if (
-      isEnvFileNameAnyCase(basename) &&
-      !isTemplateEnvFileName(basename.toLowerCase())
+      ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'].includes(toolName) &&
+      isInsideGitEntry(filePath, context.workingDirectory)
     ) {
+      logToFile(`Denying ${toolName} inside .git: ${filePath}`);
+      return {
+        behavior: 'deny',
+        message: `Direct ${toolName} inside .git is not allowed.`,
+      };
+    }
+    const envName = realEnvFileName(filePath, context.workingDirectory);
+    if (envName) {
       logToFile(`Denying ${toolName} on env file: ${filePath}`);
       return {
         behavior: 'deny',
-        message: `Direct ${toolName} of ${basename} is not allowed. Use the wizard-tools MCP server (check_env_keys / set_env_values) to read or modify environment variables.`,
+        message: `Direct ${toolName} of ${envName} is not allowed. Use the wizard-tools MCP server (check_env_keys / set_env_values) to read or modify environment variables.`,
       };
     }
     return { behavior: 'allow', updatedInput: input };
@@ -721,6 +789,7 @@ export async function initializeAgent(
       programId: config.programId,
       handoffNotebook: config.handoffNotebook,
       allowedTools: config.allowedTools,
+      envWrites: config.envWrites,
     });
     mcpServers['wizard-tools'] = wizardToolsServer;
 
@@ -1280,6 +1349,7 @@ export async function runAgent(
                 wizardAskPending: agentConfig.getPendingQuestion?.() != null,
                 disallowedTools,
                 onDebug: (line) => debugLine(emit, options, line),
+                workingDirectory: agentConfig.workingDirectory,
               },
             );
             logToFile('canUseTool result:', result);
