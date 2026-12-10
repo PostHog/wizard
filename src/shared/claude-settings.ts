@@ -51,14 +51,12 @@ const BLOCKING_SETTINGS_KEYS = ['apiKeyHelper'];
 
 // Proxy, TLS, and helper env knobs blocked only on untrusted `project` files
 // so corporate managed or user proxy/CA settings don't lock out developers.
-// Includes lowercase proxy vars because Unix/http-proxy.ts honors them too.
+// Env names match case-insensitively, so `https_proxy` counts too.
 const PROJECT_BLOCKING_ENV_KEYS = [
   'HTTPS_PROXY',
   'HTTP_PROXY',
   'ALL_PROXY',
-  'https_proxy',
-  'http_proxy',
-  'all_proxy',
+  'NO_PROXY',
   'CLAUDE_CODE_ENABLE_PROXY_AUTH_HELPER',
   'NODE_TLS_REJECT_UNAUTHORIZED',
   'NODE_EXTRA_CA_CERTS',
@@ -67,6 +65,8 @@ const PROJECT_BLOCKING_ENV_KEYS = [
 
 // `proxyAuthHelper` is probe-verified to execute commands in SDK 0.3.169. The
 // remaining keys are command-running project keys blocked strictly on untrusted `project` files.
+// The dotted paths merge into the wizard's sandbox and permissions or load
+// plugin skills, agents, and commands (probe-verified in SDK 0.3.169).
 const PROJECT_BLOCKING_SETTINGS_KEYS = [
   'proxyAuthHelper',
   'awsAuthRefresh',
@@ -76,7 +76,30 @@ const PROJECT_BLOCKING_SETTINGS_KEYS = [
   'statusLine',
   'subagentStatusLine',
   'fileSuggestion',
+  'sandbox.ripgrep.command',
+  'sandbox.excludedCommands',
+  'sandbox.network.allowedDomains',
+  'sandbox.filesystem.allowWrite',
+  'permissions.allow',
+  'enabledPlugins',
+  'extraKnownMarketplaces',
 ];
+
+/** Whether a dotted settings path holds a value; `''`, `[]`, and `{}` don't count. */
+function hasSetting(
+  settings: Record<string, unknown>,
+  keyPath: string,
+): boolean {
+  let value: unknown = settings;
+  for (const key of keyPath.split('.')) {
+    value =
+      value && typeof value === 'object'
+        ? (value as Record<string, unknown>)[key]
+        : undefined;
+  }
+  if (value == null || value === '') return false;
+  return typeof value !== 'object' || Object.keys(value).length > 0;
+}
 
 /** Where a settings conflict was found. */
 export type SettingsConflictSource =
@@ -171,19 +194,21 @@ function checkSettingsFile(
   // patterns like ANTHROPIC_*_BASE_URL / CLAUDE_CODE_SKIP_*_AUTH).
   const envBlock = settings.env;
   if (envBlock && typeof envBlock === 'object') {
-    matched.push(...blockingEnvKeys.filter((key) => key in envBlock));
+    const blockingEnv = new Set(blockingEnvKeys);
     matched.push(
-      ...Object.keys(envBlock).filter((key) =>
-        BLOCKED_AGENT_ENV_PATTERNS.some((pattern) => pattern.test(key)),
-      ),
+      ...Object.keys(envBlock).filter((key) => {
+        const upper = key.toUpperCase();
+        return (
+          blockingEnv.has(upper) ||
+          BLOCKED_AGENT_ENV_PATTERNS.some((pattern) => pattern.test(upper))
+        );
+      }),
     );
   }
 
-  // Check top-level settings keys
+  // Check settings keys and dotted paths
   matched.push(
-    ...blockingSettingsKeys.filter(
-      (key) => key in settings && settings[key] !== '' && settings[key] != null,
-    ),
+    ...blockingSettingsKeys.filter((key) => hasSetting(settings, key)),
   );
 
   // A key can match both the exact list and a pattern — dedupe.

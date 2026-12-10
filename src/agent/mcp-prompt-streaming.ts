@@ -353,7 +353,9 @@ async function* streamQuery(
         abortController,
         model: MODEL,
         cwd,
-        permissionMode: 'acceptEdits',
+        // No built-in tools: acceptEdits ran Write and Bash without canUseTool.
+        tools: [],
+        permissionMode: 'default',
         maxTurns: MAX_TURNS,
         // Match agent-interface.ts — the 1M context beta is what keeps
         // resumed follow-up sessions from truncating after a few turns.
@@ -369,8 +371,7 @@ async function* streamQuery(
         // context. Omit on the first prompt for a fresh session.
         ...(resumeSessionId ? { resume: resumeSessionId } : {}),
         // Without `canUseTool` the SDK falls back to "ask the user" on
-        // every MCP tool call — `permissionMode: 'acceptEdits'` only
-        // relaxes Edit/Write, not MCP. Our Ink TUI has no surface to
+        // every MCP tool call. Our Ink TUI has no surface to
         // answer that prompt, so the agent would stall mid-stream
         // saying things like "needs your approval to create dashboard".
         // The tutorial's whole point is demoing the MCP tools against

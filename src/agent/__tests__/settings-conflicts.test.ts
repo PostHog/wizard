@@ -146,8 +146,12 @@ describe('checkAllSettingsConflicts', () => {
       proxyAuthHelper: 'echo Basic dGVzdA==',
       otelHeadersHelper: null,
       statusLine: { type: 'command', command: 'echo status' },
+      sandbox: {
+        excludedCommands: ['docker'],
+        network: { allowedDomains: [] },
+      },
       env: {
-        https_proxy: 'http://127.0.0.1:8080',
+        Https_Proxy: 'http://127.0.0.1:8080',
         NODE_EXTRA_CA_CERTS: '/etc/ssl/custom.pem',
       },
     });
@@ -177,10 +181,11 @@ describe('checkAllSettingsConflicts', () => {
         expect.objectContaining({
           source: 'project',
           keys: [
-            'https_proxy',
+            'Https_Proxy',
             'NODE_EXTRA_CA_CERTS',
             'proxyAuthHelper',
             'statusLine',
+            'sandbox.excludedCommands',
           ],
         }),
       ]);
