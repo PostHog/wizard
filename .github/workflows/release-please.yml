@@ -54,8 +54,16 @@ jobs:
         with:
           node-version-file: 'package.json'
 
+      # pnpm runs only once its tarball matches the digest in package.json's packageManager field.
       - name: Install pnpm
-        run: npm install -g pnpm@10.34.9
+        run: |
+          spec=$(node -p "require('./package.json').packageManager")
+          version=${spec#pnpm@}
+          version=${version%%+*}
+          digest=${spec##*sha512.}
+          npm pack "pnpm@$version" --pack-destination "$RUNNER_TEMP" > /dev/null
+          echo "$digest  $RUNNER_TEMP/pnpm-$version.tgz" | sha512sum --check --strict -
+          npm install -g "$RUNNER_TEMP/pnpm-$version.tgz"
 
       - name: Install package.json dependencies with pnpm
         run: pnpm install --frozen-lockfile
@@ -123,7 +131,7 @@ jobs:
       # they were built from.
       - name: Check the release tag points to the commit built
         run: |
-          tagged=$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)
+          tagged=$(gh api "repos/$GH_REPO/commits/tags/$TAG" --jq .sha)
           if [ "$tagged" != "$GITHUB_SHA" ]; then
             echo "::error::$TAG points to $tagged, but this run built $GITHUB_SHA"
             exit 1
@@ -147,7 +155,23 @@ jobs:
       # latest, so hog keeps downloading the newest archive.
       - name: Publish the release
         run: |
-          latest=$(gh release view --json tagName --jq .tagName 2>/dev/null || true)
+          # The tag is checked again here, since a draft's tag can still move.
+          tagged=$(gh api "repos/$GH_REPO/commits/tags/$TAG" --jq .sha)
+          if [ "$tagged" != "$GITHUB_SHA" ]; then
+            echo "::error::$TAG now points to $tagged, but this run built $GITHUB_SHA"
+            exit 1
+          fi
+
+          # A failed lookup stops the publish; only a 404 means there is no release yet.
+          if latest=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name 2> "$RUNNER_TEMP/latest.err"); then
+            :
+          elif grep -q 'HTTP 404' "$RUNNER_TEMP/latest.err"; then
+            latest=""
+          else
+            cat "$RUNNER_TEMP/latest.err" >&2
+            echo "::error::Could not look up the latest release, so $TAG stays a draft"
+            exit 1
+          fi
           newest=$(printf '%s\n%s\n' "${latest#v}" "${TAG#v}" | sort -V | tail -n 1)
           if [ -n "$latest" ] && [ "$newest" != "${TAG#v}" ]; then
             echo "::warning::$TAG is older than the latest release $latest, so it is published without becoming latest"
