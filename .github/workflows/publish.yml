@@ -54,8 +54,16 @@ jobs:
           node-version-file: 'package.json'
           registry-url: https://registry.npmjs.org
 
+      # pnpm runs only once its tarball matches the digest in package.json's packageManager field.
       - name: Install pnpm
-        run: npm install -g pnpm@10.34.9
+        run: |
+          spec=$(node -p "require('./package.json').packageManager")
+          version=${spec#pnpm@}
+          version=${version%%+*}
+          digest=${spec##*sha512.}
+          npm pack "pnpm@$version" --pack-destination "$RUNNER_TEMP" > /dev/null
+          echo "$digest  $RUNNER_TEMP/pnpm-$version.tgz" | sha512sum --check --strict -
+          npm install -g "$RUNNER_TEMP/pnpm-$version.tgz"
 
       - name: Install package.json dependencies with pnpm
         run: pnpm install --frozen-lockfile
