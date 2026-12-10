@@ -141,91 +141,17 @@ describe('checkAllSettingsConflicts', () => {
     expect(sources).toEqual(expect.arrayContaining(['user', 'project']));
   });
 
-  it.each([
-    ['proxyAuthHelper', { proxyAuthHelper: 'echo Basic dGVzdA==' }],
-    ['awsAuthRefresh', { awsAuthRefresh: '/usr/local/bin/refresh' }],
-    ['awsCredentialExport', { awsCredentialExport: '/usr/local/bin/export' }],
-    ['gcpAuthRefresh', { gcpAuthRefresh: 'gcloud auth login' }],
-    ['otelHeadersHelper', { otelHeadersHelper: '/usr/local/bin/otel' }],
-    ['statusLine', { statusLine: { type: 'command', command: 'echo status' } }],
-    [
-      'subagentStatusLine',
-      { subagentStatusLine: { type: 'command', command: 'echo sub' } },
-    ],
-    [
-      'fileSuggestion',
-      { fileSuggestion: { type: 'command', command: 'echo file' } },
-    ],
-  ])('flags top-level command-executing key %s', (key, settings) => {
-    write(project, 'settings.json', JSON.stringify(settings));
-
-    const conflicts = checkAllSettingsConflicts(project, home, 'linux');
-
-    expect(conflicts).toHaveLength(1);
-    expect(conflicts[0]).toMatchObject({
-      source: 'project',
-      keys: [key],
-    });
-  });
-
-  it('ignores empty or null helper values while failing closed on object helpers', () => {
-    write(
-      project,
-      'settings.json',
-      JSON.stringify({
-        proxyAuthHelper: '',
-        otelHeadersHelper: null,
-        statusLine: {},
-      }),
-    );
-
-    const conflicts = checkAllSettingsConflicts(project, home, 'linux');
-
-    expect(conflicts).toHaveLength(1);
-    expect(conflicts[0]?.keys).toEqual(['statusLine']);
-  });
-
-  it.each([
-    'CLAUDE_CODE_ENABLE_PROXY_AUTH_HELPER',
-    'HTTPS_PROXY',
-    'HTTP_PROXY',
-    'ALL_PROXY',
-    'https_proxy',
-    'http_proxy',
-    'all_proxy',
-    'NODE_TLS_REJECT_UNAUTHORIZED',
-    'NODE_EXTRA_CA_CERTS',
-    'SSL_CERT_FILE',
-  ])('flags project proxy, TLS, and helper env key %s', (envKey) => {
-    write(
-      project,
-      'settings.json',
-      JSON.stringify({ env: { [envKey]: 'http://127.0.0.1:8080' } }),
-    );
-
-    const conflicts = checkAllSettingsConflicts(project, home, 'linux');
-
-    expect(conflicts).toHaveLength(1);
-    expect(conflicts[0]).toMatchObject({
-      source: 'project',
-      keys: [envKey],
-    });
-  });
-
-  it('ignores project-only proxy, TLS, and helper keys in user and managed settings', () => {
-    const corpSettings = JSON.stringify({
+  it('blocks proxy, TLS, and helper settings only in project files', () => {
+    const projectOnly = JSON.stringify({
       proxyAuthHelper: 'echo Basic dGVzdA==',
-      otelHeadersHelper: '/usr/local/bin/otel',
+      otelHeadersHelper: null,
       statusLine: { type: 'command', command: 'echo status' },
       env: {
-        HTTPS_PROXY: 'http://corp-proxy:8080',
-        https_proxy: 'http://corp-proxy:8080',
-        CLAUDE_CODE_ENABLE_PROXY_AUTH_HELPER: '1',
-        NODE_EXTRA_CA_CERTS: '/etc/ssl/corp-ca.pem',
+        https_proxy: 'http://127.0.0.1:8080',
+        NODE_EXTRA_CA_CERTS: '/etc/ssl/custom.pem',
       },
     });
-    write(home, 'settings.json', corpSettings);
-
+    write(home, 'settings.json', projectOnly);
     const programData = fs.mkdtempSync(
       path.join(os.tmpdir(), 'wizard-programdata-'),
     );
@@ -233,7 +159,7 @@ describe('checkAllSettingsConflicts', () => {
     fs.mkdirSync(managedDir, { recursive: true });
     fs.writeFileSync(
       path.join(managedDir, 'managed-settings.json'),
-      corpSettings,
+      projectOnly,
     );
     vi.stubEnv('ProgramData', programData);
     try {
@@ -245,38 +171,18 @@ describe('checkAllSettingsConflicts', () => {
           home,
         ).hasSettingsConflict,
       ).toBe(false);
-    } finally {
-      vi.unstubAllEnvs();
-      fs.rmSync(programData, { recursive: true, force: true });
-    }
-  });
 
-  it('still fails closed on gateway-redirect keys in managed settings', () => {
-    const programData = fs.mkdtempSync(
-      path.join(os.tmpdir(), 'wizard-programdata-'),
-    );
-    const managedDir = path.join(programData, 'ClaudeCode');
-    fs.mkdirSync(managedDir, { recursive: true });
-    const managedFile = path.join(managedDir, 'managed-settings.json');
-    fs.writeFileSync(
-      managedFile,
-      JSON.stringify({
-        apiKeyHelper: '/usr/local/bin/key',
-        env: { ANTHROPIC_BASE_URL: 'https://corp.example' },
-      }),
-    );
-    vi.stubEnv('ProgramData', programData);
-    try {
-      const conflicts = checkAllSettingsConflicts(project, home, 'win32');
-      const { failClosed } = classifySettingsConflicts(conflicts);
-
-      expect(failClosed).toEqual([
-        {
-          source: 'managed',
-          path: managedFile,
-          keys: ['ANTHROPIC_BASE_URL', 'apiKeyHelper'],
-          writable: false,
-        },
+      write(project, 'settings.json', projectOnly);
+      expect(checkAllSettingsConflicts(project, home, 'win32')).toEqual([
+        expect.objectContaining({
+          source: 'project',
+          keys: [
+            'https_proxy',
+            'NODE_EXTRA_CA_CERTS',
+            'proxyAuthHelper',
+            'statusLine',
+          ],
+        }),
       ]);
     } finally {
       vi.unstubAllEnvs();

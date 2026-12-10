@@ -243,7 +243,7 @@ describe('public agent prompt stream', () => {
         {
           source: 'managed',
           path: '/etc/claude-code/managed-settings.json',
-          keys: ['proxyAuthHelper'],
+          keys: ['apiKeyHelper'],
           writable: false,
         },
       ];
@@ -256,7 +256,7 @@ describe('public agent prompt stream', () => {
         {
           kind: 'error',
           text: expect.stringContaining(
-            '/etc/claude-code/managed-settings.json): proxyAuthHelper',
+            '/etc/claude-code/managed-settings.json): apiKeyHelper',
           ),
           code: 'settings-conflict',
         },
@@ -270,7 +270,7 @@ describe('public agent prompt stream', () => {
           {
             source: 'managed',
             path: '/etc/claude-code/managed-settings.json',
-            keys: ['HTTPS_PROXY'],
+            keys: ['ANTHROPIC_BASE_URL'],
             writable: false,
           },
         ];
@@ -283,7 +283,7 @@ describe('public agent prompt stream', () => {
         expect.objectContaining({
           kind: 'error',
           code: 'settings-conflict',
-          text: expect.stringContaining('HTTPS_PROXY'),
+          text: expect.stringContaining('ANTHROPIC_BASE_URL'),
         }),
       ]);
     });
