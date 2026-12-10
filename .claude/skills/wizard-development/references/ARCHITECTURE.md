@@ -133,7 +133,8 @@ mechanism.
 - [triage-provider.ts](../../../../src/agent/triage-provider.ts) supplies
   gateway-backed classification for scanner findings.
 
-Scanner rules live in [warlock](https://github.com/PostHog/warlock); Wizard owns
+Scanner rules live in [`@posthog/warlock`](https://www.npmjs.com/package/@posthog/warlock)
+(source in the internal `PostHog/warlock` repo); Wizard owns
 how its returned categories, severities, and actions affect execution. Scanner
 failures must not silently permit unsafe operations, but not every blocked call
 terminates the run. Check each adapter's state machine when changing rejection

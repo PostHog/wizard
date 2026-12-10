@@ -43,6 +43,8 @@ export type TuiState = {
   mcpLoginCommands: string[];
   /** The editors the MCP step installed into, for the suggested-prompts screen. */
   mcpInstalledClients: string[];
+  /** The editors the MCP step failed to change. */
+  mcpFailedClients: string[];
   mcpSuggestedPromptsDismissed: boolean;
   /** True once the user has acted on (opened or skipped) the Connect-Slack step. */
   slackStepDismissed: boolean;
@@ -124,6 +126,7 @@ export function initialTuiState(
     mcpOutcome: null,
     mcpLoginCommands: [],
     mcpInstalledClients: [],
+    mcpFailedClients: [],
     mcpSuggestedPromptsDismissed: false,
     slackStepDismissed: false,
     slackConnected: null,

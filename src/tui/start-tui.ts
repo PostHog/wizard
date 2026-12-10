@@ -78,9 +78,9 @@ export function startTUI(
         process.exitCode ?? 'unset'
       })`,
     );
+    stopStatus();
     inkUnmount();
     releaseTerminal();
-    stopStatus();
     process.stdout.write(getExitLine(store) + '\n');
   };
   process.on('exit', cleanup);

@@ -1,7 +1,10 @@
 import { IS_PRODUCTION_BUILD } from '@env';
 import type { ProgramConfig } from '@programs/types';
 import { consoleLog } from '@shared/console-log';
-import { detectCodingAgent, KNOWN_CODING_AGENTS } from '@shared/coding-agent';
+import {
+  codingAgentForAnalytics,
+  detectCodingAgent,
+} from '@shared/coding-agent';
 import { ErrorCodes, emitWizardError } from '@shared/errors';
 import { commandLine } from '@shared/command-line';
 import { getLauncher, wizardCommand } from '@shared/launcher';
@@ -105,13 +108,6 @@ function withOptOut(
   ].join(' ');
 }
 
-/** AI_AGENT is free text the caller chose, so analytics gets only a name from the marker list. */
-function agentForAnalytics(agent: string): string {
-  return KNOWN_CODING_AGENTS.has(agent) || agent === 'unknown'
-    ? agent
-    : 'other';
-}
-
 /**
  * Skill ids are lowercase words joined by dashes. A `skill` run reaches here
  * with an unchecked name when the registry is down, so anything else, such as
@@ -171,7 +167,7 @@ export async function pointAgentToHog(
   const event = {
     program: command ?? 'default',
     skill_id: skillForAnalytics(config?.skillId),
-    agent: agentForAnalytics(agent),
+    agent: codingAgentForAnalytics(agent),
     interactive_required: product === undefined,
     hog_product: product || undefined,
   };
