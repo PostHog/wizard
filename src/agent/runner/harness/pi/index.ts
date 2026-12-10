@@ -471,7 +471,6 @@ export const piBackend: AgentHarness = {
         triageProvider: boot.triageProvider,
         // Where pi's bash runs; the rm allowance is confined to this tree.
         workingDirectory: input.installDir,
-        appHost: boot.credentials.host.appHost,
         hogPath: () => machineHogPath(input.installDir),
       });
       securityState = security.state;

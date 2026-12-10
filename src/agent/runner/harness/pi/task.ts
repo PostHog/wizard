@@ -331,7 +331,6 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
       triageProvider: boot.triageProvider,
       getWizardAskPending: () => askState.pending,
       workingDirectory: input.installDir,
-      appHost: boot.credentials.host.appHost,
       hogPath: () => machineHogPath(input.installDir),
     });
     securityState = security.state;

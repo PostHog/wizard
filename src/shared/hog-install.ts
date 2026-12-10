@@ -329,5 +329,5 @@ export function toHogFound(hog: InstalledHog): HogFound {
 
 /** The absolute path of the hog on the machine right now, for the bash fence to match. */
 export function machineHogPath(installDir: string): string | null {
-  return locate(installDir)?.path ?? null;
+  return locate(installDir, process.platform)?.path ?? null;
 }

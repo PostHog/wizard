@@ -125,7 +125,6 @@ export interface ToolGateContext {
   /** PostHog MCP tools the agent may never `call`. Use it when the program has no `posthogTools` list. */
   deniedPosthogTools?: PostHogToolDenyRule;
   refuseTextAsks?: boolean;
-  appHost?: string;
   /** True while a wizard_ask overlay is open (interactive); blocks Write/Edit. */
   getWizardAskPending?: () => boolean;
   /** Scan-triage classifier, resolved once in bootstrap. Absent → every flagged match is acted on. */
@@ -140,7 +139,7 @@ export interface ToolGateContext {
   repeatTracker?: RepeatBlockTracker;
   /** Project root; rm is only allowed for files resolving strictly inside it. */
   workingDirectory?: string;
-  /** The run's PostHog app, the only host `hog auth login --host` may name. */
+  /** The run's PostHog app: the only host an ask's link or `hog auth login --host` may name. */
   appHost?: string;
   /** The machine hog's absolute path, the only way bash may run hog. */
   hogPath?: () => string | null;
