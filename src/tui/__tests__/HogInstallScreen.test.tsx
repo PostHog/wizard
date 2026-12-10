@@ -212,8 +212,8 @@ describe('the hog install offer before a source maps upload', () => {
     isDiscoveryComplete: true,
     selectedProjectPath: '.',
     projects: [
-      { path: '.', eligible: true },
-      { path: 'apps/web', eligible: true },
+      { path: '.', eligible: true, isMainApp: true },
+      { path: 'apps/web', eligible: true, isMainApp: false },
     ],
   };
 
