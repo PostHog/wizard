@@ -29,7 +29,7 @@ jobs:
     steps:
       - name: Generate wizard-workbench token
         id: workbench-token
-        uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1.12.0
+        uses: actions/create-github-app-token@29824e69f54612133e76f7eaac726eef6c875baf # v2.2.1
         with:
           app-id: ${{ secrets.GH_APP_POSTHOG_WIZARD_CI_BOT_APP_ID }}
           private-key: ${{ secrets.GH_APP_POSTHOG_WIZARD_CI_BOT_PRIVATE_KEY }}
@@ -51,6 +51,10 @@ jobs:
             ''|/*|*..*) echo "::error::Invalid app path: $SMOKE_TEST_APP"; exit 1 ;;
           esac
           [ -d "apps/$SMOKE_TEST_APP" ] || { echo "::error::App not found: $SMOKE_TEST_APP"; exit 1; }
+          case "$(realpath "apps/$SMOKE_TEST_APP")" in
+            "$(realpath "$GITHUB_WORKSPACE")/apps"/*) ;;
+            *) echo "::error::App path resolves outside apps/: $SMOKE_TEST_APP"; exit 1 ;;
+          esac
           tar -cf "$RUNNER_TEMP/test-app.tar" "apps/$SMOKE_TEST_APP"
 
       - name: Upload the test app
@@ -131,3 +135,23 @@ jobs:
           name: smoke-test-artifacts
           path: /tmp/wizard-smoke.*/**
           if-no-files-found: ignore
+
+  # Deletes the test app artifact once the smoke test has finished with it.
+  remove-app:
+    name: Remove test app artifact
+    needs: [fetch-app, smoke-test]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Delete the artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ids=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
+            --jq '.artifacts[] | select(.name == "smoke-test-app") | .id')
+          for id in $ids; do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+          done
