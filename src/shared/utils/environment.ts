@@ -31,7 +31,8 @@ export function isNonInteractiveEnvironment(): boolean {
  * with an actionable error. See `shouldDisableAsk`.
  */
 // logFile is process config the CLI applies (`--log-file`), not a session value.
-const NEVER_FROM_ENV = ['e2eAsk', 'runId', 'logFile'];
+// noTelemetry is resolved from every opt-out source; the raw variable must not overwrite it.
+const NEVER_FROM_ENV = ['e2eAsk', 'runId', 'logFile', 'noTelemetry'];
 
 /**
  * Session args from the `POSTHOG_WIZARD_*` environment variables.
