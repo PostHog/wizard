@@ -66,7 +66,7 @@ export type StatusTerminal = {
   setTitle(title: string): void;
   /** Push the window title on the terminal's title stack. */
   saveTitle(): void;
-  /** Pop the title `saveTitle` pushed. */
+  /** Reset the window title, then pop the one `saveTitle` pushed where the terminal keeps a title stack. */
   restoreTitle(): void;
 };
 
@@ -81,7 +81,7 @@ export const ttyStatusTerminal: StatusTerminal = {
     if (line) writeTerminal(`\x1b]2;${line}\x1b\\`);
   },
   saveTitle: () => writeTerminal('\x1b[22;2t'),
-  restoreTitle: () => writeTerminal('\x1b[23;2t'),
+  restoreTitle: () => writeTerminal('\x1b]2;\x1b\\\x1b[23;2t'),
 };
 
 /** Write to stderr when it is a TTY; Ink owns stdout and repaints whole frames. */

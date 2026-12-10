@@ -14,7 +14,12 @@ import {
 import { config as posthogIntegration } from '@programs/posthog-integration';
 import { buildSession } from '@services/session';
 import { analytics } from '@utils/analytics';
-import { promptFor } from './helpers/integration-prompt.no-jest';
+import {
+  promptFor,
+  resolveRun,
+  sessionWith,
+  CREDENTIALS,
+} from './helpers/integration-prompt.no-jest';
 
 // The run builder reads the run's wizard flags; keep tests hermetic and let
 // each case choose the flag state. Empty map = flags unreadable = include.
@@ -57,6 +62,23 @@ describe('linear-run flag gate', () => {
     const prompt = await promptFor([]);
     expect(prompt).toContain('load the AI Observability and Logs skills');
   });
+
+  // An opted-out run reads no flags, so the kill switch alone would always include them.
+  it('drops AIO and Logs from the prompt when the run opted out of telemetry', async () => {
+    const session = sessionWith([]);
+    session.noTelemetry = true;
+    const runDef = await resolveRun(session);
+
+    const prompt = runDef.customPrompt!({
+      projectId: 1,
+      projectApiKey: 'phc_test',
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      host: CREDENTIALS.host as any,
+    });
+
+    expect(prompt).toContain('skip that entire section');
+    expect(prompt).not.toContain('load the AI Observability and Logs skills');
+  });
 });
 
 /** A session whose MCP scan found `candidates`. */
@@ -86,6 +108,21 @@ describe('default observability flag gating', () => {
       [],
     );
     expect(excluded({})).toEqual([]);
+  });
+
+  it('excludes them when the run opted out of telemetry, whatever the flag', () => {
+    const session = sessionWithServers(['src/server.ts']);
+    session.noTelemetry = true;
+
+    expect(
+      posthogIntegration.excludedTaskTypes!(
+        {
+          [WIZARD_DEFAULT_MCP_ANALYTICS_FLAG_KEY]: 'true',
+          [WIZARD_DEFAULT_AIO_LOGS_FLAG_KEY]: 'true',
+        },
+        session,
+      ),
+    ).toEqual(['ai-observability', 'logs']);
   });
 });
 

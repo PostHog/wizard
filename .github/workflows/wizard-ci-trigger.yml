@@ -192,8 +192,19 @@ jobs:
               return;
             }
 
-            const comment = context.payload.comment.body;
-            const match = comment.match(/\/wizard-ci\s+(\S+)/);
+            // Wizard CI builds branches of this repository, and a fork's branch is not one.
+            const ownRepo = `${context.repo.owner}/${context.repo.repo}`;
+            if (pr.data.head.repo?.full_name !== ownRepo) {
+              core.setFailed(
+                `Wizard CI runs branches of ${ownRepo} only. ` +
+                  'Push the branch to this repository to run it.'
+              );
+              return;
+            }
+
+            // Arguments come from the command line, not from later lines of the comment.
+            const commandLine = context.payload.comment.body.split(/\r?\n/)[0];
+            const match = commandLine.match(/\/wizard-ci\s+(\S+)/);
             const firstArg = match ? match[1] : 'all';
 
             // A reviewer can pin the companion repo with `context-mill:<ref>`.
@@ -212,15 +223,23 @@ jobs:
               !ref.endsWith('/');
 
             // Read the pin from the command line only, not from later prose.
-            const companion = comment
-              .split(/\r?\n/)[0]
-              .match(/(?:^|\s)context-mill:(\S+)/);
+            const companion = commandLine.match(/(?:^|\s)context-mill:(\S+)/);
             const contextMillRef = companion ? companion[1] : null;
 
             if (contextMillRef && !isPlausibleRef(contextMillRef)) {
               core.setFailed(
                 'The context-mill ref is not a valid git ref. ' +
                   'Use `/wizard-ci <app> context-mill:<branch>`.'
+              );
+              return;
+            }
+
+            // The branch name is checked like a pin before it is sent on.
+            const wizardRef = pr.data.head.ref;
+            if (!isPlausibleRef(wizardRef)) {
+              core.setFailed(
+                'The pull request branch name is not a valid git ref for Wizard CI. ' +
+                  'Use letters, digits, `.`, `_`, `-` and `/`.'
               );
               return;
             }
@@ -244,7 +263,7 @@ jobs:
                 source_repo: 'wizard',
                 source_pr_number: context.payload.issue.number,
                 source_pr_url: pr.data.html_url,
-                wizard_ref: pr.data.head.ref,
+                wizard_ref: wizardRef,
                 // Omit the key when unpinned. The workbench then uses `main`.
                 ...(contextMillRef ? { context_mill_ref: contextMillRef } : {}),
                 notify_slack: 'false',
@@ -294,7 +313,8 @@ jobs:
               return;
             }
 
-            const body = context.payload.comment.body;
+            // Arguments come from the command line, not from later lines of the comment.
+            const commandLine = context.payload.comment.body.split(/\r?\n/)[0];
 
             // The ref arrives in a PR comment, so treat it as untrusted. Accept
             // git ref characters only. Reject traversal, a leading dash and a
@@ -309,7 +329,7 @@ jobs:
 
             // Optional companion pin. Read it from the command line only.
             const companionToken = /(?:^|\s)context-mill:(\S+)/;
-            const companion = body.split(/\r?\n/)[0].match(companionToken);
+            const companion = commandLine.match(companionToken);
             const contextMillRef = companion ? companion[1] : null;
 
             if (contextMillRef && !isPlausibleRef(contextMillRef)) {
@@ -321,7 +341,7 @@ jobs:
             }
 
             // Remove the pin so the positional ref cannot capture it.
-            const args = contextMillRef ? body.replace(companionToken, ' ') : body;
+            const args = contextMillRef ? commandLine.replace(companionToken, ' ') : commandLine;
 
             // /wizard-ci-snapshots <app> [wizard_ref] [context-mill:<ref>] —
             // wizard_ref defaults to this PR's branch.
@@ -336,6 +356,41 @@ jobs:
                   '`/wizard-ci-snapshots <app> <wizard-branch>`.'
               );
               return;
+            }
+            // A named ref is a branch or tag here; the workbench checks a full commit id itself.
+            if (wizardRefArg && !/^[0-9a-f]{40}$/.test(wizardRefArg)) {
+              const exists = (ref) =>
+                github.rest.git
+                  .getRef({ owner: context.repo.owner, repo: context.repo.repo, ref })
+                  .then(() => true, () => false);
+              const found =
+                (await exists(`heads/${wizardRefArg}`)) || (await exists(`tags/${wizardRefArg}`));
+              if (!found) {
+                core.setFailed(
+                  `\`${wizardRefArg}\` is not a branch or tag of ` +
+                    `${context.repo.owner}/${context.repo.repo}.`
+                );
+                return;
+              }
+            }
+
+            // With no ref argument the run uses this pull request's branch, checked the same way.
+            if (!wizardRefArg) {
+              const ownRepo = `${context.repo.owner}/${context.repo.repo}`;
+              if (pr.data.head.repo?.full_name !== ownRepo) {
+                core.setFailed(
+                  `Wizard CI runs branches of ${ownRepo} only. Push the branch to this ` +
+                    'repository, or name one: `/wizard-ci-snapshots <app> <wizard-branch>`.'
+                );
+                return;
+              }
+              if (!isPlausibleRef(pr.data.head.ref)) {
+                core.setFailed(
+                  'The pull request branch name is not a valid git ref for Wizard CI. ' +
+                    'Name a branch: `/wizard-ci-snapshots <app> <wizard-branch>`.'
+                );
+                return;
+              }
             }
             const wizardRef = wizardRefArg || pr.data.head.ref;
 

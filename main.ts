@@ -3,6 +3,7 @@ import type { CommandSummary } from '@cli';
 import { setLauncher, type Launcher } from '@shared/launcher';
 import { claimProcess } from '@shared/process-owner';
 import { withoutProjectBins } from '@shared/project-bin-path';
+import { runOptsOut, setTelemetryOptOut } from '@shared/telemetry-opt-out';
 
 export type { CommandSummary, Launcher };
 
@@ -33,6 +34,8 @@ export async function run(
 ): Promise<number> {
   // Before any module that builds text naming the Wizard's command loads.
   setLauncher(options.launcher);
+  // Before the CLI loads, so nothing its imports capture while loading is sent.
+  setTelemetryOptOut(options.noTelemetry === true || runOptsOut(args));
   await prepareProcess();
 
   const [{ recoverOrphanedSettingsBackups }, { runCli }] = await Promise.all([
