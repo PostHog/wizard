@@ -66,12 +66,7 @@ script or a compiler. Most Python, Ruby, and PHP apps have none, and then
 there is nothing to run: do not create environments, install packages, or
 reach for Docker to check your edit. Let the build check API names and types: write from the docs and
 build, and open an SDK's type declarations only to fix an error the build
-reports. A build that never type-checks and leaves packages out of the bundle,
-such as esbuild with `--packages=external`, checks no import, and neither does
-a project with no build: an import the package doesn't export then passes, and
-the app crashes when it starts. There, confirm each name you import from a
-PostHog package in that package's type declarations before you hand off, and
-never import a helper the docs don't show.
+reports.
 
 Build, never run: no command that installs or launches the app (`expo run:*`,
 `react-native run-*`, `flutter run`), because it opens a simulator or an

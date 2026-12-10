@@ -23,20 +23,18 @@ First establish three facts from the repo:
 the dependency manifests, or a `posthog.init(...)` / snippet in the source.
 Check the project state for existing events if the repo is ambiguous.
 
-Integrated means the init runs, not that the package is listed. An init point
-is a pair: the call, and the key it is constructed from. A repo can carry the
-call while the key it names is defined nowhere — then the client is built from
-an empty string and captures nothing, however complete the manifest looks. So
-when you find an init that reads its key from an environment variable,
-**queue `init`**. It checks that name in the env file the project loads, which
-you can't read, writes the value when it's missing and leaves a complete pair
-alone. A committed env template such as `.env.example` names the variable
-without defining it, and events in the project state can come from a deployed
-copy whose environment this checkout lacks, so neither shows that the pair is
-complete here. Skip `init` only when the key is a value in the repo itself: a
-literal in the source, or in a committed config file the build reads. Queuing
-it costs one cheap task, while skipping it on a keyless init costs the whole
-run.
+Integrated means the init runs, not that the package is listed. An init point is
+a pair: the call, and the key it is constructed from. A repo can carry the call
+while the key it names is defined nowhere — then the client is built from an
+empty string and captures nothing, however complete the manifest looks. So when
+an init reads its key from an environment variable, **queue `init`**: it checks
+that variable in the env file the project loads, which you can't read, writes
+the value when it's missing and leaves a complete pair alone. Neither a
+committed template such as `.env.example`, which names the variable without a
+value, nor events in the project state, which can come from a deployed copy,
+show that the value is set in this checkout. Skip `init` only when the key is a
+literal in the source or in a committed config file the build reads. Queuing it
+costs one cheap task; skipping it on a keyless init costs the whole run.
 
 **2. Which uploader variant is this project — or none?** Read the manifests
 and pick at most one, by this precedence (first match wins):
