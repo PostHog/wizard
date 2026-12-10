@@ -1157,6 +1157,8 @@ export async function runAgent(
               },
           // Load skills from project's .claude/skills/ directory
           settingSources: agentConfig.readOnly ? [] : ['project'],
+          // Ignore project .mcp.json and other on-disk MCP configs.
+          strictMcpConfig: true,
           // The SDK approves file tools inside the project without canUseTool, so env files are
           // denied as rules, which the sandbox applies to commands too. Repo hooks would bypass both.
           settings: {

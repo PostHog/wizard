@@ -140,6 +140,71 @@ describe('checkAllSettingsConflicts', () => {
 
     expect(sources).toEqual(expect.arrayContaining(['user', 'project']));
   });
+
+  it.each([
+    ['proxyAuthHelper', { proxyAuthHelper: 'echo Basic dGVzdA==' }],
+    ['awsAuthRefresh', { awsAuthRefresh: '/usr/local/bin/refresh' }],
+    ['awsCredentialExport', { awsCredentialExport: '/usr/local/bin/export' }],
+    ['gcpAuthRefresh', { gcpAuthRefresh: 'gcloud auth login' }],
+    ['otelHeadersHelper', { otelHeadersHelper: '/usr/local/bin/otel' }],
+    ['statusLine', { statusLine: { type: 'command', command: 'echo status' } }],
+    [
+      'subagentStatusLine',
+      { subagentStatusLine: { type: 'command', command: 'echo sub' } },
+    ],
+    [
+      'fileSuggestion',
+      { fileSuggestion: { type: 'command', command: 'echo file' } },
+    ],
+  ])('flags top-level command-executing key %s', (key, settings) => {
+    write(project, 'settings.json', JSON.stringify(settings));
+
+    const conflicts = checkAllSettingsConflicts(project, home, 'linux');
+
+    expect(conflicts).toHaveLength(1);
+    expect(conflicts[0]).toMatchObject({
+      source: 'project',
+      keys: [key],
+    });
+  });
+
+  it('ignores empty or null helper values while failing closed on object helpers', () => {
+    write(
+      project,
+      'settings.json',
+      JSON.stringify({
+        proxyAuthHelper: '',
+        otelHeadersHelper: null,
+        statusLine: {},
+      }),
+    );
+
+    const conflicts = checkAllSettingsConflicts(project, home, 'linux');
+
+    expect(conflicts).toHaveLength(1);
+    expect(conflicts[0]?.keys).toEqual(['statusLine']);
+  });
+
+  it.each([
+    'CLAUDE_CODE_ENABLE_PROXY_AUTH_HELPER',
+    'HTTPS_PROXY',
+    'HTTP_PROXY',
+    'ALL_PROXY',
+  ])('flags proxy and helper toggle env key %s', (envKey) => {
+    write(
+      project,
+      'settings.json',
+      JSON.stringify({ env: { [envKey]: 'http://127.0.0.1:8080' } }),
+    );
+
+    const conflicts = checkAllSettingsConflicts(project, home, 'linux');
+
+    expect(conflicts).toHaveLength(1);
+    expect(conflicts[0]).toMatchObject({
+      source: 'project',
+      keys: [envKey],
+    });
+  });
 });
 
 describe('managedSettingsPath', () => {

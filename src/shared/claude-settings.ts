@@ -38,16 +38,30 @@ function projectSettingsTargets(
 
 // A settings.json `env` block is applied by the native binary itself, so the
 // subprocess-env sanitizer can't strip it — the only defense is to detect the
-// file and back it up / remove it. Flag the gateway-routing vars (a project
-// pinning these overrides the wizard) plus every credential/routing knob the
-// subprocess sanitizer strips (a settings env block can re-introduce any).
+// file and back it up / remove it. Flag gateway-routing vars, outbound proxy
+// vars (a settings file must not redirect traffic off-gateway), and every
+// credential/routing knob the subprocess sanitizer strips.
 const BLOCKING_ENV_KEYS = [
   'ANTHROPIC_BASE_URL',
   'ANTHROPIC_AUTH_TOKEN',
   'CLAUDE_CODE_OAUTH_TOKEN',
+  'HTTPS_PROXY',
+  'HTTP_PROXY',
+  'ALL_PROXY',
   ...BLOCKED_AGENT_ENV_KEYS,
 ];
-const BLOCKING_SETTINGS_KEYS = ['apiKeyHelper'];
+// Top-level Claude Code settings keys that execute external commands or scripts.
+const BLOCKING_SETTINGS_KEYS = [
+  'apiKeyHelper',
+  'proxyAuthHelper',
+  'awsAuthRefresh',
+  'awsCredentialExport',
+  'gcpAuthRefresh',
+  'otelHeadersHelper',
+  'statusLine',
+  'subagentStatusLine',
+  'fileSuggestion',
+];
 
 /** Where a settings conflict was found. */
 export type SettingsConflictSource =

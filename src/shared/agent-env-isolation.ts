@@ -135,8 +135,9 @@ export const BLOCKED_AGENT_ENV_KEYS = [
   'CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST',
   'CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH',
   'CLAUDE_CODE_SDK_HAS_OAUTH_REFRESH',
-  // apiKeyHelper cache control.
+  // Helper cache and activation knobs.
   'CLAUDE_CODE_API_KEY_HELPER_TTL_MS',
+  'CLAUDE_CODE_ENABLE_PROXY_AUTH_HELPER',
 ] as const;
 
 /**
