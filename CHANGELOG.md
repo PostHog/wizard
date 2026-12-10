@@ -1,5 +1,37 @@
 # Changelog
 
+## [3.4.0](https://github.com/PostHog/wizard/compare/v3.3.2...v3.4.0) (2026-12-10)
+
+
+### Features
+
+* **analytics:** tag every event with the calling coding agent ([#1683](https://github.com/PostHog/wizard/issues/1683)) ([3b91d27](https://github.com/PostHog/wizard/commit/3b91d27bef3b991a62a38be70afa96e47778c6d4))
+* build the archive hog runs and attach it to each release ([#1651](https://github.com/PostHog/wizard/issues/1651)) ([1c3ffc6](https://github.com/PostHog/wizard/commit/1c3ffc6b48422c8bbe484787b37cf16ee49c8195))
+* **cli:** run a command line in-process with run(args) ([#1649](https://github.com/PostHog/wizard/issues/1649)) ([ac000b2](https://github.com/PostHog/wizard/commit/ac000b27edc5f50ffd8f52a425a82ed266798be2))
+* **hog:** run every program on pi under a launcher ([#1654](https://github.com/PostHog/wizard/issues/1654)) ([3fadd94](https://github.com/PostHog/wizard/commit/3fadd94cca92bbc1623d1d49ffa4c4e2ae757232))
+* make --no-telemetry and DO_NOT_TRACK stop all analytics ([#1673](https://github.com/PostHog/wizard/issues/1673)) ([f3562ff](https://github.com/PostHog/wizard/commit/f3562ff76b1d0ee983961a0513e919974ff0f530))
+* name the launching program's command and tag its run ([#1650](https://github.com/PostHog/wizard/issues/1650)) ([8f97cbb](https://github.com/PostHog/wizard/commit/8f97cbbd3680dd6fe8f86625644c6b26dcf40e0c))
+* point coding agents that start a setup to hog setup ([#1652](https://github.com/PostHog/wizard/issues/1652)) ([3970189](https://github.com/PostHog/wizard/commit/39701894f349b4e87db082596bcc2c354bdaa285))
+* **tui:** report the run's status to the terminal (OSC 7501) ([#1677](https://github.com/PostHog/wizard/issues/1677)) ([fc7e220](https://github.com/PostHog/wizard/commit/fc7e220bac430e6967c992dd1e3e39d9cbcb50bb))
+* **warehouse:** wizard-drawn connect screen for data sources ([#1680](https://github.com/PostHog/wizard/issues/1680)) ([6b915f9](https://github.com/PostHog/wizard/commit/6b915f91dcdceea80684a178cefd2553688ac43d))
+
+
+### Bug Fixes
+
+* **error-tracking:** write the project token when an existing init's variable is missing ([#1688](https://github.com/PostHog/wizard/issues/1688)) ([0eff0cd](https://github.com/PostHog/wizard/commit/0eff0cdf97a949dba223fef1f59ae41efdb1141e))
+* **tui:** report tool runs' status and send the final status before teardown ([#1682](https://github.com/PostHog/wizard/issues/1682)) ([e1e13c2](https://github.com/PostHog/wizard/commit/e1e13c2e85efd767f7978530e18f52edb740862a))
+
+
+### Documentation
+
+* ask TUI PRs for real screenshots or a clip ([#1679](https://github.com/PostHog/wizard/issues/1679)) ([f7fe299](https://github.com/PostHog/wizard/commit/f7fe299eb7c29981e5af34ea9260e31275170ccf))
+* point Warlock links to the npm package now the repo is internal ([#1685](https://github.com/PostHog/wizard/issues/1685)) ([7051cf2](https://github.com/PostHog/wizard/commit/7051cf27964b8b77c0f4480b6e6dcac0bf0ac634))
+
+
+### Miscellaneous
+
+* pin node 24.24.0 ([#1687](https://github.com/PostHog/wizard/issues/1687)) ([beacc62](https://github.com/PostHog/wizard/commit/beacc6285dc1333f1e5df18f813600f99922c148))
+
 ## [3.3.2](https://github.com/PostHog/wizard/compare/v3.3.1...v3.3.2) (2026-12-09)
 
 
