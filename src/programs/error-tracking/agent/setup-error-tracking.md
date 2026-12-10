@@ -27,12 +27,16 @@ Integrated means the init runs, not that the package is listed. An init point
 is a pair: the call, and the key it is constructed from. A repo can carry the
 call while the key it names is defined nowhere — then the client is built from
 an empty string and captures nothing, however complete the manifest looks. So
-when you find an init that reads a variable, look for that same name in the
-repo's committed env template or its build config. Found, or the project state
-shows real events arriving: integrated. Named nowhere, or you cannot tell:
-**queue `init`**. It re-checks the pair itself and leaves a complete init
-alone, so queuing it when you are unsure costs one cheap task, while skipping
-it on a keyless init costs the whole run.
+when you find an init that reads its key from an environment variable,
+**queue `init`**. It checks that name in the env file the project loads, which
+you can't read, writes the value when it's missing and leaves a complete pair
+alone. A committed env template such as `.env.example` names the variable
+without defining it, and events in the project state can come from a deployed
+copy whose environment this checkout lacks, so neither shows that the pair is
+complete here. Skip `init` only when the key is a value in the repo itself: a
+literal in the source, or in a committed config file the build reads. Queuing
+it costs one cheap task, while skipping it on a keyless init costs the whole
+run.
 
 **2. Which uploader variant is this project — or none?** Read the manifests
 and pick at most one, by this precedence (first match wins):
