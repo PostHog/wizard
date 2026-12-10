@@ -43,4 +43,4 @@ reads only it knows which flags were created, which side evaluates each and
 where, which are still off and need turning on, and how to confirm an
 evaluation reaches PostHog. Every claim in it traces to a handoff. The notebook
 mirror is best effort: when it was created, the user has its link, and when it
-wasn't, your final message says why. A missing notebook never fails this task.
+wasn't, your handoff says why. A missing notebook never fails this task.
