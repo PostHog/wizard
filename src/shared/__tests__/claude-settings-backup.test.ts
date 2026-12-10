@@ -128,6 +128,79 @@ describe('claude settings backup/restore', () => {
       expect(backup('settings.local.json')).toBe(false);
       expect(exists('settings.local.json')).toBe(true);
     });
+
+    it('refuses to overwrite an existing store owned by another live PID', () => {
+      write(SETTINGS, '{"first":true}');
+      expect(backup(SETTINGS)).toBe(true);
+      orphan(process.ppid);
+      write(EXTENSIONLESS, '{"second":true}');
+
+      expect(backup(EXTENSIONLESS)).toBe(false);
+      expect(exists(EXTENSIONLESS)).toBe(true);
+
+      const storeDir = path.join(storeRoot(), records()[0]);
+      const record = JSON.parse(
+        fs.readFileSync(path.join(storeDir, 'record.json'), 'utf-8'),
+      );
+      expect(record.pid).toBe(process.ppid);
+      expect(record.files.map((f: { name: string }) => f.name)).toEqual([
+        SETTINGS,
+      ]);
+      expect(fs.readFileSync(path.join(storeDir, SETTINGS), 'utf-8')).toBe(
+        '{"first":true}',
+      );
+    });
+
+    it('refuses to overwrite an unrecovered store from another dead PID', () => {
+      write(SETTINGS, '{"first":true}');
+      expect(backup(SETTINGS)).toBe(true);
+      const dead = deadPid();
+      orphan(dead);
+      write(EXTENSIONLESS, '{"second":true}');
+
+      expect(backup(EXTENSIONLESS)).toBe(false);
+      expect(exists(EXTENSIONLESS)).toBe(true);
+
+      const storeDir = path.join(storeRoot(), records()[0]);
+      const record = JSON.parse(
+        fs.readFileSync(path.join(storeDir, 'record.json'), 'utf-8'),
+      );
+      expect(record.pid).toBe(dead);
+      expect(record.files.map((f: { name: string }) => f.name)).toEqual([
+        SETTINGS,
+      ]);
+    });
+
+    it('rolls back backup copy and store dir when unlink fails on the first file', () => {
+      write(SETTINGS, HELPER);
+      fs.chmodSync(claudeDir, 0o555);
+
+      expect(backup(SETTINGS)).toBe(false);
+      expect(records()).toEqual([]);
+
+      fs.chmodSync(claudeDir, 0o755);
+      write(SETTINGS, '{"userEdit":true}');
+      restore();
+
+      expect(read(SETTINGS)).toBe('{"userEdit":true}');
+    });
+
+    it('rolls back only the failed second file and preserves the first backup', () => {
+      write(SETTINGS, '{"first":true}');
+      write(EXTENSIONLESS, '{"second":true}');
+      expect(backup(SETTINGS)).toBe(true);
+
+      fs.chmodSync(claudeDir, 0o555);
+      expect(backup(EXTENSIONLESS)).toBe(false);
+
+      fs.chmodSync(claudeDir, 0o755);
+      write(EXTENSIONLESS, '{"userEdit":true}');
+      restore();
+
+      expect(read(SETTINGS)).toBe('{"first":true}');
+      expect(read(EXTENSIONLESS)).toBe('{"userEdit":true}');
+      expect(records()).toEqual([]);
+    });
   });
 
   describe('preflightClaudeSettings', () => {
@@ -254,10 +327,46 @@ describe('claude settings backup/restore', () => {
 
         expect(result.neutralized).toEqual([]);
         expect(result.unfixable).toHaveLength(1);
+        expect(result.unfixable[0]?.writable).toBe(false);
         expect(read(SETTINGS)).toBe(HELPER);
       } finally {
         fs.rmSync(project, { recursive: true, force: true });
       }
+    });
+
+    it('marks every unfixable project conflict writable: false so TUI routes to ManagedSettingsScreen', () => {
+      write(SETTINGS, HELPER);
+      fs.chmodSync(claudeDir, 0o555);
+
+      const readOnlyResult = preflight();
+      expect(readOnlyResult.unfixable).toEqual([
+        expect.objectContaining({
+          source: 'project',
+          path: file(SETTINGS),
+          writable: false,
+        }),
+      ]);
+
+      fs.chmodSync(claudeDir, 0o755);
+      const homeResult = preflight(dir);
+      expect(homeResult.unfixable).toEqual([
+        expect.objectContaining({
+          source: 'project',
+          path: file(SETTINGS),
+          writable: false,
+        }),
+      ]);
+
+      fs.rmSync(file(SETTINGS));
+      fs.symlinkSync(victim(HELPER), file(SETTINGS));
+      const symlinkResult = preflight();
+      expect(symlinkResult.unfixable).toEqual([
+        expect.objectContaining({
+          source: 'project',
+          path: file(SETTINGS),
+          writable: false,
+        }),
+      ]);
     });
   });
 

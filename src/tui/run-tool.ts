@@ -39,6 +39,7 @@ export async function runTuiTool(
   const stop = (code: number): void => {
     if (stopping || exit.ended) return;
     stopping = true;
+    runCleanups();
     unmountTui();
     void (async () => {
       try {
@@ -86,6 +87,7 @@ export async function runTuiTool(
     async (code) => {
       if (stopping || exit.ended) return;
       stopping = true;
+      runCleanups();
       tui.unmount();
       await flushAnalytics();
       exit.end(code);

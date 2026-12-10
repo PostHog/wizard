@@ -9,6 +9,7 @@ import {
   WIZARD_VERSIONED_SDK_SKILLS_FLAG_KEY,
 } from '@shared/constants';
 import { HostResolution } from '@shared/host-resolution';
+import { setLauncher } from '@shared/launcher';
 import type { ApiUser } from '@shared/api';
 import type { AgentProgress, RunResult } from '@agent/types';
 import { ErrorCodes } from '@shared/errors';
@@ -965,6 +966,11 @@ describe('runProgram', () => {
       expect(result.outcome).toBe(RunOutcome.Success);
     });
 
+    const anthropicBinding = {
+      sequence: Sequence.linear,
+      harness: Harness.anthropic,
+    };
+
     it('fails closed on a settings conflict it cannot neutralize when there is no host to ask', async () => {
       vi.mocked(preflightClaudeSettings).mockReturnValueOnce(
         preflight({
@@ -973,7 +979,13 @@ describe('runProgram', () => {
         }),
       );
 
-      const result = await runProgram('metrics', input({ credentials }));
+      const result = await runProgram(
+        'metrics',
+        input({
+          credentials,
+          config: { run, appliesTo: undefined, binding: anthropicBinding },
+        }),
+      );
 
       expect(result).toMatchObject({
         outcome: RunOutcome.Failed,
@@ -1001,7 +1013,10 @@ describe('runProgram', () => {
 
         const result = await runProgram(
           'metrics',
-          input({ credentials }),
+          input({
+            credentials,
+            config: { run, appliesTo: undefined, binding: anthropicBinding },
+          }),
           answer ? { workflow: workflow(answer) } : {},
         );
 
@@ -1025,9 +1040,14 @@ describe('runProgram', () => {
         return true;
       });
 
-      const result = await runProgram('metrics', input({ credentials }), {
-        workflow: host,
-      });
+      const result = await runProgram(
+        'metrics',
+        input({
+          credentials,
+          config: { run, appliesTo: undefined, binding: anthropicBinding },
+        }),
+        { workflow: host },
+      );
 
       expect(host.steps).toContainEqual(
         expect.objectContaining({
@@ -1055,7 +1075,13 @@ describe('runProgram', () => {
           }),
         );
 
-        const result = await runProgram('metrics', input({ credentials }));
+        const result = await runProgram(
+          'metrics',
+          input({
+            credentials,
+            config: { run, appliesTo: undefined, binding: anthropicBinding },
+          }),
+        );
 
         expect(preflightClaudeSettings).toHaveBeenCalledWith('/project');
         expect(result.outcome).toBe(outcome);
@@ -1069,6 +1095,113 @@ describe('runProgram', () => {
         }
       },
     );
+
+    it('runs Claude settings preflight when --harness anthropic overrides a Pi binding', async () => {
+      vi.mocked(preflightClaudeSettings).mockReturnValueOnce(
+        preflight({
+          conflicts: [managedConflict],
+          unfixable: [managedConflict],
+        }),
+      );
+
+      const result = await runProgram(
+        'metrics',
+        input({
+          credentials,
+          store: store({ harness: Harness.anthropic }),
+          config: {
+            run,
+            appliesTo: undefined,
+            binding: { sequence: Sequence.linear, harness: Harness.pi },
+          },
+        }),
+      );
+
+      expect(preflightClaudeSettings).toHaveBeenCalledWith('/project');
+      expect(result.outcome).toBe(RunOutcome.Failed);
+      expect(result.failure?.code).toBe(ErrorCodes.SettingsUnfixableConflict);
+      expect(runAgent).not.toHaveBeenCalled();
+    });
+
+    it('skips Claude settings preflight for a Pi-bound program', async () => {
+      vi.mocked(preflightClaudeSettings).mockReturnValue(
+        preflight({
+          conflicts: [managedConflict],
+          unfixable: [managedConflict],
+        }),
+      );
+
+      const result = await runProgram(
+        'metrics',
+        input({
+          credentials,
+          config: {
+            run,
+            appliesTo: undefined,
+            binding: { sequence: Sequence.linear, harness: Harness.pi },
+          },
+        }),
+      );
+
+      expect(preflightClaudeSettings).not.toHaveBeenCalled();
+      expect(restoreClaudeSettings).not.toHaveBeenCalled();
+      expect(result.outcome).toBe(RunOutcome.Success);
+      expect(runAgent).toHaveBeenCalledTimes(1);
+    });
+
+    it('skips Claude settings preflight when piOnlyPin (hog launcher) overrides an Anthropic binding or CLI flag', async () => {
+      vi.mocked(preflightClaudeSettings).mockReturnValue(
+        preflight({
+          conflicts: [managedConflict],
+          unfixable: [managedConflict],
+        }),
+      );
+      setLauncher({ name: 'hog', command: 'hog wizard' });
+      try {
+        const result = await runProgram(
+          'metrics',
+          input({
+            credentials,
+            store: store({ harness: Harness.anthropic }),
+            config: {
+              run,
+              appliesTo: undefined,
+              binding: {
+                sequence: Sequence.linear,
+                harness: Harness.anthropic,
+              },
+            },
+          }),
+        );
+
+        expect(preflightClaudeSettings).not.toHaveBeenCalled();
+        expect(result.outcome).toBe(RunOutcome.Success);
+        expect(runAgent).toHaveBeenCalledTimes(1);
+      } finally {
+        setLauncher(undefined);
+      }
+    });
+
+    it('skips Claude settings preflight for a prepared runStep bound to Pi', async () => {
+      const host = workflow();
+      const result = await runProgram(
+        'metrics',
+        input({
+          credentials,
+          config: {
+            run,
+            appliesTo: undefined,
+            binding: { sequence: Sequence.linear, harness: Harness.pi },
+            runSteps: { prep: { onRunPrep: vi.fn() } },
+          },
+        }),
+        { workflow: host },
+      );
+
+      expect(preflightClaudeSettings).not.toHaveBeenCalled();
+      expect(result.outcome).toBe(RunOutcome.Success);
+      expect(runAgent).toHaveBeenCalledTimes(1);
+    });
   });
 
   const closed = () => Promise.reject(new Error('caller closed'));
@@ -1305,6 +1438,7 @@ describe('runProgram', () => {
       'metrics',
       input({
         config: {
+          binding: { sequence: Sequence.linear, harness: Harness.anthropic },
           run: {
             ...run,
             integrationLabel: 'custom-label',

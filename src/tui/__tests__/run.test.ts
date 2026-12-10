@@ -13,7 +13,7 @@ import { ScreenId } from '@tui/router';
 import { ErrorCodes } from '@shared/errors';
 import { HostResolution } from '@shared/host-resolution';
 import { analytics } from '@utils/analytics';
-import { registerCleanup } from '@utils/cleanup';
+import { clearCleanups, registerCleanup } from '@utils/cleanup';
 import { McpOutcome, RunPhase } from '@shared/run-state';
 import { Tool } from '@tools';
 
@@ -71,6 +71,7 @@ const aborted = (): TuiLaunch => {
 };
 
 afterEach(() => {
+  clearCleanups();
   vi.restoreAllMocks();
   vi.clearAllMocks();
 });
@@ -217,6 +218,21 @@ it("resolves a screen's exit request with its code and starts no stream shutdown
   expect(unmount).toHaveBeenCalledOnce();
 });
 
+it('runs registered cleanups before unmount on a screen exit request', async () => {
+  const { store, unmount } = mountedStore();
+  const cleanup = vi.fn();
+  registerCleanup(cleanup);
+  vi.spyOn(store, 'getGate').mockReturnValue(new Promise(() => undefined));
+  const exited = runTui(posthogIntegration, launch('/tmp/screen-cleanup-test'));
+  await vi.waitFor(() => expect(store.getGate).toHaveBeenCalled());
+  store.requestExit(1);
+  await expect(exited).resolves.toBe(1);
+  expect(cleanup).toHaveBeenCalledOnce();
+  expect(cleanup.mock.invocationCallOrder[0]).toBeLessThan(
+    unmount.mock.invocationCallOrder[0],
+  );
+});
+
 it.each([
   [0, 'cancelled'],
   [1, 'error'],
@@ -320,9 +336,11 @@ it.each([
   ['Ctrl+C', 130],
   ['SIGTERM', 143],
 ] as const)(
-  'runTuiTool on %s restores the terminal, shuts analytics down as cancelled, and resolves %i',
+  'runTuiTool on %s restores the terminal, runs cleanups, shuts analytics down as cancelled, and resolves %i',
   async (how, code) => {
     const { unmount } = mountedStore(Tool.McpAdd);
+    const cleanup = vi.fn();
+    registerCleanup(cleanup);
     const controller = new AbortController();
     const exited = runTuiTool(Tool.McpAdd, {
       session: { installDir: '/tmp/screens-test' },
@@ -332,6 +350,10 @@ it.each([
     if (how === 'SIGTERM') controller.abort('SIGTERM');
     else vi.mocked(startTUI).mock.calls[0][2]();
     await expect(exited).resolves.toBe(code);
+    expect(cleanup).toHaveBeenCalledOnce();
+    expect(cleanup.mock.invocationCallOrder[0]).toBeLessThan(
+      unmount.mock.invocationCallOrder[0],
+    );
     expect(unmount).toHaveBeenCalledOnce();
     expect(analytics.shutdown).toHaveBeenCalledExactlyOnceWith('cancelled');
   },
