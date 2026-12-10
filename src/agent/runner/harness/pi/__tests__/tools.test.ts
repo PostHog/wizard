@@ -417,6 +417,26 @@ describe('pi set_env_values — resolves vault refs host-side', () => {
     expect(env).toContain(`ZENDESK_TOKEN=${SECRET}`);
   });
 
+  it('keeps both keys when parallel tasks write the same file at once', async () => {
+    const { setEnvValues, workingDirectory } = makeTools({});
+    await writeFile(join(workingDirectory, '.env.local'), 'OTHER=1\n');
+
+    await Promise.all([
+      call(setEnvValues, {
+        filePath: '.env.local',
+        values: { ZENDESK_SUBDOMAIN: 'acme' },
+      }),
+      call(setEnvValues, {
+        filePath: '.env.local',
+        values: { ZENDESK_EMAIL: 'ops@example.com' },
+      }),
+    ]);
+
+    const env = await readFile(join(workingDirectory, '.env.local'), 'utf8');
+    expect(env).toContain('ZENDESK_SUBDOMAIN=acme');
+    expect(env).toContain('ZENDESK_EMAIL=ops@example.com');
+  });
+
   it('gitignores the env file it just wrote, like the MCP facade does', async () => {
     // An iOS/Android project's .gitignore lists xcuserdata or build/, never
     // .env — so without this pass the personal API key the flow writes is

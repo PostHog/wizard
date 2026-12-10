@@ -277,6 +277,8 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
         },
       ),
     }),
+    // Async so a throw arrives as a failed tool call, as in check_env_keys above.
+    // eslint-disable-next-line @typescript-eslint/require-await
     async execute(_id, args) {
       const keyRefusal = legacyKeyNameRefusal(
         workingDirectory,
@@ -311,14 +313,13 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
         });
         return text(templateRefusal);
       }
+      // Sync like the MCP facade: an await between read and write would lose a parallel task's write.
       const existing = fs.existsSync(resolved)
-        ? await fs.promises.readFile(resolved, 'utf8')
+        ? fs.readFileSync(resolved, 'utf8')
         : '';
       const merged = mergeEnvValues(existing, resolution.values);
-      const dir = path.dirname(resolved);
-      if (!fs.existsSync(dir))
-        await fs.promises.mkdir(dir, { recursive: true });
-      await fs.promises.writeFile(resolved, merged, 'utf8');
+      fs.mkdirSync(path.dirname(resolved), { recursive: true });
+      fs.writeFileSync(resolved, merged, 'utf8');
       // Same post-write pass as the MCP facade: a credential file the
       // project does not ignore yet gets committed by the next `git add`.
       ensureGitignoreCoverage(target.gitignorePath, path.basename(resolved));
