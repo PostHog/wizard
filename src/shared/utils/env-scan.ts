@@ -206,6 +206,11 @@ function closingQuoteIndex(text: string, quote: string, from: number): number {
   return -1;
 }
 
+/** The names `parseEnvKeyNames` returns; callers quote them into prompts. */
+const ENV_STYLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/** A line that starts an assignment of its own with a quoted value. */
+const OPENS_QUOTED_VALUE = /^(?:export\s+)?[\w.-]+\s*=\s*["'`]/;
+
 /**
  * Extract KEY NAMES from a dotenv file's content. Values are intentionally
  * discarded — the right-hand side of `=` is never captured.
@@ -213,7 +218,11 @@ function closingQuoteIndex(text: string, quote: string, from: number): number {
  * Handles the `export KEY=value` form, skips comments and blank lines, and
  * tolerates whitespace around the key. A quoted value can run over several
  * lines, as a private key does. None of those lines is a key, even one that
- * looks like `name=`, so no part of a value is ever returned as a name.
+ * looks like `name=`, so no part of a value is ever returned as a name. A
+ * quote that a later assignment's quoted value reaches before it closes is
+ * taken as unclosed, so that assignment is read on its own. A dotted or
+ * dashed name, such as `service.credential`, is read the same way but not
+ * returned.
  */
 export function parseEnvKeyNames(content: string): string[] {
   const keys: string[] = [];
@@ -223,23 +232,24 @@ export function parseEnvKeyNames(content: string): string[] {
   for (let i = 0; i < lines.length; i += 1) {
     const trimmed = lines[i].trim();
     if (!trimmed || trimmed.startsWith('#')) continue;
-    const match = trimmed.match(
-      /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/,
-    );
+    // Any name dotenv reads, so its quoted value is read through; only an env-style name is returned.
+    const match = trimmed.match(/^(?:export\s+)?([\w.-]+)\s*=\s*(.*)$/);
     if (!match) continue;
-    keys.push(match[1]);
+    if (ENV_STYLE_NAME.test(match[1])) keys.push(match[1]);
     const value = match[2];
     const quote = value[0];
     if (quote !== '"' && quote !== "'" && quote !== '`') continue;
     if (closingQuoteIndex(value, quote, 1) !== -1 || absent.has(quote))
       continue;
-    // The value runs to the line that closes its quote. With no such line it is one line, as dotenv reads it.
+    // The value runs to the line that closes its quote. A line that opens a quoted value first, or no closing line, leaves it one line.
     let end = -1;
-    for (let j = i + 1; j < lines.length && end === -1; j += 1) {
-      if (closingQuoteIndex(lines[j], quote, 0) !== -1) end = j;
+    let opened = false;
+    for (let j = i + 1; j < lines.length && end === -1 && !opened; j += 1) {
+      if (OPENS_QUOTED_VALUE.test(lines[j].trim())) opened = true;
+      else if (closingQuoteIndex(lines[j], quote, 0) !== -1) end = j;
     }
-    if (end === -1) absent.add(quote);
-    else i = end;
+    if (end !== -1) i = end;
+    else if (!opened) absent.add(quote);
   }
   return keys;
 }

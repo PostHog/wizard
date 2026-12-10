@@ -10,6 +10,7 @@ import {
   parsePubspecYaml,
   parsePackageSwift,
   parsePyprojectToml,
+  parseRequirementsTxt,
 } from '@services/project-discovery/manifests';
 
 describe('manifest parsers', () => {
@@ -29,6 +30,45 @@ unrelated = ["not-a-dependency"]`;
       'posthog',
       'openai',
     ]);
+  });
+
+  it('requirements.txt: a URL, path or archive file is no package, and a direct reference keeps its name and its file version', () => {
+    const content = [
+      'posthog>=7.40',
+      'git+https://user:secret@git.example.com/org/private.git',
+      'https://user:secret@pkgs.example.com/private-1.0-py3-none-any.whl',
+      './vendor/local-package',
+      'internal_tools-1.2.3-py3-none-any.whl',
+      'internal @ git+https://user:secret@git.example.com/org/internal.git',
+      'tools@https://user:secret@pkgs.example.com/tools-2.0.tar.gz',
+      'openai @ https://user:secret@pkgs.example.com/openai-0.28.1-py3-none-any.whl?token=secret',
+    ].join('\n');
+    expect(parseRequirementsTxt(content)).toEqual({
+      posthog: '>=7.40',
+      internal: '',
+      tools: '==2.0',
+      openai: '==0.28.1',
+    });
+  });
+
+  it('requirements.txt: a continued line is read whole, as pip reads it, without its options', () => {
+    const content = [
+      'https://user:\\',
+      'ghp_TOKEN123@pkgs.example.com/private-1.0-py3-none-any.whl',
+      'posthog==7.40.0 \\',
+      '    --hash=sha256:0123abcd',
+      '# a comment \\',
+      'openai>=1.0',
+    ].join('\n');
+    expect(parseRequirementsTxt(content)).toEqual({
+      posthog: '==7.40.0',
+      openai: '>=1.0',
+    });
+  });
+
+  it('requirements.txt: a pin padded with spaces reads in linear time', () => {
+    const padded = `posthog${' '.repeat(200_000)}==1.0`;
+    expect(parseRequirementsTxt(padded)).toEqual({ posthog: '==1.0' });
   });
 
   it('pyproject.toml: a dependencies array that never closes is not read', () => {

@@ -103,6 +103,38 @@ describe('parseEnvKeyNames', () => {
     ]);
   });
 
+  it('reads through the quoted value of a dotted or dashed name, and returns neither name', () => {
+    const keys = parseEnvKeyNames(
+      [
+        'service.credential="-----BEGIN KEY-----',
+        'QUJDRA==',
+        '-----END KEY-----"',
+        "my-token='first line",
+        'tail_of_base64=',
+        "last line'",
+        'API_KEY=abc',
+      ].join('\n'),
+    );
+    expect(keys).toEqual(['API_KEY']);
+  });
+
+  it('reads an assignment on its own when an unclosed quote above it would reach into its value', () => {
+    const keys = parseEnvKeyNames(
+      [
+        'service.credential="unclosed',
+        'PRIVATE_KEY="-----BEGIN KEY-----',
+        'QUJDRA==',
+        '-----END KEY-----"',
+        "TITLE='unclosed",
+        "NOTE='first line",
+        'tail_of_base64=',
+        "last line'",
+        'API_KEY=abc',
+      ].join('\n'),
+    );
+    expect(keys).toEqual(['PRIVATE_KEY', 'TITLE', 'NOTE', 'API_KEY']);
+  });
+
   it('reads a quote that never closes as one line, so the keys after it are kept', () => {
     expect(
       parseEnvKeyNames('TITLE="unfinished\nAPI_KEY=abc\nOTHER=1\n'),
