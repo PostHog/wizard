@@ -4,7 +4,11 @@
  * `reportSection` was reachable only on the path nobody runs, so every task
  * asked for a report section it could not submit.
  */
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import { describe, it, expect } from 'vitest';
+import { QueueStore } from '../queue';
 import {
   COMPLETE_TASK_DESCRIPTION,
   HANDOFF_FIELDS,
@@ -39,5 +43,44 @@ describe('complete_task description', () => {
 
   it('shares one tool description with the MCP server', () => {
     expect(piCompleteTask().description).toBe(COMPLETE_TASK_DESCRIPTION);
+  });
+});
+
+describe('complete_task on pi', () => {
+  type Result = { content: { text: string }[]; terminate?: boolean };
+  const run = (ctx: OrchestratorToolsContext, args: unknown) => {
+    const tool = createPiOrchestratorTools(ctx).find(
+      (t) => (t as unknown as { name: string }).name === 'complete_task',
+    ) as unknown as { execute: (id: string, args: unknown) => Promise<Result> };
+    return tool.execute('call-1', args);
+  };
+  const args = {
+    status: 'done',
+    handoff: { goals: 'g', did: 'd', forNextAgent: 'n' },
+  };
+
+  it('ends the turn once the task is reported', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'complete-task-'));
+    try {
+      const store = new QueueStore(dir, 'run-1');
+      const task = store.enqueue({ type: 'install' });
+      store.start(task.id);
+      const result = await run(
+        { store, validTypes: ['install'], currentTaskId: task.id },
+        args,
+      );
+      expect(result.terminate).toBe(true);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps the turn open when the report is refused', async () => {
+    const result = await run(
+      { validTypes: [] } as unknown as OrchestratorToolsContext,
+      args,
+    );
+    expect(result.content[0].text).toMatch(/^Error:/);
+    expect(result.terminate).toBeUndefined();
   });
 });

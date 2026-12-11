@@ -66,6 +66,8 @@ export interface SubagentContext {
   modelRuntime: import('@earendil-works/pi-coding-agent').ModelRuntime;
   cwd: string;
   agentDir: string;
+  /** The parent's in-memory pi settings, which read no settings file. */
+  settingsManager: import('@earendil-works/pi-coding-agent').SettingsManager;
   /** The parent's subagent gate: the same fence and shared state, with no rm. */
   securityFactory: SubagentSecurityFactory;
   /** The parent's env-scrubbed bash, so a subagent's subprocesses are locked down too. */
@@ -115,6 +117,7 @@ export function createDispatchAgentTool(ctx: SubagentContext): ToolDefinition {
       const loader = new DefaultResourceLoader({
         cwd: ctx.cwd,
         agentDir: ctx.agentDir,
+        settingsManager: ctx.settingsManager,
         systemPrompt: grants
           ? `${SUBAGENT_SYSTEM_PROMPT}\nYou can also use: ${grants}.`
           : SUBAGENT_SYSTEM_PROMPT,
@@ -132,6 +135,7 @@ export function createDispatchAgentTool(ctx: SubagentContext): ToolDefinition {
         modelRuntime: ctx.modelRuntime,
         cwd: ctx.cwd,
         sessionManager: SessionManager.inMemory(ctx.cwd),
+        settingsManager: ctx.settingsManager,
         resourceLoader: loader,
         // pi activates only the tools this list names, custom ones included, so a grant needs its name here.
         tools: [

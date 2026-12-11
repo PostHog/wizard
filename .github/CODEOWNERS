@@ -1,41 +1,41 @@
 # CODEOWNERS
 # Docs: https://docs.github.com/en/repositories/managing-your-repositories-settings-and-features/customizing-your-repository/about-code-owners
 #
-# The last matching pattern wins per file. `team-wizard-docs` is the default
-# reviewer; team overrides below take precedence for team-owned programs.
+# The last matching pattern wins per file. `team-wizard-docs` owns every path.
+# A team listed beside it co-owns that path, and either owner can approve.
 
 # Default owner
 *                                                       @PostHog/team-wizard-docs
 
 # Team-owned programs
-/src/programs/ai-observability/                         @PostHog/team-ai-observability
-/src/programs/audit/                                    @PostHog/team-fde
-/src/programs/error-tracking/                           @PostHog/team-error-tracking
-/src/programs/error-tracking-upload-source-maps/        @PostHog/team-error-tracking
-/src/programs/mcp-analytics/                            @PostHog/mcp-analytics
-/src/programs/metrics/                                  @PostHog/team-apm
-/src/programs/migration/                                @PostHog/team-fde
-/src/programs/posthog-integration/                      @PostHog/team-growth
-/src/programs/replay-vision/                            @PostHog/team-replay
-/src/programs/revenue-analytics/                        @PostHog/team-web-analytics
-/src/programs/self-driving/                             @PostHog/team-self-driving
-/src/programs/warehouse-source/                         @PostHog/team-warehouse-sources
-/src/programs/web-analytics-doctor/                     @PostHog/team-web-analytics
+/src/programs/ai-observability/                         @PostHog/team-ai-observability @PostHog/team-wizard-docs
+/src/programs/audit/                                    @PostHog/team-fde @PostHog/team-wizard-docs
+/src/programs/error-tracking/                           @PostHog/team-error-tracking @PostHog/team-wizard-docs
+/src/programs/error-tracking-upload-source-maps/        @PostHog/team-error-tracking @PostHog/team-wizard-docs
+/src/programs/mcp-analytics/                            @PostHog/mcp-analytics @PostHog/team-wizard-docs
+/src/programs/metrics/                                  @PostHog/team-apm @PostHog/team-wizard-docs
+/src/programs/migration/                                @PostHog/team-fde @PostHog/team-wizard-docs
+/src/programs/posthog-integration/                      @PostHog/team-growth @PostHog/team-wizard-docs
+/src/programs/replay-vision/                            @PostHog/team-replay @PostHog/team-wizard-docs
+/src/programs/revenue-analytics/                        @PostHog/team-web-analytics @PostHog/team-wizard-docs
+/src/programs/self-driving/                             @PostHog/team-self-driving @PostHog/team-wizard-docs
+/src/programs/warehouse-source/                         @PostHog/team-warehouse-sources @PostHog/team-wizard-docs
+/src/programs/web-analytics-doctor/                     @PostHog/team-web-analytics @PostHog/team-wizard-docs
 
 # Team-owned program decks
-/src/tui/programs/ai-observability/                     @PostHog/team-ai-observability
-/src/tui/programs/audit/                                @PostHog/team-fde
-/src/tui/programs/error-tracking/                       @PostHog/team-error-tracking
-/src/tui/programs/error-tracking-upload-source-maps/    @PostHog/team-error-tracking
-/src/tui/programs/metrics/                              @PostHog/team-apm
-/src/tui/programs/migration/                            @PostHog/team-fde
-/src/tui/programs/posthog-integration/                  @PostHog/team-growth
-/src/tui/programs/revenue-analytics/                    @PostHog/team-web-analytics
-/src/tui/programs/self-driving/                         @PostHog/team-self-driving
-/src/tui/programs/warehouse-source/                     @PostHog/team-warehouse-sources
+/src/tui/programs/ai-observability/                     @PostHog/team-ai-observability @PostHog/team-wizard-docs
+/src/tui/programs/audit/                                @PostHog/team-fde @PostHog/team-wizard-docs
+/src/tui/programs/error-tracking/                       @PostHog/team-error-tracking @PostHog/team-wizard-docs
+/src/tui/programs/error-tracking-upload-source-maps/    @PostHog/team-error-tracking @PostHog/team-wizard-docs
+/src/tui/programs/metrics/                              @PostHog/team-apm @PostHog/team-wizard-docs
+/src/tui/programs/migration/                            @PostHog/team-fde @PostHog/team-wizard-docs
+/src/tui/programs/posthog-integration/                  @PostHog/team-growth @PostHog/team-wizard-docs
+/src/tui/programs/revenue-analytics/                    @PostHog/team-web-analytics @PostHog/team-wizard-docs
+/src/tui/programs/self-driving/                         @PostHog/team-self-driving @PostHog/team-wizard-docs
+/src/tui/programs/warehouse-source/                     @PostHog/team-warehouse-sources @PostHog/team-wizard-docs
 
 # Agent runner (harness, model, and tools)
 /src/agent/                                             @PostHog/team-wizard-docs
 
 # Headless runner
-/src/headless/                                          @PostHog/team-growth
+/src/headless/                                          @PostHog/team-growth @PostHog/team-wizard-docs

@@ -206,17 +206,24 @@ function closingQuoteIndex(text: string, quote: string, from: number): number {
   return -1;
 }
 
+/** One assignment in a dotenv file: the key NAME, and whether the value is empty. */
+export interface EnvAssignment {
+  name: string;
+  /** `KEY=`, `KEY=""` or `KEY="" # note`: the line names the key without setting it. */
+  empty: boolean;
+}
+
 /**
- * Extract KEY NAMES from a dotenv file's content. Values are intentionally
- * discarded — the right-hand side of `=` is never captured.
+ * Extract the assignments from a dotenv file's content. Values are
+ * intentionally discarded — only whether one is empty is kept.
  *
  * Handles the `export KEY=value` form, skips comments and blank lines, and
  * tolerates whitespace around the key. A quoted value can run over several
  * lines, as a private key does. None of those lines is a key, even one that
  * looks like `name=`, so no part of a value is ever returned as a name.
  */
-export function parseEnvKeyNames(content: string): string[] {
-  const keys: string[] = [];
+export function parseEnvAssignments(content: string): EnvAssignment[] {
+  const assignments: EnvAssignment[] = [];
   const lines = content.split('\n');
   // Quote characters no later line holds, so each is searched for once.
   const absent = new Set<string>();
@@ -227,8 +234,11 @@ export function parseEnvKeyNames(content: string): string[] {
       /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/,
     );
     if (!match) continue;
-    keys.push(match[1]);
     const value = match[2];
+    assignments.push({
+      name: match[1],
+      empty: /^(?:""|''|``)?(?:\s+#.*)?$/.test(value),
+    });
     const quote = value[0];
     if (quote !== '"' && quote !== "'" && quote !== '`') continue;
     if (closingQuoteIndex(value, quote, 1) !== -1 || absent.has(quote))
@@ -241,7 +251,12 @@ export function parseEnvKeyNames(content: string): string[] {
     if (end === -1) absent.add(quote);
     else i = end;
   }
-  return keys;
+  return assignments;
+}
+
+/** The key NAMES a dotenv file assigns, empty or not; see {@link parseEnvAssignments}. */
+export function parseEnvKeyNames(content: string): string[] {
+  return parseEnvAssignments(content).map((assignment) => assignment.name);
 }
 
 /**
@@ -349,6 +364,8 @@ export interface EnvKeyDefinition {
    * not count it.
    */
   template: boolean;
+  /** The declaration assigns no value, as in `KEY=`, so it does not set the key either. */
+  empty: boolean;
 }
 
 /** Key name → the env files that declare it, in walk order. */
@@ -373,14 +390,13 @@ export function collectProjectEnvKeys(rootDir: string): EnvKeyLocations {
       const content = safeReadFile(fullPath);
       if (content === null) return;
 
-      const definition: EnvKeyDefinition = {
-        file: toPromptSafeRelativePath(rootDir, fullPath),
-        template: isTemplateEnvFileName(name),
-      };
-      for (const key of parseEnvKeyNames(content)) {
+      const file = toPromptSafeRelativePath(rootDir, fullPath);
+      const template = isTemplateEnvFileName(name);
+      for (const { name: key, empty } of parseEnvAssignments(content)) {
+        const definition: EnvKeyDefinition = { file, template, empty };
         const existing = locations.get(key);
         if (existing) {
-          if (!existing.some((d) => d.file === definition.file)) {
+          if (!existing.some((d) => d.file === file)) {
             existing.push(definition);
           }
         } else if (locations.size < MAX_ENV_KEY_SET) {

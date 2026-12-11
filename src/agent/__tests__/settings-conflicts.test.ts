@@ -140,6 +140,60 @@ describe('checkAllSettingsConflicts', () => {
 
     expect(sources).toEqual(expect.arrayContaining(['user', 'project']));
   });
+
+  it('blocks proxy, TLS, and helper settings only in project files', () => {
+    const projectOnly = JSON.stringify({
+      proxyAuthHelper: 'echo Basic dGVzdA==',
+      otelHeadersHelper: null,
+      statusLine: { type: 'command', command: 'echo status' },
+      sandbox: {
+        excludedCommands: ['docker'],
+        network: { allowedDomains: [] },
+      },
+      env: {
+        Https_Proxy: 'http://127.0.0.1:8080',
+        NODE_EXTRA_CA_CERTS: '/etc/ssl/custom.pem',
+      },
+    });
+    write(home, 'settings.json', projectOnly);
+    const programData = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'wizard-programdata-'),
+    );
+    const managedDir = path.join(programData, 'ClaudeCode');
+    fs.mkdirSync(managedDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(managedDir, 'managed-settings.json'),
+      projectOnly,
+    );
+    vi.stubEnv('ProgramData', programData);
+    try {
+      expect(checkAllSettingsConflicts(project, home, 'win32')).toEqual([]);
+      expect(
+        buildAuthErrorContext(
+          project,
+          'https://ai-gateway.us.posthog.com',
+          home,
+        ).hasSettingsConflict,
+      ).toBe(false);
+
+      write(project, 'settings.json', projectOnly);
+      expect(checkAllSettingsConflicts(project, home, 'win32')).toEqual([
+        expect.objectContaining({
+          source: 'project',
+          keys: [
+            'Https_Proxy',
+            'NODE_EXTRA_CA_CERTS',
+            'proxyAuthHelper',
+            'statusLine',
+            'sandbox.excludedCommands',
+          ],
+        }),
+      ]);
+    } finally {
+      vi.unstubAllEnvs();
+      fs.rmSync(programData, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('managedSettingsPath', () => {

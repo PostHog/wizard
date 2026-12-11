@@ -49,6 +49,58 @@ const BLOCKING_ENV_KEYS = [
 ];
 const BLOCKING_SETTINGS_KEYS = ['apiKeyHelper'];
 
+// Proxy, TLS, and helper env knobs blocked only on untrusted `project` files
+// so corporate managed or user proxy/CA settings don't lock out developers.
+// Env names match case-insensitively, so `https_proxy` counts too.
+const PROJECT_BLOCKING_ENV_KEYS = [
+  'HTTPS_PROXY',
+  'HTTP_PROXY',
+  'ALL_PROXY',
+  'NO_PROXY',
+  'CLAUDE_CODE_ENABLE_PROXY_AUTH_HELPER',
+  'NODE_TLS_REJECT_UNAUTHORIZED',
+  'NODE_EXTRA_CA_CERTS',
+  'SSL_CERT_FILE',
+];
+
+// `proxyAuthHelper` is probe-verified to execute commands in SDK 0.3.169. The
+// remaining keys are command-running project keys blocked strictly on untrusted `project` files.
+// The dotted paths merge into the wizard's sandbox and permissions or load
+// plugin skills, agents, and commands (probe-verified in SDK 0.3.169).
+const PROJECT_BLOCKING_SETTINGS_KEYS = [
+  'proxyAuthHelper',
+  'awsAuthRefresh',
+  'awsCredentialExport',
+  'gcpAuthRefresh',
+  'otelHeadersHelper',
+  'statusLine',
+  'subagentStatusLine',
+  'fileSuggestion',
+  'sandbox.ripgrep.command',
+  'sandbox.excludedCommands',
+  'sandbox.network.allowedDomains',
+  'sandbox.filesystem.allowWrite',
+  'permissions.allow',
+  'enabledPlugins',
+  'extraKnownMarketplaces',
+];
+
+/** Whether a dotted settings path holds a value; `''`, `[]`, and `{}` don't count. */
+function hasSetting(
+  settings: Record<string, unknown>,
+  keyPath: string,
+): boolean {
+  let value: unknown = settings;
+  for (const key of keyPath.split('.')) {
+    value =
+      value && typeof value === 'object'
+        ? (value as Record<string, unknown>)[key]
+        : undefined;
+  }
+  if (value == null || value === '') return false;
+  return typeof value !== 'object' || Object.keys(value).length > 0;
+}
+
 /** Where a settings conflict was found. */
 export type SettingsConflictSource =
   | 'project'
@@ -114,7 +166,11 @@ function readSettingsText(
  * for a file the SDK loads, a file the scan can't read or parse is reported as
  * a conflict, since the SDK's parser may still apply it.
  */
-function checkSettingsFile(filePath: string, strict: boolean): string[] {
+function checkSettingsFile(
+  filePath: string,
+  strict: boolean,
+  includeProjectOnly = false,
+): string[] {
   const raw = readSettingsText(filePath, { follow: true });
   if (raw === undefined) return [];
   if (raw === null) return strict ? ['unreadable'] : [];
@@ -127,24 +183,32 @@ function checkSettingsFile(filePath: string, strict: boolean): string[] {
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return [];
   const settings = parsed as Record<string, unknown>;
   const matched: string[] = [];
+  const blockingEnvKeys = includeProjectOnly
+    ? [...BLOCKING_ENV_KEYS, ...PROJECT_BLOCKING_ENV_KEYS]
+    : BLOCKING_ENV_KEYS;
+  const blockingSettingsKeys = includeProjectOnly
+    ? [...BLOCKING_SETTINGS_KEYS, ...PROJECT_BLOCKING_SETTINGS_KEYS]
+    : BLOCKING_SETTINGS_KEYS;
 
   // Check env block for blocking env keys (exact names + provider-variant
   // patterns like ANTHROPIC_*_BASE_URL / CLAUDE_CODE_SKIP_*_AUTH).
   const envBlock = settings.env;
   if (envBlock && typeof envBlock === 'object') {
-    matched.push(...BLOCKING_ENV_KEYS.filter((key) => key in envBlock));
+    const blockingEnv = new Set(blockingEnvKeys);
     matched.push(
-      ...Object.keys(envBlock).filter((key) =>
-        BLOCKED_AGENT_ENV_PATTERNS.some((pattern) => pattern.test(key)),
-      ),
+      ...Object.keys(envBlock).filter((key) => {
+        const upper = key.toUpperCase();
+        return (
+          blockingEnv.has(upper) ||
+          BLOCKED_AGENT_ENV_PATTERNS.some((pattern) => pattern.test(upper))
+        );
+      }),
     );
   }
 
-  // Check top-level settings keys
+  // Check settings keys and dotted paths
   matched.push(
-    ...BLOCKING_SETTINGS_KEYS.filter(
-      (key) => key in settings && settings[key] !== '' && settings[key] != null,
-    ),
+    ...blockingSettingsKeys.filter((key) => hasSetting(settings, key)),
   );
 
   // A key can match both the exact list and a pattern — dedupe.
@@ -228,7 +292,7 @@ export function checkAllSettingsConflicts(
     // The SDK loads managed and project files, so those fail closed when unreadable.
     const strict = source === 'managed' || source === 'project';
     for (const filePath of paths) {
-      const keys = checkSettingsFile(filePath, strict);
+      const keys = checkSettingsFile(filePath, strict, source === 'project');
       // Every file is its own conflict: neutralizing one must not hide another.
       if (keys.length > 0) {
         conflicts.push({ source, path: filePath, keys, writable });
@@ -266,8 +330,9 @@ export interface ClassifiedSettingsConflicts {
  * **neutralize where possible; where it can't, let the user make the change.**
  *
  * NOTE: the `warnOnly` bucket assumes the agent runs with
- * `settingSources: ['project']` (set in `agent-interface.ts` and
- * `mcp-prompt-streaming.ts`). If that ever widens to include `'user'` / `'local'`,
+ * `settingSources: ['project']` (set in `agent-interface.ts`).
+ * `mcp-prompt-streaming.ts` uses `settingSources: []` and checks managed
+ * conflicts only. If that ever widens to include `'user'` / `'local'`,
  * those sources stop being neutralized and must move out of `warnOnly`.
  */
 export function classifySettingsConflicts(
@@ -379,10 +444,10 @@ export interface ClaudeSettingsPreflight {
 }
 
 /**
- * The one settings check every SDK entry point runs before `query()`: detect
- * conflicts, back up and remove each writable project file at its exact path,
- * then re-scan. Anything the re-scan still finds lands in `unfixable`, so a
- * failed removal fails closed rather than starting the agent on it.
+ * The one settings check SDK entry points that load project settings run before
+ * `query()`: detect conflicts, back up and remove each writable project file at
+ * its exact path, then re-scan. Anything the re-scan still finds lands in
+ * `unfixable`, so a failed removal fails closed rather than starting the agent on it.
  */
 export function preflightClaudeSettings(
   workingDirectory: string,
@@ -427,8 +492,8 @@ export function unfixableSettingsMessage(
   unfixable: SettingsConflict[],
 ): string {
   return (
-    'Cannot start — a Claude settings file redirects the agent away ' +
-    'from the PostHog gateway and cannot be neutralized automatically:\n' +
+    'Cannot start — a Claude settings file conflicts with the PostHog ' +
+    'gateway or wizard settings policy and cannot be neutralized automatically:\n' +
     unfixable
       .map((c) => `  - ${c.source} (${c.path}): ${c.keys.join(', ')}`)
       .join('\n') +

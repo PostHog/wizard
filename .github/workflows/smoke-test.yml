@@ -17,20 +17,72 @@ on:
 permissions:
   contents: read
 
+env:
+  SMOKE_TEST_APP: ${{ inputs.app || 'basic-integration/next-js/15-app-router-todo' }}
+
 jobs:
+  # Reads the test app from wizard-workbench and hands it to the smoke test as an artifact.
+  fetch-app:
+    name: Fetch test app
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Generate wizard-workbench token
+        id: workbench-token
+        uses: actions/create-github-app-token@29824e69f54612133e76f7eaac726eef6c875baf # v2.2.1
+        with:
+          app-id: ${{ secrets.GH_APP_POSTHOG_WIZARD_CI_BOT_APP_ID }}
+          private-key: ${{ secrets.GH_APP_POSTHOG_WIZARD_CI_BOT_PRIVATE_KEY }}
+          owner: PostHog
+          repositories: wizard-workbench
+          permission-contents: read
+
+      - name: Checkout the test app
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          repository: PostHog/wizard-workbench
+          token: ${{ steps.workbench-token.outputs.token }}
+          persist-credentials: false
+          sparse-checkout: apps/${{ env.SMOKE_TEST_APP }}
+
+      - name: Pack the test app
+        run: |
+          case "$SMOKE_TEST_APP" in
+            ''|/*|*..*) echo "::error::Invalid app path: $SMOKE_TEST_APP"; exit 1 ;;
+          esac
+          [ -d "apps/$SMOKE_TEST_APP" ] || { echo "::error::App not found: $SMOKE_TEST_APP"; exit 1; }
+          case "$(realpath "apps/$SMOKE_TEST_APP")" in
+            "$(realpath "$GITHUB_WORKSPACE")/apps"/*) ;;
+            *) echo "::error::App path resolves outside apps/: $SMOKE_TEST_APP"; exit 1 ;;
+          esac
+          tar -cf "$RUNNER_TEMP/test-app.tar" "apps/$SMOKE_TEST_APP"
+
+      - name: Upload the test app
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-test-app
+          path: ${{ runner.temp }}/test-app.tar
+          retention-days: 1
+
   smoke-test:
     name: Smoke Test (${{ inputs.app || 'basic-integration/next-js/15-app-router-todo' }})
+    needs: fetch-app
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - name: Checkout wizard
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
-      - name: Checkout wizard-workbench
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - name: Download the test app
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          repository: PostHog/wizard-workbench
-          path: wizard-workbench
+          name: smoke-test-app
+          path: ${{ runner.temp }}
+
+      - name: Unpack the test app
+        run: |
+          mkdir -p wizard-workbench
+          tar -xf "$RUNNER_TEMP/test-app.tar" -C wizard-workbench
 
       - name: Install pnpm
         uses: pnpm/action-setup@eae0cfeb286e66ffb5155f1a79b90583a127a68b # v2.4.1
@@ -74,7 +126,6 @@ jobs:
           POSTHOG_WIZARD_REGION: us
           WIZARD_CI_GATEWAY_TOKEN_FILE: ${{ runner.temp }}/gateway-token
           WIZARD_WORKBENCH_ROOT: ${{ github.workspace }}/wizard-workbench
-          SMOKE_TEST_APP: ${{ inputs.app || 'basic-integration/next-js/15-app-router-todo' }}
         run: ./scripts/smoke-test-ci.sh "$SMOKE_TEST_APP"
 
       - name: Upload artifacts
@@ -84,3 +135,23 @@ jobs:
           name: smoke-test-artifacts
           path: /tmp/wizard-smoke.*/**
           if-no-files-found: ignore
+
+  # Deletes the test app artifact once the smoke test has passed; a failed run keeps it for re-runs.
+  remove-app:
+    name: Remove test app artifact
+    needs: [fetch-app, smoke-test]
+    if: needs.smoke-test.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Delete the artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ids=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
+            --jq '.artifacts[] | select(.name == "smoke-test-app") | .id')
+          for id in $ids; do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+          done

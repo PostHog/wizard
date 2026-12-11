@@ -18,19 +18,41 @@ import {
 } from '@agent/gateway-session';
 import { HostResolution } from '@shared/host-resolution';
 
-const { query, onMint } = vi.hoisted(() => ({
+const { query, onMint, extraConflicts } = vi.hoisted(() => ({
   onMint: { current: null as null | (() => void | Promise<void>) },
-  query:
-    vi.fn<
-      (args: {
-        options: { env: { CLAUDE_CONFIG_DIR: string } };
-      }) => Generator<unknown>
-    >(),
+  extraConflicts: {
+    current: [] as import('@shared/claude-settings').SettingsConflict[],
+  },
+  query: vi.fn<
+    (args: {
+      options: {
+        env: { CLAUDE_CONFIG_DIR: string };
+        settingSources?: string[];
+        strictMcpConfig?: boolean;
+        mcpServers?: Record<string, unknown>;
+      };
+    }) => Generator<unknown>
+  >(),
 }));
 
 vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
   query: query as never,
 }));
+
+vi.mock('@shared/claude-settings', async (importOriginal) => {
+  const actual = await importOriginal<
+    typeof import('@shared/claude-settings')
+  >();
+  return {
+    ...actual,
+    checkAllSettingsConflicts: (
+      ...args: Parameters<typeof actual.checkAllSettingsConflicts>
+    ) => [
+      ...actual.checkAllSettingsConflicts(...args),
+      ...extraConflicts.current,
+    ],
+  };
+});
 
 vi.mock('@agent/gateway-session', async (importOriginal) => {
   const actual = await importOriginal<
@@ -112,7 +134,7 @@ describe('public agent prompt stream', () => {
     ]);
   });
 
-  it('runs no project hooks', async () => {
+  it('isolates settings sources and MCP config while keeping posthog-wizard MCP', async () => {
     query.mockImplementation(function* () {
       yield { type: 'result', subtype: 'success', session_id: 'session-123' };
     });
@@ -120,7 +142,12 @@ describe('public agent prompt stream', () => {
     await consume();
 
     expect(query.mock.calls[0][0].options).toMatchObject({
+      settingSources: [],
+      strictMcpConfig: true,
       settings: { disableAllHooks: true },
+      mcpServers: {
+        'posthog-wizard': expect.objectContaining({ type: 'http' }),
+      },
     });
   });
 
@@ -147,7 +174,7 @@ describe('public agent prompt stream', () => {
     );
   });
 
-  describe('project settings preflight', () => {
+  describe('settings isolation and managed preflight', () => {
     let project: string;
     let home: string;
     let flagged: string;
@@ -165,86 +192,100 @@ describe('public agent prompt stream', () => {
 
     afterEach(() => {
       onMint.current = null;
+      extraConflicts.current = [];
       chmodSync(join(project, '.claude'), 0o755);
       rmSync(project, { recursive: true, force: true });
       rmSync(home, { recursive: true, force: true });
       vi.restoreAllMocks();
     });
 
-    const stored = () => readdirSync(home);
-
-    it('removes a conflicting settings file while the SDK runs, then puts it back', async () => {
+    it('leaves project settings files untouched and starts the SDK with settingSources: []', async () => {
       let flaggedAtStart: boolean | undefined;
       query.mockImplementation(function* () {
         flaggedAtStart = existsSync(flagged);
         yield { type: 'result', subtype: 'success', session_id: 's' };
       });
 
-      await consume();
+      const chunks = await consume();
 
+      expect(chunks).toEqual([{ kind: 'done', sessionId: 's' }]);
       expect(query).toHaveBeenCalledTimes(1);
-      expect(flaggedAtStart).toBe(false);
-      expect(existsSync(join(project, '.claude', 'settings.json'))).toBe(true);
+      expect(flaggedAtStart).toBe(true);
       expect(readFileSync(flagged, 'utf-8')).toBe('{"apiKeyHelper":"helper"}');
-      expect(readdirSync(join(project, '.claude')).sort()).toEqual([
-        'settings',
-        'settings.json',
-      ]);
-      expect(stored()).toEqual(['.posthog-wizard']);
+      expect(readdirSync(home)).toEqual([]);
     });
 
-    it('never starts the SDK when the conflicting file cannot be removed', async () => {
-      chmodSync(join(project, '.claude'), 0o555);
+    it('succeeds from ~ even when ~/.claude/settings.json has overrides', async () => {
+      mkdirSync(join(home, '.claude'));
+      const userSettings = join(home, '.claude', 'settings.json');
+      writeFileSync(userSettings, '{"apiKeyHelper":"user-helper"}');
+      vi.spyOn(process, 'cwd').mockReturnValue(home);
+      query.mockImplementation(function* () {
+        yield { type: 'result', subtype: 'success', session_id: 'home-s' };
+      });
 
       const chunks = await consume();
 
+      expect(chunks).toEqual([{ kind: 'done', sessionId: 'home-s' }]);
+      expect(query).toHaveBeenCalledTimes(1);
+      expect(readFileSync(userSettings, 'utf-8')).toBe(
+        '{"apiKeyHelper":"user-helper"}',
+      );
+      expect(existsSync(join(home, '.posthog-wizard'))).toBe(false);
+    });
+
+    it('never mints a token or starts the SDK when org-managed settings conflict', async () => {
+      let minted = false;
+      onMint.current = () => {
+        minted = true;
+      };
+      extraConflicts.current = [
+        {
+          source: 'managed',
+          path: '/etc/claude-code/managed-settings.json',
+          keys: ['apiKeyHelper'],
+          writable: false,
+        },
+      ];
+
+      const chunks = await consume();
+
+      expect(minted).toBe(false);
       expect(query).not.toHaveBeenCalled();
       expect(chunks).toEqual([
         {
           kind: 'error',
-          text: expect.stringContaining(`${flagged}): apiKeyHelper`),
+          text: expect.stringContaining(
+            '/etc/claude-code/managed-settings.json): apiKeyHelper',
+          ),
           code: 'settings-conflict',
         },
       ]);
+      expect(readFileSync(flagged, 'utf-8')).toBe('{"apiKeyHelper":"helper"}');
     });
 
-    it('never starts the SDK when a conflicting file appears while the token mints', async () => {
-      const late = join(project, '.claude', 'settings.json');
-      onMint.current = () => writeFileSync(late, '{"apiKeyHelper":"late"}');
+    it('never starts the SDK when a managed conflict appears while the token mints', async () => {
+      onMint.current = () => {
+        extraConflicts.current = [
+          {
+            source: 'managed',
+            path: '/etc/claude-code/managed-settings.json',
+            keys: ['ANTHROPIC_BASE_URL'],
+            writable: false,
+          },
+        ];
+      };
 
       const chunks = await consume();
 
       expect(query).not.toHaveBeenCalled();
       expect(chunks).toEqual([
-        expect.objectContaining({ kind: 'error', code: 'settings-conflict' }),
+        expect.objectContaining({
+          kind: 'error',
+          code: 'settings-conflict',
+          text: expect.stringContaining('ANTHROPIC_BASE_URL'),
+        }),
       ]);
-    });
-
-    it('keeps the file moved until the last overlapping prompt ends', async () => {
-      const seen: boolean[] = [];
-      query.mockImplementation(function* () {
-        seen.push(existsSync(flagged));
-        yield { type: 'result', subtype: 'success', session_id: 's' };
-      });
-      let second: Promise<McpPromptChunk[]> | undefined;
-      let releaseSecond: (() => void) | undefined;
-      onMint.current = () => {
-        // The second prompt's mint waits until the first prompt has unwound.
-        onMint.current = () =>
-          new Promise<void>((resolve) => (releaseSecond = resolve));
-        second = consume();
-      };
-
-      const first = await consume();
-      releaseSecond?.();
-      const later = await second;
-
-      expect([first, later]).toEqual([
-        [{ kind: 'done', sessionId: 's' }],
-        [{ kind: 'done', sessionId: 's' }],
-      ]);
-      expect(seen).toEqual([false, false]);
-      expect(readFileSync(flagged, 'utf-8')).toBe('{"apiKeyHelper":"helper"}');
     });
   });
 });
