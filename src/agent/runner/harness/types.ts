@@ -22,7 +22,7 @@
 import type { Harness } from '@shared/constants';
 import type { WizardAskBridge } from '../../wizard-ask-bridge';
 import type { ConnectSourcesAnswerer } from '../../tools/connect-sources';
-import type { AgentErrorType } from '../../agent-interface';
+import type { AgentErrorType } from '../../signals';
 import type { ProgressEmitter, SpinnerHandle } from '../../progress';
 import type { OrchestratorToolsContext } from '../sequence/orchestrator/queue-tools';
 import type { EffortLevel, ThinkingLevel } from '../switchboard/models';

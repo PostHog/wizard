@@ -29,8 +29,11 @@ import {
   queueTools,
   renderToolInventory,
 } from '../../../agent-prompt-loader';
-import { AgentErrorType } from '../../../agent-interface';
-import { REMARK_INSTRUCTION, policyAbortReason } from '../../../signals';
+import {
+  AgentErrorType,
+  REMARK_INSTRUCTION,
+  policyAbortReason,
+} from '../../../signals';
 import { AgentOutputSignals } from '../../../output-signals';
 import {
   taskReported,
