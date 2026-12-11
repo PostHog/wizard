@@ -2,7 +2,7 @@
 import path from 'path';
 import type { DiscoveryResult, ProgramConfig } from '@programs/types';
 import { modeLabel, type NonInteractiveMode } from '@headless';
-import type { Harness, Sequence } from '@shared/constants';
+import type { Sequence } from '@shared/constants';
 import { ErrorCodes, emitWizardError, type ErrorCode } from '@shared/errors';
 import type { CloudRegion } from '@utils/types';
 import { readEnvironment } from '@utils/environment';
@@ -151,7 +151,6 @@ export function runNonInteractive(
         benchmark: options.benchmark as boolean | undefined,
         yaraReport: options.yaraReport as boolean | undefined,
         noTelemetry: resolveNoTelemetry(options),
-        harness: options.harness as Harness | undefined,
         sequence: options.sequence as Sequence | undefined,
         model: options.model as string | undefined,
         captureAio: options.captureAio as boolean | undefined,

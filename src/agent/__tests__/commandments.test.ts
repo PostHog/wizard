@@ -11,8 +11,6 @@ const prompt = (
 ) => assembleCommandments({ program, sequence, harness, caps: CAPS });
 
 const COMBOS = [
-  ['anthropic', Harness.anthropic, Sequence.linear],
-  ['anthropic', Harness.anthropic, Sequence.orchestrator],
   ['pi', Harness.pi, Sequence.linear],
   ['pi', Harness.pi, Sequence.orchestrator],
 ] as const;
@@ -38,21 +36,15 @@ describe('commandments by axis', () => {
   // so they reached orchestrator task sessions — which mount no Task tools on
   // either harness — and cost a "no task-management tool was available" remark.
   describe('task-list rules follow the sequence, not the harness', () => {
-    it.each([Harness.anthropic, Harness.pi])(
-      'reach a linear run on %s',
-      (harness) => {
-        expect(prompt(harness, Sequence.linear)).toMatch(/`TaskUpdate`/);
-      },
-    );
+    it('reach a linear run on pi', () => {
+      expect(prompt(Harness.pi, Sequence.linear)).toMatch(/`TaskUpdate`/);
+    });
 
-    it.each([Harness.anthropic, Harness.pi])(
-      'never reach an orchestrator task on %s',
-      (harness) => {
-        expect(prompt(harness, Sequence.orchestrator)).not.toMatch(
-          /TaskUpdate|TaskCreate|TaskGet|TaskList|Task tools|task list/i,
-        );
-      },
-    );
+    it('never reach an orchestrator task on pi', () => {
+      expect(prompt(Harness.pi, Sequence.orchestrator)).not.toMatch(
+        /TaskUpdate|TaskCreate|TaskGet|TaskList|Task tools|task list/i,
+      );
+    });
   });
 
   describe('axis scoping', () => {
@@ -71,11 +63,8 @@ describe('commandments by axis', () => {
       );
     });
 
-    it("adds a harness's runtime notes only for that harness", () => {
+    it("adds pi's runtime notes", () => {
       expect(prompt(Harness.pi, Sequence.linear)).toMatch(/## This runtime/);
-      expect(prompt(Harness.anthropic, Sequence.linear)).not.toMatch(
-        /## This runtime/,
-      );
     });
   });
   describe('wizard_ask correction rules', () => {

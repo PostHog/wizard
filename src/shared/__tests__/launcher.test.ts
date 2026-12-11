@@ -1,9 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  mcpTutorialCommandLine,
-  setLauncher,
-  withoutClaudeCode,
-} from '@shared/launcher';
+import { mcpTutorialCommandLine, setLauncher } from '@shared/launcher';
 
 describe('launcher', () => {
   afterEach(() => {
@@ -22,7 +18,6 @@ describe('launcher', () => {
   it('builds mcpTutorialCommandLine from the launcher command when running under hog', () => {
     setLauncher({ name: 'hog', command: 'hog wizard' });
 
-    expect(withoutClaudeCode()).toBe(true);
     expect(mcpTutorialCommandLine(false)).toBe('hog wizard mcp tutorial');
     expect(mcpTutorialCommandLine(true)).toBe(
       'hog wizard mcp tutorial --no-telemetry',

@@ -5,8 +5,7 @@
  * NOT own bootstrap, prompt assembly, error routing, or the outro — those stay
  * in `linear.ts` so every runner shares them.
  *
- * `pi` (pi.dev) runs every program. `anthropic` (claude-agent-sdk) is
- * deprecated and unused for now. The harness is chosen by `resolveHarness` in
+ * `pi` (pi.dev) runs every program. The harness is chosen by `resolveHarness` in
  * the switchboard.
  *
  * Orchestrator mode (the task-queue pipeline) drives the harness
@@ -22,7 +21,7 @@
 import type { Harness } from '@shared/constants';
 import type { WizardAskBridge } from '../../wizard-ask-bridge';
 import type { ConnectSourcesAnswerer } from '../../tools/connect-sources';
-import type { AgentErrorType } from '../../signals';
+import type { AgentErrorType } from '@agent/signals';
 import type { ProgressEmitter, SpinnerHandle } from '../../progress';
 import type { OrchestratorToolsContext } from '../sequence/orchestrator/queue-tools';
 import type { EffortLevel, ThinkingLevel } from '../switchboard/models';

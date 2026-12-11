@@ -46,11 +46,11 @@ const config: RunConfig = {
     docsUrl: 'https://posthog.com/docs',
   },
   composed: true, // a sub-run: no terminal outro
-  // Linear on the Anthropic harness keeps the transcript. With no flags, the agent runs this binding as is.
+  // Linear on Pi keeps the transcript. With no flags, the agent runs this binding as is.
   routing: {
     binding: {
       sequence: Sequence.linear,
-      harness: Harness.anthropic,
+      harness: Harness.pi,
       model: HAIKU_MODEL,
     },
   },

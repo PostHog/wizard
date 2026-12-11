@@ -2,7 +2,7 @@
 import type { AgentProgress } from '@agent/types';
 import { RunOutcome, runProgram } from '@programs';
 import type { ProgramConfig, ProgramRunOutcome } from '@programs/types';
-import { Harness, Sequence } from '@shared/constants';
+import { Sequence } from '@shared/constants';
 import { ErrorCodes } from '@shared/errors';
 import { HostResolution } from '@shared/host-resolution';
 import { OutroKind } from '@shared/outro';
@@ -148,17 +148,14 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-it.each([
-  [Harness.pi, Sequence.linear],
-  [Harness.anthropic, Sequence.orchestrator],
-])(
-  'runs %s/%s: the launch overrides reach the run, one terminal event, then the stream settles',
-  async (harness, sequence) => {
+it.each([Sequence.linear, Sequence.orchestrator])(
+  'runs %s: the launch overrides reach the run, one terminal event, then the stream settles',
+  async (sequence) => {
     await expect(
       runHeadless(
         program(),
         launch({
-          session: { ...launch().session, harness, sequence },
+          session: { ...launch().session, sequence },
         }),
       ),
     ).resolves.toBe(0);
@@ -171,7 +168,7 @@ it.each([
     // runProgram routes the agent by the store's launch values (run-program.test.ts).
     const [programId, { store }] = vi.mocked(runProgram).mock.calls[0];
     expect(programId).toBe('metrics');
-    expect(store.session).toMatchObject({ harness, sequence, ci: true });
+    expect(store.session).toMatchObject({ sequence, ci: true });
     expect(lines).toContain('◇  Working');
     expect(lines).toContain('└  Done');
   },

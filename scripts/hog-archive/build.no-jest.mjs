@@ -145,31 +145,17 @@ function assertNoBuildPaths(bundlePath) {
   }
 }
 
-const CLAUDE_SDK = '@anthropic-ai/claude-agent-sdk';
-const wizard = await bundle({
+await bundle({
   entrypoints: [join(root, 'dist', 'main.js')],
-  metafile: true,
-  // The Wizard reads it as IS_HOG_ARCHIVE: no Claude Code, whoever calls `run`.
-  define: { 'process.env.POSTHOG_WIZARD_HOG_ARCHIVE': '"1"' },
   outdir: layout,
   naming: ENTRY,
   external: [
     // The email preview renderer pulls in a browser bundle the Wizard never runs.
     '@react-email/render',
-    // hog runs every program on pi, and the Anthropic harness needs a Claude
-    // Code binary the archive does not ship. Without the SDK, a call into it
-    // fails at once instead of looking for that binary.
-    CLAUDE_SDK,
   ],
   plugins: [stubDevtools, readSiblingsFromBundle],
 });
 assertNoBuildPaths(join(layout, ENTRY));
-const inlinedSdk = Object.keys(wizard.metafile.inputs).filter((input) =>
-  input.includes(`node_modules/${CLAUDE_SDK}/`),
-);
-if (inlinedSdk.length > 0) {
-  throw new Error(`${ENTRY} must leave ${CLAUDE_SDK} out: ${inlinedSdk[0]}`);
-}
 
 // The Wizard loads the adapter through jiti at run time, so it ships pre-bundled beside the bundle.
 const adapter = findPackage('pi-mcp-adapter', root);

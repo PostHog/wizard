@@ -294,11 +294,9 @@ export interface AgentPrompt {
   timeoutMs?: number;
   /** What a required task does at its deadline; set whenever `timeoutMs` is. */
   onTimeout?: TaskTimeoutBehavior;
-  /** Per-harness model/effort; both profiles also require gateway admission and prompt compatibility. */
+  /** Prompt-level model/effort; also requires gateway admission and prompt compatibility. */
   modelPi?: string;
   effortPi?: ThinkingLevel;
-  modelSdk?: string;
-  effortSdk?: ThinkingLevel;
   skills: string[];
   /** `key:value` conditions on the project's traits; the task is dropped when one holds. A key the project has no value for drops nothing. */
   skipWhen?: string[];
@@ -322,15 +320,14 @@ export interface AgentPrompt {
   body: string;
 }
 
-/** Pi selects the pi profile; the legacy Anthropic SDK selects the sdk profile. */
-export function promptModelFor(
-  prompt: AgentPrompt,
-  harness: string,
-): { model?: string; effort?: ThinkingLevel } {
-  const pi = harness === 'pi';
+/** Model and effort declared on the prompt for Pi. */
+export function promptModelFor(prompt: AgentPrompt): {
+  model?: string;
+  effort?: ThinkingLevel;
+} {
   return {
-    model: pi ? prompt.modelPi : prompt.modelSdk,
-    effort: pi ? prompt.effortPi : prompt.effortSdk,
+    model: prompt.modelPi,
+    effort: prompt.effortPi,
   };
 }
 
@@ -512,8 +509,6 @@ export function parseAgentPrompt(
     onTimeout,
     modelPi: str(fields.model_pi),
     effortPi: effort(fields.effort_pi, 'effort_pi'),
-    modelSdk: str(fields.model_sdk),
-    effortSdk: effort(fields.effort_sdk, 'effort_sdk'),
     skills: toStringArray(fields.skills),
     skipWhen: toStringArray(fields.skipWhen),
     allowedTools: toStringArray(fields.allowedTools),

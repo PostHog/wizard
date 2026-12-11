@@ -112,7 +112,6 @@ Add at least one capture call.
     expect(p.type).toBe('instrument-events');
     expect(p.modelPi).toBe('openai/gpt-5.6-terra');
     expect(p.effortPi).toBe('medium');
-    expect(p.modelSdk).toBe('claude-sonnet-5');
     expect(p.skills).toEqual(['instrument-events']);
     expect(p.allowedTools).toEqual(['Read', 'Edit', 'Grep', 'Glob', 'Bash']);
     expect(p.disallowedTools).toEqual(['enqueue_task']);
@@ -139,25 +138,20 @@ Connect the sources.
     expect(p.dependsOn).toEqual(['review', 'dashboard']);
   });
 
-  it('resolves the per-harness model + effort, not 1:1 across providers', () => {
+  it('resolves the prompt model + effort', () => {
     const p = parseAgentPrompt(sample, 'fallback');
-    expect(promptModelFor(p, 'pi')).toEqual({
+    expect(promptModelFor(p)).toEqual({
       model: 'openai/gpt-5.6-terra',
       effort: 'medium',
-    });
-    expect(promptModelFor(p, 'anthropic')).toEqual({
-      model: 'claude-sonnet-5',
-      effort: undefined,
     });
   });
 
   it('drops an effort that is not a ThinkingLevel — remote typos never reach a session', () => {
     const p = parseAgentPrompt(
-      '---\nmodel_pi: m\neffort_pi: mediun\neffort_sdk: high\n---\nx',
+      '---\nmodel_pi: m\neffort_pi: mediun\n---\nx',
       'capture',
     );
     expect(p.effortPi).toBeUndefined();
-    expect(p.effortSdk).toBe('high');
   });
 
   it('falls back to the menu entry flow when frontmatter omits it', () => {
@@ -219,7 +213,6 @@ Connect the sources.
   it('defaults missing array fields to empty and models to undefined', () => {
     const p = parseAgentPrompt('no frontmatter at all', 'stub');
     expect(p.modelPi).toBeUndefined();
-    expect(p.modelSdk).toBeUndefined();
     expect(p.skills).toEqual([]);
     expect(p.dependsOn).toEqual([]);
     expect(p.body).toBe('no frontmatter at all');
@@ -369,7 +362,6 @@ describe('resolveTask', () => {
     optional: false,
     modelPi: 'openai/gpt-5.6-luna',
     effortPi: 'low',
-    modelSdk: 'claude-haiku-4-5',
     skills: ['instrument-events'],
     allowedTools: ['Read', 'Edit'],
     disallowedTools: ['enqueue_task'],
@@ -393,14 +385,13 @@ describe('resolveTask', () => {
     ]);
   });
 
-  it('reads per-harness model + effort from the prompt', () => {
+  it('reads model + effort from the prompt', () => {
     const registry = registryOf([prompt]);
     const capture = registry.get('capture') as AgentPrompt;
-    expect(promptModelFor(capture, 'pi')).toEqual({
+    expect(promptModelFor(capture)).toEqual({
       model: 'openai/gpt-5.6-luna',
       effort: 'low',
     });
-    expect(promptModelFor(capture, 'anthropic').model).toBe('claude-haiku-4-5');
   });
 
   it("appends upstream dependencies' handoffs as context", () => {

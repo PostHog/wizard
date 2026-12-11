@@ -14,7 +14,7 @@ import {
   SessionStore,
 } from '@programs';
 import type { ProgramProgress } from '@programs/types';
-import { Harness, HAIKU_MODEL, Sequence } from '@shared/constants';
+import { HAIKU_MODEL, Sequence } from '@shared/constants';
 import { readCiGatewayCredential } from '@shared/ci-gateway';
 import { initLocalDev, POSTHOG_LOCAL_URL } from '@shared/local-dev';
 
@@ -46,9 +46,8 @@ const store = new SessionStore(
     installDir: process.env.QUACK_INSTALL_DIR ?? process.cwd(),
     baseUrl: POSTHOG_LOCAL_URL,
     localMcp: true,
-    // A small model on the linear Anthropic route, where the transcript is kept.
+    // A small model on the linear route, where the transcript is kept.
     sequence: Sequence.linear,
-    harness: Harness.anthropic,
     model: HAIKU_MODEL,
   }),
 );

@@ -1045,29 +1045,27 @@ export function appendAuditChecksToLedger(
   return { ok: true, added: additions.length };
 }
 
-export const SERVER_NAME = 'wizard-tools';
-
 /** Tool names exposed by the wizard-tools server, keyed for selective use. */
 // SDK expects MCP tool names in allowedTools/disallowedTools to be the
 // fully-qualified `mcp__<server>__<tool>` form (sdk.d.ts: "Fully-qualified
 // MCP tool name, e.g. mcp__server__tool_name."). The colon form silently
 // fails to match, which made every program's `disallowedTools` entry a no-op.
 export const WIZARD_TOOL_NAMES = {
-  checkEnvKeys: `mcp__${SERVER_NAME}__check_env_keys`,
-  setEnvValues: `mcp__${SERVER_NAME}__set_env_values`,
-  detectPackageManager: `mcp__${SERVER_NAME}__detect_package_manager`,
-  loadSkillMenu: `mcp__${SERVER_NAME}__load_skill_menu`,
-  installSkill: `mcp__${SERVER_NAME}__install_skill`,
-  auditSeedChecks: `mcp__${SERVER_NAME}__audit_seed_checks`,
-  auditAddChecks: `mcp__${SERVER_NAME}__audit_add_checks`,
-  auditResolveChecks: `mcp__${SERVER_NAME}__audit_resolve_checks`,
-  wizardAsk: `mcp__${SERVER_NAME}__wizard_ask`,
-  connectSources: `mcp__${SERVER_NAME}__connect_sources`,
-  publishHandoff: `mcp__${SERVER_NAME}__publish_handoff`,
-  publishProgramResult: `mcp__${SERVER_NAME}__publish_program_result`,
-  enqueueTask: `mcp__${SERVER_NAME}__enqueue_task`,
-  completeTask: `mcp__${SERVER_NAME}__complete_task`,
-  readHandoffs: `mcp__${SERVER_NAME}__read_handoffs`,
+  checkEnvKeys: 'mcp__wizard-tools__check_env_keys',
+  setEnvValues: 'mcp__wizard-tools__set_env_values',
+  detectPackageManager: 'mcp__wizard-tools__detect_package_manager',
+  loadSkillMenu: 'mcp__wizard-tools__load_skill_menu',
+  installSkill: 'mcp__wizard-tools__install_skill',
+  auditSeedChecks: 'mcp__wizard-tools__audit_seed_checks',
+  auditAddChecks: 'mcp__wizard-tools__audit_add_checks',
+  auditResolveChecks: 'mcp__wizard-tools__audit_resolve_checks',
+  wizardAsk: 'mcp__wizard-tools__wizard_ask',
+  connectSources: 'mcp__wizard-tools__connect_sources',
+  publishHandoff: 'mcp__wizard-tools__publish_handoff',
+  publishProgramResult: 'mcp__wizard-tools__publish_program_result',
+  enqueueTask: 'mcp__wizard-tools__enqueue_task',
+  completeTask: 'mcp__wizard-tools__complete_task',
+  readHandoffs: 'mcp__wizard-tools__read_handoffs',
 } as const;
 
 // ---------------------------------------------------------------------------

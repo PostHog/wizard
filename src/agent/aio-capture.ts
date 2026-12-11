@@ -4,16 +4,14 @@
  * (dev/test builds only); returns a no-op instance when disabled so the
  * wire-in points stay a no-op with zero overhead.
  *
- * The wizard's LLM calls happen inside subprocesses we don't own (the
- * claude-agent-sdk CLI on the anthropic path, pi's own runtime on pi), so we
- * can't wrap the client with `posthog-node`'s `wrapAnthropic`. Instead, each
- * harness surfaces assistant turns on the way back — the SDK message stream
- * on anthropic, `agentSession.subscribe(message_end)` on pi — and this module
- * composes an `$ai_generation` event from either shape.
+ * The wizard's LLM calls happen inside Pi's own runtime, so we can't wrap the
+ * client with `posthog-node`'s `wrapAnthropic`. Instead, Pi surfaces assistant
+ * turns via `agentSession.subscribe(message_end)` and this module composes an
+ * `$ai_generation` event from that shape.
  *
  * For the Conversation tab in AIO to render anything, each generation needs
  * `$ai_input` (the messages the model saw when it produced this turn). The
- * initial prompt is passed to the SDK subprocess and never echoed back on
+ * initial prompt is passed to the runtime out-of-band and never echoed back on
  * the stream, so callers must hand it to `setInitialPrompt` before the run
  * starts. From there we track user/assistant turns as they flow through the
  * stream, snapshotting the running conversation into each generation's
@@ -52,14 +50,9 @@ type LLMTurn = {
 };
 
 export type AioCapture = {
-  /** Set the initial prompt the harness is about to send to the LLM. The
-   *  wizard passes this into the SDK subprocess out-of-band, so it never
-   *  appears on the return message stream — the caller must hand it to us
-   *  explicitly if we want `$ai_input` to include it. Safe to call multiple
-   *  times: latest wins, prior conversation state resets. */
+  /** Set the initial prompt the harness is about to send to the LLM. Safe to
+   *  call multiple times: latest wins, prior conversation state resets. */
   setInitialPrompt(prompt: string): void;
-  /** Called for every SDK message on the anthropic harness stream. */
-  captureFromAnthropicSDKMessage(msg: unknown): void;
   /** Called for every subscribe event on the pi harness. */
   captureFromPiMessageEndEvent(event: unknown): void;
   finishPiRun(isError: boolean): void;
@@ -68,7 +61,6 @@ export type AioCapture = {
 const noop = (_: unknown): void => undefined;
 const NOOP: AioCapture = {
   setInitialPrompt: noop,
-  captureFromAnthropicSDKMessage: noop,
   captureFromPiMessageEndEvent: noop,
   finishPiRun: noop,
 };
@@ -176,40 +168,6 @@ export function createAioCapture(args: {
     });
   };
 
-  const anthropicAssistantTurn = (msg: unknown): LLMTurn | null => {
-    const m = msg as {
-      type?: string;
-      message?: {
-        id?: string;
-        model?: string;
-        content?: unknown;
-        usage?: {
-          input_tokens?: number;
-          output_tokens?: number;
-          cache_read_input_tokens?: number;
-          cache_creation_input_tokens?: number;
-        };
-      };
-    };
-    if (m?.type !== 'assistant' || !m.message) return null;
-    const now = Date.now();
-    const latencyMs = now - prevTurnAt;
-    prevTurnAt = now;
-    return {
-      provider: 'anthropic',
-      model: m.message.model ?? 'unknown',
-      input: [...conversation],
-      outputChoices: Array.isArray(m.message.content) ? m.message.content : [],
-      inputTokens: m.message.usage?.input_tokens,
-      outputTokens: m.message.usage?.output_tokens,
-      cacheReadTokens: m.message.usage?.cache_read_input_tokens,
-      cacheCreationTokens: m.message.usage?.cache_creation_input_tokens,
-      latencyMs,
-      generationId: m.message.id,
-      isError: false,
-    };
-  };
-
   const piAssistantTurn = (event: unknown): LLMTurn | null => {
     const e = event as {
       type?: string;
@@ -262,46 +220,6 @@ export function createAioCapture(args: {
         { role: 'user', content: [{ type: 'text', text: prompt }] },
       ];
       lastAssistantContent = undefined;
-    },
-    captureFromAnthropicSDKMessage(msg) {
-      try {
-        // User turns (tool_result blocks between assistant turns) accumulate
-        // in the conversation so the next assistant generation carries the
-        // full context the model actually saw.
-        const m = msg as {
-          type?: string;
-          message?: { role?: string; content?: unknown };
-          is_error?: boolean;
-        };
-        if (m?.type === 'user' && m.message) {
-          conversation.push({
-            role: 'user',
-            content: m.message.content ?? [],
-          });
-        }
-        const turn = anthropicAssistantTurn(msg);
-        if (turn) {
-          postGeneration(turn);
-          // Push the assistant turn AFTER posting so the current generation's
-          // $ai_input is the conversation as the model saw it (not including
-          // its own response), and later turns include this one.
-          conversation.push({
-            role: 'assistant',
-            content: turn.outputChoices,
-          });
-          lastAssistantContent = turn.outputChoices;
-        }
-        // Terminal: SDK emits a `result` message at end of run.
-        if (m?.type === 'result') {
-          sendTraceEnd({ isError: !!m.is_error });
-        }
-      } catch (err) {
-        logToFile(
-          `[aio-capture] anthropic compose failed: ${
-            err instanceof Error ? err.message : String(err)
-          }`,
-        );
-      }
     },
     captureFromPiMessageEndEvent(event) {
       try {

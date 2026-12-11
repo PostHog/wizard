@@ -69,9 +69,9 @@ vi.mock('../runner/harness/pi/mcp', () => ({
   fetchInstructions: mockFetchInstructions,
 }));
 
-vi.mock('../runner/harness/pi/gateway', async (importOriginal) => {
+vi.mock('@agent/runner/harness/pi/gateway', async (importOriginal) => {
   const actual = await importOriginal<
-    typeof import('../runner/harness/pi/gateway')
+    typeof import('@agent/runner/harness/pi/gateway')
   >();
   return {
     ...actual,

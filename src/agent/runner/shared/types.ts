@@ -160,8 +160,8 @@ export interface ResolvedBinding {
 export interface AgentRouting {
   /** The program's binding; `DEFAULT_BINDING` when it declares none. */
   binding: ProgramBinding;
-  /** `--harness`, `--sequence` and `--model`; dev and test builds only. */
-  overrides?: { harness?: Harness; sequence?: Sequence; model?: string };
+  /** `--sequence` and `--model`; dev and test builds only. */
+  overrides?: { sequence?: Sequence; model?: string };
   /** Record the decision in analytics tags and the `switchboard resolved` event. Default true. */
   record?: boolean;
   /** A project scan: linear, on the triage model of the harness the routing resolves to. */

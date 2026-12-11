@@ -3,14 +3,10 @@ import type { Harness as HarnessName } from '@shared/constants';
 
 const gatewayUrl = process.env.WIZARD_FAULT_GATEWAY_URL;
 const installDir = process.env.WIZARD_FAULT_INSTALL_DIR;
-const harness = process.env.WIZARD_FAULT_HARNESS;
-if (
-  !gatewayUrl ||
-  !installDir ||
-  !['anthropic', 'pi'].includes(harness ?? '')
-) {
+const harness = process.env.WIZARD_FAULT_HARNESS ?? 'pi';
+if (!gatewayUrl || !installDir || harness !== 'pi') {
   throw new Error(
-    'Expected WIZARD_FAULT_GATEWAY_URL, WIZARD_FAULT_INSTALL_DIR, and WIZARD_FAULT_HARNESS',
+    'Expected WIZARD_FAULT_GATEWAY_URL, WIZARD_FAULT_INSTALL_DIR, and WIZARD_FAULT_HARNESS=pi',
   );
 }
 
@@ -29,9 +25,7 @@ globalThis.fetch = (input, init) => {
 };
 
 const { runAgent } = await import('@agent');
-const { DEFAULT_AGENT_MODEL, Harness, Sequence } = await import(
-  '@shared/constants'
-);
+const { DEFAULT_AGENT_MODEL, Sequence } = await import('@shared/constants');
 const { HostResolution } = await import('@shared/host-resolution');
 const { analytics } = await import('@utils/analytics');
 

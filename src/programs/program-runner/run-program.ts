@@ -1,12 +1,7 @@
 /** Run a registered program on a session store the caller owns. It never exits the process. */
 import path from 'path';
 import { randomUUID } from 'crypto';
-import {
-  DEFAULT_BINDING,
-  runAgent,
-  RunOutcome,
-  usesAnthropicHarness,
-} from '@agent';
+import { DEFAULT_BINDING, runAgent, RunOutcome } from '@agent';
 import type {
   AgentProgress,
   AgentRunDefinition,
@@ -21,11 +16,6 @@ import {
 } from '@shared/constants';
 import { listSkillFolders, removeRunSkills } from '@shared/skill-install';
 import { classifyRunFailure, ErrorCodes, type ErrorCode } from '@shared/errors';
-import {
-  preflightClaudeSettings,
-  unfixableSettingsMessage,
-  restoreClaudeSettings,
-} from '@shared/claude-settings';
 import {
   evaluateWizardReadiness,
   getBlockingServiceKeys,
@@ -429,7 +419,6 @@ async function invokeProgram(
     ledgerReleased = false;
   };
   const unregisterLedger = ledger ? registerCleanup(releaseLedger) : undefined;
-  let plainSettings: { backedUp: boolean } | undefined;
   /** A Decisions call that runs beside the agent run, for comparison only. */
   let comparing: Promise<unknown> | undefined;
   try {
@@ -477,24 +466,6 @@ async function invokeProgram(
       payloads: { ...input.wizardFlagPayloads },
     };
     try {
-      // Pre-login Claude settings preflight runs only when a plain planned step resolves to the Anthropic harness. Prepared or composed steps check after prep.
-      if (
-        !input.discoveryOnly &&
-        plannedRuns.some(
-          (planned) =>
-            !planned.runStep && plannedUsesAnthropic(planned, store.session),
-        )
-      ) {
-        const settings = await checkSettingsConflicts(programId, installDir, {
-          workflow: options.workflow,
-          park,
-          signal,
-        });
-        if ('failure' in settings) {
-          return settle(RunOutcome.Failed, settings.failure);
-        }
-        plainSettings = settings;
-      }
       credentials = await login();
       // The run that follows a discovery-only one sends the report.
       if (!input.discoveryOnly) reportDiscovery(store);
@@ -667,9 +638,6 @@ async function invokeProgram(
         }
         // A pick elsewhere moves the run.
         if (target !== store.session.runProject) {
-          // The settings were checked for the directory the run started in.
-          if (plainSettings?.backedUp) restoreClaudeSettings(installDir);
-          plainSettings = undefined;
           // What stopped the run where it was first detected no longer applies.
           stopped = null;
           await detectProgram(config, store, ciRunner, target);
@@ -724,7 +692,6 @@ async function invokeProgram(
     const runOne = async (
       planned: PlannedRun,
       ownRun: AgentRunDefinition | undefined,
-      checked: { backedUp: boolean } | undefined,
     ): Promise<RunResult | ProgramRunOutcome> => {
       // A prepared run works on its own copy of the session; its writes don't leak into later runs.
       const scoped = planned.runStep
@@ -762,18 +729,6 @@ async function invokeProgram(
         });
       }
 
-      const settings =
-        checked ??
-        (plannedUsesAnthropic(planned, session())
-          ? await checkSettingsConflicts(programId, runDir, {
-              workflow: options.workflow,
-              park,
-              signal,
-            })
-          : { backedUp: false });
-      if ('failure' in settings) {
-        return settle(RunOutcome.Failed, settings.failure);
-      }
       // The skills a run installs are for its agent only; remove them when it ends, however it ends.
       const skillsBefore = listSkillFolders(runDir);
       const removeSkills = () => removeRunSkills(runDir, skillsBefore);
@@ -801,7 +756,6 @@ async function invokeProgram(
             routing: {
               binding: planned.config.binding ?? DEFAULT_BINDING,
               overrides: {
-                harness: current.harness,
                 sequence: current.sequence,
                 model: current.model,
               },
@@ -872,8 +826,6 @@ async function invokeProgram(
         observer.finish();
         return result;
       } finally {
-        // The run neutralized its directory's settings; put them back whatever happened.
-        if (settings.backedUp) restoreClaudeSettings(runDir);
         unregisterSkills();
         removeSkills();
       }
@@ -894,7 +846,6 @@ async function invokeProgram(
         result = await runOne(
           planned,
           planned.own ? ownRunDefinition : undefined,
-          planned.runStep ? undefined : plainSettings,
         );
       } catch (error) {
         if (signal.aborted) return cancelled();
@@ -921,8 +872,6 @@ async function invokeProgram(
         ),
       ]);
     }
-    // A plain run's settings were neutralized before login; put them back if the run never started.
-    if (plainSettings?.backedUp) restoreClaudeSettings(installDir);
     releaseLedger();
     unregisterLedger?.();
   }
@@ -1280,101 +1229,6 @@ async function checkReadiness(
     for (const reason of readiness.reasons) warn(reason);
   }
   return null;
-}
-
-/** Whether `planned` resolves to the Anthropic harness and needs Claude settings preflight. */
-function plannedUsesAnthropic(
-  planned: PlannedRun,
-  session: WizardSession,
-): boolean {
-  return usesAnthropicHarness(planned.config.binding ?? DEFAULT_BINDING, {
-    harness: session.harness,
-  });
-}
-
-/** Claude settings in the run's directory; `backedUp` when the run must restore them. */
-async function checkSettingsConflicts(
-  programId: string,
-  installDir: string,
-  context: StepContext,
-): Promise<{ backedUp: boolean } | { failure: Failure }> {
-  const { conflicts, warnOnly, neutralized, unfixable } =
-    preflightClaudeSettings(installDir);
-  logToFile(
-    `[agent-runner] settings conflicts: ${
-      conflicts.length > 0
-        ? conflicts.map((c) => `${c.source}(${c.keys.join(',')})`).join('; ')
-        : 'none'
-    }`,
-  );
-  if (conflicts.length === 0) return { backedUp: false };
-
-  for (const conflict of conflicts) {
-    const level = conflict.source === 'managed' ? 'org' : conflict.source;
-    analytics.wizardCapture('settings conflict detected', {
-      level,
-      keys: conflict.keys,
-    });
-  }
-
-  // User-global and project-local files are already neutralized — the agent
-  // runs with settingSources:['project'], so the SDK never reads them. Record
-  // it and move on; don't make the user act on a setting that can't bite.
-  for (const conflict of warnOnly) {
-    logToFile(
-      `[agent-runner] settings conflict in ${conflict.source} (${conflict.path}) ` +
-        `neutralized by settingSources:['project'] — not blocking`,
-    );
-    analytics.wizardCapture('settings conflict neutralized', {
-      level: conflict.source,
-      keys: conflict.keys,
-    });
-  }
-
-  // Writable project settings files were backed up and removed for the run.
-  let backedUp = neutralized.length > 0;
-  if (backedUp) {
-    logToFile('[agent-runner] auto-neutralized writable settings conflict');
-    analytics.wizardCapture('settings conflict auto-neutralized', {
-      keys: neutralized.flatMap((c) => c.keys),
-    });
-  }
-  if (unfixable.length === 0) return { backedUp };
-
-  // What can't be neutralized (org-managed, or a writable file that failed to
-  // back up) must be fixed by the user, through the host, or the run stops.
-  logToFile('[agent-runner] unneutralized settings conflict — failing closed');
-  const failure: Failure = {
-    code: ErrorCodes.SettingsUnfixableConflict,
-    message: unfixableSettingsMessage(unfixable),
-  };
-  // The run owns the restore only once this returns success; until then, put moved files back here.
-  let resolved = false;
-  try {
-    if (context.workflow) {
-      resolved = await context.park(
-        context.workflow.confirmStep(
-          {
-            kind: 'settings-conflict',
-            programId,
-            installDir,
-            conflicts: unfixable,
-            fix: () => {
-              const retry = preflightClaudeSettings(installDir);
-              backedUp ||= retry.neutralized.length > 0;
-              return retry.unfixable.length === 0;
-            },
-          },
-          { signal: context.signal },
-        ),
-      );
-    }
-  } finally {
-    if (!resolved && backedUp) restoreClaudeSettings(installDir);
-  }
-  if (!resolved) return { failure };
-  logToFile('[agent-runner] settings override resolved');
-  return { backedUp };
 }
 
 /** Progress to the caller's observer: copied, never awaited, and a throw kept as a diagnostic. */

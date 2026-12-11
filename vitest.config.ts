@@ -79,10 +79,6 @@ export default defineConfig({
       // these resolves to the hand-written manual mock; a per-test `vi.mock(...)`
       // factory still takes precedence within that test file.
       {
-        find: /^@anthropic-ai\/claude-agent-sdk$/,
-        replacement: r('__mocks__/@anthropic-ai/claude-agent-sdk.ts'),
-      },
-      {
         find: /^@posthog\/warlock$/,
         replacement: r('__mocks__/@posthog/warlock.ts'),
       },
