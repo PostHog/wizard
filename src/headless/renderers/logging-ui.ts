@@ -33,11 +33,10 @@ export class LoggingUI {
 
   showAuthError(detail?: AuthErrorDetail): void {
     console.log(`✖  Authentication failed (401)`);
-    if (detail?.hasSettingsConflict) {
+    if (detail?.sessionExpired) {
       console.log(
-        `│  Claude Code auth is conflicting with the wizard. Please try again after logging out:`,
+        `│  Your PostHog login expired while the wizard was running. Re-run the wizard and log in again.`,
       );
-      console.log(`│    claude auth logout`);
     } else {
       console.log(
         `│  The PostHog LLM Gateway rejected the API key. Common causes:`,

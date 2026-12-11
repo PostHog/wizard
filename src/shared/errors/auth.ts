@@ -1,8 +1,6 @@
 import { ErrorCodes, type ErrorCode } from './codes';
 
 export interface AuthFailureInput {
-  hasSettingsConflict?: boolean;
-  usingManagedLogin?: boolean;
   /** A pre-run token refresh already failed on a dead grant this run. */
   sessionExpired?: boolean;
   apiKey?: string;
@@ -16,8 +14,6 @@ export function classifyAuthFailure(input: AuthFailureInput): ErrorCode {
   // The token endpoint already told us the grant is dead, so every heuristic
   // below would be guessing at a cause we know.
   if (input.sessionExpired) return ErrorCodes.AuthSessionExpired;
-  if (input.usingManagedLogin) return ErrorCodes.AuthStoredLoginConflict;
-  if (input.hasSettingsConflict) return ErrorCodes.AuthSettingsConflict;
   if (
     input.apiKey &&
     !input.apiKey.startsWith('phx_') &&

@@ -15,8 +15,6 @@ describe('classifyAuthFailure', () => {
     expect(
       classifyAuthFailure({
         sessionExpired: true,
-        usingManagedLogin: true,
-        hasSettingsConflict: true,
         apiKey: 'phc_project_key',
         missingScopes: ['llm_gateway:read'],
         gatewayRegion: 'us',
@@ -26,12 +24,6 @@ describe('classifyAuthFailure', () => {
   });
 
   it('leaves the existing precedence intact when the grant is fine', () => {
-    expect(classifyAuthFailure({ usingManagedLogin: true })).toBe(
-      ErrorCodes.AuthStoredLoginConflict,
-    );
-    expect(classifyAuthFailure({ hasSettingsConflict: true })).toBe(
-      ErrorCodes.AuthSettingsConflict,
-    );
     expect(classifyAuthFailure({ apiKey: 'phc_project_key' })).toBe(
       ErrorCodes.AuthKeyType,
     );

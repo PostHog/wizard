@@ -36,7 +36,6 @@ import { HostResolution } from '@shared/host-resolution';
 import { Integration } from '@shared/constants';
 import { FRAMEWORK_REGISTRY, buildSession, PROGRAM_REGISTRY } from '@programs';
 import { analytics } from '@utils/analytics';
-import type { SettingsConflict } from '@shared/claude-settings';
 import { PostHogIntegrationScreenId } from '@tui/programs/posthog-integration';
 
 vi.mock('@utils/analytics.js', () => ({
@@ -82,13 +81,6 @@ const CLEAN_READINESS = {
   decision: WizardReadiness.Yes,
   health: {} as never,
   reasons: [],
-};
-
-const SETTINGS_CONFLICT: SettingsConflict = {
-  source: 'project',
-  path: '/app/.claude/settings.json',
-  keys: ['ANTHROPIC_BASE_URL'],
-  writable: true,
 };
 
 const TASK_NOTICE: TaskNotice = {
@@ -291,11 +283,6 @@ const MUTATIONS: MutationCase[] = [
   },
   { name: 'dismissOutage', invoke: (s) => s.dismissOutage(), emits: 1 },
   {
-    name: 'showSettingsOverride',
-    invoke: (s) => void s.showSettingsOverride([SETTINGS_CONFLICT], () => true),
-    emits: 1,
-  },
-  {
     name: 'showPortConflict',
     invoke: (s) =>
       void s.showPortConflict({
@@ -394,16 +381,8 @@ const MUTATIONS: MutationCase[] = [
     emits: 1,
   },
   {
-    name: 'backupAndFixSettingsOverride',
-    prepare: (s) =>
-      void s.showSettingsOverride([SETTINGS_CONFLICT], () => true),
-    invoke: (s) => void s.backupAndFixSettingsOverride(),
-    emits: 1,
-  },
-  {
     name: 'showAuthError',
-    invoke: (s) =>
-      s.showAuthError({ hasSettingsConflict: false, logFilePath: '/tmp/log' }),
+    invoke: (s) => s.showAuthError({ logFilePath: '/tmp/log' }),
     emits: 1,
   },
   {
@@ -652,13 +631,6 @@ describe('store invariants', () => {
       expect(countEmissions(store, () => store.cancelPendingQuestion())).toBe(
         0,
       );
-    });
-
-    it('backupAndFixSettingsOverride with no pending fix notifies nothing', () => {
-      const store = createStore();
-      expect(
-        countEmissions(store, () => void store.backupAndFixSettingsOverride()),
-      ).toBe(0);
     });
 
     it('updateTask on a missing index notifies nothing', () => {

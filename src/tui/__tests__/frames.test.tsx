@@ -324,36 +324,6 @@ const PLAN_OFFER: ProjectSelection = {
 
 const FIXTURES: Record<string, Fixture> = {
   // ── Overlays ───────────────────────────────────────────────────
-  [Overlay.SettingsOverride]: {
-    program: Program.PostHogIntegration,
-    arrange: (s) =>
-      void s.showSettingsOverride(
-        [
-          {
-            source: 'project',
-            path: '/app/.claude/settings.json',
-            keys: ['ANTHROPIC_BASE_URL', 'apiKeyHelper'],
-            writable: true,
-          },
-        ],
-        () => true,
-      ),
-  },
-  [Overlay.ManagedSettings]: {
-    program: Program.PostHogIntegration,
-    arrange: (s) =>
-      void s.showSettingsOverride(
-        [
-          {
-            source: 'managed',
-            path: '/Library/Application Support/ClaudeCode/managed-settings.json',
-            keys: ['ANTHROPIC_BASE_URL'],
-            writable: false,
-          },
-        ],
-        () => true,
-      ),
-  },
   [Overlay.PortConflict]: {
     program: Program.PostHogIntegration,
     arrange: (s) =>
@@ -388,16 +358,6 @@ const FIXTURES: Record<string, Fixture> = {
     program: Program.PostHogIntegration,
     arrange: (s) =>
       s.showAuthError({
-        hasSettingsConflict: true,
-        conflicts: [
-          {
-            source: 'project',
-            path: '/app/.claude/settings.json',
-            keys: ['ANTHROPIC_BASE_URL'],
-            writable: true,
-          },
-        ],
-        credentialPlaces: ['ANTHROPIC_API_KEY in your shell profile'],
         logFilePath: '/tmp/posthog-wizard.log',
       }),
   },

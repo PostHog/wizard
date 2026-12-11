@@ -18,7 +18,9 @@ export const ErrorCodes = {
   AuthInvalidOrExpired: 'PHW_AUTH_INVALID_OR_EXPIRED',
   /** The OAuth grant itself is gone — distinct from a merely expired token. */
   AuthSessionExpired: 'PHW_AUTH_SESSION_EXPIRED',
+  /** No longer emitted: the Claude Agent SDK settings preflight was removed. Kept because released codes stay in the catalog. */
   AuthSettingsConflict: 'PHW_AUTH_SETTINGS_CONFLICT',
+  /** No longer emitted: the Claude Agent SDK was removed in favor of Pi. Kept because released codes stay in the catalog. */
   AuthStoredLoginConflict: 'PHW_AUTH_STORED_LOGIN_CONFLICT',
   AuthProjectFetchFailed: 'PHW_AUTH_PROJECT_FETCH_FAILED',
   AuthLoginFailed: 'PHW_AUTH_LOGIN_FAILED',
@@ -68,6 +70,7 @@ export const ErrorCodes = {
   GatewayRunLimit: 'PHW_GATEWAY_RUN_LIMIT',
   /** The mint was unreachable, errored, or returned an unusable token. */
   GatewayMintFailed: 'PHW_GATEWAY_MINT_FAILED',
+  /** No longer emitted: the Claude Agent SDK settings preflight was removed. Kept because released codes stay in the catalog. */
   SettingsUnfixableConflict: 'PHW_SETTINGS_UNFIXABLE_CONFLICT',
   InternalUnhandled: 'PHW_INTERNAL_UNHANDLED',
 } as const;

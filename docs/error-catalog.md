@@ -111,8 +111,8 @@ in may be in the part it missed.
 | `PHW_AUTH_MISSING_SCOPE`                       | auth     | key or OAuth grant lacks a required scope                                                                                                                                                                    | no           |
 | `PHW_AUTH_REGION_MISMATCH`                     | auth     | resolved gateway region disagrees with the session region                                                                                                                                                    | no           |
 | `PHW_AUTH_INVALID_OR_EXPIRED`                  | auth     | gateway rejected an otherwise well-formed credential                                                                                                                                                         | no           |
-| `PHW_AUTH_SETTINGS_CONFLICT`                   | auth     | Claude settings file overrides the gateway credential                                                                                                                                                        | no           |
-| `PHW_AUTH_STORED_LOGIN_CONFLICT`               | auth     | SDK authenticated from a stored Claude login instead of the gateway token                                                                                                                                    | no           |
+| `PHW_AUTH_SETTINGS_CONFLICT`                   | auth     | no longer emitted: Claude settings file overrode the gateway credential before the Claude Agent SDK was removed                                                                                              | no           |
+| `PHW_AUTH_STORED_LOGIN_CONFLICT`               | auth     | no longer emitted: Claude Agent SDK authenticated from a stored Claude login instead of the gateway token before it was removed                                                                              | no           |
 | `PHW_AUTH_PROJECT_FETCH_FAILED`                | auth     | user/project data fetch from the PostHog API failed                                                                                                                                                          | yes          |
 | `PHW_AUTH_LOGIN_FAILED`                        | auth     | OAuth login failed for a reason other than a timeout or a denial                                                                                                                                             | yes          |
 | `PHW_AUTH_ACCESS_DENIED`                       | auth     | access denied on the OAuth consent screen                                                                                                                                                                    | no           |
@@ -150,7 +150,7 @@ in may be in the part it missed.
 | `PHW_AGENT_ORCHESTRATOR_SINK_INVARIANT`        | agent    | orchestrator plan violates sink coverage invariant                                                                                                                                                           | no           |
 | `PHW_AGENT_ORCHESTRATOR_TASK_GRAPH`            | agent    | orchestrator could not queue the graph a flow's frontmatter declares                                                                                                                                         | no           |
 | `PHW_AGENT_ORCHESTRATOR_NO_PLANNER`            | agent    | the flow the orchestrator fetched has no planner prompt                                                                                                                                                      | no           |
-| `PHW_SETTINGS_UNFIXABLE_CONFLICT`              | settings | Claude settings conflict that cannot be auto-neutralized (managed/unwritable)                                                                                                                                | no           |
+| `PHW_SETTINGS_UNFIXABLE_CONFLICT`              | settings | no longer emitted: Claude settings conflict could not be auto-neutralized before the Claude Agent SDK was removed                                                                                            | no           |
 | `PHW_INTERNAL_UNHANDLED`                       | internal | catch-all: an unexpected error escaped the pipeline                                                                                                                                                          | yes          |
 | `PHW_GATEWAY_MINT_REFUSED`                     | gateway  | the gateway-token mint refused this run (blocked, expired login, unlisted program); the server's reason is shown                                                                                             | no           |
 | `PHW_GATEWAY_RUN_LIMIT`                        | gateway  | the gateway-token mint refused this run because the account has used its Wizard runs for now (HTTP 429); the server's reason is shown                                                                        | no           |
@@ -188,9 +188,8 @@ Two rules make the detect group safe for automated retry policy:
 The Pi harness reports every gateway 401 as `PHW_AUTH_INVALID_OR_EXPIRED`.
 `classifyAuthFailure()`
 ([`src/shared/errors/auth.ts`](../src/shared/errors/auth.ts)) defines the
-priority order for structured auth signals (session expired → stored-login
-conflict → settings conflict → key-type → missing scope → region mismatch →
-invalid/expired) and degrades to `PHW_AUTH_INVALID_OR_EXPIRED` when no
+priority order for structured auth signals (session expired → key-type →
+missing scope → region mismatch → invalid/expired) and degrades to `PHW_AUTH_INVALID_OR_EXPIRED` when no
 distinguishing signal is available.
 
 ## Sandbox integration recipe

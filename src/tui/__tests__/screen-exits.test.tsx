@@ -170,43 +170,11 @@ const ROWS: Row[] = [
   {
     name: 'auth error: any key',
     program: Program.PostHogIntegration,
-    arrange: (s) =>
-      s.showAuthError({ hasSettingsConflict: false, logFilePath: '/tmp/log' }),
+    arrange: (s) => s.showAuthError({ logFilePath: '/tmp/log' }),
     screen: Overlay.AuthError,
     keys: [ENTER],
     code: 1,
   },
-  {
-    name: 'settings override: exit',
-    program: Program.PostHogIntegration,
-    arrange: (s) =>
-      void s.showSettingsOverride(
-        [
-          {
-            source: 'project',
-            path: '/app/s.json',
-            keys: ['K'],
-            writable: true,
-          },
-        ],
-        () => true,
-      ),
-    screen: Overlay.SettingsOverride,
-    keys: [ESC],
-    code: 1,
-  },
-  ...[ENTER, ESC].map((key) => ({
-    name: `managed settings: ${key === ENTER ? 'enter' : 'exit'}`,
-    program: Program.PostHogIntegration,
-    arrange: (s: WizardStore) =>
-      void s.showSettingsOverride(
-        [{ source: 'managed', path: '/m.json', keys: ['K'], writable: false }],
-        () => true,
-      ),
-    screen: Overlay.ManagedSettings,
-    keys: [key],
-    code: 1,
-  })),
   {
     name: 'port conflict: exit',
     program: Program.PostHogIntegration,

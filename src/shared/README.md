@@ -1,6 +1,6 @@
 # Shared
 
-Library code every surface may import: constants, the API and host types, error codes, fetch retry, the skill menu, Claude settings handling, the secret vault, health checks and the utilities under `utils/`. Nothing here depends on the host layer, the agent, the programs, the TUI, headless or the CLI.
+Library code every surface may import: constants, the API and host types, error codes, fetch retry, the skill menu, orphan Claude settings backup recovery, the secret vault, health checks and the utilities under `utils/`. Nothing here depends on the host layer, the agent, the programs, the TUI, headless or the CLI.
 
 Shared also holds process-global state, one copy per process for every layer
 that imports it:
@@ -55,8 +55,8 @@ Modules callers reach most:
   installed skill folder carries.
 - `@shared/ask-policy`: `shouldDisableAsk(flags)` and `LONGER_ASK_TIMEOUT_MS`,
   when `wizard_ask` may reach a human and how long an errand question waits.
-- `@shared/claude-settings`: settings conflict detection, the preflight every SDK
-  `query()` runs first, backup and restore.
+- `@shared/claude-settings-recovery`: temporary startup recovery shim for
+  `.claude/settings*` backups orphaned by a killed v3.4.x run.
 - `@shared/secret-vault`: the session-scoped vault the tools resolve secret references through.
 - `@shared/health-checks`: `evaluateWizardReadiness`, `checkAllExternalServices` and the gateway and skills-origin endpoint checks.
 - `@shared/mcp-clients/install`: detect the supported MCP clients, and add,

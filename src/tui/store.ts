@@ -35,7 +35,6 @@ import {
 } from '@agent/types';
 import { type DiscoveredFeature } from '@shared/discovered-feature';
 import { McpOutcome, RunPhase } from '@shared/run-state';
-import type { SettingsConflict } from '@shared/claude-settings';
 import { type WizardReadinessResult } from '@shared/health-checks/readiness';
 import {
   WizardRouter,
@@ -132,10 +131,6 @@ export class WizardStore implements TuiView {
 
   /** Navigation router — resolves active screen from session state. */
   readonly router: WizardRouter;
-
-  /** Blocks agent execution until the settings-override overlay is dismissed. */
-  private _resolveSettingsOverride: (() => void) | null = null;
-  private _backupAndFixSettings: (() => boolean) | null = null;
 
   /** Blocks OAuth flow until the port-conflict overlay is dismissed. */
   private _resolvePortConflict: (() => void) | null = null;
@@ -445,14 +440,6 @@ export class WizardStore implements TuiView {
     return this.$tui.get().outageDismissed;
   }
 
-  get settingsOverrideKeys(): TuiState['settingsOverrideKeys'] {
-    return this.$tui.get().settingsOverrideKeys;
-  }
-
-  get settingsConflicts(): TuiState['settingsConflicts'] {
-    return this.$tui.get().settingsConflicts;
-  }
-
   get authErrorDetail(): TuiState['authErrorDetail'] {
     return this.$tui.get().authErrorDetail;
   }
@@ -702,32 +689,6 @@ export class WizardStore implements TuiView {
   }
 
   /**
-   * Push the settings-override overlay and return a promise that blocks
-   * until the user dismisses it via backupAndFixSettingsOverride().
-   */
-  showSettingsOverride(
-    conflicts: SettingsConflict[],
-    backupAndFix: () => boolean,
-  ): Promise<void> {
-    this._backupAndFixSettings = backupAndFix;
-
-    const hasReadOnly = conflicts.some((c) => !c.writable);
-    if (hasReadOnly) {
-      this.router.pushOverlay(Overlay.ManagedSettings);
-    } else {
-      this.router.pushOverlay(Overlay.SettingsOverride);
-    }
-    this._write({
-      settingsOverrideKeys: conflicts.flatMap((c) => c.keys),
-      settingsConflicts: conflicts,
-    });
-
-    return new Promise((resolve) => {
-      this._resolveSettingsOverride = resolve;
-    });
-  }
-
-  /**
    * Push the port-conflict overlay and return a promise that blocks
    * until the user frees the ports and retries, or exits.
    */
@@ -851,22 +812,6 @@ export class WizardStore implements TuiView {
 
   cancelPendingConnect(): void {
     this.sessions.cancelPendingConnect();
-  }
-
-  /**
-   * Back up .claude/settings.json. Dismisses the overlay on success.
-   */
-  backupAndFixSettingsOverride(): boolean {
-    const ok = this._backupAndFixSettings?.() ?? false;
-    if (ok) {
-      this.router.popOverlay();
-      this._write({ settingsOverrideKeys: null, settingsConflicts: null });
-      this.router._setDirection('pop');
-      this._resolveSettingsOverride?.();
-      this._resolveSettingsOverride = null;
-      this._backupAndFixSettings = null;
-    }
-    return ok;
   }
 
   /** Push the auth-error overlay (no dismiss — user must exit). */

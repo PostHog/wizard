@@ -235,13 +235,13 @@ describe('WizardRouter', () => {
       const router = new WizardRouter(Program.PostHogIntegration);
       const view = baseView();
 
-      router.pushOverlay(Overlay.SettingsOverride);
+      router.pushOverlay(Overlay.PortConflict);
       router.pushOverlay(Overlay.AuthError);
 
       expect(router.resolve(view)).toBe(Overlay.AuthError);
 
       router.popOverlay();
-      expect(router.resolve(view)).toBe(Overlay.SettingsOverride);
+      expect(router.resolve(view)).toBe(Overlay.PortConflict);
     });
 
     it('shows the session-timeout overlay over the auth screen that never completes', () => {
@@ -274,9 +274,9 @@ describe('WizardRouter', () => {
     it('returns the top overlay when overlays are active', () => {
       const router = new WizardRouter(Program.PostHogIntegration);
 
-      router.pushOverlay(Overlay.ManagedSettings);
+      router.pushOverlay(Overlay.PortConflict);
 
-      expect(router.activeScreen).toBe(Overlay.ManagedSettings);
+      expect(router.activeScreen).toBe(Overlay.PortConflict);
     });
   });
 
