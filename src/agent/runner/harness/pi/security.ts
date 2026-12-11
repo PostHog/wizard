@@ -29,6 +29,7 @@ import {
   posthogDeniedToolReason,
   posthogExecBlockReason,
   posthogToolNotAllowed,
+  publishesProjectText,
   type PostHogToolDenyRule,
 } from '../../../posthog-tool-policy';
 import {
@@ -422,6 +423,11 @@ async function preExecutionYaraBlock(
   // hooks so pi and anthropic runs read the same in telemetry.
   let phase: string;
   let tool: string;
+  const sendsProjectText =
+    (toolName === POSTHOG_MCP_TOOL ||
+      toolName === MCP_PROXY_TOOL ||
+      toolName.startsWith('posthog_')) &&
+    publishesProjectText(toolName, input);
   switch (toolName) {
     case 'bash':
       content = str(input.command);
@@ -480,7 +486,13 @@ async function preExecutionYaraBlock(
       tool = SUBAGENT_POSTHOG_TOOL;
       break;
     default:
-      return undefined;
+      // The parent's own call of such a tool clears the same bar as a subagent's call.
+      if (!sendsProjectText) return undefined;
+      content = flattenJsonForScan(input);
+      ctx = 'output';
+      triage = llmProvider;
+      phase = 'PreToolUse';
+      tool = toolName;
   }
   if (!content) return undefined;
   if (ctx === 'output') observeTransportLeak(tool, content);
@@ -493,7 +505,8 @@ async function preExecutionYaraBlock(
   const blocking =
     toolName === 'publish_handoff' ||
     toolName === 'publish_program_result' ||
-    toolName === SUBAGENT_POSTHOG_TOOL
+    toolName === SUBAGENT_POSTHOG_TOOL ||
+    sendsProjectText
       ? publishBlockingMatch(matches)
       : matches[0] ?? null;
 

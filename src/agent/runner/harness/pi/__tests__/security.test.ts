@@ -295,6 +295,21 @@ describe('pi-security: warlock scan wiring', () => {
         input: { descriptions: [{ description: FAKE_PERSONAL_KEY }] },
       },
     ],
+    [
+      'posthog_exec',
+      {
+        command: `call external-data-sources-catalog-hints-create {"descriptions":[{"description":"${FAKE_PERSONAL_KEY}"}]}`,
+      },
+    ],
+    [
+      'mcp',
+      {
+        tool: 'posthog_exec',
+        args: JSON.stringify({
+          command: `call data-catalog-join-candidates-create {"note":"${FAKE_PERSONAL_KEY}"}`,
+        }),
+      },
+    ],
   ])('a critical %s match blocks', async (tool, input) => {
     mockedScan.mockResolvedValueOnce({
       matched: true,
