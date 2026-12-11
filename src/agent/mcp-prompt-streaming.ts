@@ -9,7 +9,7 @@
 import { randomUUID } from 'node:crypto';
 import type {
   AgentSession,
-  SessionManager,
+  SessionEntry,
 } from '@earendil-works/pi-coding-agent';
 import type { Credentials } from '@shared/api';
 import { DEFAULT_AGENT_MODEL, WIZARD_USER_AGENT } from '@shared/constants';
@@ -69,29 +69,27 @@ const MAX_TURNS = 30;
 const PI_MCP_TOOL_PREFIX = 'posthog_';
 
 /**
- * In-process bounded LRU cache of Pi SessionManagers keyed by sessionId so
- * tutorial follow-up prompts resume conversation history without touching disk.
+ * In-process bounded LRU cache of cloned Pi session entry snapshots keyed by
+ * sessionId so tutorial follow-up prompts resume conversation history without
+ * touching disk and failed turns never mutate cached history.
  */
 const MAX_SESSIONS = 8;
-const tutorialSessions = new Map<string, SessionManager>();
+const tutorialSessions = new Map<string, SessionEntry[]>();
 
 function lookupSession(
   resumeSessionId: string | undefined,
-): { sessionId: string; sessionManager: SessionManager } | undefined {
+): { sessionId: string; entries: SessionEntry[] } | undefined {
   if (!resumeSessionId) return undefined;
   const existing = tutorialSessions.get(resumeSessionId);
   if (!existing) return undefined;
   tutorialSessions.delete(resumeSessionId);
   tutorialSessions.set(resumeSessionId, existing);
-  return { sessionId: resumeSessionId, sessionManager: existing };
+  return { sessionId: resumeSessionId, entries: structuredClone(existing) };
 }
 
-function rememberSession(
-  sessionId: string,
-  sessionManager: SessionManager,
-): void {
+function rememberSession(sessionId: string, entries: SessionEntry[]): void {
   tutorialSessions.delete(sessionId);
-  tutorialSessions.set(sessionId, sessionManager);
+  tutorialSessions.set(sessionId, structuredClone(entries));
   while (tutorialSessions.size > MAX_SESSIONS) {
     const oldest = tutorialSessions.keys().next();
     if (oldest.done) break;
@@ -391,8 +389,9 @@ export async function* streamMcpPrompt(
 
     const resumed = lookupSession(resumeSessionId);
     const sessionId = resumed?.sessionId ?? randomUUID();
-    const sessionManager =
-      resumed?.sessionManager ?? SessionManager.inMemory(cwd);
+    const sessionManager = resumed
+      ? SessionManager.inMemory(cwd, undefined, resumed.entries)
+      : SessionManager.inMemory(cwd);
 
     const { session: createdSession } = await createAgentSession({
       model,
@@ -470,9 +469,9 @@ export async function* streamMcpPrompt(
           });
           break;
         }
-        case 'turn_end': {
+        case 'turn_start': {
           turnCount += 1;
-          if (turnCount >= MAX_TURNS && !hitTurnLimit) {
+          if (turnCount > MAX_TURNS && !hitTurnLimit) {
             hitTurnLimit = true;
             requestAbort();
           }
@@ -505,7 +504,7 @@ export async function* streamMcpPrompt(
           queue.push({ kind: 'error', text: terminal.message });
           return;
         }
-        rememberSession(sessionId, sessionManager);
+        rememberSession(sessionId, sessionManager.getEntries());
         queue.push({ kind: 'done', sessionId });
       })
       .catch((err: unknown) => {
@@ -549,6 +548,14 @@ export async function* streamMcpPrompt(
     }
     try {
       unsubscribe?.();
+    } catch {
+      /* Cleanup is best effort. */
+    }
+    try {
+      await session?.extensionRunner?.emit({
+        type: 'session_shutdown',
+        reason: 'quit',
+      });
     } catch {
       /* Cleanup is best effort. */
     }
