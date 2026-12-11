@@ -107,13 +107,15 @@ function hasServerSignals(source: string): boolean {
     (/\bnew\s+MCPServer\s*(?:<[^;]+?>\s*)?\(/.test(source) &&
       /from\s+['"]@mastra\/mcp['"]/.test(source)) ||
     (/\b(?:FastMCP|MCPServer|Server)\s*\(/.test(source) &&
-      /\bfrom\s+(?:mcp\.server(?:\.[\w.]+)?|fastmcp)\s+import\b/.test(
+      /\bfrom\s+(?:mcp(?:\.server(?:\.[\w.]+)?)?|fastmcp(?:\.[\w.]+)?)\s+import\b/.test(
         source,
       )) ||
     (/\bfastmcp\.FastMCP\s*\(/.test(source) &&
       /^\s*import\s+fastmcp\b/m.test(source)) ||
-    (/\bMcpModule\.forRoot\s*\(/.test(source) &&
+    (/\bMcpModule\.forRoot(?:Async)?\s*\(/.test(source) &&
       /from\s+['"]@rekog\/mcp-nest['"]/.test(source)) ||
+    (/\bextends\s+McpAgent\b/.test(source) &&
+      /from\s+['"]agents\/mcp['"]/.test(source)) ||
     (/\bmcp\.NewServer\s*\(/.test(source) &&
       /"github\.com\/modelcontextprotocol\/go-sdk\/mcp"/.test(source)) ||
     /\bMCP::Server\.new\b/.test(source) ||
@@ -185,6 +187,7 @@ export async function findMcpServers(
     boundedGlob(
       [
         `**/*{mcp,Mcp,MCP}*/**/*.${sourceExtensions}`,
+        `**/*{mcp,Mcp,MCP}*.${sourceExtensions}`,
         `**/*{server,Server}*.${sourceExtensions}`,
       ],
       options,

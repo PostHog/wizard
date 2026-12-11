@@ -236,6 +236,23 @@ describe('MCP application suggestions', () => {
     expect((await findMcpServers(root)).candidates).toEqual(['apps/tools']);
   });
 
+  it('recognizes a runnable MCP package depending on @modelcontextprotocol/sdk', async () => {
+    manifest('apps/docs-mcp', {
+      name: '@example/docs-mcp',
+      bin: 'dist/cli.js',
+      dependencies: { '@modelcontextprotocol/sdk': '^1.29.0' },
+    });
+    file(
+      'apps/docs-mcp/src/cli.ts',
+      "import { createMcpServer } from './setup'; createMcpServer();",
+    );
+    const scan = await findMcpServers(root);
+    expect(scan.candidates).toEqual(['apps/docs-mcp']);
+    expect(scan.packageNames).toEqual({
+      'apps/docs-mcp': '@example/docs-mcp',
+    });
+  });
+
   it('keeps discovery useful when a manifest is malformed', async () => {
     file('package.json', '{');
     file('src/server.ts', server);
