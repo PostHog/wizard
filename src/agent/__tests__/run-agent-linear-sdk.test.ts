@@ -338,6 +338,9 @@ describe('linear trait SDK skill installation', () => {
     'SKILL.md': new TextEncoder().encode(
       '# PostHog Node 5.x\nKeep the declared major and existing client.\n',
     ),
+    'references/v5/api-notes.md': new TextEncoder().encode(
+      '# posthog-node 5.x API notes\n',
+    ),
   });
 
   function mockSdkFetch() {
@@ -415,6 +418,16 @@ describe('linear trait SDK skill installation', () => {
     expect(result.outcome).toBe(RunOutcome.Success);
     expect(installedDuringRun).toBe(true);
     expect(promptSeen).toContain(expectedPath);
+    expect(promptSeen).toContain(
+      path.join(
+        '.claude',
+        'skills',
+        'sdk-posthog-node-v5',
+        'references',
+        'v5',
+        'api-notes.md',
+      ),
+    );
     expect(scanInstalledSkill).toHaveBeenCalledWith(
       expect.stringContaining('sdk-posthog-node-v5'),
       expect.any(Function),
