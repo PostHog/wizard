@@ -58,12 +58,17 @@ jobs:
       - name: Install pnpm
         run: |
           spec=$(node -p "require('./package.json').packageManager")
-          version=${spec#pnpm@}
-          version=${version%%+*}
-          digest=${spec##*sha512.}
-          npm pack "pnpm@$version" --pack-destination "$RUNNER_TEMP" > /dev/null
-          echo "$digest  $RUNNER_TEMP/pnpm-$version.tgz" | sha512sum --check --strict -
-          npm install -g "$RUNNER_TEMP/pnpm-$version.tgz"
+          if [[ ! "$spec" =~ ^pnpm@([0-9]+\.[0-9]+\.[0-9]+)\+sha512\.([0-9a-f]{128})$ ]]; then
+            echo "::error::packageManager must be pnpm@<version>+sha512.<128 hex digits>"
+            exit 1
+          fi
+          version=${BASH_REMATCH[1]}
+          digest=${BASH_REMATCH[2]}
+          tarball="$RUNNER_TEMP/pnpm-$version.tgz"
+          curl --fail --silent --show-error --proto '=https' --output "$tarball" \
+            "https://registry.npmjs.org/pnpm/-/pnpm-$version.tgz"
+          echo "$digest  $tarball" | sha512sum --check --strict -
+          npm install -g "$tarball"
 
       - name: Install package.json dependencies with pnpm
         run: pnpm install --frozen-lockfile
