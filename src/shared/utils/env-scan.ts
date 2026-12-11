@@ -17,6 +17,7 @@
  * returned, logged, or retained. Do not add a code path that does.
  */
 
+import fs from 'fs';
 import path from 'path';
 import { minimatch } from 'minimatch';
 import { walkProjectFiles, safeReadFile } from './bounded-fs';
@@ -46,6 +47,80 @@ export const TEMPLATE_ENV_FILE_NAMES: readonly string[] = [
 /** {@link isEnvFileName} for access guards: APFS and NTFS open `.ENV` as `.env`. */
 export function isEnvFileNameAnyCase(name: string): boolean {
   return isEnvFileName(name.toLowerCase());
+}
+
+const CLAUDE_SETTINGS_FILE_NAMES = new Set([
+  'settings.json',
+  'settings.local.json',
+  'settings',
+]);
+
+const CLAUDE_SETTINGS_GLOB_TARGETS = [
+  '.claude/settings.json',
+  '.claude/settings.local.json',
+  '.claude/settings',
+];
+
+function matchesClaudeSettingsSegments(targetPath: string): boolean {
+  const segments = targetPath
+    .split(/[\\/]+/)
+    .filter((segment) => segment !== '' && segment !== '.');
+  if (segments.length < 2) return false;
+  const file = segments[segments.length - 1].toLowerCase();
+  const parent = segments[segments.length - 2].toLowerCase();
+  return parent === '.claude' && CLAUDE_SETTINGS_FILE_NAMES.has(file);
+}
+
+/** Resolve symlinks along `target`, falling back to its deepest existing ancestor when the tail does not exist yet. */
+function resolveRealPath(target: string): string {
+  try {
+    return fs.realpathSync(target);
+  } catch {
+    const missing: string[] = [];
+    for (let cur = target; ; cur = path.dirname(cur)) {
+      const parent = path.dirname(cur);
+      if (parent === cur) return target;
+      missing.unshift(path.basename(cur));
+      try {
+        return path.join(fs.realpathSync(parent), ...missing);
+      } catch {
+        // continue walking up
+      }
+    }
+  }
+}
+
+/**
+ * True when `filePath` names (or resolves through symlinks to) a Claude Code
+ * settings file (`.claude/settings.json`, `.claude/settings.local.json`, or
+ * `.claude/settings`), matched case-insensitively on normalized segments.
+ */
+export function isClaudeSettingsPath(
+  filePath: string,
+  workingDirectory?: string,
+): boolean {
+  if (!filePath) return false;
+  if (matchesClaudeSettingsSegments(path.normalize(filePath))) return true;
+  const resolved = workingDirectory
+    ? path.resolve(workingDirectory, filePath)
+    : path.resolve(filePath);
+  return matchesClaudeSettingsSegments(resolveRealPath(resolved));
+}
+
+/** True when `targetPath` is a symlink alias pointing to a `.claude` directory. */
+export function isSymlinkToClaudeDir(
+  targetPath: string,
+  workingDirectory?: string,
+): boolean {
+  if (!targetPath) return false;
+  const resolved = workingDirectory
+    ? path.resolve(workingDirectory, targetPath)
+    : path.resolve(targetPath);
+  const real = resolveRealPath(resolved);
+  return (
+    path.basename(real).toLowerCase() === '.claude' &&
+    path.basename(resolved).toLowerCase() !== '.claude'
+  );
 }
 
 /** Stage words that follow `.env.` in real projects; used only to test globs that start with a wildcard. */
@@ -166,6 +241,18 @@ export function globCanSelectEnvFile(
     .braceExpand(glob)
     .some((alternative) =>
       globAlternativeCanSelectEnvFile(alternative, existingEnvFiles),
+    );
+}
+
+/** True when a ripgrep `--glob` can select a `.claude/settings*` file. */
+export function globCanSelectClaudeSettings(glob: string): boolean {
+  if (glob.startsWith('!')) return false;
+  return minimatch
+    .braceExpand(glob)
+    .some((alternative) =>
+      CLAUDE_SETTINGS_GLOB_TARGETS.some((target) =>
+        globMatchesFile(alternative, target),
+      ),
     );
 }
 

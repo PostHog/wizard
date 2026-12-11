@@ -91,4 +91,14 @@ describe('log file writing', () => {
 
     expect(getLogFilePath()).toBe(explicit);
   });
+
+  it('creates new log files with owner-only permissions on POSIX', () => {
+    if (process.platform === 'win32') return;
+    const logPath = path.join(tmpRoot, 'private-dir', 'wizard.log');
+    configureLogFile({ path: logPath, enabled: true });
+
+    logToFile('private line');
+
+    expect(fs.statSync(logPath).mode & 0o777).toBe(0o600);
+  });
 });

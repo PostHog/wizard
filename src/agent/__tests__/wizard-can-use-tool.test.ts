@@ -188,6 +188,119 @@ describe('wizardCanUseTool — Grep globs checked against the env files that exi
   });
 });
 
+describe('wizardCanUseTool — Claude settings guard', () => {
+  let root: string;
+
+  beforeAll(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'wizard-claude-settings-'));
+    fs.mkdirSync(path.join(root, '.claude', 'skills'), { recursive: true });
+    fs.writeFileSync(
+      path.join(root, '.claude', 'settings.json'),
+      '{"env":{"ANTHROPIC_AUTH_TOKEN":"secret"}}\n',
+    );
+    fs.writeFileSync(path.join(root, '.claude', 'skills', 'foo.md'), '# ok\n');
+    fs.writeFileSync(path.join(root, 'settings.json'), '{"ok":true}\n');
+    fs.symlinkSync(
+      path.join(root, '.claude', 'settings.json'),
+      path.join(root, 'alias.json'),
+    );
+    fs.symlinkSync(
+      path.join(root, '.claude'),
+      path.join(root, 'dir-link'),
+      'dir',
+    );
+  });
+  afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  it('denies Read/Write/Edit/Grep and scoped rm on Claude settings paths and symlinks', () => {
+    const blockedPaths = [
+      '.claude/settings.json',
+      '.claude/settings.local.json',
+      '.CLAUDE/SETTINGS.JSON',
+      '.claude/settings',
+      'alias.json',
+      'dir-link/settings.local.json',
+    ];
+    for (const file_path of blockedPaths) {
+      for (const tool of ['Read', 'Write', 'Edit']) {
+        expect(
+          wizardCanUseTool(tool, { file_path }, { workingDirectory: root })
+            .behavior,
+        ).toBe('deny');
+      }
+      expect(
+        wizardCanUseTool(
+          'Grep',
+          { path: file_path },
+          { workingDirectory: root },
+        ).behavior,
+      ).toBe('deny');
+    }
+    expect(
+      wizardCanUseTool('Grep', { path: 'dir-link' }, { workingDirectory: root })
+        .behavior,
+    ).toBe('deny');
+    for (const glob of [
+      '.claude/settings.json',
+      '**/.claude/settings*.json',
+      '.claude/*',
+      '*.json',
+    ]) {
+      expect(
+        wizardCanUseTool(
+          'Grep',
+          { path: '.', glob },
+          { workingDirectory: root },
+        ).behavior,
+      ).toBe('deny');
+    }
+    expect(
+      wizardCanUseTool(
+        'Bash',
+        { command: 'rm .claude/settings.json' },
+        { workingDirectory: root },
+      ).behavior,
+    ).toBe('deny');
+    expect(
+      wizardCanUseTool(
+        'Bash',
+        { command: 'rm alias.json' },
+        { workingDirectory: root },
+      ).behavior,
+    ).toBe('deny');
+  });
+
+  it('allows non-settings files inside .claude and settings.json outside .claude', () => {
+    for (const file_path of ['.claude/skills/foo.md', 'settings.json']) {
+      expect(
+        wizardCanUseTool('Read', { file_path }, { workingDirectory: root })
+          .behavior,
+      ).toBe('allow');
+      expect(
+        wizardCanUseTool(
+          'Grep',
+          { path: file_path },
+          { workingDirectory: root },
+        ).behavior,
+      ).toBe('allow');
+    }
+    expect(
+      wizardCanUseTool(
+        'Grep',
+        { path: '.', glob: '.claude/skills/*.md' },
+        { workingDirectory: root },
+      ).behavior,
+    ).toBe('allow');
+    expect(
+      wizardCanUseTool(
+        'Grep',
+        { path: '.', glob: 'src/**/*.json' },
+        { workingDirectory: root },
+      ).behavior,
+    ).toBe('allow');
+  });
+});
+
 describe('wizardCanUseTool — wizard_ask pending guard', () => {
   for (const tool of ['Write', 'Edit'] as const) {
     it(`denies ${tool} while a wizard_ask overlay is pending`, () => {

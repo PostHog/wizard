@@ -658,9 +658,10 @@ export function createSecurityExtension(ctx: SecurityExtensionOptions): {
         logToFile(`[pi-security] BLOCK ${event.toolName}: ${decision.reason}`);
         return { block: true, reason: decision.reason };
       }
-      // Keep .env files out of directory greps; a glob that selects one is refused above.
+      // Keep .env and Claude settings files out of directory greps; a glob that selects one is refused above.
       if (event.toolName === 'grep' && event.input && !event.input.glob)
-        event.input.glob = '!.env*';
+        event.input.glob =
+          '!{**/.env*,**/.claude/settings.json,**/.claude/settings.local.json,**/.claude/settings}';
       return {};
     });
 
