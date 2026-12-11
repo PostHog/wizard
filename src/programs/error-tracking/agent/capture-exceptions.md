@@ -2,10 +2,6 @@
 type: capture-exceptions
 flow: error-tracking
 label: Wire up exception capture
-model_pi: openai/gpt-5.6-sol
-effort_pi: medium
-model_sdk: claude-sonnet-5
-effort_sdk: high
 skills: [integration-error-tracking, posthog-best-practices]
 allowedTools: [Read, Write, Edit, Glob, Grep, Bash]
 disallowedTools: [enqueue_task]

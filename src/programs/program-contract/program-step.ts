@@ -1,6 +1,10 @@
 import type { ProgramSession } from './program-session';
 import type { DiscoveredFeature } from '@shared/discovered-feature';
-import type { ProgramBinding, TaskNotice } from '@agent/types';
+import type {
+  PostHogToolDenyRule,
+  ProgramBinding,
+  TaskNotice,
+} from '@agent/types';
 import type { ProgramRun } from './program-run';
 import type { Integration } from '@shared/constants';
 import type { FrameworkConfig } from './framework-config';
@@ -320,6 +324,12 @@ export interface ProgramConfig {
    */
   reportFile?: string;
   /**
+   * Documentation URL for manual setup fallback. Mirrors `run.docsUrl` at the
+   * top level so error screens, headless aborts, and spellbooks can read it
+   * synchronously when `run` is a function.
+   */
+  docsUrl?: string;
+  /**
    * Agent-authored event-plan artifact to mirror into the wizard session.
    * Relative to `session.installDir`. Programs that do not produce an event
    * plan leave this unset, so generic runner machinery does not inspect a
@@ -362,7 +372,10 @@ export interface ProgramConfig {
   /** When set, the agent may `call` only these PostHog MCP tools. */
   posthogTools?: readonly string[];
   /** PostHog MCP tools the agent may never `call`. Use it when the program has no `posthogTools` list. */
-  deniedPosthogTools?: (session: ProgramSession) => readonly string[];
+  deniedPosthogTools?: PostHogToolDenyRule;
+  refuseTextAsks?: boolean;
+  /** More PostHog MCP tools the agent may `call` for the optional steps that the user chose. They extend `posthogTools`. */
+  optionalPosthogTools?: (session: ProgramSession) => readonly string[];
   /** PostHog MCP tools that a pi subagent may call through `call_posthog_tool`. Unset: subagents get no PostHog access. */
   subagentPosthogTools?: (session: ProgramSession) => readonly string[];
   /**

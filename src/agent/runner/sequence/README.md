@@ -35,8 +35,8 @@ from the graph its frontmatter declares, by
 [task-graph.ts](orchestrator/task-graph.ts), and no planner runs.
 `orchestrator seeded` carries which one queued the run as `source`. A declared
 graph that cannot be queued ends the run with
-`PHW_AGENT_ORCHESTRATOR_TASK_GRAPH` and sends `orchestrator task graph
-rejected` with the reason.
+`PHW_AGENT_ORCHESTRATOR_TASK_GRAPH` and sends `orchestrator task graph rejected`
+with the reason.
 
 A flow must supply valid task-skill variants. Metrics already has a
 Pi/orchestrator binding; other routes can be selected through scoped flags or
@@ -52,13 +52,12 @@ A run whose project has no `framework` trait resolves no family, so it has no
 framework pack.
 
 A menu entry with `frameworkReferences` is a step skill written once for every
-framework. [repackaged-skills.ts](orchestrator/repackaged-skills.ts) installs
-it once a run. It builds the skill in a temp folder outside the project:
-it installs the skill there, completes it from the framework's reference
-skill with `@shared/skill-composition`, and scans `SKILL.md`, the one file
-completing rewrites and no install scan has read. Only a skill that is
-complete and scanned is put in place, and the temp folder is removed either
-way.
+framework. [repackaged-skills.ts](orchestrator/repackaged-skills.ts) installs it
+once a run. It builds the skill in a temp folder outside the project: it
+installs the skill there, completes it from the framework's reference skill with
+`@shared/skill-composition`, and scans `SKILL.md`, the one file completing
+rewrites and no install scan has read. Only a skill that is complete and scanned
+is put in place, and the temp folder is removed either way.
 
 The skill replaces its folder whole, so a page an earlier run left there does
 not survive. In the run's own cache any folder may be replaced. In
@@ -70,24 +69,24 @@ downloaded.
 The skill's id comes from the menu and names a folder, so an id that is not one
 plain name is refused before anything is installed. When the skill cannot be
 completed for any reason, a thrown error included, nothing reaches its folder,
-every task that names it fails as it does when a skill fails to install, and
-the run sends `orchestrator repackaged skill unavailable` once with the
-reason: a failed install, a pack that cannot complete it, a link on the way, a
-folder the wizard does not own, or a scan that rejects it or fails. A run that
-installed no reference skill cannot complete one, so it fails before any task
-starts, as it does for a skill the menu cannot supply.
+every task that names it fails as it does when a skill fails to install, and the
+run sends `orchestrator repackaged skill unavailable` once with the reason: a
+failed install, a pack that cannot complete it, a link on the way, a folder the
+wizard does not own, or a scan that rejects it or fails. A run that installed no
+reference skill cannot complete one, so it fails before any task starts, as it
+does for a skill the menu cannot supply.
 
-The `install_skill` tool resolves the name it is given as a task prompt's is,
-a menu id or a skill family, and completes such a skill the same way, in both
+The `install_skill` tool resolves the name it is given as a task prompt's is, a
+menu id or a skill family, and completes such a skill the same way, in both
 sequences: `installToolSkill` in the same file picks the framework's pack with
 the run's match keys, reads it from a scratch folder, and puts the completed
 skill in `.claude/skills`. A run with no framework gets an error that says so,
 and nothing is installed.
 
 A run pinned to a context-mill release with `--context-mill-version` reads its
-skills from that release. The oldest release a pin may name is 1.67.0, the
-first whose menu lists every skill as its own entry. Its prompts are the
-bundled ones, as in any run.
+skills from that release. The oldest release a pin may name is 1.67.0, the first
+whose menu lists every skill as its own entry. Its prompts are the bundled ones,
+as in any run.
 
 Before the tasks run, the runner installs the framework's `integration` skill as
 a reference: its example and its framework rules go into every task's prompt.
@@ -96,7 +95,8 @@ When that install fails, the run goes on without them and sends
 
 A task skill the menu cannot supply fails the run before any task starts. When
 the loaded menu has that name under no id and no family, the wizard is older
-than the skills, and the message says to run the latest version. Any other miss keeps the message that asks to try again.
+than the skills, and the message says to run the latest version. Any other miss
+keeps the message that asks to try again.
 
 ### Task metadata
 
@@ -106,9 +106,13 @@ frontmatter contract rather than copying an old manifest example:
 - `type`, `flow`, and `label` identify the task and its UI label.
 - `seed`, `sink`, and `runnerSeeded` distinguish planning, final reporting, and
   tasks placed by the runner.
-- `model_pi`/`effort_pi` select the Pi profile; `model_sdk`/`effort_sdk` select
-  the legacy SDK profile. Both must satisfy gateway model/effort admission and
-  required prompt compatibility.
+- `model_pi`/`effort_pi` set the task's model and effort on Pi, and
+  `model_sdk`/`effort_sdk` on the legacy SDK harness. A task without them runs
+  `DEFAULT_RUN_MODEL`. Setting them is a deliberate exception: the model must be
+  registered, and `coded-models.test.ts` lists each one with its reason. A
+  `wizard-model-overrides` entry that names the task beats them; see
+  [model resolution](../switchboard/model-resolution.ts). Both must satisfy
+  gateway model/effort admission and required prompt compatibility.
 - `skills`, `allowedTools`, and `disallowedTools` shape the task's capabilities.
   Inspect the selected harness's effective tool inventory.
 - `timeoutSeconds` optionally limits a queued task's wall-clock time, including
@@ -128,8 +132,8 @@ frontmatter contract rather than copying an old manifest example:
   `orchestrator task deadline exceeded` with its landing, because a `continue`
   task also counts as completed.
 - `skipWhen` lists `key:value` conditions on the project's traits, as a list
-  (`[posthogInstalled:yes]`) or an inline map (`{ callsLlmApi: 'no' }`). The
-  run drops the task when one condition holds for the keys its caller passes in
+  (`[posthogInstalled:yes]`) or an inline map (`{ callsLlmApi: 'no' }`). The run
+  drops the task when one condition holds for the keys its caller passes in
   `traitKeys`, as it drops an excluded type. A key the project has no value for
   drops nothing.
 - `dependsOn` names the task types a task runs after. In a flow with a planner,

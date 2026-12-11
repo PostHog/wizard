@@ -33,6 +33,7 @@ import { analytics } from '@utils/analytics';
 import {
   CATALOG_HINTS_CHOICE_KEY,
   CATALOG_HINTS_KEY,
+  CATALOG_HINTS_POSTHOG_TOOLS,
   CATALOG_HINTS_TOOL,
   JOIN_CANDIDATES_TOOL,
   definesTablesOnly,
@@ -268,12 +269,12 @@ describe('catalog hints prompt section', () => {
     } as unknown as WizardSession;
 
     expect((await promptFor(session)).endsWith(`\n\n${section}`)).toBe(true);
-    // A subagent must not reach PostHog for a step that the user did not choose.
-    expect(warehouse.subagentPosthogTools?.(session)).toHaveLength(
-      choice === 'describe' ? 2 : 0,
+    // Neither the agent nor a subagent may reach the step's tools when the user did not choose the step.
+    expect(warehouse.subagentPosthogTools?.(session)).toEqual(
+      choice === 'describe' ? [CATALOG_HINTS_TOOL, JOIN_CANDIDATES_TOOL] : [],
     );
-    expect(warehouse.deniedPosthogTools?.(session)).toEqual(
-      choice === 'describe' ? [] : [CATALOG_HINTS_TOOL, JOIN_CANDIDATES_TOOL],
+    expect(warehouse.optionalPosthogTools?.(session)).toEqual(
+      choice === 'describe' ? CATALOG_HINTS_POSTHOG_TOOLS : [],
     );
   });
 

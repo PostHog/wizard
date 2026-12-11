@@ -11,6 +11,7 @@ import { useState } from 'react';
 import { Icons, Colors } from '@tui/styles';
 import { PromptLabel } from './PromptLabel.js';
 import { useKeyBindings, KeyMatch } from '@tui/hooks/useKeyBindings';
+import { useAwaitsAnswer } from '@tui/hooks/useAwaitsAnswer';
 
 interface ConfirmationInputProps {
   message: string;
@@ -33,6 +34,7 @@ export const ConfirmationInput = ({
   cancelLabel = 'Cancel',
 }: ConfirmationInputProps) => {
   const [focused, setFocused] = useState<FocusTarget>(FocusTarget.Continue);
+  useAwaitsAnswer({ kind: 'permission', msg: message });
 
   useKeyBindings('confirmation', [
     {

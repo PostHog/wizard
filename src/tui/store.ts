@@ -27,8 +27,10 @@ import {
 } from '@tui/tui-state';
 import {
   type OutroData,
+  type PendingConnect,
   type PendingQuestion,
   type AskAnswers,
+  type ConnectResult,
   type TaskNotice,
 } from '@agent/types';
 import { type DiscoveredFeature } from '@shared/discovered-feature';
@@ -117,6 +119,7 @@ export class WizardStore implements TuiView {
   /** The ask and notice the overlays last showed, to open and close them as the session changes. */
   private _shownQuestion: PendingQuestion | null = null;
   private _shownNotice: TaskNotice | null = null;
+  private _shownConnect: PendingConnect | null = null;
 
   /** Hooks run when transitioning onto a screen. */
   private _enterScreenHooks = new Map<ScreenName, (() => void)[]>();
@@ -149,6 +152,7 @@ export class WizardStore implements TuiView {
     this._initFromProgram(program);
     this._shownQuestion = sessions.session.pendingQuestion;
     this._shownNotice = sessions.session.taskNotice;
+    this._shownConnect = sessions.session.pendingConnect;
     sessions.subscribe(() => this._onSessionChange());
   }
 
@@ -180,19 +184,25 @@ export class WizardStore implements TuiView {
 
   /** Open or close the ask and notice overlays as the shared store's requests come and go. */
   private _onSessionChange(): void {
-    const { pendingQuestion, taskNotice } = this.session;
+    const { pendingQuestion, taskNotice, pendingConnect } = this.session;
     let closedOnly = false;
     if (pendingQuestion !== this._shownQuestion) {
-      if (this._shownQuestion) this.router.popOverlay();
+      if (this._shownQuestion) this.router.removeOverlay(Overlay.WizardAsk);
       if (pendingQuestion) this.router.pushOverlay(Overlay.WizardAsk);
       closedOnly = !pendingQuestion;
       this._shownQuestion = pendingQuestion;
     }
     if (taskNotice !== this._shownNotice) {
-      if (this._shownNotice) this.router.popOverlay();
+      if (this._shownNotice) this.router.removeOverlay(Overlay.TaskNotice);
       if (taskNotice) this.router.pushOverlay(Overlay.TaskNotice);
       closedOnly = !taskNotice;
       this._shownNotice = taskNotice;
+    }
+    if (pendingConnect !== this._shownConnect) {
+      if (this._shownConnect) this.router.removeOverlay(Overlay.ConnectSources);
+      if (pendingConnect) this.router.pushOverlay(Overlay.ConnectSources);
+      closedOnly = !pendingConnect;
+      this._shownConnect = pendingConnect;
     }
     this.emitChange();
     if (closedOnly) this.router._setDirection('pop');
@@ -363,12 +373,20 @@ export class WizardStore implements TuiView {
     return this.$tui.get().authorizeUrl;
   }
 
+  get awaitingAnswer(): TuiState['awaitingAnswer'] {
+    return this.$tui.get().awaitingAnswer;
+  }
+
   get mcpComplete(): TuiState['mcpComplete'] {
     return this.$tui.get().mcpComplete;
   }
 
   get mcpOutcome(): TuiState['mcpOutcome'] {
     return this.$tui.get().mcpOutcome;
+  }
+
+  get mcpFailedClients(): TuiState['mcpFailedClients'] {
+    return this.$tui.get().mcpFailedClients;
   }
 
   get mcpLoginCommands(): TuiState['mcpLoginCommands'] {
@@ -445,6 +463,15 @@ export class WizardStore implements TuiView {
 
   get spellbook(): TuiState['spellbook'] {
     return this.$tui.get().spellbook;
+  }
+
+  get connectOpened(): TuiState['connectOpened'] {
+    return this.$tui.get().connectOpened;
+  }
+
+  connectOpenedKinds(requestId: string): readonly string[] {
+    if (this.connectOpened?.requestId !== requestId) return [];
+    return this.connectOpened.kinds;
   }
 
   get mintHandoff(): TuiState['mintHandoff'] {
@@ -613,10 +640,20 @@ export class WizardStore implements TuiView {
     this._write({ spellbook });
   }
 
+  markConnectSourceOpened(requestId: string, kind: string): void {
+    if (this.session.pendingConnect?.id !== requestId) return;
+    const openedKinds = this.connectOpenedKinds(requestId);
+    if (openedKinds.includes(kind)) return;
+    this._write({
+      connectOpened: { requestId, kinds: [...openedKinds, kind] },
+    });
+  }
+
   setMintHandoff(action: NonNullable<TuiState['mintHandoff']>): void {
-    // The parked agent may still hold a question or notice open.
+    // The parked agent may still hold a question, connect request or notice open.
     this._write({ mintHandoff: action }, () => {
       this.cancelPendingQuestion();
+      this.cancelPendingConnect();
       if (this.session.taskNotice) this.resolveTaskNotice(false);
     });
   }
@@ -646,6 +683,12 @@ export class WizardStore implements TuiView {
 
   setAuthorizeUrl(url: string | null): void {
     this._write({ authorizeUrl: url });
+  }
+
+  setAwaitingAnswer(wait: TuiState['awaitingAnswer']): void {
+    const current = this.awaitingAnswer;
+    if (current?.kind === wait?.kind && current?.msg === wait?.msg) return;
+    this._write({ awaitingAnswer: wait });
   }
 
   setReadinessResult(result: WizardReadinessResult | null): void {
@@ -798,6 +841,18 @@ export class WizardStore implements TuiView {
     this.sessions.cancelPendingQuestion();
   }
 
+  requestConnect(request: PendingConnect): Promise<ConnectResult> {
+    return this.sessions.requestConnect(request);
+  }
+
+  resolvePendingConnect(connectResult: ConnectResult): void {
+    this.sessions.resolvePendingConnect(connectResult);
+  }
+
+  cancelPendingConnect(): void {
+    this.sessions.cancelPendingConnect();
+  }
+
   /**
    * Back up .claude/settings.json. Dismisses the overlay on success.
    */
@@ -864,6 +919,7 @@ export class WizardStore implements TuiView {
     installedClients: string[] = [],
     featuresSelected?: 'all' | string[],
     loginCommands: string[] = [],
+    failedClients: string[] = [],
   ): void {
     this.reportMcpOutcome(outcome, installedClients, featuresSelected);
     this._write({
@@ -871,6 +927,7 @@ export class WizardStore implements TuiView {
       mcpOutcome: outcome,
       mcpLoginCommands: loginCommands,
       mcpInstalledClients: installedClients,
+      mcpFailedClients: failedClients,
     });
   }
 

@@ -2,9 +2,6 @@
 type: install
 flow: replay-vision
 label: Add the PostHog SDK to the manifest
-model_pi: openai/gpt-5.6-terra
-effort_pi: low
-model_sdk: claude-haiku-4-5
 skills: [integration-install]
 allowedTools: [Read, Edit, Glob, Grep, Bash]
 disallowedTools: [enqueue_task]

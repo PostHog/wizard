@@ -318,4 +318,6 @@ is optional.
 A host resolves 0 when the run succeeds and 1 when a decided failure ends it,
 unless the failure names another code. `runTuiTool` resolves the code a screen
 requests. Every host resolves 130 on SIGINT or SIGHUP and 143 on SIGTERM. Only
-the CLI and `bin.ts` call `process.exit`.
+the CLI's exit seam (`src/cli/runners/signals.ts`) and `bin.ts` call
+`process.exit`. `run(args)` in `main.ts` runs one command line and resolves its
+code without exiting, for a program that runs the Wizard in its own process.

@@ -3,6 +3,7 @@ import { runPiTask } from '../task';
 import { getActivePiSessions, STREAM_STALL_EVENT } from '../stream-stall';
 import { AgentSignals, REMARK_INSTRUCTION } from '@agent/signals';
 import { analytics } from '@utils/analytics';
+import { logToFile } from '@utils/debug';
 import { createSecurityExtension } from '../security';
 import { setupPostHogMcp } from '../mcp';
 import { createWizardPiTools } from '../tools';
@@ -23,6 +24,7 @@ import type {
 const state = vi.hoisted(() => ({
   listener: undefined as ((event: unknown) => void) | undefined,
   factories: [] as ExtensionFactory[],
+  systemPrompt: '',
   text: '',
   // The reply to the remark ask, when it differs from `text`.
   remark: undefined as string | undefined,
@@ -44,6 +46,7 @@ const state = vi.hoisted(() => ({
   // Commentary blocks sent before the answer in the same turn.
   preamble: [] as string[],
   toolName: 'find',
+  toolArgs: {} as Record<string, unknown>,
   toolError: undefined as string | undefined,
   toolResult: undefined as string | undefined,
   // A second turn in the same prompt: complete_task runs, then the agent replies.
@@ -118,8 +121,12 @@ vi.mock('../subagent', () => ({
 }));
 vi.mock('@earendil-works/pi-coding-agent', () => ({
   DefaultResourceLoader: class {
-    constructor(options: { extensionFactories: ExtensionFactory[] }) {
+    constructor(options: {
+      extensionFactories: ExtensionFactory[];
+      systemPrompt: string;
+    }) {
       state.factories = options.extensionFactories;
+      state.systemPrompt = options.systemPrompt;
     }
     reload() {
       return Promise.resolve();
@@ -190,7 +197,7 @@ vi.mock('@earendil-works/pi-coding-agent', () => ({
             state.listener?.({
               type: 'tool_execution_start',
               toolName: state.toolName,
-              args: {},
+              args: state.toolArgs,
             });
           if (state.toolError ?? state.toolResult)
             state.listener?.({
@@ -337,6 +344,7 @@ function runInputs(
 }
 
 beforeEach(() => {
+  state.systemPrompt = '';
   state.prompts = [];
   state.onPrompt = undefined;
   state.tasks.clear();
@@ -347,6 +355,7 @@ beforeEach(() => {
   state.noTools = false;
   state.preamble = [];
   state.toolName = 'find';
+  state.toolArgs = {};
   state.toolError = undefined;
   state.toolResult = undefined;
   state.remark = undefined;
@@ -569,6 +578,23 @@ describe.each(['linear', 'task'] as const)('%s setup signals', (mode) => {
       );
     },
   );
+
+  it('logs the env keys set_env_values writes and none of their values', async () => {
+    state.toolName = 'set_env_values';
+    state.toolArgs = {
+      filePath: '.env',
+      values: { DATABASE_URL: 'app:dsnpass-0001@tcp(db:3306)/app' },
+    };
+    vi.mocked(logToFile).mockClear();
+
+    await run(runInputs(vi.fn(), null));
+
+    const logged = vi.mocked(logToFile).mock.calls.map(([line]) => line);
+    expect(logged.join('\n')).not.toContain('dsnpass-0001');
+    expect(logged).toContainEqual(
+      expect.stringMatching(/set_env_values .*\.env.*DATABASE_URL/),
+    );
+  });
 
   it('does not nudge unfinished work after a fatal setup signal', async () => {
     state.tasks.set('1', { status: 'in_progress' });
@@ -843,11 +869,24 @@ it('registers only filesystem readers for a read-only scan and fences tool calls
   );
 });
 
+it('skips PostHog MCP setup and omits posthog_exec guidance when posthogTools is empty', async () => {
+  const inputs = runInputs(vi.fn(), null);
+  inputs.config.posthogTools = [];
+  vi.mocked(setupPostHogMcp).mockClear();
+
+  await piBackend.run(inputs);
+
+  expect(setupPostHogMcp).not.toHaveBeenCalled();
+  expect(state.systemPrompt).not.toContain('posthog_exec');
+  expect(state.tools.map((tool) => tool.name)).toEqual(
+    expect.arrayContaining(['edit', 'write', 'bash', 'set_env_values']),
+  );
+});
+
 it("installs the program's PostHog tool allowlist in the security gate", async () => {
   state.text = '{"repoType":"single","projects":[]}';
   const inputs = runInputs(vi.fn());
   inputs.config.posthogTools = ['batch-export-get'];
-  inputs.config.deniedPosthogTools = ['batch-export-delete'];
   vi.mocked(createSecurityExtension).mockClear();
 
   await piBackend.run(inputs);
@@ -855,7 +894,7 @@ it("installs the program's PostHog tool allowlist in the security gate", async (
   expect(createSecurityExtension).toHaveBeenCalledWith(
     expect.objectContaining({
       posthogTools: ['batch-export-get'],
-      deniedPosthogTools: ['batch-export-delete'],
+      appHost: 'https://us.posthog.com',
     }),
   );
 });

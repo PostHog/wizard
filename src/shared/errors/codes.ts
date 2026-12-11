@@ -3,6 +3,8 @@ export const ErrorCodes = {
   CliBadArgs: 'PHW_CLI_BAD_ARGS',
   CliFlagUnavailable: 'PHW_CLI_FLAG_UNAVAILABLE',
   CliInteractiveRequired: 'PHW_CLI_INTERACTIVE_REQUIRED',
+  CliAgentUseHog: 'PHW_CLI_AGENT_USE_HOG',
+  CliNeedsClaudeCode: 'PHW_CLI_NEEDS_CLAUDE_CODE',
   ArgsMissingApiKey: 'PHW_ARGS_MISSING_API_KEY',
   ArgsMissingInstallDir: 'PHW_ARGS_MISSING_INSTALL_DIR',
   /** No longer emitted: account provisioning is gone. Kept because released codes stay in the catalog. */
@@ -59,8 +61,10 @@ export const ErrorCodes = {
   AgentOrchestratorSinkInvariant: 'PHW_AGENT_ORCHESTRATOR_SINK_INVARIANT',
   AgentOrchestratorTaskGraph: 'PHW_AGENT_ORCHESTRATOR_TASK_GRAPH',
   AgentOrchestratorNoPlanner: 'PHW_AGENT_ORCHESTRATOR_NO_PLANNER',
-  /** The backend answered the mint with a deliberate refusal. */
+  /** The backend answered the mint with a deliberate refusal other than the run limit. */
   GatewayMintRefused: 'PHW_GATEWAY_MINT_REFUSED',
+  /** The backend refused the mint because the account has used its Wizard runs for now (HTTP 429). */
+  GatewayRunLimit: 'PHW_GATEWAY_RUN_LIMIT',
   /** The mint was unreachable, errored, or returned an unusable token. */
   GatewayMintFailed: 'PHW_GATEWAY_MINT_FAILED',
   SettingsUnfixableConflict: 'PHW_SETTINGS_UNFIXABLE_CONFLICT',

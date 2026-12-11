@@ -71,7 +71,6 @@ export const anthropicBackend: AgentHarness = {
         allowedTools: runConfig.allowedTools,
         disallowedTools: runConfig.disallowedTools,
         posthogTools: runConfig.posthogTools,
-        deniedPosthogTools: runConfig.deniedPosthogTools,
         modelOverride: model,
         outputFormat: structured && {
           type: 'json_schema',
@@ -158,7 +157,6 @@ export const anthropicBackend: AgentHarness = {
         wizardMetadata: boot.wizardMetadata,
         integrationLabel: config.programId,
         posthogTools: config.posthogTools,
-        deniedPosthogTools: config.deniedPosthogTools,
         // Only a task allowed to ask carries a bridge, so the Write/Edit pause
         // that rides on a pending question stays inside that task's agent.
         askBridge,

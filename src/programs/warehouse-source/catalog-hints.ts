@@ -46,6 +46,19 @@ export const CATALOG_HINTS_TOOL = 'external-data-sources-catalog-hints-create';
 /** The PostHog MCP tool that stores the joins an agent finds in the code. */
 export const JOIN_CANDIDATES_TOOL = 'data-catalog-join-candidates-create';
 
+/**
+ * The PostHog tools of the step, added to the program's allowlist when the user chose it.
+ * The first two read the tables and columns of a source that the user connected. The other two send what the
+ * step found. A Claude subagent calls them through the parent's allowlist, and the parent sends what a subagent
+ * returns without a tool.
+ */
+export const CATALOG_HINTS_POSTHOG_TOOLS = [
+  'external-data-sources-retrieve',
+  'external-data-schemas-retrieve',
+  CATALOG_HINTS_TOOL,
+  JOIN_CANDIDATES_TOOL,
+] as const;
+
 type OrmRule = {
   orm: string;
   /** The rule applies only when a manifest lists one of these packages, or the walk holds the marker file. */

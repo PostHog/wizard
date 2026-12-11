@@ -387,6 +387,26 @@ export const ACTION_REGISTRY: Partial<Record<string, DriverAction[]>> = {
   ],
 
   // ── Overlays ──────────────────────────────────────────────────────────
+  [Overlay.ConnectSources]: [
+    {
+      id: 'finish_connect',
+      description:
+        'Finish the connect-sources screen, naming the source kinds whose ' +
+        'connect page was opened. See read_state.pendingConnect.',
+      params: { opened: 'string[] (source kinds)' },
+      apply: (store, params) =>
+        store.resolvePendingConnect({
+          outcome: 'done',
+          opened: Array.isArray(params.opened) ? params.opened.map(String) : [],
+        }),
+    },
+    {
+      id: 'skip_connect',
+      description: 'Skip the connect-sources screen without opening a page.',
+      apply: (store) =>
+        store.resolvePendingConnect({ outcome: 'skipped', opened: [] }),
+    },
+  ],
   [Overlay.WizardAsk]: [
     {
       id: 'answer_question',

@@ -1,10 +1,5 @@
 import { headlessOption, regionOption } from '@shared/headless-mode';
-import {
-  Harness,
-  Integration,
-  Sequence,
-  DEFAULT_AGENT_MODEL,
-} from '@shared/constants';
+import { Harness, Integration, Sequence } from '@shared/constants';
 import { analytics } from '@utils/analytics';
 import { detectPostHogIntegration } from '@services/detection';
 import { detectFramework } from '@services/detection';
@@ -66,7 +61,6 @@ export const config: ProgramConfig = {
   binding: {
     sequence: Sequence.orchestrator,
     harness: Harness.pi,
-    model: DEFAULT_AGENT_MODEL,
   },
   agentFlow: 'feature-flags',
   agentPrompts: () => import('./agent-prompts').then((m) => m.AGENT_PROMPTS),

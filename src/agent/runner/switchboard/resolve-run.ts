@@ -1,9 +1,7 @@
 // Turns a caller's routing into the resolved config the sequences read.
 
-import {
-  Sequence,
-  WIZARD_SELF_DRIVING_USE_PI_HARNESS_FLAG_KEY,
-} from '@shared/constants';
+import { Sequence } from '@shared/constants';
+import { withoutClaudeCode } from '@shared/launcher';
 import { analytics } from '@utils/analytics';
 import { logToFile } from '@utils/debug';
 import { buildRunTags } from '../../agent-interface';
@@ -12,6 +10,11 @@ import type {
   ResolvedRunConfig,
   RunConfig,
 } from '../shared/types';
+import {
+  readModelOverrides,
+  reportRejectedOverrides,
+  unknownTaskOverrides,
+} from './flags';
 import { resolveBinding, resolveScanBinding, type SwitchboardCtx } from '.';
 
 /** Resolve the run's binding from its routing, and build its trace tags. */
@@ -23,9 +26,14 @@ export function resolveRunConfig(config: RunConfig): ResolvedRunConfig {
     composed: config.composed,
     flags: config.wizardFlags,
     flagPayloads: config.wizardFlagPayloads,
+    piOnly: withoutClaudeCode(),
     cliHarness: routing.overrides?.harness,
     cliSequence: routing.overrides?.sequence,
     cliModel: routing.overrides?.model,
+    modelOverrides: readModelOverrides(
+      config.wizardFlags,
+      config.wizardFlagPayloads,
+    ),
   };
   const binding = routing.scan
     ? resolveScanBinding(switchboard)
@@ -35,6 +43,19 @@ export function resolveRunConfig(config: RunConfig): ResolvedRunConfig {
     analytics.setTag('sequence', binding.sequence);
     analytics.setTag('harness', binding.harness);
     captureSwitchboardDecision(switchboard, binding);
+    // A composed sub-run reads the same payload as its parent.
+    if (!config.composed) {
+      const overrides = switchboard.modelOverrides;
+      // A linear run has no tasks, so its task entries can never apply; the orchestrator reports its own.
+      const linearTasks =
+        overrides && binding.sequence !== Sequence.orchestrator
+          ? unknownTaskOverrides(overrides, config.programId, [])
+          : [];
+      reportRejectedOverrides(overrides?.variant, [
+        ...(overrides?.rejected ?? []),
+        ...linearTasks,
+      ]);
+    }
   }
   const wizardMetadata = {
     ...buildRunTags({
@@ -59,23 +80,21 @@ function captureSwitchboardDecision(
   binding: ResolvedBinding,
 ): void {
   const trace = ctx.trace ?? {};
-  // Unpinned orchestrator runs choose a model per task from the context-mill agent prompts; the orchestrator logs that map once the prompts load.
+  // An orchestrator run resolves each task's model with its prompt; `orchestrator task models` records them.
   const perTaskModel =
-    binding.sequence === Sequence.orchestrator && trace.model === 'binding';
+    binding.sequence === Sequence.orchestrator && trace.model !== 'cli';
   const model = perTaskModel ? 'chosen-per-task' : binding.model;
-  const modelSource = perTaskModel ? 'agent-prompts' : trace.model;
+  const modelSource = perTaskModel ? 'per-task' : trace.model;
+  const effortSource = perTaskModel ? 'per-task' : trace.effort;
   analytics.wizardCapture('switchboard resolved', {
     program: ctx.program,
-    flag_self_driving_use_pi_harness:
-      ctx.flags[WIZARD_SELF_DRIVING_USE_PI_HARNESS_FLAG_KEY],
-    flag_self_driving_pi_payload: JSON.stringify(
-      ctx.flagPayloads?.[WIZARD_SELF_DRIVING_USE_PI_HARNESS_FLAG_KEY] ?? null,
-    ),
     cli_harness: ctx.cliHarness,
     cli_sequence: ctx.cliSequence,
     cli_model: ctx.cliModel,
     harness_source: trace.harness,
     model_source: modelSource,
+    effort_source: effortSource,
+    model_overrides_variant: ctx.modelOverrides?.variant,
     sequence_source: trace.sequence,
     harness: binding.harness,
     model,

@@ -148,6 +148,7 @@ export function detectionFailure(
     | undefined;
   if (!detectError) return null;
   const docsUrl =
+    config.docsUrl ??
     (typeof config.run === 'object' ? config.run.docsUrl : undefined) ??
     POSTHOG_DOCS_URL;
   const missing = detectReason(detectError.kind);

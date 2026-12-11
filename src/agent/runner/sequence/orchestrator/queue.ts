@@ -15,6 +15,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { randomUUID } from 'crypto';
 import { writeJsonAtomic } from '@utils/atomic-ledger';
+import { writeFileAtomic } from '@utils/atomic-write';
 import { analytics } from '@utils/analytics';
 
 export const TaskStatus = {
@@ -107,7 +108,6 @@ export interface QueuedTask {
    */
   dependsOn: string[];
   inputs: Record<string, unknown>;
-  model?: string;
   attempts: number;
   maxAttempts: number;
   /** The structured handoff the task reported on completion. */
@@ -161,7 +161,6 @@ export interface EnqueueInput {
   label?: string;
   inputs?: Record<string, unknown>;
   dependsOn?: string[];
-  model?: string;
   maxAttempts?: number;
   enqueuedBy?: string;
   optional?: boolean;
@@ -201,6 +200,20 @@ export interface QueueStoreOptions {
   onTransition?: (event: TransitionEvent, task: QueuedTask) => void;
 }
 
+/** Create `dir`, or accept it as is, refusing a link so the run's writes stay in the project. */
+function ensureRealDirectory(dir: string): void {
+  let stat: fs.Stats | undefined;
+  try {
+    stat = fs.lstatSync(dir);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+  if (stat && !stat.isDirectory()) {
+    throw new Error(`Run cache folder is not a directory: ${dir}`);
+  }
+  if (!stat) fs.mkdirSync(dir, { recursive: true });
+}
+
 export class QueueStore {
   private tasks: QueuedTask[] = [];
   private readonly onTransition?: (
@@ -216,8 +229,8 @@ export class QueueStore {
     this.runId = runId;
     const dir = path.join(installDir, QUEUE_DIR_NAME);
     this.queuePath = path.join(dir, 'queue.json');
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, DELETE_ME_FILE), DELETE_ME_BODY);
+    ensureRealDirectory(dir);
+    writeFileAtomic(path.join(dir, DELETE_ME_FILE), DELETE_ME_BODY);
   }
 
   // ── Reads ───────────────────────────────────────────────────────────
@@ -297,7 +310,6 @@ export class QueueStore {
       status: TaskStatus.Pending,
       dependsOn: input.dependsOn ?? [],
       inputs: input.inputs ?? {},
-      model: input.model,
       attempts: 0,
       maxAttempts: input.maxAttempts ?? DEFAULT_MAX_ATTEMPTS,
       enqueuedBy: input.enqueuedBy ?? 'orchestrator',

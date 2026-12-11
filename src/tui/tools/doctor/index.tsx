@@ -1,4 +1,5 @@
 /** The doctor TUI: its flow, its screens, and the login its report waits on. */
+import { OutroKind } from '@shared/outro';
 import type { TuiTools } from '@tui/tools/types';
 import { POSTHOG_DOCTOR_FLOW } from './flow.js';
 import { PosthogDoctorScreenId } from './screen-ids.js';
@@ -24,5 +25,11 @@ export const TUI_TOOLS: TuiTools = {
       await store.getGate('health-check');
       await logIn();
     },
+    result: ({ session }) =>
+      session.outroData?.kind === OutroKind.Success
+        ? 'done'
+        : session.outroData?.kind === OutroKind.Error
+        ? 'error'
+        : null,
   },
 };

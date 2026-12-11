@@ -20,6 +20,13 @@ import { buildAgentEnv, buildRunTags } from './agent-interface';
 import { sanitizeAgentSubprocessEnv } from '@shared/agent-env-isolation';
 import { createIsolatedAgentConfigDir } from './stored-login';
 import { analytics } from '@utils/analytics';
+import {
+  preflightClaudeSettings,
+  restoreClaudeSettings,
+  settingsConflictsInForce,
+  unfixableSettingsMessage,
+  type SettingsConflict,
+} from '@shared/claude-settings';
 
 /**
  * Discriminated union covering every kind of streamed event the screen
@@ -32,7 +39,8 @@ export type McpPromptChunk =
    *  screen can recover the inner tool for context-aware follow-ups. */
   | { kind: 'tool-call'; toolName: string; detail: string; command?: string }
   | { kind: 'tool-result'; toolName: string; detail: string }
-  | { kind: 'error'; text: string }
+  /** `code` is a stable label for analytics, sent in place of `text`. */
+  | { kind: 'error'; text: string; code?: string }
   /** Stream completed. `sessionId` is the SDK session ID of the just-
    *  completed turn; pass it back as `resumeSessionId` on a follow-up
    *  call to continue the conversation with full history. */
@@ -211,7 +219,7 @@ export function buildTutorialRunTags(args: {
   });
 }
 
-export async function* streamMcpPrompt(args: {
+type McpPromptArgs = {
   prompt: string;
   credentials: Credentials;
   signal: AbortSignal;
@@ -224,7 +232,47 @@ export async function* streamMcpPrompt(args: {
   programId?: string;
   /** Integration label for the trace tags; the tutorial usually has none. */
   integration?: string;
-}): AsyncIterable<McpPromptChunk> {
+};
+
+/** Tutorial streams running per directory; the last one out restores the settings. */
+const activeStreams = new Map<string, number>();
+
+/** The error chunk for settings the SDK would still apply. */
+function settingsErrorChunk(inForce: SettingsConflict[]): McpPromptChunk {
+  const text = unfixableSettingsMessage(inForce);
+  logToFile(`[streamMcpPrompt] ${text}`);
+  return { kind: 'error', text, code: 'settings-conflict' };
+}
+
+export async function* streamMcpPrompt(
+  args: McpPromptArgs,
+): AsyncIterable<McpPromptChunk> {
+  const cwd = process.cwd();
+  activeStreams.set(cwd, (activeStreams.get(cwd) ?? 0) + 1);
+  try {
+    // The SDK reads this directory's project settings, so neutralize them
+    // before minting a token or loading the SDK, and never start it on what's left.
+    const { unfixable } = preflightClaudeSettings(cwd);
+    if (unfixable.length > 0) {
+      yield settingsErrorChunk(unfixable);
+      return;
+    }
+    yield* streamQuery(args, cwd);
+  } finally {
+    // The tutorial owns no outro, so put the user's files back once no stream needs them moved.
+    const left = (activeStreams.get(cwd) ?? 1) - 1;
+    if (left > 0) activeStreams.set(cwd, left);
+    else {
+      activeStreams.delete(cwd);
+      restoreClaudeSettings(cwd);
+    }
+  }
+}
+
+async function* streamQuery(
+  args: McpPromptArgs,
+  cwd: string,
+): AsyncIterable<McpPromptChunk> {
   const { prompt, credentials, signal, resumeSessionId } = args;
 
   // Assembled here rather than passed in so the TUI service layer doesn't
@@ -301,6 +349,13 @@ export async function* streamMcpPrompt(args: {
     });
   };
 
+  // Settings can change while the token mints and the SDK loads.
+  const inForce = settingsConflictsInForce(cwd);
+  if (inForce.length > 0) {
+    yield settingsErrorChunk(inForce);
+    return;
+  }
+
   try {
     // eslint-disable-next-line @typescript-eslint/no-unsafe-call
     const response = query({
@@ -308,7 +363,7 @@ export async function* streamMcpPrompt(args: {
       options: {
         abortController,
         model: MODEL,
-        cwd: process.cwd(),
+        cwd,
         permissionMode: 'acceptEdits',
         maxTurns: MAX_TURNS,
         // Match agent-interface.ts — the 1M context beta is what keeps

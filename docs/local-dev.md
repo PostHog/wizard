@@ -196,9 +196,9 @@ A caller that runs no CLI parse calls `initContextMillVersion(version)` from
 ## Editor MCP configuration
 
 `wizard mcp add --local` writes a `posthog-local` server entry into your
-editor's MCP config (Cursor, Claude Code, Codex, Zed, VS Code, OpenCode),
-pointing at `localhost:8787`. It sits alongside the normal `posthog` entry.
-`wizard mcp remove --local` removes the `posthog-local` entry.
+editor's MCP config (Cursor, Claude Code, Codex, Copilot CLI, Zed, VS Code,
+OpenCode), pointing at `localhost:8787`. It sits alongside the normal `posthog`
+entry. `wizard mcp remove --local` removes the `posthog-local` entry.
 
 Use this command to develop the MCP server in `posthog/services/mcp` through
 your editor. The command-scoped `--local` option is available in published

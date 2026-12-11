@@ -1,7 +1,9 @@
 // Resolves routing; model additions also require mint allowlists and gateway prompt/transport support.
 
-import { GPT5_6_SOL_MODEL, Harness, Sequence } from '@shared/constants';
+import { Harness, Sequence } from '@shared/constants';
+import type { ModelOverrides } from './flags';
 import { resolveHarness } from './harness';
+import type { ValueSource } from './model-resolution';
 import { triageModelFor, type EffortLevel } from './models';
 import { resolveSequence } from './sequence';
 
@@ -9,9 +11,10 @@ import { resolveSequence } from './sequence';
 
 /** Which precedence rung decided each axis. Stamped by middlewares as they assert. */
 export interface SwitchboardTrace {
-  harness?: 'cli' | 'flag' | 'binding';
-  model?: 'cli' | 'flag' | 'binding';
-  sequence?: 'cli' | 'composed' | 'runtask-clamp' | 'payload' | 'binding';
+  harness?: 'pi-only' | 'cli' | 'binding';
+  model?: ValueSource;
+  effort?: ValueSource;
+  sequence?: 'cli' | 'composed' | 'runtask-clamp' | 'binding';
 }
 
 /** Everything a resolver middleware may branch on. Built once per run. */
@@ -24,12 +27,20 @@ export interface SwitchboardCtx {
   flags: Record<string, string>;
   /** Flag payloads from the same snapshot (payload-carrying flags, e.g. self-driving pi). */
   flagPayloads?: Record<string, unknown>;
+  /**
+   * Run every role on pi, over any override or binding. Set for a run with no
+   * Claude Code (`withoutClaudeCode()`), such as one from the hog archive,
+   * which leaves out the Claude Agent SDK that the Anthropic harness needs.
+   */
+  piOnly?: boolean;
   /** CLI override (`--harness`). Wins over `flags`. */
   cliHarness?: Harness;
   /** CLI override (`--sequence`). Wins over `flags`. */
   cliSequence?: Sequence;
-  /** CLI override (`--model`, gateway id). Wins over the binding's model. */
+  /** CLI override (`--model`, gateway id). Wins over every other model source. */
   cliModel?: string;
+  /** `wizard-model-overrides`, parsed once per run from `flags`. */
+  modelOverrides?: ModelOverrides;
   /** Filled during resolution; read by the caller for telemetry. */
   trace?: SwitchboardTrace;
 }
@@ -79,8 +90,9 @@ export interface HarnessPick {
 export interface ProgramBinding {
   sequence: Sequence;
   harness: Harness;
-  model: string;
-  /** Reasoning-effort override for the model. Absent → the model's table default. */
+  /** A deliberate model for this program. Absent → `DEFAULT_RUN_MODEL`, unless a flag entry or a task's prompt sets one. */
+  model?: string;
+  /** A deliberate effort for this program. Absent → `DEFAULT_RUN_EFFORT`, unless a flag entry or a task's prompt sets one. */
   thinkingLevel?: EffortLevel;
   /**
    * Per-role overrides applied only in orchestrator mode — keys are
@@ -95,17 +107,20 @@ export interface ProgramBinding {
 export const DEFAULT_BINDING: ProgramBinding = {
   sequence: Sequence.linear,
   harness: Harness.pi,
-  model: GPT5_6_SOL_MODEL,
-  thinkingLevel: 'medium',
 };
 
 // ── Unified resolver ────────────────────────────────────────────────────
+
+/** A binding with every axis decided, the model included. */
+export type ResolvedProgramBinding = Omit<ProgramBinding, 'model'> & {
+  model: string;
+};
 
 /** Compose both axes. Callers needing only one axis use the per-axis resolver. */
 export function resolveBinding(
   ctx: SwitchboardCtx,
   role = 'default',
-): ProgramBinding {
+): ResolvedProgramBinding {
   ctx.trace ??= {};
   const sequence = resolveSequence(ctx);
   const { harness, model, thinkingLevel } = resolveHarness(ctx, role);
@@ -113,7 +128,9 @@ export function resolveBinding(
 }
 
 /** A scan's binding: linear, on the triage model of the harness the run resolves to. */
-export function resolveScanBinding(ctx: SwitchboardCtx): ProgramBinding {
+export function resolveScanBinding(
+  ctx: SwitchboardCtx,
+): ResolvedProgramBinding {
   const { harness } = resolveBinding(ctx);
   return { sequence: Sequence.linear, harness, model: triageModelFor(harness) };
 }
@@ -126,4 +143,9 @@ export {
   resolveSequence,
   type SequenceRunner,
 } from './sequence';
-export { resolveStageOverrides } from './flags';
+export {
+  resolveModelFor,
+  type ModelInputs,
+  type ResolvedModel,
+  type ValueSource,
+} from './model-resolution';

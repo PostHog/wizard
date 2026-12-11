@@ -3,6 +3,7 @@
 import type { AuthErrorDetail } from '@agent/types';
 import type { SettingsConflict } from '@shared/claude-settings';
 import type { McpOutcome } from '@shared/run-state';
+import type { BlockedKind } from '@utils/terminal-status';
 import type { ProjectSelection, WizardSession } from '@programs/types';
 
 /** The launch choices only the TUI takes. */
@@ -12,6 +13,9 @@ export type TuiLaunchChoices = {
   /** `--integrate`: integrate PostHog without asking. */
   integrate?: boolean;
 };
+
+/** An input on screen that waits for the user's answer, and what it asks. */
+export type AnswerWait = { kind: BlockedKind; msg?: string };
 
 export type TuiState = {
   /** `mcp add --features`: the features to preselect. */
@@ -28,6 +32,8 @@ export type TuiState = {
   loginUrl: string | null;
   /** Direct PostHog authorize URL, shown in the manual-paste modal for remote shells. */
   authorizeUrl: string | null;
+  /** The input on screen that waits for the user, from `useAwaitsAnswer`. */
+  awaitingAnswer: AnswerWait | null;
 
   // Screen completion
   mcpComplete: boolean;
@@ -36,6 +42,8 @@ export type TuiState = {
   mcpLoginCommands: string[];
   /** The editors the MCP step installed into, for the suggested-prompts screen. */
   mcpInstalledClients: string[];
+  /** The editors the MCP step failed to change. */
+  mcpFailedClients: string[];
   mcpSuggestedPromptsDismissed: boolean;
   /** True once the user has acted on (opened or skipped) the Connect-Slack step. */
   slackStepDismissed: boolean;
@@ -75,6 +83,7 @@ export type TuiState = {
   spellbook: { path: string; skillsIncluded: boolean } | null;
   /** How the user left the mint-failure screen; null until then. */
   mintHandoff: 'continue' | 'exit' | null;
+  connectOpened: { requestId: string; kinds: string[] } | null;
   /** The project picker's state; null until the run offers several projects. */
   projectSelection: ProjectPickerView | null;
 };
@@ -100,10 +109,12 @@ export function initialTuiState(
     setupConfirmed: false,
     loginUrl: null,
     authorizeUrl: null,
+    awaitingAnswer: null,
     mcpComplete: false,
     mcpOutcome: null,
     mcpLoginCommands: [],
     mcpInstalledClients: [],
+    mcpFailedClients: [],
     mcpSuggestedPromptsDismissed: false,
     slackStepDismissed: false,
     slackConnected: null,
@@ -124,6 +135,7 @@ export function initialTuiState(
     portConflictProcess: null,
     spellbook: null,
     mintHandoff: null,
+    connectOpened: null,
     projectSelection: null,
   };
 }

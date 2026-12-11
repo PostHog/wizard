@@ -21,30 +21,30 @@ host, [runHeadless](../../../../src/headless/run.ts), which builds its own
 session store and calls `runProgram` with no workflow; `runProgram` then runs
 the same `onReady` as its detection, or `ciPreRun` when the program sets one.
 
-[runProgram](../../../../src/programs/program-runner/run-program.ts) runs detection when the
-store hasn't, resolves the program's `run` definition, applies its readiness,
-login, approval and flag policy, and calls `runAgent` for each run step the host
-confirms and then the program's own run, writing everything into the caller's
+[runProgram](../../../../src/programs/program-runner/run-program.ts) runs
+detection when the store hasn't, resolves the program's `run` definition,
+applies its readiness, login, approval and flag policy, and calls `runAgent` for
+each run step the host confirms and then the program's own run, writing
+everything into the caller's
 [SessionStore](../../../../src/services/session/session-store.ts).
 [runner/index.ts](../../../../src/agent/runner/index.ts) resolves the route from
 `RunConfig.routing`, calls shared bootstrap, dispatches the sequence, and
 flushes the scanner report on cleanup.
 
-| Layer           | Source and responsibility                                                                                                                                                      |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Layer           | Source and responsibility                                                                                                                                                                                      |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Bootstrap       | [shared/bootstrap.ts](../../../../src/agent/runner/shared/bootstrap.ts): logging targets, the gateway mint and the scan-triage classifier; health, settings, login and flags arrive resolved from `runProgram` |
-| Switchboard     | [switchboard/index.ts](../../../../src/agent/runner/switchboard/index.ts): resolve sequence, harness, model and effort override                                            |
-| Linear sequence | [sequence/linear.ts](../../../../src/agent/runner/sequence/linear.ts): one conversation, skill/prompt assembly, post-run hooks and outro                                   |
-| Orchestrator    | [orchestrator-runner.ts](../../../../src/agent/runner/sequence/orchestrator/orchestrator-runner.ts): seed plan, task queue, focused conversations, handoffs and completion |
-| Harness         | [harness/types.ts](../../../../src/agent/runner/harness/types.ts): SDK boundary, implemented by Pi and Anthropic                                                           |
+| Switchboard     | [switchboard/index.ts](../../../../src/agent/runner/switchboard/index.ts): resolve sequence, harness, model and effort override                                                                                |
+| Linear sequence | [sequence/linear.ts](../../../../src/agent/runner/sequence/linear.ts): one conversation, skill/prompt assembly, post-run hooks and outro                                                                       |
+| Orchestrator    | [orchestrator-runner.ts](../../../../src/agent/runner/sequence/orchestrator/orchestrator-runner.ts): seed plan, task queue, focused conversations, handoffs and completion                                     |
+| Harness         | [harness/types.ts](../../../../src/agent/runner/harness/types.ts): SDK boundary, implemented by Pi and Anthropic                                                                                               |
 
 The contribution policy is
 [Pi by default, orchestration preferred](../SKILL.md#execution-policy-and-model-admission).
 Linear remains useful for very simple tasks and legacy support. Existing
 bindings and composed sub-runs still use it. The Anthropic SDK harness is
-deprecated and unused. These are separate choices: sequence describes the
-work shape, harness selects the SDK, and the model selects a gateway/provider
-route.
+deprecated and unused. These are separate choices: sequence describes the work
+shape, harness selects the SDK, and the model selects a gateway/provider route.
 
 ### Configuration hooks
 
@@ -77,23 +77,27 @@ than copying their fields into another document. It receives the program, flag
 snapshot/payloads, composition state, and development overrides, returning the
 binding and stamping a trace of the selected precedence rungs.
 
-- Harness/model: development CLI override, declared flag route, the program's
-  binding (`DEFAULT_BINDING` when it declares none).
+- Harness: development CLI override, then the program's binding
+  (`DEFAULT_BINDING` when it declares none).
+- Model and effort:
+  [model resolution](../../../../src/agent/runner/switchboard/model-resolution.ts)
+  reads `wizard-model-overrides` and the code scope by scope, task then program
+  then everything, with the flag winning at each scope. The development CLI
+  `--model` beats both.
 - Sequence: composed linear clamp, development CLI override, `runTask`
-  capability clamp, program flag route, sequence experiment, binding/default.
+  capability clamp, binding/default.
 
 [Harness](../../../../src/agent/runner/switchboard/harness.ts) and
 [sequence](../../../../src/agent/runner/switchboard/sequence.ts) contain the
-exact chains. Published builds omit CLI overrides. `RUN_SURFACE` can disable
-harness experiments; static bindings and harness capabilities also affect
-resolution. Composed sub-runs remain linear even when a CLI override requests
-orchestration.
+exact chains. Published builds omit CLI overrides. Static bindings and harness
+capabilities also affect resolution. Composed sub-runs remain linear even when a
+CLI override requests orchestration.
 
 Effort resolves in two stages: the binding supplies an override, then
-[modelCapabilities](../../../../src/agent/runner/switchboard/models.ts)
-applies capabilities and defaults. All selected models and efforts must also be
-admitted by the minted token and gateway. Local routing cannot bypass that
-external policy; see the
+[modelCapabilities](../../../../src/agent/runner/switchboard/models.ts) applies
+capabilities and defaults. All selected models and efforts must also be admitted
+by the minted token and gateway. Local routing cannot bypass that external
+policy; see the
 [model admission checklist](../SKILL.md#execution-policy-and-model-admission).
 
 Flags belong in
@@ -112,14 +116,14 @@ Wizard's local tool boundary separately restricts operations on the user's
 project. Local commandments provide model guidance; they are not an enforcement
 mechanism.
 
-- [agent-interface.ts](../../../../src/agent/agent-interface.ts) configures
-  the Anthropic SDK's tool permissions, sandbox, and gateway transport.
+- [agent-interface.ts](../../../../src/agent/agent-interface.ts) configures the
+  Anthropic SDK's tool permissions, sandbox, and gateway transport.
 - [bash-fence.ts](../../../../src/agent/bash-fence.ts) is the shared bash
   allowlist behind `wizardCanUseTool`, including the one `rm` rule: named files
   inside the project root. In effect it gates Pi, since the Anthropic SDK
   pre-allows Bash under its OS sandbox.
-- [yara-hooks.ts](../../../../src/agent/yara-hooks.ts) adapts warlock scans to SDK
-  tool hooks.
+- [yara-hooks.ts](../../../../src/agent/yara-hooks.ts) adapts warlock scans to
+  SDK tool hooks.
 - [Pi security](../../../../src/agent/runner/harness/pi/security.ts) adapts
   shared permissions and scanning to Pi tool-call/result events, including
   blocking, violation latching, and tool-call limits.
@@ -129,34 +133,35 @@ mechanism.
 - [triage-provider.ts](../../../../src/agent/triage-provider.ts) supplies
   gateway-backed classification for scanner findings.
 
-Scanner rules live in [warlock](https://github.com/PostHog/warlock); Wizard owns
+Scanner rules live in [`@posthog/warlock`](https://www.npmjs.com/package/@posthog/warlock)
+(source in the internal `PostHog/warlock` repo); Wizard owns
 how its returned categories, severities, and actions affect execution. Scanner
 failures must not silently permit unsafe operations, but not every blocked call
 terminates the run. Check each adapter's state machine when changing rejection
 handling. Preserve useful rejection diagnostics without logging secret content.
 
 Both SDK paths use a scoped gateway token minted through
-[gateway-session.ts](../../../../src/agent/gateway-session.ts), not the user's raw
-OAuth credential as a model API key. Rejection and refresh behavior belong at
-that seam; do not restore a legacy-gateway fallback to bypass admission.
+[gateway-session.ts](../../../../src/agent/gateway-session.ts), not the user's
+raw OAuth credential as a model API key. Rejection and refresh behavior belong
+at that seam; do not restore a legacy-gateway fallback to bypass admission.
 
 ### Secret vault: keeping values out of the model
 
 [secret-vault.ts](../../../../src/shared/secret-vault.ts) stores user-provided
 values in memory and returns opaque references. Sensitive `wizard_ask` answers
 become `secret:<uuid>` refs; `set_env_values` resolves the ref host-side when
-writing. Follow [wizard-tools](../../../../src/agent/tools/) and the Pi
-adapters when adding a secret-consuming tool. Return references and metadata to
-the agent, never the raw value. References are session-scoped, not durable
+writing. Follow [wizard-tools](../../../../src/agent/tools/) and the Pi adapters
+when adding a secret-consuming tool. Return references and metadata to the
+agent, never the raw value. References are session-scoped, not durable
 credentials.
 
 ## UI state and agent output
 
 Programs never use the UI. A program's `run` gets a `RunnerContext` and its
 `ciPreRun` gets a `CiRunnerContext`, both from
-[runner-context.ts](../../../../src/programs/program-contract/runner-context.ts), and it reads a
-`ProgramSession`. Each host reports through its own renderer, with no UI
-interface shared between them: TUI code takes the
+[runner-context.ts](../../../../src/programs/program-contract/runner-context.ts),
+and it reads a `ProgramSession`. Each host reports through its own renderer,
+with no UI interface shared between them: TUI code takes the
 [WizardStore](../../../../src/tui/store.ts) it reports through as an argument,
 headless prints through its
 [LoggingUI](../../../../src/headless/renderers/logging-ui.ts), and CLI commands
@@ -214,36 +219,35 @@ rules close the paths the compiler can't see. CI runs `pnpm typecheck` in
 
 `tsconfig.base.json` holds the compiler options and the aliases, entries only:
 `@env`, `@shared/*`, `@utils/*`, `@host/*`, `@agent`, `@agent/types`,
-`@services/<service>`, `@programs`, `@programs/types`, `@programs/program-contract`,
-`@programs/<id>`, `@tools`,
-`@tui`, `@headless` and `@cli`. Four deep aliases stay for the layer that owns
-them: `@agent/*`, `@services/*`, `@programs/*` and `@cli/*` in tests and source,
-and `@tui/*` in the TUI. Any layer's tests may mock a service's internal module
-by its `@services/*` path.
-`extends` copies `compilerOptions` but not `references`, and replaces `paths`
-whole, so the projects that need other aliases list them again.
+`@services/<service>`, `@programs`, `@programs/types`,
+`@programs/program-contract`, `@programs/<id>`, `@tools`, `@tui`, `@headless`
+and `@cli`. Four deep aliases stay for the layer that owns them: `@agent/*`,
+`@services/*`, `@programs/*` and `@cli/*` in tests and source, and `@tui/*` in
+the TUI. Any layer's tests may mock a service's internal module by its
+`@services/*` path. `extends` copies `compilerOptions` but not `references`, and
+replaces `paths` whole, so the projects that need other aliases list them again.
 
-| Layer               | Project                                                                                                                                                  | References                                                           |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| env                 | `src/tsconfig.json`: `env.ts`                                                                                                                            | Nothing                                                              |
-| shared              | `src/shared/tsconfig.json`                                                                                                                               | env                                                                  |
-| host                | `src/host/tsconfig.json`                                                                                                                                 | env, shared                                                          |
-| agent               | `src/agent/tsconfig.json`                                                                                                                                | env, shared                                                          |
-| tools               | `src/tools/tsconfig.json`                                                                                                                                | env, shared, agent                                                   |
-| program contract    | `src/programs/program-contract/tsconfig.json`                                                                                                            | env, shared, agent                                                   |
-| services            | `src/services/tsconfig.json`                                                                                                                             | env, shared, agent, program contract                                 |
-| shared program code | `src/programs/tsconfig.core.json`                                                                                                                        | env, shared, agent, program contract, services                       |
-| one program         | `src/programs/<id>/tsconfig.json`                                                                                                                        | The shared program code                                              |
-| programs entry      | `src/programs/tsconfig.json`: `index.ts`, `types.ts`, `program-runner/` (`runProgram`, the registry, login) and `__tests__`                              | The shared program code and every program                            |
-| headless            | `src/headless/tsconfig.json`                                                                                                                             | env, shared, host, agent, programs entry                             |
-| TUI core            | `src/tui/tsconfig.core.json`                                                                                                                             | env, shared, host, agent, programs entry, tools                      |
-| one TUI program     | `src/tui/programs/<id>/tsconfig.json`                                                                                                                    | The TUI core                                                         |
-| one TUI tool        | `src/tui/tools/<id>/tsconfig.json`                                                                                                                       | The TUI core                                                         |
-| TUI entry           | `src/tui/tsconfig.json`: `index.ts`, `programs/index.ts`, `tools/index.ts`, `playground/` and the core's tests                                           | The TUI core, every TUI program and tool                             |
-| cli                 | `src/cli/tsconfig.json`                                                                                                                                  | env, shared, host, agent, programs entry, tools, TUI entry, headless |
-| bin                 | `tsconfig.bin.json`: `bin.ts`, `main.ts`, `tsdown.config.ts`, `vitest.config.ts`                                                                         | env, shared, cli                                                     |
-| harness             | `e2e-harness/tsconfig.json`: `e2e-harness/`, `scripts/` and `docs/examples/`                                                                             | env, shared, host, agent, tools, programs entry, TUI entry, headless |
-| mocks               | `__mocks__/tsconfig.json`                                                                                                                                | Nothing                                                              |
+| Layer               | Project                                                                                                                     | References                                                           |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| env                 | `src/tsconfig.json`: `env.ts`                                                                                               | Nothing                                                              |
+| shared              | `src/shared/tsconfig.json`                                                                                                  | env                                                                  |
+| host                | `src/host/tsconfig.json`                                                                                                    | env, shared                                                          |
+| agent               | `src/agent/tsconfig.json`                                                                                                   | env, shared                                                          |
+| tools               | `src/tools/tsconfig.json`                                                                                                   | env, shared, agent                                                   |
+| program contract    | `src/programs/program-contract/tsconfig.json`                                                                               | env, shared, agent                                                   |
+| services            | `src/services/tsconfig.json`                                                                                                | env, shared, agent, program contract                                 |
+| shared program code | `src/programs/tsconfig.core.json`                                                                                           | env, shared, agent, program contract, services                       |
+| one program         | `src/programs/<id>/tsconfig.json`                                                                                           | The shared program code                                              |
+| programs entry      | `src/programs/tsconfig.json`: `index.ts`, `types.ts`, `program-runner/` (`runProgram`, the registry, login) and `__tests__` | The shared program code and every program                            |
+| headless            | `src/headless/tsconfig.json`                                                                                                | env, shared, host, agent, programs entry                             |
+| TUI core            | `src/tui/tsconfig.core.json`                                                                                                | env, shared, host, agent, programs entry, tools                      |
+| one TUI program     | `src/tui/programs/<id>/tsconfig.json`                                                                                       | The TUI core                                                         |
+| one TUI tool        | `src/tui/tools/<id>/tsconfig.json`                                                                                          | The TUI core                                                         |
+| TUI entry           | `src/tui/tsconfig.json`: `index.ts`, `programs/index.ts`, `tools/index.ts`, `playground/` and the core's tests              | The TUI core, every TUI program and tool                             |
+| cli                 | `src/cli/tsconfig.json`                                                                                                     | env, shared, host, agent, programs entry, tools, TUI entry, headless |
+| bin                 | `tsconfig.bin.json`: `bin.ts`, `main.ts`, `tsdown.config.ts`, `vitest.config.ts`                                            | env, shared, cli                                                     |
+| harness             | `e2e-harness/tsconfig.json`: `e2e-harness/`, `scripts/` and `docs/examples/`                                                | env, shared, host, agent, tools, programs entry, TUI entry, headless |
+| mocks               | `__mocks__/tsconfig.json`                                                                                                   | Nothing                                                              |
 
 The host layer, `src/host`, is how the hosts end a run: `startHostExit`,
 `wizardAbort` and `registerShutdown` in `@host/wizard-abort`. A host resolves
@@ -323,24 +327,25 @@ in your file.
 TypeScript can't see these paths, so `pnpm lint` rejects each with a rule in
 [.eslintrc.cjs](../../../../.eslintrc.cjs):
 
-| Rule                                                                                                                            | Rejects                                                                                     | Why the compiler can't                                                                                                                                                                                                                                          |
-| ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `no-restricted-imports`, patterns `.tsbuild` and `node_modules`                                                                 | An import or re-export whose path has a `.tsbuild/` or `node_modules/` segment              | `paths` never sees a relative path, so `../../node_modules/ink/build/index.js` compiles past the fence                                                                                                                                                          |
+| Rule                                                                                                                            | Rejects                                                                                                                           | Why the compiler can't                                                                                                                                                                                                                                          |
+| ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `no-restricted-imports`, patterns `.tsbuild` and `node_modules`                                                                 | An import or re-export whose path has a `.tsbuild/` or `node_modules/` segment                                                    | `paths` never sees a relative path, so `../../node_modules/ink/build/index.js` compiles past the fence                                                                                                                                                          |
 | `no-restricted-syntax` on `import()` and `typeof import()`                                                                      | The same paths in `import('...')`, a template-literal `import()`, `typeof import('...')` and `vi.importActual` or `vi.importMock` | The same, and `no-restricted-imports` sees only import and export declarations                                                                                                                                                                                  |
-| `no-restricted-imports`, paths `module` and `node:module`, and `no-restricted-syntax` on their `import()` and `typeof import()` | Any import, re-export, `import()` or `typeof import()` of `module` or `node:module`         | Its loaders, such as `createRequire`, return `any` and load what no project resolves. Two uses carry a disable line with their reason: the SDK's CLI path in `src/agent/agent-interface.ts` and the `@xterm/headless` CJS entry in `e2e-harness/tui-capture.ts` |
-| `no-restricted-globals`, `require`                                                                                              | A bare `require`                                                                            | `@types/node` declares it, so TypeScript types a call as `any` and resolves no path. A local `require` from `createRequire` is not the global                                                                                                                   |
-| `@typescript-eslint/triple-slash-reference`, `path: 'never'` and `types: 'never'`                                               | `/// <reference path="..." />` and `/// <reference types="..." />`                          | It loads a declaration file past the project's file list, and a `declare module` in that file beats `paths`                                                                                                                                                     |
-| `no-restricted-syntax`, one override per layer folder and depth                                                                 | A relative import that leaves its layer's folder, and a deep alias outside its own layer    | A project reaches every file of a project it references, by any path. `@agent/types` and each `@programs/<id>` stay allowed                                                                                                                                     |
+| `no-restricted-imports`, paths `module` and `node:module`, and `no-restricted-syntax` on their `import()` and `typeof import()` | Any import, re-export, `import()` or `typeof import()` of `module` or `node:module`                                               | Its loaders, such as `createRequire`, return `any` and load what no project resolves. Two uses carry a disable line with their reason: the SDK's CLI path in `src/agent/agent-interface.ts` and the `@xterm/headless` CJS entry in `e2e-harness/tui-capture.ts` |
+| `no-restricted-globals`, `require`                                                                                              | A bare `require`                                                                                                                  | `@types/node` declares it, so TypeScript types a call as `any` and resolves no path. A local `require` from `createRequire` is not the global                                                                                                                   |
+| `@typescript-eslint/triple-slash-reference`, `path: 'never'` and `types: 'never'`                                               | `/// <reference path="..." />` and `/// <reference types="..." />`                                                                | It loads a declaration file past the project's file list, and a `declare module` in that file beats `paths`                                                                                                                                                     |
+| `no-restricted-syntax`, one override per layer folder and depth                                                                 | A relative import that leaves its layer's folder, and a deep alias outside its own layer                                          | A project reaches every file of a project it references, by any path. `@agent/types` and each `@programs/<id>` stay allowed                                                                                                                                     |
 
 Neither the compiler nor these rules stop an `import()` of a computed path,
-which TypeScript types as `any`, or a string a test hands `vi.importActual`
-that has no `.tsbuild/` or `node_modules/` segment, which no project resolves. ESLint ignores `scripts/`, so the rules don't reach
-it; the harness project still compiles it against its references only.
+which TypeScript types as `any`, or a string a test hands `vi.importActual` that
+has no `.tsbuild/` or `node_modules/` segment, which no project resolves. ESLint
+ignores `scripts/`, so the rules don't reach it; the harness project still
+compiles it against its references only.
 
 Don't widen a layer's `paths` or `references` to make an import compile, and
 don't route an import through one of these gaps. Move the code, or add the name
 to the entry it should come through. A test of another layer's internals belongs
 in that layer's tests. A test mocks another layer through the entry it imports.
-The factory's value must match the module's exports; a partial stub of an
-object or a function with a narrower return is cast `as never`. A harness test reads a TUI program's flow through
-`tuiProgramFlow` on `@tui`.
+The factory's value must match the module's exports; a partial stub of an object
+or a function with a narrower return is cast `as never`. A harness test reads a
+TUI program's flow through `tuiProgramFlow` on `@tui`.

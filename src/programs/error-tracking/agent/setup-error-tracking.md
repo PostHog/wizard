@@ -2,10 +2,6 @@
 type: setup-error-tracking
 flow: error-tracking
 seed: true
-model_pi: openai/gpt-5.6-terra
-effort_pi: medium
-model_sdk: claude-sonnet-5
-effort_sdk: high
 skills: []
 allowedTools: [Read, Glob, Grep, posthog_exec]
 disallowedTools: [Write, Edit, Bash, complete_task]

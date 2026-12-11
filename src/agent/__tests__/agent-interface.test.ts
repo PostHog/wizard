@@ -218,6 +218,28 @@ describe('runAgent', () => {
     );
   });
 
+  it('never starts the SDK on a project settings conflict, and leaves the file alone', async () => {
+    const project = fs.mkdtempSync(path.join(os.tmpdir(), 'wizard-agent-'));
+    const flagged = path.join(project, '.claude', 'settings');
+    fs.mkdirSync(path.dirname(flagged));
+    fs.writeFileSync(flagged, '{"apiKeyHelper":"x"}');
+    try {
+      await expect(
+        runAgent(
+          { ...defaultAgentConfig, workingDirectory: project },
+          'Integrate',
+          defaultOptions,
+          mockSpinner,
+          { requestRemark: false },
+        ),
+      ).rejects.toThrow(/settings\): apiKeyHelper/);
+      expect(mockQuery).not.toHaveBeenCalled();
+      expect(fs.readFileSync(flagged, 'utf-8')).toBe('{"apiKeyHelper":"x"}');
+    } finally {
+      fs.rmSync(project, { recursive: true, force: true });
+    }
+  });
+
   describe('PostHog tool allowlist', () => {
     const blockedCall = {
       tool_name: 'mcp__posthog-wizard__exec',
@@ -250,14 +272,13 @@ describe('runAgent', () => {
       );
     };
 
-    it.each([
-      [{ posthogTools: ['batch-export-get'] }, false],
-      [{ posthogTools: ['batch-export-get'] }, true],
-      [{ deniedPosthogTools: ['batch-export-delete'] }, true],
-    ])(
-      'blocks a call under %j with warlock disabled=%s',
-      async (config, warlockDisabled) => {
-        const outputs = await preToolUse(config, warlockDisabled);
+    it.each([false, true])(
+      'blocks a call off the list with warlock disabled=%s',
+      async (warlockDisabled) => {
+        const outputs = await preToolUse(
+          { posthogTools: ['batch-export-get'] },
+          warlockDisabled,
+        );
         expect(outputs).toContainEqual({
           decision: 'block',
           reason: expect.stringContaining('batch-export-delete'),

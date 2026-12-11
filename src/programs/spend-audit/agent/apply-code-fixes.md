@@ -3,10 +3,6 @@ type: apply-code-fixes
 flow: spend-audit
 label: Prepare the pull request
 optional: true
-model_pi: openai/gpt-5.6-sol
-effort_pi: medium
-model_sdk: claude-sonnet-5
-effort_sdk: high
 skills: [spend-audit-findings, spend-audit-code-fixes]
 allowedTools: [Read, Write, Edit, Glob, Grep, Bash, check_env_keys, set_env_values]
 disallowedTools: [enqueue_task]

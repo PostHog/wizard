@@ -8,7 +8,7 @@ import { logToFile } from '@utils/debug';
 import { anthropicBackend } from '../harness/anthropic';
 import { piBackend } from '../harness/pi';
 import type { AgentHarness } from '../harness/types';
-import { resolveFlagRoute } from './flags';
+import { resolveModelFor } from './model-resolution';
 import {
   runChain,
   type HarnessPick,
@@ -30,70 +30,66 @@ export function getHarness(name: Harness): AgentHarness {
   return harness;
 }
 
-/**
- * PostHog-flag routing to pi (see `./flags`). No valid route — flag off, no
- * config, or an invalid payload — keeps the non-flagged binding default.
- */
-const flagRunnerOverride: Middleware<HarnessPick> = (ctx, next) => {
-  const pick = next();
-  const route = resolveFlagRoute(ctx.program, ctx.flags, ctx.flagPayloads);
-  if (!route) return pick;
-  if (ctx.trace) Object.assign(ctx.trace, { harness: 'flag', model: 'flag' });
-  return {
-    harness: route.harness ?? Harness.pi,
-    model: route.model,
-    thinkingLevel: route.thinkingLevel ?? pick.thinkingLevel,
-  };
-};
-
 /** `--harness` override. Dev/test only — the option is gated out of published builds. */
-const cliHarnessOverride: Middleware<HarnessPick> = (ctx, next) => {
-  const pick = next();
-  if (!ctx.cliHarness) return pick;
+const cliHarnessOverride: Middleware<Harness> = (ctx, next) => {
+  const harness = next();
+  if (!ctx.cliHarness) return harness;
   if (ctx.trace) ctx.trace.harness = 'cli';
-  return { ...pick, harness: ctx.cliHarness };
+  return ctx.cliHarness;
 };
 
-/** `--model` override. Dev/test only — the option is gated out of published builds. */
-const cliModelOverride: Middleware<HarnessPick> = (ctx, next) => {
-  const pick = next();
-  if (!ctx.cliModel) return pick;
-  if (ctx.trace) ctx.trace.model = 'cli';
-  return { ...pick, model: ctx.cliModel };
+/** `ctx.piOnly` pins pi over every other rung, in every build. */
+const piOnlyPin: Middleware<Harness> = (ctx, next) => {
+  const harness = next();
+  if (!ctx.piOnly || harness === Harness.pi) return harness;
+  if (ctx.trace) ctx.trace.harness = 'pi-only';
+  return Harness.pi;
 };
 
-// Order = precedence: CLI > flag > binding default. The prod spread collapses
-// to [], dropping the CLI overrides from the chain.
-const HARNESS_MIDDLEWARE: Middleware<HarnessPick>[] = [
-  ...(IS_PRODUCTION_BUILD ? [] : [cliHarnessOverride, cliModelOverride]),
-  flagRunnerOverride,
+// Order = precedence: pi-only > CLI > binding. The prod spread collapses to [],
+// dropping the CLI override from the chain.
+const HARNESS_MIDDLEWARE: Middleware<Harness>[] = [
+  piOnlyPin,
+  ...(IS_PRODUCTION_BUILD ? [] : [cliHarnessOverride]),
 ];
 
 /**
- * Resolve the harness for a role. Linear callers omit `role`; orchestrator
- * callers pass `'seed'` or `task.type`. `contextMillOverride[role]` overlays.
+ * Resolve the harness for a role, then its model and effort (see
+ * `model-resolution.ts`). Linear callers omit `role`; orchestrator callers
+ * pass `'seed'` or `task.type`, and resolve each task's model with its prompt
+ * through `resolveModelFor`. `contextMillOverride[role]` overlays the binding.
  */
 export function resolveHarness(
   ctx: SwitchboardCtx,
   role = 'default',
 ): HarnessPick {
-  const pick = runChain(HARNESS_MIDDLEWARE, ctx, () => {
-    if (ctx.trace)
-      Object.assign(ctx.trace, { harness: 'binding', model: 'binding' });
-    const { binding } = ctx;
-    return {
-      harness: binding.harness,
-      model: binding.model,
-      thinkingLevel: binding.thinkingLevel,
-      ...binding.contextMillOverride?.[role],
-    };
+  const harness = runChain(HARNESS_MIDDLEWARE, ctx, () => {
+    if (ctx.trace) ctx.trace.harness = 'binding';
+    return (
+      ctx.binding.contextMillOverride?.[role]?.harness ?? ctx.binding.harness
+    );
   });
+  const resolved = resolveModelFor(ctx, {
+    task: role === 'default' ? undefined : role,
+    harness,
+  });
+  if (ctx.trace) {
+    Object.assign(ctx.trace, {
+      model: resolved.modelSource,
+      effort: resolved.effortSource,
+    });
+  }
   logToFile(
-    `[switchboard] resolved: program=${ctx.program} harness=${pick.harness}` +
+    `[switchboard] resolved: program=${ctx.program} harness=${harness}` +
       `${ctx.trace?.harness ? ` (${ctx.trace.harness})` : ''} model=${
-        pick.model
-      }` +
-      `${ctx.trace?.model ? ` (${ctx.trace.model})` : ''}`,
+        resolved.model
+      } (${resolved.modelSource}) effort=${resolved.effort} (${
+        resolved.effortSource
+      })`,
   );
-  return pick;
+  return {
+    harness,
+    model: resolved.model,
+    thinkingLevel: resolved.effort === 'off' ? undefined : resolved.effort,
+  };
 }

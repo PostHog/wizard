@@ -2,10 +2,6 @@
 type: measure-volumes
 flow: spend-audit
 label: Measure 30-day volumes
-model_pi: openai/gpt-5.6-sol
-effort_pi: low
-model_sdk: claude-sonnet-5
-effort_sdk: medium
 skills: [spend-audit-queries]
 allowedTools: [Read, posthog_exec]
 disallowedTools: [Write, Edit, Bash, Glob, Grep, enqueue_task]
