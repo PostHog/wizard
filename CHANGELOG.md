@@ -1,5 +1,24 @@
 # Changelog
 
+## [3.4.1](https://github.com/PostHog/wizard/compare/v3.4.0...v3.4.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **mcp-analytics:** close false-negative gaps in MCP server quick scan ([#1698](https://github.com/PostHog/wizard/issues/1698)) ([fefda9a](https://github.com/PostHog/wizard/commit/fefda9a5a316ce6625b287a65344fcb4c4a2442d))
+* **mcp-analytics:** gate zero-candidate intro menu away from agent search ([#1697](https://github.com/PostHog/wizard/issues/1697)) ([57d9a7a](https://github.com/PostHog/wizard/commit/57d9a7a2c0b7d2160a5081ae91b06b7b6342b45f))
+* never send a flag value as the command in flag requests ([#1675](https://github.com/PostHog/wizard/issues/1675)) ([240e82e](https://github.com/PostHog/wizard/commit/240e82e47f6105a946feb198da2c477d2d5239a2))
+* **pi:** end a task's turn on complete_task ([#1689](https://github.com/PostHog/wizard/issues/1689)) ([b2d9f93](https://github.com/PostHog/wizard/commit/b2d9f93c3adf111995548ff3593194bd490aad73))
+* **pi:** read no pi settings files during a Wizard run ([#1672](https://github.com/PostHog/wizard/issues/1672)) ([fdd6147](https://github.com/PostHog/wizard/commit/fdd6147f626a9852b4d8e17a0ed8ab6dae4b1cda))
+* **security:** isolate SDK MCP config and block helper and proxy settings ([#1690](https://github.com/PostHog/wizard/issues/1690)) ([986e2aa](https://github.com/PostHog/wizard/commit/986e2aa9ba3319d195363b7c609c71dbc40da3fb))
+* **settings:** skip Claude settings check on Pi runs ([#1691](https://github.com/PostHog/wizard/issues/1691)) ([533467a](https://github.com/PostHog/wizard/commit/533467a8046d09531775bd6362d4273a98ede148))
+
+
+### Miscellaneous
+
+* add team-wizard-docs as an owner on every CODEOWNERS rule ([#1694](https://github.com/PostHog/wizard/issues/1694)) ([2abc2de](https://github.com/PostHog/wizard/commit/2abc2de23e24998b2a4e3a1705473d58b5b7d70a))
+* **deps:** remove unused dependencies ([#1696](https://github.com/PostHog/wizard/issues/1696)) ([0801bee](https://github.com/PostHog/wizard/commit/0801bee1b95f960d075fc4bcd00a24664e77f09c))
+
 ## [3.4.0](https://github.com/PostHog/wizard/compare/v3.3.2...v3.4.0) (2026-12-10)
 
 
