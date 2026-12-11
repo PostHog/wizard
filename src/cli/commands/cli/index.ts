@@ -3,6 +3,7 @@ import type { Command } from '../command';
 
 export const cliCommand: Command = {
   name: 'cli',
-  description: 'PostHog CLI agent integration commands',
+  description:
+    'Commands that set up hog, the PostHog command line, for coding agents',
   children: [cliAddCommand],
 };

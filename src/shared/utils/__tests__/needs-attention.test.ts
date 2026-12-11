@@ -9,12 +9,12 @@ describe('readNeedsAttention', () => {
       [
         '> ⚠️ **Needs your attention**',
         '> - Load `.env` in the app, or set `POSTHOG_API_KEY` in its environment.',
-        '> * Add the `POSTHOG_CLI_API_KEY` CI secret.',
+        '> * Add the `HOG_PERSONAL_API_KEY` CI secret.',
       ].join('\n'),
     );
     expect(readNeedsAttention(markdown)).toEqual([
       'Load `.env` in the app, or set `POSTHOG_API_KEY` in its environment.',
-      'Add the `POSTHOG_CLI_API_KEY` CI secret.',
+      'Add the `HOG_PERSONAL_API_KEY` CI secret.',
     ]);
   });
 

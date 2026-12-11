@@ -129,6 +129,8 @@ const OPT_IN_WIZARD_TOOLS = [
   'audit_resolve_checks',
   // The one task that writes the run's machine-readable result (spend audit).
   'publish_program_result',
+  // Installs hog on the machine, for a task that asked the person first.
+  'install_hog',
   'connect_sources',
 ];
 
@@ -439,6 +441,11 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
       programId: boot.programId,
       handoffNotebook: boot.handoffNotebook,
       allowedTools,
+      // The task's and the run's deny lists, so a run-wide refusal holds in every task.
+      deniedTools: [
+        ...(disallowedTools ?? []),
+        ...(config.disallowedTools ?? []),
+      ],
       // Present only for a task allowed to ask; without it wizard_ask errors
       // instead of hanging on a prompt nobody will ever see.
       askBridge,

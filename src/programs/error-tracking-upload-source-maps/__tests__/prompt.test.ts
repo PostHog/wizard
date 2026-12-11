@@ -103,11 +103,6 @@ describe('buildSourceMapsUploadPrompt rust workspace scope', () => {
 
     expect(prompt).toContain('Cargo workspace exception');
     expect(prompt).toContain('cargo locate-project --workspace');
-    // The env-path rule must carry the same exception, or STEP 5 writes the
-    // key into the member while the workspace upload reads the root .env.
-    expect(prompt).toContain(
-      'when the skill places the env file at the workspace root',
-    );
   });
 
   it('omits the workspace exception for root-scoped rust projects', () => {
@@ -126,5 +121,28 @@ describe('buildSourceMapsUploadPrompt rust workspace scope', () => {
     });
 
     expect(prompt).not.toContain('Cargo workspace exception');
+  });
+});
+
+describe('buildSourceMapsUploadPrompt native uploads', () => {
+  it('asks a native variant for no API key and writes no env file, while a web variant still asks', () => {
+    const native = buildSourceMapsUploadPrompt({
+      ...baseParams,
+      displayName: 'iOS',
+      variant: 'ios',
+      skillId: 'error-tracking-upload-source-maps-ios',
+    });
+    const web = buildSourceMapsUploadPrompt(baseParams);
+
+    expect(native).not.toContain('id: "api-key"');
+    expect(native).not.toContain('set_env_values');
+    expect(native).not.toContain('Write keys to .env');
+    expect(native).toContain('hog ci setup');
+    expect(native).toContain("posthog-ios's upload-symbols.sh from 4.2.4");
+    expect(native).toMatch(
+      /Before any build\s+that uploads, follow hog_setup_reference's posthog.json steps: write the\s+file with this run's host and project ID when none exists/,
+    );
+    expect(web).toContain('id: "api-key"');
+    expect(web).toContain('set_env_values');
   });
 });

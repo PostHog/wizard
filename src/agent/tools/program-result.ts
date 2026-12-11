@@ -9,7 +9,7 @@ import { analytics } from '@utils/analytics';
 import { logToFile } from '@utils/debug';
 import { runtimeEnv } from '@env';
 import { TASK_REPORTING_NOTE, writeHostFileAtomically } from './handoff';
-import { WIZARD_TOOL_NAMES } from './tools';
+import { WIZARD_TOOL_NAMES, allowsWizardTool } from './tools';
 
 export const PUBLISH_PROGRAM_RESULT_TOOL_NAME = 'publish_program_result';
 
@@ -17,10 +17,10 @@ export const PUBLISH_PROGRAM_RESULT_TOOL_NAME = 'publish_program_result';
 export function allowsPublishProgramResult(
   allowedTools: readonly string[] | undefined,
 ): boolean {
-  return (allowedTools ?? []).some(
-    (name) =>
-      name === WIZARD_TOOL_NAMES.publishProgramResult ||
-      name === PUBLISH_PROGRAM_RESULT_TOOL_NAME,
+  return allowsWizardTool(
+    allowedTools,
+    WIZARD_TOOL_NAMES.publishProgramResult,
+    PUBLISH_PROGRAM_RESULT_TOOL_NAME,
   );
 }
 

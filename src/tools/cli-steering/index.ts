@@ -1,36 +1,61 @@
+import * as os from 'node:os';
 import * as path from 'node:path';
 import * as readline from 'node:readline/promises';
 import type { ConsoleLog } from '@shared/console-log';
+import { HOG_INSTALL_SCRIPT_COMMAND, hogMachine } from '@shared/hog-install';
 import {
   CLI_STEERING_TARGETS,
   type CliSteeringTarget,
   detectTargets,
   findTarget,
-  installOrUpdatePostHogCli,
   installSteeringSnippet,
 } from '@shared/install-cli-steering';
 import { analytics } from '@utils/analytics';
 
 export type CliAddArgs = { agent?: string; path?: string; all?: boolean };
 
-/** Resolves 0 when the CLI and every snippet installed, else 1. */
+const SHOWN_OUTPUT_LINES = 5;
+
+/** Install hog on this machine unless it is there. Resolves the error to show, or null. */
+async function installHog(ui: ConsoleLog): Promise<string | null> {
+  const home = os.homedir();
+  const { hog, plan } = hogMachine.check(home);
+  if (hog) {
+    ui.log.info('hog is installed.');
+    return null;
+  }
+
+  if (!plan) {
+    return `Could not find a way to install hog here. To install it yourself, run: ${HOG_INSTALL_SCRIPT_COMMAND}`;
+  }
+
+  ui.log.info(`Installing hog: ${plan.command}`);
+  const result = await hogMachine.install(plan, home);
+  if (!result.ok) {
+    const output = result.output.split('\n').slice(-SHOWN_OUTPUT_LINES);
+    return [
+      `Could not install hog. To install it yourself, run: ${plan.command}`,
+      ...output,
+    ].join('\n');
+  }
+
+  ui.log.success('Installed hog.');
+  return null;
+}
+
+/** Resolves 0 when hog and every steering section installed, else 1. */
 export async function runCliAdd(
   args: CliAddArgs,
   { log: ui }: { log: ConsoleLog },
 ): Promise<number> {
-  ui.intro('PostHog CLI setup');
+  ui.intro('Install hog, the PostHog command line');
 
   const files = await resolveTargetFiles(args, ui);
   if (files.length === 0) return 1;
 
-  ui.log.info('Installing or updating PostHog CLI...');
-  const cliInstallResult = installOrUpdatePostHogCli();
-  if (!cliInstallResult.success) {
-    ui.log.error(
-      `Failed to install or update PostHog CLI: ${
-        cliInstallResult.error ?? ''
-      }`,
-    );
+  const installError = await installHog(ui);
+  if (installError) {
+    ui.log.error(installError);
     analytics.wizardCapture('cli steering installed', {
       files: files.length,
       failures: files.length,
@@ -39,16 +64,15 @@ export async function runCliAdd(
     });
     return 1;
   }
-  ui.log.success('Installed or updated PostHog CLI.');
 
   let failures = 0;
   for (const file of files) {
     const result = installSteeringSnippet(file);
     if (result.success) {
-      ui.log.success(`Installed PostHog steering instructions in ${file}`);
+      ui.log.success(`Added the hog instructions to ${file}`);
     } else {
       failures += 1;
-      ui.log.error(`Failed to update ${file}: ${result.error ?? ''}`);
+      ui.log.error(`Could not update ${file}: ${result.error ?? ''}`);
     }
   }
 
@@ -59,9 +83,7 @@ export async function runCliAdd(
   });
 
   if (failures > 0) return 1;
-  ui.outro(
-    'Done. PostHog CLI is installed and your agent will now use `posthog-cli api` for PostHog tasks.',
-  );
+  ui.outro('Done. Your agent will now use hog for PostHog work.');
   return 0;
 }
 

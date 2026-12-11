@@ -627,6 +627,7 @@ export const piBackend: AgentHarness = {
           // don't match the MCP-prefixed disallow list at the security gate).
           disallowedTools: runConfig.disallowedTools,
           allowedTools: runConfig.allowedTools,
+          deniedTools: runConfig.disallowedTools,
         }),
         // Task/todo tools (#526): render the todo list live in the TUI, parity
         // with the anthropic path.

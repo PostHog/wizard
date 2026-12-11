@@ -9,7 +9,7 @@ import {
 import type { ProgramConfig } from '@programs/program-contract';
 import type { ProgramSession } from '@programs/program-contract';
 import type { RunnerContext } from '@programs/program-contract';
-import { preinstallPostHogCliOnce } from '../shared/posthog-cli-preinstall';
+import { warnWithoutHog } from '../shared/hog-check';
 import { analytics } from '@utils/analytics';
 import { abortNoFrameworkDetected } from '../shared/abort-no-framework';
 import {
@@ -26,14 +26,13 @@ const ERROR_TRACKING_REPORT_FILE = 'posthog-error-tracking-report.md';
 const ERROR_TRACKING_DOCS_URL = 'https://posthog.com/docs/error-tracking';
 
 /**
- * Frameworks whose symbol upload shells out to a machine-global `posthog-cli`
- * with no npx / local-dep fallback. The wizard pre-installs the CLI for them
- * because warlock blocks the agent's `npm install -g`. Mirrors
- * `VARIANTS_REQUIRING_POSTHOG_CLI` in the source-maps program, but keyed by
- * wizard `Integration` because here the framework is known before the flow's
- * seed picks an uploader variant (`swift` maps to the `ios` uploader).
+ * Frameworks whose symbol upload runs hog, the PostHog command line, from the
+ * machine, with no npx / local-dep fallback. The run warns when hog is
+ * missing. Mirrors `VARIANTS_REQUIRING_HOG` in the source-maps program, but
+ * keyed by wizard `Integration` because here the framework is known before the
+ * flow's seed picks an uploader variant (`swift` maps to the `ios` uploader).
  */
-export const SYMBOL_UPLOAD_CLI_FRAMEWORKS: ReadonlySet<Integration> = new Set([
+export const SYMBOL_UPLOAD_HOG_FRAMEWORKS: ReadonlySet<Integration> = new Set([
   Integration.swift,
   Integration.android,
   Integration.reactNative,
@@ -62,22 +61,16 @@ function abortUnsupportedPlatform(integration: Integration): never {
 }
 
 /**
- * Prepare the run once the project is known: pre-install posthog-cli when the
- * framework's symbol upload shells out to it, then gather the framework
- * context. See `preinstallPostHogCliOnce` for the once-per-process guard and
- * the warn-don't-fail handling.
+ * Prepare the run once the project is known: warn when the framework's symbol
+ * upload runs hog and hog is missing, then gather the framework context.
  */
 async function prepareErrorTrackingRun(
   session: ProgramSession,
   log: RunnerContext['log'],
 ): Promise<void> {
   const { integration } = session;
-  if (integration && SYMBOL_UPLOAD_CLI_FRAMEWORKS.has(integration)) {
-    preinstallPostHogCliOnce(
-      'error tracking posthog-cli preinstall failed',
-      { integration },
-      log,
-    );
+  if (integration && SYMBOL_UPLOAD_HOG_FRAMEWORKS.has(integration)) {
+    warnWithoutHog(session, 'error tracking hog missing', { integration }, log);
   }
   await gatherErrorTrackingContext(session, log);
 }
@@ -155,10 +148,9 @@ const ERROR_TRACKING_RUN: ProgramRun = {
  * - `appliesTo` offers the apps on a platform the flow supports, so the
  *   project selection picks the project after login. `onReady` detects the
  *   framework preflight needs in the project the run works in.
- * - The run step's `onRunPrep` runs after the pick in both hosts, so the
- *   posthog-cli pre-install, which the agent cannot do (warlock blocks
- *   \`npm install -g\`), waits for the project, and a `--discovery-only` run,
- *   which stops before it, installs nothing.
+ * - The run step's `onRunPrep` runs after the pick in both hosts, so the hog
+ *   check waits for the project, and a `--discovery-only` run, which stops
+ *   before it, checks nothing. The TUI offers to install hog before the run.
  * - `agentFlow` pinned (the id would default to the same value — explicit so
  *   renaming the program can't silently detach the flow).
  * - `ciPreRun` is the headless equivalent of `onReady`: it detects and changes nothing.
