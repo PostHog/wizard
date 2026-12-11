@@ -28,6 +28,7 @@ enum View {
   Path,
   Review,
   Connect,
+  ProductAnalytics,
 }
 type SelectionSource = 'suggested' | 'manual' | 'agent_search';
 
@@ -59,6 +60,7 @@ export function McpAnalyticsIntroScreen({
     | string
     | undefined;
   const directory = scan?.directory ?? store.session.installDir;
+  const telemetryOptOut = store.session.noTelemetry ? ' --no-telemetry' : '';
 
   useInput((_input, key) => {
     if (key.escape && !submitting.current) {
@@ -130,6 +132,11 @@ export function McpAnalyticsIntroScreen({
   const waiting = !scan && !scanError;
   const candidates = scan?.candidates ?? [];
   const suggestedPath = candidates.length === 1 ? candidates[0] : undefined;
+  const hasNoServerFound =
+    !scanError &&
+    !suggestedPath &&
+    candidates.length === 0 &&
+    !scan?.discoveryHint;
   const candidateLabel = (path: string): string => {
     const name = scan?.packageNames?.[path];
     return name ? (path === '.' ? name : `${name} (${path})`) : path;
@@ -141,6 +148,39 @@ export function McpAnalyticsIntroScreen({
       ? undefined
       : fromScan;
   };
+  const selectMenuOptions = () => {
+    if (hasNoServerFound) {
+      return [
+        { label: 'Choose another location', value: 'path' },
+        { label: 'I want to connect PostHog to my agent', value: 'connect' },
+        {
+          label: 'I want PostHog product analytics',
+          value: 'product-analytics',
+        },
+        { label: 'Search this directory anyway', value: 'search' },
+        { label: 'Cancel', value: 'cancel' },
+      ];
+    }
+    return [
+      ...(suggestedPath
+        ? [{ label: 'Set up MCP analytics', value: 'start' }]
+        : candidates.map((file) => ({
+            label: candidateLabel(file),
+            value: `target:${file}`,
+          }))),
+      ...(!scanError && !suggestedPath
+        ? [
+            {
+              label: 'Find my server and set up analytics',
+              value: 'search',
+            },
+          ]
+        : []),
+      { label: 'Choose another location', value: 'path' },
+      { label: 'I want to connect PostHog to my agent', value: 'connect' },
+      { label: 'Cancel', value: 'cancel' },
+    ];
+  };
   const menuOptions =
     busy || view === View.Path
       ? null
@@ -151,27 +191,49 @@ export function McpAnalyticsIntroScreen({
           { label: 'Instrument this server', value: 'confirm' },
           { label: 'Choose another location', value: 'back' },
         ]
-      : view === View.Connect
+      : view === View.Connect || view === View.ProductAnalytics
       ? [{ label: 'Back', value: 'back' }]
-      : [
-          ...(suggestedPath
-            ? [{ label: 'Set up MCP analytics', value: 'start' }]
-            : candidates.map((file) => ({
-                label: candidateLabel(file),
-                value: `target:${file}`,
-              }))),
-          ...(!scanError && !suggestedPath
-            ? [
-                {
-                  label: 'Find my server and set up analytics',
-                  value: 'search',
-                },
-              ]
-            : []),
-          { label: 'Choose another location', value: 'path' },
-          { label: 'I want to connect PostHog to my agent', value: 'connect' },
-          { label: 'Cancel', value: 'cancel' },
-        ];
+      : selectMenuOptions();
+
+  const handleSelect = (value: string): void => {
+    if (value === 'start' && suggestedPath) {
+      void selectPath(suggestedPath, 'suggested', true);
+      return;
+    }
+    if (value.startsWith('target:')) {
+      void selectPath(value.slice(7), 'suggested');
+      return;
+    }
+    if (value === 'path') {
+      setError(null);
+      setView(View.Path);
+      return;
+    }
+    if (value === 'search') {
+      completeTarget({ directory, agentSearch: true }, 'agent_search');
+      return;
+    }
+    if (value === 'connect') {
+      setView(View.Connect);
+      return;
+    }
+    if (value === 'product-analytics') {
+      setView(View.ProductAnalytics);
+      return;
+    }
+    if (value === 'back') {
+      setError(null);
+      setView(View.Select);
+      return;
+    }
+    if (value === 'confirm') {
+      confirm();
+      return;
+    }
+    if (value === 'cancel') {
+      store.requestExit(0);
+    }
+  };
 
   return (
     <IntroScreenLayout
@@ -182,30 +244,27 @@ export function McpAnalyticsIntroScreen({
       showPrivacy={view === View.Select}
       menuAlign="left"
       menuOptions={menuOptions}
-      onSelect={(value) => {
-        if (value === 'start' && suggestedPath)
-          void selectPath(suggestedPath, 'suggested', true);
-        else if (value.startsWith('target:'))
-          void selectPath(value.slice(7), 'suggested');
-        else if (value === 'path') {
-          setError(null);
-          setView(View.Path);
-        } else if (value === 'search')
-          completeTarget({ directory, agentSearch: true }, 'agent_search');
-        else if (value === 'connect') setView(View.Connect);
-        else if (value === 'back') {
-          setError(null);
-          setView(View.Select);
-        } else if (value === 'confirm') confirm();
-        else if (value === 'cancel') store.requestExit(0);
-      }}
+      onSelect={handleSelect}
       body={
         <Box flexDirection="column" width={64}>
           {view === View.Connect ? (
             <>
               <Text>To use PostHog from your coding agent, run:</Text>
               <Text color="cyan">
-                {wizardCommand({ latest: true })} mcp add
+                {wizardCommand({ latest: true })} mcp add{telemetryOptOut}
+              </Text>
+              <Text dimColor>
+                MCP analytics is for measuring calls to a server you build.
+              </Text>
+            </>
+          ) : view === View.ProductAnalytics ? (
+            <>
+              <Text>
+                To set up PostHog product analytics for your app, run:
+              </Text>
+              <Text color="cyan">
+                {wizardCommand({ latest: true })}
+                {telemetryOptOut}
               </Text>
               <Text dimColor>
                 MCP analytics is for measuring calls to a server you build.
@@ -269,10 +328,15 @@ export function McpAnalyticsIntroScreen({
                   Found several possible servers. Choose one to set up:
                 </Text>
               ) : (
-                <Text>
-                  The quick scan didn’t find a server. The agent will search
-                  this directory and verify your setup before changing code.
-                </Text>
+                <>
+                  <Text color="yellow">
+                    No MCP server found in this directory.
+                  </Text>
+                  <Text dimColor>
+                    Choose the folder with your server, or pick another PostHog
+                    setup below.
+                  </Text>
+                </>
               )}
             </>
           )}
