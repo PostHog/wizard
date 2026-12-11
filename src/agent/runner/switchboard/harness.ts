@@ -1,26 +1,15 @@
 /**
- * Harness axis: registry, middleware, resolver. Mirrors `sequence.ts`.
+ * Harness axis: registry and resolver. Mirrors `sequence.ts`.
  */
 
-import { IS_PRODUCTION_BUILD } from '@env';
 import { Harness } from '@shared/constants';
-import { withoutClaudeCode } from '@shared/launcher';
 import { logToFile } from '@utils/debug';
-import { anthropicBackend } from '../harness/anthropic';
 import { piBackend } from '../harness/pi';
 import type { AgentHarness } from '../harness/types';
 import { resolveModelFor } from './model-resolution';
-import {
-  runChain,
-  type HarnessPick,
-  type Middleware,
-  type ProgramBinding,
-  type SwitchboardCtx,
-} from '.';
+import type { HarnessPick, SwitchboardCtx } from '.';
 
 export const HARNESS_OPTIONS: Partial<Record<Harness, AgentHarness>> = {
-  // Deprecated and unused for now; registered so `--harness anthropic` still resolves in dev builds.
-  [Harness.anthropic]: anthropicBackend,
   [Harness.pi]: piBackend,
 };
 
@@ -32,53 +21,14 @@ export function getHarness(name: Harness): AgentHarness {
   return harness;
 }
 
-/** `--harness` override. Dev/test only — the option is gated out of published builds. */
-const cliHarnessOverride: Middleware<Harness> = (ctx, next) => {
-  const harness = next();
-  if (!ctx.cliHarness) return harness;
-  if (ctx.trace) ctx.trace.harness = 'cli';
-  return ctx.cliHarness;
-};
-
-/** `ctx.piOnly` pins pi over every other rung, in every build. */
-const piOnlyPin: Middleware<Harness> = (ctx, next) => {
-  const harness = next();
-  if (!ctx.piOnly || harness === Harness.pi) return harness;
-  if (ctx.trace) ctx.trace.harness = 'pi-only';
-  return Harness.pi;
-};
-
-// Order = precedence: pi-only > CLI > binding. The prod spread collapses to [],
-// dropping the CLI override from the chain.
-const HARNESS_MIDDLEWARE: Middleware<Harness>[] = [
-  piOnlyPin,
-  ...(IS_PRODUCTION_BUILD ? [] : [cliHarnessOverride]),
-];
-
-/** Resolve only the harness axis (pi-only > CLI > binding/role override). */
+/** Resolve only the harness axis (binding / role override). */
 function pickHarness(
-  ctx: Pick<SwitchboardCtx, 'binding' | 'piOnly' | 'cliHarness' | 'trace'>,
+  ctx: Pick<SwitchboardCtx, 'binding' | 'trace'>,
   role = 'default',
 ): Harness {
-  return runChain(HARNESS_MIDDLEWARE, ctx as SwitchboardCtx, () => {
-    if (ctx.trace) ctx.trace.harness = 'binding';
-    return (
-      ctx.binding.contextMillOverride?.[role]?.harness ?? ctx.binding.harness
-    );
-  });
-}
-
-/** Whether any role of `binding` resolves to the Anthropic harness. */
-export function usesAnthropicHarness(
-  binding: ProgramBinding,
-  overrides?: { harness?: Harness },
-  piOnly: boolean = withoutClaudeCode(),
-): boolean {
-  const roles = ['default', ...Object.keys(binding.contextMillOverride ?? {})];
-  return roles.some(
-    (role) =>
-      pickHarness({ binding, piOnly, cliHarness: overrides?.harness }, role) ===
-      Harness.anthropic,
+  if (ctx.trace) ctx.trace.harness = 'binding';
+  return (
+    ctx.binding.contextMillOverride?.[role]?.harness ?? ctx.binding.harness
   );
 }
 

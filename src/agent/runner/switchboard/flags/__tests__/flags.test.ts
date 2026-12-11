@@ -685,12 +685,12 @@ describe('isolation — everything on at once', () => {
       [
         {
           sequence: Sequence.orchestrator,
-          harness: Harness.anthropic,
+          harness: Harness.pi,
           model: DEFAULT_AGENT_MODEL,
         },
         {
           sequence: Sequence.orchestrator,
-          harness: Harness.anthropic,
+          harness: Harness.pi,
           model: DEFAULT_AGENT_MODEL,
           thinkingLevel: 'high', // Sonnet 5's own effort
         },

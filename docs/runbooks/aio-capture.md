@@ -10,7 +10,7 @@ is stripped from published builds. Not a customer feature.
 
 ## What it does
 
-Every assistant turn from either agent harness (`anthropic` and `pi`) is
+Every assistant turn from the Pi agent harness is
 composed into a `$ai_generation` event and POSTed to `${apiHost}/capture/`
 using the OAuth session's project write key (`credentials.projectApiKey`).
 The event lands in the AI Observability tab of whichever project the
@@ -65,7 +65,7 @@ assistant turns on the same stream.
 ## Production builds strip the flag
 
 The flag is declared inside `if (!IS_PRODUCTION_BUILD)` in `src/cli/wizard.ts`,
-alongside `--ci` / `--harness` / `--sequence` / `--model`. Published builds
+alongside `--ci` / `--sequence` / `--model`. Published builds
 reject `--capture-aio` and `POSTHOG_WIZARD_CAPTURE_AIO` at parse time with a
 clear message. This keeps the surface area of the shipped CLI free of a
 dev-only concern.
@@ -75,7 +75,7 @@ dev-only concern.
 ## What's not covered
 
 - **`agents-platform` harness** — placeholder today (`README` only). When it
-  lands, whoever builds it needs to add a third transform + wire point in
+  lands, whoever builds it needs to add a new transform + wire point in
   `src/agent/aio-capture.ts`. Search for `captureFromPiMessageEndEvent`
   for the pattern.
 - **Non-assistant messages** — user turns, tool results, and system messages

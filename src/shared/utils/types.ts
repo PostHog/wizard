@@ -1,4 +1,4 @@
-import type { Harness, Sequence } from '@shared/constants';
+import type { Sequence } from '@shared/constants';
 
 export type CloudRegion = 'us' | 'eu';
 
@@ -26,8 +26,6 @@ export type WizardRunOptions = {
   apiKey?: string;
   projectId?: number;
 
-  /** `--harness` override. */
-  harness?: Harness;
   /** `--sequence` override. */
   sequence?: Sequence;
   /** `--model` override (gateway id). */

@@ -1,7 +1,4 @@
-// A program's PostHog MCP tool allowlist, enforced on each harness's tool call.
-
-import type { HookCallbackMatcher } from './yara-hooks';
-import { logToFile } from '@utils/debug';
+// A program's PostHog MCP tool allowlist, enforced on the harness's tool call.
 
 // Read-only discovery commands of the `exec` tool.
 const DISCOVERY_VERBS: ReadonlySet<string> = new Set([
@@ -155,36 +152,4 @@ export function posthogDeniedToolReason(
     .map(normalizePostHogToolName)
     .find(isDenied);
   return deniedTool && posthogToolNotAllowed(deniedTool);
-}
-
-/** SDK PreToolUse hook; it fires for every call, subagents included, in any permission mode. */
-export function createPostHogToolHook(
-  allowed: readonly string[],
-  serverName: string,
-): HookCallbackMatcher {
-  const prefix = `mcp__${serverName}__`;
-  const blockReason = (input: Record<string, unknown>): string | undefined => {
-    const toolName = typeof input.tool_name === 'string' ? input.tool_name : '';
-    if (!toolName.startsWith(prefix)) return undefined;
-    const tool = toolName.slice(prefix.length);
-    if (tool !== 'exec')
-      return allowed.includes(tool) ? undefined : posthogToolNotAllowed(tool);
-    const toolInput =
-      input.tool_input && typeof input.tool_input === 'object'
-        ? (input.tool_input as Record<string, unknown>)
-        : {};
-    return posthogExecBlockReason(toolInput, allowed);
-  };
-  return {
-    hooks: [
-      (input) => {
-        const reason = blockReason(input);
-        if (!reason) return Promise.resolve({});
-        logToFile(
-          `[posthog-tools] BLOCK ${String(input.tool_name)}: ${reason}`,
-        );
-        return Promise.resolve({ decision: 'block', reason });
-      },
-    ],
-  };
 }

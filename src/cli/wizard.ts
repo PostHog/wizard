@@ -1,7 +1,7 @@
 import yargs from 'yargs';
 import type { Argv } from 'yargs';
 import { IS_PRODUCTION_BUILD } from '@env';
-import { Harness, Sequence } from '@shared/constants';
+import { Sequence } from '@shared/constants';
 import { regionOption } from '@shared/headless-mode';
 import {
   initLocalDev,
@@ -161,13 +161,6 @@ export class Wizard {
           hidden: true,
         })
         // Runner overrides — dev/test only, same lifecycle as --ci.
-        .option('harness', {
-          describe:
-            'Override the agent harness (pi | anthropic, deprecated). Wins over the PostHog runner flag.\nenv: POSTHOG_WIZARD_HARNESS',
-          choices: Object.values(Harness),
-          type: 'string',
-          hidden: true,
-        })
         .option('sequence', {
           describe:
             "Override the runner sequence (linear | orchestrator). Wins over the program's binding.\nenv: POSTHOG_WIZARD_SEQUENCE",
@@ -371,13 +364,11 @@ export class Wizard {
         endWith(1);
       }
 
-      // --harness / --sequence / --model / --capture-aio are dev/test-only.
+      // --sequence / --model / --capture-aio are dev/test-only.
       // In published builds the env vars would silently no-op, so reject them
       // explicitly instead.
       const argvHasOverride = args.some(
         (a) =>
-          a === '--harness' ||
-          a.startsWith('--harness=') ||
           a === '--sequence' ||
           a.startsWith('--sequence=') ||
           a === '--model' ||
@@ -387,8 +378,6 @@ export class Wizard {
           a.startsWith('--capture-aio='),
       );
       const envHasOverride =
-        (process.env.POSTHOG_WIZARD_HARNESS != null &&
-          process.env.POSTHOG_WIZARD_HARNESS !== '') ||
         (process.env.POSTHOG_WIZARD_SEQUENCE != null &&
           process.env.POSTHOG_WIZARD_SEQUENCE !== '') ||
         (process.env.POSTHOG_WIZARD_MODEL != null &&
@@ -397,12 +386,12 @@ export class Wizard {
           process.env.POSTHOG_WIZARD_CAPTURE_AIO !== '');
       if (argvHasOverride || envHasOverride) {
         process.stderr.write(
-          `\n\x1b[1;91m✖ The --harness, --sequence, --model, and --capture-aio overrides are not available in published builds.\x1b[0m\n\n`,
+          `\n\x1b[1;91m✖ The --sequence, --model, and --capture-aio overrides are not available in published builds.\x1b[0m\n\n`,
         );
         emitWizardError({
           code: ErrorCodes.CliFlagUnavailable,
           message:
-            'The --harness, --sequence, --model, and --capture-aio overrides are not available in published builds.',
+            'The --sequence, --model, and --capture-aio overrides are not available in published builds.',
         });
         endWith(1);
       }

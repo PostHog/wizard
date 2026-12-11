@@ -8,7 +8,7 @@
  */
 
 import { POSTHOG_LOCAL_URL, resolveLocalDev } from '@shared/local-dev';
-import type { Harness, Integration, Sequence } from '@shared/constants';
+import type { Integration, Sequence } from '@shared/constants';
 import type { WizardReadinessResult } from '@shared/health-checks/readiness';
 import type { ApiProject, GatewayCredential } from '@shared/api';
 import type { CloudRegion } from '@utils/types';
@@ -94,7 +94,6 @@ export type SessionArgs = {
   yaraReport?: boolean;
   projectId?: string;
   noTelemetry?: boolean;
-  harness?: Harness;
   sequence?: Sequence;
   model?: string;
   captureAio?: boolean;
@@ -121,7 +120,6 @@ export function buildSession(args: SessionArgs): WizardSession {
     projectId: parseProjectIdArg(args.projectId),
     noTelemetry: args.noTelemetry ?? false,
     captureAio: args.captureAio ?? false,
-    harness: args.harness,
     sequence: args.sequence,
     model: args.model,
     // No screen can ask in a scripted CI run, so granting keeps CI's

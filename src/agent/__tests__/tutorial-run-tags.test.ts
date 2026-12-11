@@ -8,7 +8,6 @@
  */
 
 import { buildTutorialRunTags } from '@agent/mcp-prompt-streaming';
-import { buildAgentEnv } from '@agent/agent-interface';
 import { analytics } from '@utils/analytics';
 
 describe('buildTutorialRunTags', () => {
@@ -40,23 +39,5 @@ describe('buildTutorialRunTags', () => {
   it('returns no tags at all when the caller supplies no program', () => {
     // Explicitly tagless beats a half-populated bag that looks attributed.
     expect(buildTutorialRunTags({})).toEqual({});
-  });
-
-  it('reaches the gateway in the properties header, not just an object', () => {
-    // The object is only useful if buildAgentEnv actually encodes it; that
-    // join is the part that was missing in production.
-    const encoded = buildAgentEnv(
-      buildTutorialRunTags({ programId: 'mcp-tutorial' }),
-      {},
-    );
-
-    expect(encoded).toContain('X-PostHog-Properties: ');
-    expect(encoded).toContain('"program_id":"mcp-tutorial"');
-  });
-
-  it('sends only product attribution when there is no program', () => {
-    const encoded = buildAgentEnv(buildTutorialRunTags({}), {});
-
-    expect(encoded).toBe('X-PostHog-Properties: {"ai_product":"wizard"}');
   });
 });

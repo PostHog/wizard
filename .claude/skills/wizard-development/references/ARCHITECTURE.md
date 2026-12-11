@@ -37,14 +37,14 @@ flushes the scanner report on cleanup.
 | Switchboard     | [switchboard/index.ts](../../../../src/agent/runner/switchboard/index.ts): resolve sequence, harness, model and effort override                                                                                |
 | Linear sequence | [sequence/linear.ts](../../../../src/agent/runner/sequence/linear.ts): one conversation, skill/prompt assembly, post-run hooks and outro                                                                       |
 | Orchestrator    | [orchestrator-runner.ts](../../../../src/agent/runner/sequence/orchestrator/orchestrator-runner.ts): seed plan, task queue, focused conversations, handoffs and completion                                     |
-| Harness         | [harness/types.ts](../../../../src/agent/runner/harness/types.ts): SDK boundary, implemented by Pi and Anthropic                                                                                               |
+| Harness         | [harness/types.ts](../../../../src/agent/runner/harness/types.ts): SDK boundary, implemented by Pi                                                                                                             |
 
-The contribution policy is
-[Pi by default, orchestration preferred](../SKILL.md#execution-policy-and-model-admission).
+Every program runs on
+[Pi, with orchestration preferred](../SKILL.md#execution-policy-and-model-admission).
 Linear remains useful for very simple tasks and legacy support. Existing
-bindings and composed sub-runs still use it. The Anthropic SDK harness is
-deprecated and unused. These are separate choices: sequence describes the work
-shape, harness selects the SDK, and the model selects a gateway/provider route.
+bindings and composed sub-runs still use it. These are separate choices:
+sequence describes the work shape, harness selects the SDK, and the model
+selects a gateway/provider route.
 
 ### Configuration hooks
 
@@ -77,8 +77,8 @@ than copying their fields into another document. It receives the program, flag
 snapshot/payloads, composition state, and development overrides, returning the
 binding and stamping a trace of the selected precedence rungs.
 
-- Harness: development CLI override, then the program's binding
-  (`DEFAULT_BINDING` when it declares none).
+- Harness: the program's binding (`DEFAULT_BINDING` when it declares none); Pi
+  is the sole registered harness.
 - Model and effort:
   [model resolution](../../../../src/agent/runner/switchboard/model-resolution.ts)
   reads `wizard-model-overrides` and the code scope by scope, task then program
@@ -116,14 +116,11 @@ Wizard's local tool boundary separately restricts operations on the user's
 project. Local commandments provide model guidance; they are not an enforcement
 mechanism.
 
-- [agent-interface.ts](../../../../src/agent/agent-interface.ts) configures the
-  Anthropic SDK's tool permissions, sandbox, and gateway transport.
 - [bash-fence.ts](../../../../src/agent/bash-fence.ts) is the shared bash
   allowlist behind `wizardCanUseTool`, including the one `rm` rule: named files
-  inside the project root. In effect it gates Pi, since the Anthropic SDK
-  pre-allows Bash under its OS sandbox.
-- [yara-hooks.ts](../../../../src/agent/yara-hooks.ts) adapts warlock scans to
-  SDK tool hooks.
+  inside the project root.
+- [yara-hooks.ts](../../../../src/agent/yara-hooks.ts) adapts warlock scans for
+  tool-call/result checks and installed-skill scanning.
 - [Pi security](../../../../src/agent/runner/harness/pi/security.ts) adapts
   shared permissions and scanning to Pi tool-call/result events, including
   blocking, violation latching, and tool-call limits.
@@ -140,7 +137,7 @@ failures must not silently permit unsafe operations, but not every blocked call
 terminates the run. Check each adapter's state machine when changing rejection
 handling. Preserve useful rejection diagnostics without logging secret content.
 
-Both SDK paths use a scoped gateway token minted through
+Agent runs use a scoped gateway token minted through
 [gateway-session.ts](../../../../src/agent/gateway-session.ts), not the user's
 raw OAuth credential as a model API key. Rejection and refresh behavior belong
 at that seam; do not restore a legacy-gateway fallback to bypass admission.
@@ -179,10 +176,8 @@ console prompts to invent in business logic.
 Harness adapters translate SDK messages, status markers, task updates and tool
 activity into `AgentProgress` events. The agent never renders:
 [agent-progress.ts](../../../../src/tui/agent-progress.ts) writes each event to
-the store. Anthropic message processing lives in
-[agent-interface.ts](../../../../src/agent/agent-interface.ts); Pi uses its own
-session event handlers. Orchestrated tasks also have queue and handoff state. Do
-not assume all harness output passes through `handleSDKMessage`.
+the store. Pi translates session events into `AgentProgress` updates;
+orchestrated tasks also have queue and handoff state.
 
 Session changes go through explicit store setters. They emit updates,
 re-evaluate gates, detect transitions, and refresh rendering. The
@@ -197,9 +192,8 @@ that represents progress rather than adding imperative navigation.
 ## MCP and instrumentation
 
 Remote PostHog tools, local wizard tools, and optional framework MCP servers are
-separate surfaces. The Anthropic SDK's MCP integration and Pi's adapter expose
-them differently; inspect the selected harness rather than assuming identical
-tool names or discovery. Context-mill supplies skills and flow/task prompts.
+separate surfaces wired through Pi's adapter. Context-mill supplies skills and
+flow/task prompts.
 
 [Middleware](../../../../src/agent/middleware/) provides opt-in message/phase
 instrumentation. The linear sequence creates the benchmark pipeline. Inspect the
@@ -331,7 +325,7 @@ TypeScript can't see these paths, so `pnpm lint` rejects each with a rule in
 | ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `no-restricted-imports`, patterns `.tsbuild` and `node_modules`                                                                 | An import or re-export whose path has a `.tsbuild/` or `node_modules/` segment                                                    | `paths` never sees a relative path, so `../../node_modules/ink/build/index.js` compiles past the fence                                                                                                                                                          |
 | `no-restricted-syntax` on `import()` and `typeof import()`                                                                      | The same paths in `import('...')`, a template-literal `import()`, `typeof import('...')` and `vi.importActual` or `vi.importMock` | The same, and `no-restricted-imports` sees only import and export declarations                                                                                                                                                                                  |
-| `no-restricted-imports`, paths `module` and `node:module`, and `no-restricted-syntax` on their `import()` and `typeof import()` | Any import, re-export, `import()` or `typeof import()` of `module` or `node:module`                                               | Its loaders, such as `createRequire`, return `any` and load what no project resolves. Two uses carry a disable line with their reason: the SDK's CLI path in `src/agent/agent-interface.ts` and the `@xterm/headless` CJS entry in `e2e-harness/tui-capture.ts` |
+| `no-restricted-imports`, paths `module` and `node:module`, and `no-restricted-syntax` on their `import()` and `typeof import()` | Any import, re-export, `import()` or `typeof import()` of `module` or `node:module`                                               | Its loaders, such as `createRequire`, return `any` and load what no project resolves. One use carries a disable line with its reason: the `@xterm/headless` CJS entry in `e2e-harness/tui-capture.ts` |
 | `no-restricted-globals`, `require`                                                                                              | A bare `require`                                                                                                                  | `@types/node` declares it, so TypeScript types a call as `any` and resolves no path. A local `require` from `createRequire` is not the global                                                                                                                   |
 | `@typescript-eslint/triple-slash-reference`, `path: 'never'` and `types: 'never'`                                               | `/// <reference path="..." />` and `/// <reference types="..." />`                                                                | It loads a declaration file past the project's file list, and a `declare module` in that file beats `paths`                                                                                                                                                     |
 | `no-restricted-syntax`, one override per layer folder and depth                                                                 | A relative import that leaves its layer's folder, and a deep alias outside its own layer                                          | A project reaches every file of a project it references, by any path. `@agent/types` and each `@programs/<id>` stay allowed                                                                                                                                     |

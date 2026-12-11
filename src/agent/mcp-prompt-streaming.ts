@@ -11,11 +11,11 @@ import type {
   AgentSession,
   SessionEntry,
 } from '@earendil-works/pi-coding-agent';
+import { buildRunTags } from '@agent/run-tags';
 import type { Credentials } from '@shared/api';
 import { DEFAULT_AGENT_MODEL, WIZARD_USER_AGENT } from '@shared/constants';
 import { analytics } from '@utils/analytics';
 import { logToFile } from '@utils/debug';
-import { buildRunTags } from './agent-interface';
 import { gatewayAuth } from './gateway-session';
 import {
   buildGatewayProvider,
