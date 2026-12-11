@@ -35,6 +35,16 @@ describe('assemblePrompt', () => {
     );
   });
 
+  it('names the PostHog app URL beside the project ID, for the hog commandment to read', () => {
+    const prompt = assemblePrompt(makeRunDef(), {
+      ...baseCtx,
+      host: HostResolution.fromApiHost('https://us.i.posthog.com'),
+    });
+
+    expect(prompt).toContain('- PostHog Project ID: 42');
+    expect(prompt).toContain('- PostHog app URL: https://us.posthog.com');
+  });
+
   it('always includes project credentials in the default section', () => {
     const prompt = assemblePrompt(makeRunDef(), baseCtx);
 

@@ -104,7 +104,7 @@ export function allowedOrchestratorTools(
 }
 
 /**
- * The wizard tools a task gets. Four are always on — their handlers are fenced
+ * The wizard tools a task gets. Five are always on: their handlers are fenced
  * and the coding tasks depend on them. The rest are opt-in per task through
  * its frontmatter: `wizard_ask` stops the run until a person answers, and the
  * skill-menu pair (`load_skill_menu`, `install_skill`) lets a task pull its
@@ -115,6 +115,8 @@ const ALWAYS_ON_WIZARD_TOOLS = [
   'set_env_values',
   'detect_package_manager',
   'publish_handoff',
+  // Read-only text the hog commandment points every task that changes PostHog to.
+  'hog_setup_reference',
 ];
 
 const OPT_IN_WIZARD_TOOLS = [

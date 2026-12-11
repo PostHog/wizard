@@ -51,7 +51,8 @@ function defaultProjectPrompt(ctx: PromptContext): string {
 Project context:
 - PostHog Project ID: ${ctx.projectId}
 - PostHog public token: ${ctx.projectApiKey}
-- PostHog Host: ${ctx.host.apiHost}`;
+- PostHog Host: ${ctx.host.apiHost}
+- PostHog app URL: ${ctx.host.appHost}`;
 }
 
 function skillPrompt(skillPath: string, reportFile: string): string {

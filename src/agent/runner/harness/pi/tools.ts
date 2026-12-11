@@ -51,6 +51,7 @@ import {
   WIZARD_ASK_SENSITIVE_DESCRIPTION,
   WIZARD_ASK_SUBJECT_DESCRIPTION,
   WIZARD_ASK_TOOL_DESCRIPTION,
+  HOG_SETUP_REFERENCE_TOOL,
 } from '../../../tools/tools';
 import { fetchSkillMenu } from '@shared/skill-menu';
 import type { LLMProvider } from '@posthog/warlock';
@@ -454,6 +455,16 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
     },
   });
 
+  const hogSetupReference = defineTool({
+    name: HOG_SETUP_REFERENCE_TOOL.name,
+    label: 'Read the hog setup reference',
+    description: HOG_SETUP_REFERENCE_TOOL.description,
+    promptSnippet:
+      'hog_setup_reference(): the exact posthog.json and AGENTS.md contents, once your work changed PostHog in the project',
+    parameters: Type.Object({}),
+    execute: () => Promise.resolve(text(HOG_SETUP_REFERENCE_TOOL.text)),
+  });
+
   // Native mirror of the MCP `wizard_ask` tool: same name, schema, and
   // askBridge, so the shared prompt is unchanged.
   const wizardAsk = defineTool({
@@ -687,6 +698,7 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
     checkEnvKeys,
     setEnvValues,
     detectPm,
+    hogSetupReference,
     // Parallel: the mutex serializes the writes, so a subagent fan-out is safe.
     withMode(auditSeedChecks, 'parallel'),
     withMode(auditAddChecks, 'parallel'),

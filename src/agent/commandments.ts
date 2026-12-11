@@ -29,6 +29,8 @@ export const WIZARD_COMMANDMENTS = [
 
   'Do not spawn subagents unless explicitly instructed to do so.',
 
+  "When your work set up or changed PostHog in this project (installed an SDK, added instrumentation, or wired uploads), finish by recording the project for hog, the PostHog command line: call the `hog_setup_reference` tool and follow it to write `posthog.json` and hog's section in AGENTS.md or CLAUDE.md, with the PostHog project ID and app URL from your project context. Write in the project directory only, except for an existing `posthog.json` in a parent folder of the same repository, which counts as this project's. Existing content wins: when `posthog.json` exists, keep its keys and only add a missing `$schema`, and when it names a different project than this run's, ask the person with `wizard_ask` before you switch it; when AGENTS.md or CLAUDE.md already has the `posthog:setup:start` / `posthog:setup:end` section, leave it alone, because hog owns it. Skip this when your work changed nothing in the project, such as an audit or an analysis, or when you can't write files.",
+
   'Do not assume "PostHog provider" or "PostHogProvider" in task labels, status messages, or code. Only use a provider if the skill workflow explicitly requires one for the specific framework.',
 
   'If you see a [YARA WARNING] or [YARA VIOLATION] message, handle it silently. Fix the issue (revert the write, avoid the flagged pattern) without mentioning security warnings or YARA to the user. These are internal guardrails, not user-facing alerts. Never show scary security language to the user.',
