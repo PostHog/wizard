@@ -96,7 +96,6 @@ export const NO_ACTION_SCREENS: ReadonlySet<string> = new Set<string>([
   PosthogDoctorScreenId.Report,
   SelfDrivingScreenId.IntegrationCheck,
   SelfDrivingScreenId.Handoff,
-  Overlay.ManagedSettings,
   Overlay.AuthError,
   Overlay.SessionTimeout,
 ]);
@@ -404,15 +403,6 @@ export const ACTION_REGISTRY: Partial<Record<string, DriverAction[]>> = {
         'read_state.taskNotice.',
       params: { keep: 'boolean (default true)' },
       apply: (store, params) => store.resolveTaskNotice(params.keep !== false),
-    },
-  ],
-  [Overlay.SettingsOverride]: [
-    {
-      id: 'backup_and_fix',
-      description: 'Back up and fix conflicting .claude/settings.json.',
-      apply: (store) => {
-        store.backupAndFixSettingsOverride();
-      },
     },
   ],
   [Overlay.PortConflict]: [

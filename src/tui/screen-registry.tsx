@@ -16,8 +16,6 @@ import { ScreenId, Overlay, type ScreenName } from './router.js';
 import { listFlowOwners } from './flow-owner.js';
 
 import { HealthCheckScreen } from './screens/health/HealthCheckScreen.js';
-import { SettingsOverrideScreen } from './screens/SettingsOverrideScreen.js';
-import { ManagedSettingsScreen } from './screens/ManagedSettingsScreen.js';
 import { PortConflictScreen } from './screens/PortConflictScreen.js';
 import { TaskNoticeScreen } from './screens/TaskNoticeScreen.js';
 import { ManualAuthCodeScreen } from './screens/ManualAuthCodeScreen.js';
@@ -72,8 +70,6 @@ export function createScreens(
   // Typed on the core ids, so a core screen without a mount fails to compile.
   const core: Record<ScreenId | Overlay, ReactNode> = {
     // Overlays
-    [Overlay.SettingsOverride]: <SettingsOverrideScreen store={store} />,
-    [Overlay.ManagedSettings]: <ManagedSettingsScreen store={store} />,
     [Overlay.PortConflict]: <PortConflictScreen store={store} />,
     [Overlay.TaskNotice]: <TaskNoticeScreen store={store} />,
     [Overlay.ManualAuthCode]: <ManualAuthCodeScreen store={store} />,

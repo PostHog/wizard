@@ -8,8 +8,8 @@ headless but the kind of session store it builds. It owns:
   `runProgram` once with its login (the launch's, else OAuth), the WizardAsk
   screen as the answerer (`storeInteraction`) and its screens as the workflow
   (`tuiWorkflow`): a run step waits until the flow reaches it, the AI opt-in
-  waits on its screen, an outage stops the run, and a settings conflict opens
-  its overlay. When the intro hands off to a tool, such as doctor, it drives the
+  waits on its screen, an outage stops the run, and project selection waits on
+  the project picker. When the intro hands off to a tool, such as doctor, it drives the
   tool's screens instead and runs no program.
 - **`runTuiTool`**, the host for a tool's screens (`mcp add`, `slack`, `doctor`
   and the rest in [`src/tools`](../tools/README.md)): it runs the tool's `start`

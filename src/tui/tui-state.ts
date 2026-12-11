@@ -1,7 +1,6 @@
 /** TuiState: what only the TUI's screens read and write, kept in its store beside the shared session. */
 
 import type { AuthErrorDetail } from '@agent/types';
-import type { SettingsConflict } from '@shared/claude-settings';
 import type { McpOutcome } from '@shared/run-state';
 import type { BlockedKind } from '@utils/terminal-status';
 import type { ProjectSelection, WizardSession } from '@programs/types';
@@ -70,8 +69,6 @@ export type TuiState = {
 
   // Overlays
   outageDismissed: boolean;
-  settingsOverrideKeys: string[] | null;
-  settingsConflicts: SettingsConflict[] | null;
   authErrorDetail: AuthErrorDetail | null;
   portConflictProcess: {
     command: string;
@@ -129,8 +126,6 @@ export function initialTuiState(
     githubConnected: null,
     githubDeclined: false,
     outageDismissed: false,
-    settingsOverrideKeys: null,
-    settingsConflicts: null,
     authErrorDetail: null,
     portConflictProcess: null,
     spellbook: null,

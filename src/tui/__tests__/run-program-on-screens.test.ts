@@ -176,7 +176,7 @@ it.each([
 );
 
 it('shows the auth guidance from a decided 401 before the error outro', async () => {
-  const detail = { hasSettingsConflict: false, logFilePath: '/tmp/wizard.log' };
+  const detail = { logFilePath: '/tmp/wizard.log' };
   vi.mocked(runProgram).mockResolvedValue(
     settled(RunOutcome.Failed, {
       code: ErrorCodes.AuthInvalidOrExpired,
@@ -248,40 +248,4 @@ it('returns quietly when the signal aborted the run, leaving the exit to its han
   ).resolves.toBeUndefined();
   expect(wizardAbort).not.toHaveBeenCalled();
   expect(analytics.shutdown).not.toHaveBeenCalled();
-});
-
-it('asks about a settings conflict it cannot neutralize on the overlay, then runs', async () => {
-  // runProgram hands the host a conflict it cannot neutralize (run-program.test.ts).
-  let ran = false;
-  vi.mocked(runProgram).mockImplementationOnce(
-    async (programId, { store: sessions }, options) => {
-      const go = await capabilities(options).workflow.confirmStep(
-        {
-          kind: 'settings-conflict',
-          programId,
-          installDir: sessions.session.installDir,
-          conflicts: [
-            {
-              source: 'managed',
-              path: '/etc/claude/managed-settings.json',
-              keys: ['ANTHROPIC_BASE_URL'],
-              writable: false,
-            },
-          ],
-          fix: () => true,
-        },
-        { signal },
-      );
-      ran = go;
-      return settled(RunOutcome.Success);
-    },
-  );
-  const { store } = screens();
-  const ask = vi
-    .spyOn(store, 'showSettingsOverride')
-    .mockResolvedValue(undefined);
-  await runProgramOnScreens(program(), store, { credentials });
-  expect(ask).toHaveBeenCalledOnce();
-  expect(wizardAbort).not.toHaveBeenCalled();
-  expect(ran).toBe(true);
 });

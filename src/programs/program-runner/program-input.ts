@@ -1,7 +1,6 @@
 /** The `runProgram` contract: what a caller passes in, the capabilities it may supply, and what comes back. */
 import type { RunOutcome } from '@shared/run-state';
 import type { AgentInteraction, AgentProgress, RunResult } from '@agent/types';
-import type { SettingsConflict } from '@shared/claude-settings';
 import type { WizardReadinessResult } from '@shared/health-checks/readiness';
 import type {
   CredentialsProvider,
@@ -55,19 +54,11 @@ export type ProgramStep =
       installDir: string;
       projectSelection: ProjectSelection;
       selectProject: (projectPath: string) => void;
-    }
-  // A Claude settings file redirects the agent and can't be neutralized; `fix` backs it up and removes it.
-  | {
-      kind: 'settings-conflict';
-      programId: ProgramId;
-      installDir: string;
-      conflicts: SettingsConflict[];
-      fix: () => boolean;
     };
 
 /** The host's decisions, as data in and a yes or no out. */
 export interface ProgramWorkflowConnector {
-  /** Resolve true to go on: run the step, accept, continue past the outage, or run with the conflict fixed. */
+  /** Resolve true to go on: run the step, accept, or continue past the outage. */
   confirmStep(
     step: ProgramStep,
     context: { signal: AbortSignal },

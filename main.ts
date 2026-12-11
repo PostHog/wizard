@@ -39,14 +39,11 @@ export async function run(
   await prepareProcess();
 
   const [{ recoverOrphanedSettingsBackups }, { runCli }] = await Promise.all([
-    import('@shared/claude-settings'),
+    import('@shared/claude-settings-recovery'),
     import('@cli'),
   ]);
 
-  // Heal any .claude/settings backup a previous interrupted run left orphaned,
-  // before anything else reads Claude settings — conflict detection, OAuth, and
-  // the agent all need to see the user's real settings file. The install dir is
-  // read directly from the arguments because yargs hasn't parsed yet.
+  // Restore any `.claude/settings*` backup orphaned by a killed v3.4.x run.
   recoverOrphanedSettingsBackups(resolveInstallDir(args));
 
   return runCli(args, { noTelemetry: options.noTelemetry });
