@@ -21,8 +21,8 @@ import {
   wizardUserAgentForProgram,
 } from '@shared/constants';
 import { analytics } from '@utils/analytics';
-import { AgentErrorType } from '../../../agent-interface';
 import {
+  AgentErrorType,
   AgentSignals,
   REMARK_INSTRUCTION,
   policyAbortReason,

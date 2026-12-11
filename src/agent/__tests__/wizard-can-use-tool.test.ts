@@ -1,7 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { wizardCanUseTool } from '@agent/agent-interface';
+import { wizardCanUseTool } from '@agent/tool-policy';
 import { analytics } from '@utils/analytics';
 
 vi.mock('@utils/analytics', () => ({

@@ -4,7 +4,7 @@ import { Sequence } from '@shared/constants';
 import { withoutClaudeCode } from '@shared/launcher';
 import { analytics } from '@utils/analytics';
 import { logToFile } from '@utils/debug';
-import { buildRunTags } from '../../agent-interface';
+import { buildRunTags } from '../../run-tags';
 import type {
   ResolvedBinding,
   ResolvedRunConfig,
