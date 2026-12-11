@@ -226,6 +226,7 @@ person.
 | `framework`        | The framework the wizard integrates                                                     | `detectFramework` and the framework configs       |
 | `frameworkVariant` | The framework's variant, such as `pages-router`                                         | The framework config's `getVariant`               |
 | `callsLlmApi`      | `yes` when an LLM SDK is a dependency                                                   | Manifest lookup                                   |
+| `serverHttpHook`   | `yes` when one server hook sees every request, such as a Cloudflare Worker              | Manifest lookup, and Wrangler and middleware files |
 | `mcpServers`       | Paths the MCP scan suggests as servers                                                  | The MCP scan, in the run project                  |
 | `warehouseSources` | The kinds of data source found                                                          | The tool match, assigned by path                  |
 | `posthogInstalled` | Whether a PostHog SDK is a dependency                                                   | Manifest lookup                                   |
