@@ -1,35 +1,35 @@
 /**
- * Streaming prompt runner for the McpSuggestedPromptsScreen.
+ * Streaming prompt runner for McpSuggestedPromptsScreen.
  *
- * Calls the Claude Agent SDK's `query()` directly with just the PostHog
- * MCP server configured — no skills, no sandbox, no settings sources,
- * no wizard-tools. This is the lightweight cousin of `runAgent` in
- * `agent-interface.ts`: same SDK, much narrower surface, suitable for
- * "user asked a question, show the answer" interactions.
- *
- * The function is an async generator that yields `McpPromptChunk`s extracted
- * from the SDK's message stream. Callers (the screen) consume them via
- * `for await (...)` and render as they arrive.
+ * Runs a Pi AgentSession with only the PostHog MCP server attached — no
+ * built-in file/shell tools, no disk settings, no skills, no extensions from
+ * cwd. Yields `McpPromptChunk`s as turns and tool calls progress.
  */
 
+import { randomUUID } from 'node:crypto';
+import type {
+  AgentSession,
+  SessionManager,
+} from '@earendil-works/pi-coding-agent';
 import type { Credentials } from '@shared/api';
 import { DEFAULT_AGENT_MODEL, WIZARD_USER_AGENT } from '@shared/constants';
-import { logToFile } from '@utils/debug';
-import { gatewayAuth } from './gateway-session';
-import { buildAgentEnv, buildRunTags } from './agent-interface';
-import { sanitizeAgentSubprocessEnv } from '@shared/agent-env-isolation';
-import { createIsolatedAgentConfigDir } from './stored-login';
 import { analytics } from '@utils/analytics';
+import { logToFile } from '@utils/debug';
+import { buildRunTags } from './agent-interface';
+import { gatewayAuth } from './gateway-session';
 import {
-  checkAllSettingsConflicts,
-  classifySettingsConflicts,
-  unfixableSettingsMessage,
-  type SettingsConflict,
-} from '@shared/claude-settings';
+  buildGatewayProvider,
+  createGatewayRuntime,
+  GATEWAY_PROVIDER,
+  gatewayTerminalFailure,
+  type GatewayTurnError,
+} from './runner/harness/pi/gateway';
+import { fetchInstructions, setupPostHogMcp } from './runner/harness/pi/mcp';
+import { wizardPiSettings } from './runner/harness/pi/settings';
 
 /**
  * Discriminated union covering every kind of streamed event the screen
- * needs to render. Production yields these from Claude SDK messages;
+ * needs to render. Production yields these from Pi session events;
  * the playground yields them from canned scripts.
  */
 export type McpPromptChunk =
@@ -40,32 +40,71 @@ export type McpPromptChunk =
   | { kind: 'tool-result'; toolName: string; detail: string }
   /** `code` is a stable label for analytics, sent in place of `text`. */
   | { kind: 'error'; text: string; code?: string }
-  /** Stream completed. `sessionId` is the SDK session ID of the just-
+  /** Stream completed. `sessionId` is the session ID of the just-
    *  completed turn; pass it back as `resumeSessionId` on a follow-up
    *  call to continue the conversation with full history. */
   | { kind: 'done'; sessionId?: string };
 
-// Cached SDK module — first call pays the dynamic-import cost; later
-// calls reuse the same module.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-let _sdkModule: any | null = null;
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function loadSdk(): Promise<any> {
-  if (!_sdkModule) {
-    _sdkModule = await import('@anthropic-ai/claude-agent-sdk');
-  }
-  return _sdkModule;
-}
+export type McpPromptArgs = {
+  prompt: string;
+  credentials: Credentials;
+  signal: AbortSignal;
+  /** When set, reuses the named in-process session's prior turns as
+   *  context so the follow-up prompt can reference what the agent
+   *  already showed. */
+  resumeSessionId?: string;
+  /** Program this run's gateway spend attributes to. Omitting it fails the run
+   *  rather than going unattributed, so every caller must supply one. */
+  programId?: string;
+  /** Integration label for the trace tags; the tutorial usually has none. */
+  integration?: string;
+};
 
 const MODEL = DEFAULT_AGENT_MODEL;
 
-// Bounded turn count so a single prompt can't loop forever on the
-// user's nickel. 20 gives the agent room for non-trivial multi-step
-// chains (multi-tool reads → reason → write → verify → summarize) while
-// still capping runaway loops. Worth tuning down once we see real
-// telemetry on average turn counts per prompt.
+// Bounded turn count so a single prompt can't loop forever.
 const MAX_TURNS = 30;
+
+// Prefix pi-mcp-adapter prepends to direct PostHog MCP tools (`posthog_exec`).
+const PI_MCP_TOOL_PREFIX = 'posthog_';
+
+/**
+ * In-process bounded LRU cache of Pi SessionManagers keyed by sessionId so
+ * tutorial follow-up prompts resume conversation history without touching disk.
+ */
+const MAX_SESSIONS = 8;
+const tutorialSessions = new Map<string, SessionManager>();
+
+function lookupSession(
+  resumeSessionId: string | undefined,
+): { sessionId: string; sessionManager: SessionManager } | undefined {
+  if (!resumeSessionId) return undefined;
+  const existing = tutorialSessions.get(resumeSessionId);
+  if (!existing) return undefined;
+  tutorialSessions.delete(resumeSessionId);
+  tutorialSessions.set(resumeSessionId, existing);
+  return { sessionId: resumeSessionId, sessionManager: existing };
+}
+
+function rememberSession(
+  sessionId: string,
+  sessionManager: SessionManager,
+): void {
+  tutorialSessions.delete(sessionId);
+  tutorialSessions.set(sessionId, sessionManager);
+  while (tutorialSessions.size > MAX_SESSIONS) {
+    const oldest = tutorialSessions.keys().next();
+    if (oldest.done) break;
+    tutorialSessions.delete(oldest.value);
+  }
+}
+
+/** Strip pi-mcp-adapter's `posthog_` prefix so `posthog_exec` normalizes to `exec`. */
+function normalizePiToolName(toolName: string): string {
+  return toolName.startsWith(PI_MCP_TOOL_PREFIX)
+    ? toolName.slice(PI_MCP_TOOL_PREFIX.length)
+    : toolName;
+}
 
 /**
  * Extract a short, single-line summary from an arbitrary value. Used
@@ -88,68 +127,34 @@ function summarize(value: unknown, maxLen = 120): string {
   return text;
 }
 
-/**
- * Convert one SDK message into zero or more AgentChunks. Mirrors the
- * subset of message shapes the wizard's main runAgent middleware
- * handles, but narrowed to just the kinds the screen needs to render.
- */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function messageToChunks(message: any): McpPromptChunk[] {
-  const chunks: McpPromptChunk[] = [];
-
-  if (message?.type === 'assistant') {
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-    const content = message.message?.content;
-    if (Array.isArray(content)) {
-      for (const block of content) {
-        if (!block || typeof block !== 'object') continue;
-        const type = (block as { type?: string }).type;
-        if (type === 'text') {
-          const text = (block as { text?: string }).text ?? '';
-          if (text) chunks.push({ kind: 'text', text });
-        } else if (type === 'tool_use') {
-          const name = (block as { name?: string }).name ?? 'tool';
-          const input = (block as { input?: unknown }).input;
-          // CLI mode's exec tool takes a `command` string; keep it verbatim so
-          // the screen can recover the inner tool name for follow-ups.
-          const command = (input as { command?: unknown })?.command;
-          chunks.push({
-            kind: 'tool-call',
-            toolName: name,
-            detail: summarize(input),
-            command: typeof command === 'string' ? command : undefined,
-          });
-        }
-      }
+/** Extract non-empty text blocks from a Pi AgentMessage or AgentToolResult. */
+function extractTextBlocks(message: unknown): string[] {
+  const content = (message as { content?: unknown } | null)?.content;
+  if (typeof content === 'string') return content ? [content] : [];
+  if (!Array.isArray(content)) return [];
+  const blocks: string[] = [];
+  for (const block of content) {
+    if (!block || typeof block !== 'object') continue;
+    const candidate = block as { type?: unknown; text?: unknown };
+    if (
+      candidate.type === 'text' &&
+      typeof candidate.text === 'string' &&
+      candidate.text
+    ) {
+      blocks.push(candidate.text);
     }
   }
+  return blocks;
+}
 
-  if (message?.type === 'user') {
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-    const content = message.message?.content;
-    if (Array.isArray(content)) {
-      for (const block of content) {
-        if (!block || typeof block !== 'object') continue;
-        const type = (block as { type?: string }).type;
-        if (type === 'tool_result') {
-          const detail = summarize((block as { content?: unknown }).content);
-          chunks.push({ kind: 'tool-result', toolName: 'tool', detail });
-        }
-      }
-    }
-  }
-
-  if (message?.type === 'result') {
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-    const sessionId = (message as { session_id?: string }).session_id;
-    chunks.push({ kind: 'done', sessionId });
-  }
-
-  return chunks;
+function summarizeToolResult(result: unknown): string {
+  const blocks = extractTextBlocks(result);
+  if (blocks.length > 0) return summarize(blocks.join(' '));
+  return summarize(result);
 }
 
 /**
- * Build a system-prompt append that nudges the agent to fit its response
+ * Build a system-prompt section that nudges the agent to fit its response
  * inside the current terminal window. We can't actually constrain Claude
  * — this is a soft cap that the model usually honors. The screen also
  * applies a hard truncation cap as a fallback for non-compliant runs.
@@ -198,10 +203,33 @@ function buildTerminalFitPrompt(): string {
   ].join('\n');
 }
 
+function buildTutorialSystemPrompt(
+  credentials: Credentials,
+  instructions?: string,
+): string {
+  const mcpSection = instructions
+    ? ['', '## PostHog MCP server', instructions].join('\n')
+    : [
+        '',
+        '## PostHog MCP server',
+        'Use the `posthog_exec` tool to query and create PostHog resources against this project:',
+        `- Project ID: ${credentials.projectId}`,
+        `- Host: ${credentials.host.apiHost}`,
+        `- Region: ${credentials.host.region}`,
+      ].join('\n');
+
+  return [
+    'You are the PostHog Wizard MCP tutorial assistant. Only PostHog MCP tools are available; you have no local file or shell access.',
+    '',
+    buildTerminalFitPrompt(),
+    mcpSection,
+  ].join('\n');
+}
+
 /**
  * Gateway trace tags for a tutorial prompt run — without them the gateway has
  * nothing to attribute its `$ai_generation` events to. Returns `{}` when no
- * program is supplied. Exported so the contract is testable without the SDK.
+ * program is supplied. Exported so the contract is testable without a session.
  */
 export function buildTutorialRunTags(args: {
   programId?: string;
@@ -218,93 +246,80 @@ export function buildTutorialRunTags(args: {
   });
 }
 
-type McpPromptArgs = {
-  prompt: string;
-  credentials: Credentials;
-  signal: AbortSignal;
-  /** When set, the SDK loads the named session's prior turns as
-   *  context so the follow-up prompt can reference what the agent
-   *  already showed. */
-  resumeSessionId?: string;
-  /** Program this run's gateway spend attributes to. Omitting it fails the run
-   *  rather than going unattributed, so every caller must supply one. */
-  programId?: string;
-  /** Integration label for the trace tags; the tutorial usually has none. */
-  integration?: string;
-};
+function createChunkQueue<T>() {
+  const buffer: T[] = [];
+  let waiter: (() => void) | null = null;
+  let closed = false;
 
-/** Managed conflicts the SDK still loads even with `settingSources: []`. */
-function managedConflictsInForce(cwd: string): SettingsConflict[] {
-  return classifySettingsConflicts(checkAllSettingsConflicts(cwd)).failClosed;
-}
+  const wake = () => {
+    const resolve = waiter;
+    waiter = null;
+    resolve?.();
+  };
 
-/** The error chunk for settings the SDK would still apply. */
-function settingsErrorChunk(inForce: SettingsConflict[]): McpPromptChunk {
-  const text = unfixableSettingsMessage(inForce);
-  logToFile(`[streamMcpPrompt] ${text}`);
-  return { kind: 'error', text, code: 'settings-conflict' };
+  return {
+    push(item: T) {
+      if (closed) return;
+      buffer.push(item);
+      wake();
+    },
+    close() {
+      if (closed) return;
+      closed = true;
+      wake();
+    },
+    async *[Symbol.asyncIterator](): AsyncGenerator<T> {
+      while (true) {
+        if (buffer.length > 0) {
+          const next = buffer.shift();
+          if (next !== undefined) yield next;
+          continue;
+        }
+        if (closed) return;
+        await new Promise<void>((resolve) => {
+          waiter = resolve;
+        });
+      }
+    },
+  };
 }
 
 export async function* streamMcpPrompt(
   args: McpPromptArgs,
-): AsyncIterable<McpPromptChunk> {
-  const cwd = process.cwd();
-  // Claude Code still reads org-managed settings when `settingSources: []`.
-  const managed = managedConflictsInForce(cwd);
-  if (managed.length > 0) {
-    yield settingsErrorChunk(managed);
-    return;
-  }
-  yield* streamQuery(args, cwd);
-}
-
-async function* streamQuery(
-  args: McpPromptArgs,
-  cwd: string,
-): AsyncIterable<McpPromptChunk> {
+): AsyncGenerator<McpPromptChunk> {
   const { prompt, credentials, signal, resumeSessionId } = args;
+  if (signal.aborted) return;
 
-  // Assembled here rather than passed in so the TUI service layer doesn't
-  // have to import this module's dependencies.
+  const cwd = process.cwd();
   const wizardMetadata = buildTutorialRunTags(args);
 
-  // Route the SDK's LLM calls through the PostHog AI gateway, authed
-  // with the run's minted token. Set BEFORE loading the SDK in
-  // case any in-process code reads env at module init (cached base
-  // URLs, OAuth setup, etc.) — same reason `initializeAgent` does this
-  // before its query() call. Without these the SDK tries to
-  // authenticate directly against Anthropic and 401s with "Invalid
-  // authentication credentials".
-  process.env.CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS = 'true';
-
-  // The url and the bearer are one unit: a run must take both from the same
-  // mint.
+  // Auth and model setup propagate directly so callers see setup failures.
   const auth = await gatewayAuth(
     credentials.host,
     credentials.accessToken,
     args.programId,
   );
-  const gatewayUrl = auth.gatewayUrl;
-  process.env.ANTHROPIC_BASE_URL = gatewayUrl;
-  process.env.ANTHROPIC_AUTH_TOKEN = auth.token;
-  process.env.CLAUDE_CODE_OAUTH_TOKEN = auth.token;
+  if (signal.aborted) return;
 
   logToFile(
-    `[streamMcpPrompt] gatewayUrl=${gatewayUrl} tokenPrefix=${
+    `[streamMcpPrompt] gatewayUrl=${auth.gatewayUrl} tokenPrefix=${
       auth.token ? auth.token.slice(0, 4) + '***' : '(missing)'
     }`,
   );
 
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-  const { query } = await loadSdk();
-
-  // Bridge external AbortSignal → SDK AbortController.
-  const abortController = new AbortController();
-  if (signal.aborted) abortController.abort();
-  else
-    signal.addEventListener('abort', () => abortController.abort(), {
-      once: true,
-    });
+  const { provider, caps } = buildGatewayProvider({
+    gatewayUrl: auth.gatewayUrl,
+    accessToken: auth.token,
+    teamId: auth.teamId,
+    wizardMetadata,
+    wizardFlags: {},
+    modelId: MODEL,
+  });
+  const registry = await createGatewayRuntime(provider);
+  const model = registry.getModel(GATEWAY_PROVIDER, MODEL);
+  if (!model) {
+    throw new Error('pi: gateway model could not be resolved');
+  }
 
   const mcpUrl = credentials.host.mcpUrl;
   logToFile(
@@ -313,160 +328,239 @@ async function* streamQuery(
     }`,
   );
 
-  // The SDK expects an async generator for the prompt that stays open
-  // until the result is received. For a single-turn prompt we yield one
-  // user message and then await an abort (which fires when streaming
-  // completes or the caller cancels).
-  const createPromptStream = async function* () {
-    yield {
-      type: 'user' as const,
-      session_id: '',
-      message: { role: 'user' as const, content: prompt },
-      parent_tool_use_id: null,
-    };
-    // Hold the stream open until abort. The SDK closes its end when it
-    // sees a `result` message; we close ours via the abortController in
-    // the finally block below.
-    await new Promise<void>((resolve) => {
-      if (abortController.signal.aborted) {
-        resolve();
-        return;
-      }
-      abortController.signal.addEventListener('abort', () => resolve(), {
-        once: true,
+  let mcpCleanup: (() => void) | undefined;
+  let session: AgentSession | undefined;
+  let unsubscribe: (() => void) | undefined;
+  let abortListener: (() => void) | undefined;
+  let abortPromise: Promise<void> | undefined;
+  let promptSettled = true;
+
+  const requestAbort = () => {
+    abortPromise ??= Promise.resolve()
+      .then(() => session?.abort())
+      .catch((err: unknown) => {
+        logToFile(`[streamMcpPrompt] abort failed: ${String(err)}`);
       });
-    });
   };
 
-  // Managed settings can change while the token mints and the SDK loads.
-  const inForce = managedConflictsInForce(cwd);
-  if (inForce.length > 0) {
-    yield settingsErrorChunk(inForce);
-    return;
-  }
-
   try {
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    const response = query({
-      prompt: createPromptStream(),
-      options: {
-        abortController,
-        model: MODEL,
-        cwd,
-        // No built-in tools: acceptEdits ran Write and Bash without canUseTool.
-        tools: [],
-        permissionMode: 'default',
-        maxTurns: MAX_TURNS,
-        // Match agent-interface.ts — the 1M context beta is what keeps
-        // resumed follow-up sessions from truncating after a few turns.
-        betas: ['context-1m-2025-08-07'],
-        // Load no user or project settings/skills; org-managed settings still apply.
-        settingSources: [],
-        // Ignore project .mcp.json and other on-disk MCP configs.
-        strictMcpConfig: true,
-        // Repo hooks would run as the developer outside the MCP-only gate.
-        settings: { disableAllHooks: true },
-        // When set, the SDK replays the named session's turns into the
-        // new query so the follow-up prompt has full conversation
-        // context. Omit on the first prompt for a fresh session.
-        ...(resumeSessionId ? { resume: resumeSessionId } : {}),
-        // Without `canUseTool` the SDK falls back to "ask the user" on
-        // every MCP tool call. Our Ink TUI has no surface to
-        // answer that prompt, so the agent would stall mid-stream
-        // saying things like "needs your approval to create dashboard".
-        // The tutorial's whole point is demoing the MCP tools against
-        // the user's project, so we auto-allow everything that matches
-        // the prefix and deny anything else (defense in depth — the
-        // `allowedTools` filter above already enforces this).
-        canUseTool: (toolName: string, input: unknown) => {
-          if (toolName.startsWith('mcp__posthog-wizard__')) {
-            return Promise.resolve({
-              behavior: 'allow' as const,
-              updatedInput: (input ?? {}) as Record<string, unknown>,
-            });
-          }
-          logToFile(`[streamMcpPrompt] denying non-MCP tool: ${toolName}`);
-          return Promise.resolve({
-            behavior: 'deny' as const,
-            message: `${toolName} is not available in the MCP tutorial — only PostHog MCP tools are permitted.`,
-          });
-        },
-        systemPrompt: {
-          type: 'preset',
-          preset: 'claude_code',
-          append: buildTerminalFitPrompt(),
-        },
-        mcpServers: {
-          'posthog-wizard': {
-            type: 'http',
-            url: mcpUrl,
-            headers: {
-              // Env reference, not the token: the SDK puts this config on the
-              // spawned CLI's argv, where `ps` shows it to any local process.
-              Authorization: 'Bearer ${POSTHOG_MCP_TOKEN}',
-              'User-Agent': WIZARD_USER_AGENT,
-            },
-            // CLI mode's single `exec` tool carries the full command reference
-            // on its schema — keep it in context, never deferred behind tool
-            // search.
-            alwaysLoad: true,
-          },
-        },
-        // Only let the agent use MCP tools — no shell, no file I/O,
-        // no Read/Edit/Write. This is a chat-with-MCP run, not a
-        // wizard skill execution.
-        allowedTools: ['mcp__posthog-wizard__*'],
-        env: {
-          // Drop the ENTIRE ANTHROPIC_*/CLAUDE_CODE_* namespace from the
-          // inherited env so no shell/settings value can silently bypass the
-          // PostHog gateway and defeat quota tracking / the OAuth flow; the
-          // wizard's own gateway routing is injected fresh below. See
-          // agent-env-isolation.ts.
-          ...sanitizeAgentSubprocessEnv(process.env),
-          // Gateway routing from this run's own auth, not process.env: a
-          // concurrent run writes those globals too, and there is an await
-          // between the write above and this read.
-          ANTHROPIC_BASE_URL: auth.gatewayUrl,
-          ANTHROPIC_AUTH_TOKEN: auth.token,
-          CLAUDE_CODE_OAUTH_TOKEN: auth.token,
-          // Point the binary at an empty config dir so it cannot resolve a
-          // stored Claude login and send that to the gateway, which 401s it.
-          // See stored-login.ts.
-          CLAUDE_CONFIG_DIR: createIsolatedAgentConfigDir(),
-          CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: 'true',
-          // The MCP config resolves this in the child; sending the value would
-          // put it on the CLI's argv.
-          POSTHOG_MCP_TOKEN: credentials.accessToken,
-          // SDK 0.3.142+ connects MCP servers in the background by
-          // default; without this the agent may try to call tools
-          // before posthog-wizard is connected on turn 1.
-          MCP_CONNECTION_NONBLOCKING: '0',
-          // This run's trace tags, which the gateway reads to attribute its
-          // `$ai_generation` events. Flags stay empty: the tutorial doesn't
-          // fork on any.
-          ANTHROPIC_CUSTOM_HEADERS: buildAgentEnv(
-            wizardMetadata ?? {},
-            {},
-            auth.teamId,
-          ),
-        },
+    const instructionsPromise = fetchInstructions(
+      mcpUrl,
+      credentials.accessToken,
+      WIZARD_USER_AGENT,
+    ).catch(() => undefined);
+
+    const [
+      mcpSetup,
+      {
+        createAgentSession,
+        DefaultResourceLoader,
+        SessionManager,
+        SettingsManager,
+        getAgentDir,
       },
+    ] = await Promise.all([
+      setupPostHogMcp({
+        mcpUrl,
+        accessToken: credentials.accessToken,
+        userAgent: WIZARD_USER_AGENT,
+      }),
+      import('@earendil-works/pi-coding-agent'),
+    ]);
+    mcpCleanup = mcpSetup.cleanup;
+    if (signal.aborted) return;
+
+    const mcpInstructions = await instructionsPromise;
+    if (signal.aborted) return;
+
+    const settingsManager = wizardPiSettings(SettingsManager);
+    const resourceLoader = new DefaultResourceLoader({
+      cwd,
+      agentDir: getAgentDir(),
+      settingsManager,
+      systemPrompt: buildTutorialSystemPrompt(credentials, mcpInstructions),
+      noExtensions: true,
+      noSkills: true,
+      noContextFiles: true,
+      noPromptTemplates: true,
+      noThemes: true,
+      extensionFactories: [mcpSetup.extensionFactory],
+    });
+    await resourceLoader.reload();
+    if (signal.aborted) return;
+
+    const resumed = lookupSession(resumeSessionId);
+    const sessionId = resumed?.sessionId ?? randomUUID();
+    const sessionManager =
+      resumed?.sessionManager ?? SessionManager.inMemory(cwd);
+
+    const { session: createdSession } = await createAgentSession({
+      model,
+      modelRuntime: registry,
+      thinkingLevel: caps.thinkingLevel,
+      cwd,
+      sessionManager,
+      settingsManager,
+      resourceLoader,
+      noTools: 'builtin',
+      customTools: [],
+    });
+    session = createdSession;
+    await session.bindExtensions({});
+    if (signal.aborted) return;
+
+    const queue = createChunkQueue<McpPromptChunk>();
+    let turnCount = 0;
+    let hitTurnLimit = false;
+    let pendingText = '';
+    let lastAssistantTurn:
+      | ({ stopReason?: string } & GatewayTurnError)
+      | undefined;
+
+    abortListener = () => {
+      requestAbort();
+      queue.close();
+    };
+    signal.addEventListener('abort', abortListener, { once: true });
+
+    unsubscribe = session.subscribe((event) => {
+      if (signal.aborted) return;
+      switch (event.type) {
+        case 'message_update': {
+          const sub = event.assistantMessageEvent;
+          if (sub?.type === 'text_delta' && typeof sub.delta === 'string') {
+            pendingText += sub.delta;
+          }
+          break;
+        }
+        case 'message_end': {
+          const msg = event.message as
+            | ({
+                role?: string;
+                content?: unknown;
+                stopReason?: string;
+              } & GatewayTurnError)
+            | undefined;
+          if (msg?.role !== 'assistant') break;
+          pendingText = '';
+          lastAssistantTurn = msg;
+          for (const text of extractTextBlocks(msg)) {
+            queue.push({ kind: 'text', text });
+          }
+          break;
+        }
+        case 'tool_execution_start': {
+          const argsValue: unknown = event.args;
+          const command = (argsValue as { command?: unknown } | undefined)
+            ?.command;
+          queue.push({
+            kind: 'tool-call',
+            toolName: normalizePiToolName(event.toolName || 'tool'),
+            detail: summarize(argsValue),
+            command: typeof command === 'string' ? command : undefined,
+          });
+          break;
+        }
+        case 'tool_execution_end': {
+          const resultValue: unknown = event.result;
+          queue.push({
+            kind: 'tool-result',
+            toolName: normalizePiToolName(event.toolName || 'tool'),
+            detail: summarizeToolResult(resultValue),
+          });
+          break;
+        }
+        case 'turn_end': {
+          turnCount += 1;
+          if (turnCount >= MAX_TURNS && !hitTurnLimit) {
+            hitTurnLimit = true;
+            requestAbort();
+          }
+          break;
+        }
+        default:
+          break;
+      }
     });
 
-    for await (const message of response as AsyncIterable<unknown>) {
+    promptSettled = false;
+    const promptPromise = session
+      .prompt(prompt)
+      .then(() => {
+        if (signal.aborted) return;
+        if (pendingText) {
+          queue.push({ kind: 'text', text: pendingText });
+          pendingText = '';
+        }
+        if (hitTurnLimit) {
+          queue.push({
+            kind: 'error',
+            text: `Reached the maximum of ${MAX_TURNS} turns before finishing.`,
+          });
+          return;
+        }
+        const terminal = gatewayTerminalFailure(lastAssistantTurn);
+        if (terminal) {
+          logToFile(`[streamMcpPrompt] terminal failure: ${terminal.message}`);
+          queue.push({ kind: 'error', text: terminal.message });
+          return;
+        }
+        rememberSession(sessionId, sessionManager);
+        queue.push({ kind: 'done', sessionId });
+      })
+      .catch((err: unknown) => {
+        if (signal.aborted) return;
+        if (pendingText) {
+          queue.push({ kind: 'text', text: pendingText });
+          pendingText = '';
+        }
+        if (hitTurnLimit) {
+          queue.push({
+            kind: 'error',
+            text: `Reached the maximum of ${MAX_TURNS} turns before finishing.`,
+          });
+          return;
+        }
+        const text = err instanceof Error ? err.message : String(err);
+        logToFile(`[streamMcpPrompt] error: ${text}`);
+        queue.push({ kind: 'error', text });
+      })
+      .finally(() => {
+        promptSettled = true;
+        queue.close();
+      });
+
+    for await (const chunk of queue) {
       if (signal.aborted) return;
-      for (const chunk of messageToChunks(message)) {
-        yield chunk;
-        if (chunk.kind === 'done') return;
-      }
+      yield chunk;
+      if (chunk.kind === 'done') return;
     }
+    await promptPromise;
   } catch (err) {
+    if (signal.aborted) return;
     const text = err instanceof Error ? err.message : String(err);
     logToFile(`[streamMcpPrompt] error: ${text}`);
     yield { kind: 'error', text };
   } finally {
-    // Closes the prompt stream so `query()` shuts down cleanly even if
-    // we never saw a 'result' message.
-    abortController.abort();
+    if (!promptSettled) requestAbort();
+    await abortPromise;
+    if (abortListener) {
+      signal.removeEventListener('abort', abortListener);
+    }
+    try {
+      unsubscribe?.();
+    } catch {
+      /* Cleanup is best effort. */
+    }
+    try {
+      session?.dispose();
+    } catch {
+      /* Cleanup is best effort. */
+    }
+    try {
+      mcpCleanup?.();
+    } catch {
+      /* Cleanup is best effort. */
+    }
   }
 }
