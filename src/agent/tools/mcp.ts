@@ -172,6 +172,8 @@ export interface WizardToolsOptions {
   /** The program mirrors the handoff report into a PostHog notebook. */
   handoffNotebook?: boolean;
 
+  /** Program text `publish_handoff` appends to the report. */
+  handoffAppendix?: () => string | undefined;
   /** The run's allow list; opt-in tools such as `publish_program_result` register only when it names them. */
   allowedTools?: readonly string[];
 }
@@ -198,6 +200,7 @@ export async function createWizardToolsServer(options: WizardToolsOptions) {
     emit,
     programId,
     handoffNotebook,
+    handoffAppendix,
     allowedTools,
   } = options;
   const sdk = await getSDKModule();
@@ -815,6 +818,7 @@ export async function createWizardToolsServer(options: WizardToolsOptions) {
         taskAgent: orchestrator?.currentTaskId !== undefined,
         programId,
         handoffNotebook,
+        appendix: handoffAppendix,
       });
       logToFile(`publish_handoff: ${result.message}`);
       return {
