@@ -468,7 +468,10 @@ const FIXTURES: Record<string, Fixture> = {
     },
   },
   [RevenueAnalyticsScreenId.Intro]: { program: Program.RevenueAnalyticsSetup },
-  [WarehouseSourceScreenId.Intro]: { program: Program.WarehouseSource },
+  [WarehouseSourceScreenId.Intro]: {
+    program: Program.WarehouseSource,
+    arrange: (s) => s.setDetectionComplete(),
+  },
   [WarehouseDestinationScreenId.Intro]: {
     program: Program.WarehouseDestination,
     arrange: (s) => {

@@ -4,6 +4,7 @@ import type { ProgramRun } from '@programs/program-contract';
 import type { ProgramSession } from '@programs/program-contract';
 import { LONGER_ASK_TIMEOUT_MS } from '@shared/ask-policy';
 import {
+  CATALOG_HINTS_SCOPE_ADDITIONS,
   WAREHOUSE_SOURCE_POSTHOG_TOOLS,
   WAREHOUSE_SOURCE_SCOPE_ADDITIONS,
 } from '../shared/program-scopes';
@@ -12,9 +13,20 @@ import {
   WAREHOUSE_ABORT_CASES,
 } from './detect.js';
 import { getDetectedWarehouseSources } from '@services/warehouse-sources';
+import {
+  CATALOG_HINTS_POSTHOG_TOOLS,
+  CATALOG_HINTS_TOOL,
+  JOIN_CANDIDATES_TOOL,
+  catalogHintsSection,
+  wantsCatalogHints,
+} from './catalog-hints.js';
+
+function buildPrompt(session: ProgramSession): string {
+  return [sourcesPrompt(session), catalogHintsSection(session)].join('\n\n');
+}
 
 /** Inject the detected sources and the connect-page rule, which is stated here because it must hold whatever the skill release says. */
-function buildPrompt(session: ProgramSession): string {
+function sourcesPrompt(session: ProgramSession): string {
   const sources = getDetectedWarehouseSources(session);
   if (sources.length === 0) {
     return 'Set up a data warehouse source for this project.';
@@ -64,7 +76,17 @@ export const config: ProgramConfig = {
   onReady: (ctx) =>
     detectWarehousePrerequisites(ctx.session, ctx.setFrameworkContext),
   oauthScopeAdditions: WAREHOUSE_SOURCE_SCOPE_ADDITIONS,
+  optionalScopeAdditions: (session) =>
+    wantsCatalogHints(session) ? CATALOG_HINTS_SCOPE_ADDITIONS : [],
   posthogTools: WAREHOUSE_SOURCE_POSTHOG_TOOLS,
+  // Only a run where the user chose the catalog step may read the connected tables and send hints.
+  optionalPosthogTools: (session) =>
+    wantsCatalogHints(session) ? CATALOG_HINTS_POSTHOG_TOOLS : [],
+  // Subagents send the catalog hints of the tables they read. The parent drops most items when it has to copy them.
+  subagentPosthogTools: (session) =>
+    wantsCatalogHints(session)
+      ? [CATALOG_HINTS_TOOL, JOIN_CANDIDATES_TOOL]
+      : [],
   refuseTextAsks: true,
   // No health-check screen in the TUI flow; the run skips the readiness check.
   healthCheck: false,
@@ -95,6 +117,13 @@ export {
   WAREHOUSE_ABORT_CASES,
   type WarehouseDetectError,
 } from './detect.js';
+export {
+  CATALOG_HINTS_CHOICE_KEY,
+  CATALOG_HINTS_KEY,
+  getCatalogHints,
+  type CatalogHints,
+  type CatalogHintsChoice,
+} from './catalog-hints.js';
 export {
   getDetectedWarehouseSources,
   DETECTED_WAREHOUSE_SOURCES_KEY,

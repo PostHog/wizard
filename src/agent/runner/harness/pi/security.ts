@@ -25,9 +25,11 @@ import type { LLMProvider, ScanMatch } from '@posthog/warlock';
 import { wizardCanUseTool } from '../../../agent-interface';
 import { POSTHOG_MCP_TOOL } from '../../../agent-prompt-loader';
 import {
+  SUBAGENT_POSTHOG_TOOL,
   posthogDeniedToolReason,
   posthogExecBlockReason,
   posthogToolNotAllowed,
+  publishesProjectText,
   type PostHogToolDenyRule,
 } from '../../../posthog-tool-policy';
 import {
@@ -161,15 +163,19 @@ function posthogToolBlock(
   ctx: ToolGateContext,
 ): string | undefined {
   const { posthogTools: allowed, deniedPosthogTools: denyRule } = ctx;
+  const isSubagentCall = toolName === SUBAGENT_POSTHOG_TOOL;
   const reachesPosthog =
-    toolName === MCP_PROXY_TOOL || toolName.startsWith('posthog_');
+    isSubagentCall ||
+    toolName === MCP_PROXY_TOOL ||
+    toolName.startsWith('posthog_');
   if (!reachesPosthog) return undefined;
   const deniedReason =
     denyRule && posthogDeniedToolReason(toolName, input, denyRule);
   if (deniedReason || !allowed) return deniedReason;
   if (toolName === POSTHOG_MCP_TOOL)
     return posthogExecBlockReason(input, allowed);
-  return posthogToolNotAllowed(toolName);
+  if (isSubagentCall && allowed.includes(str(input.tool))) return undefined;
+  return posthogToolNotAllowed(isSubagentCall ? str(input.tool) : toolName);
 }
 
 const TEXT_ASK_REFUSAL =
@@ -417,6 +423,11 @@ async function preExecutionYaraBlock(
   // hooks so pi and anthropic runs read the same in telemetry.
   let phase: string;
   let tool: string;
+  const sendsProjectText =
+    (toolName === POSTHOG_MCP_TOOL ||
+      toolName === MCP_PROXY_TOOL ||
+      toolName.startsWith('posthog_')) &&
+    publishesProjectText(toolName, input);
   switch (toolName) {
     case 'bash':
       content = str(input.command);
@@ -466,8 +477,22 @@ async function preExecutionYaraBlock(
       phase = 'PreToolUse';
       tool = 'publish_program_result';
       break;
+    case SUBAGENT_POSTHOG_TOOL:
+      // Text that a subagent wrote from the user's files. It goes to PostHog, where the whole project can read it.
+      content = flattenJsonForScan(input.input);
+      ctx = 'output';
+      triage = llmProvider;
+      phase = 'PreToolUse';
+      tool = SUBAGENT_POSTHOG_TOOL;
+      break;
     default:
-      return undefined;
+      // The parent's own call of such a tool clears the same bar as a subagent's call.
+      if (!sendsProjectText) return undefined;
+      content = flattenJsonForScan(input);
+      ctx = 'output';
+      triage = llmProvider;
+      phase = 'PreToolUse';
+      tool = toolName;
   }
   if (!content) return undefined;
   if (ctx === 'output') observeTransportLeak(tool, content);
@@ -476,9 +501,12 @@ async function preExecutionYaraBlock(
   if (ctx === 'output' && isWizardDocumentationPath(piToolPath(input.path))) {
     matches = matches.filter((m) => m.metadata.category !== 'posthog_pii');
   }
-  // Any match blocks — except the publish tools, critical only.
+  // Any match blocks — except the tools that send text out, critical only.
   const blocking =
-    toolName === 'publish_handoff' || toolName === 'publish_program_result'
+    toolName === 'publish_handoff' ||
+    toolName === 'publish_program_result' ||
+    toolName === SUBAGENT_POSTHOG_TOOL ||
+    sendsProjectText
       ? publishBlockingMatch(matches)
       : matches[0] ?? null;
 

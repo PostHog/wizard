@@ -3,6 +3,9 @@
 import type { HookCallbackMatcher } from './yara-hooks';
 import { logToFile } from '@utils/debug';
 
+/** The tool that gives a pi subagent its program's `subagentPosthogTools`. Here, so the security gate can name it without loading the pi SDK. */
+export const SUBAGENT_POSTHOG_TOOL = 'call_posthog_tool';
+
 // Read-only discovery commands of the `exec` tool.
 const DISCOVERY_VERBS: ReadonlySet<string> = new Set([
   'help',
@@ -131,6 +134,22 @@ function dispatchedToolNames(value: unknown, decodes = 0): string[] {
     );
   }
   return [];
+}
+
+// Tools that store text which every member of the project reads, so a call to them is scanned like a published report.
+const TEXT_PUBLISHING_POSTHOG_TOOLS: ReadonlySet<string> = new Set([
+  'external-data-sources-catalog-hints-create',
+  'data-catalog-join-candidates-create',
+]);
+
+/** Whether a PostHog call sends project text, through the tool itself or nested in another tool's arguments. */
+export function publishesProjectText(
+  toolName: string,
+  input: Record<string, unknown>,
+): boolean {
+  return [toolName, ...dispatchedToolNames(input)]
+    .map(normalizePostHogToolName)
+    .some((name) => TEXT_PUBLISHING_POSTHOG_TOOLS.has(name));
 }
 
 /** Why a call is refused because it dispatches a denied tool, directly or nested in another tool's arguments. */

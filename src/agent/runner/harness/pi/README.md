@@ -1,9 +1,8 @@
 # Pi harness
 
-The harness every program runs on, built on
-`@earendil-works/pi-coding-agent`. Prefer orchestrated flows; linear execution
-remains useful for very simple tasks and legacy support. See
-[runner policy](../../README.md#execution-policy).
+The harness every program runs on, built on `@earendil-works/pi-coding-agent`.
+Prefer orchestrated flows; linear execution remains useful for very simple tasks
+and legacy support. See [runner policy](../../README.md#execution-policy).
 
 ## Entry points and transport
 
@@ -33,7 +32,10 @@ todos and bounded subagents. The orchestrator task path supplies its task and
 handoff capabilities; it is not an identical tool roster. Inspect the entrypoint
 and [tools](tools.ts) when extending either. [subagent.ts](subagent.ts) applies
 the parent's subagent security gate, which shares its state and never allows
-`rm`, to bounded exploration agents.
+`rm`, to bounded exploration agents. A subagent gets no PostHog access, unless
+its program lists MCP tools in `subagentPosthogTools`. It then gets
+[`call_posthog_tool`](subagent-posthog.ts), which calls only those tools. The
+security gate scans what it sends, as it does for a published report.
 
 [commandments.ts](../../switchboard/commandments.ts) assembles runtime/tool
 guidance alongside flow/task context. The linear path also supplies MCP server

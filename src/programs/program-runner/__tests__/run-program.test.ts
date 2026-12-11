@@ -421,6 +421,26 @@ describe('runProgram', () => {
     },
   );
 
+  it("adds this session's optional PostHog tools to the allowlist and hands the subagent tools to the agent", async () => {
+    await runProgram(
+      'metrics',
+      input({
+        config: {
+          run,
+          posthogTools: ['batch-export-get'],
+          optionalPosthogTools: () => ['batch-export-list'],
+          subagentPosthogTools: () => ['batch-export-list'],
+        },
+        credentials,
+      }),
+    );
+    expect(agentConfig().posthogTools).toEqual([
+      'batch-export-get',
+      'batch-export-list',
+    ]);
+    expect(agentConfig().subagentPosthogTools).toEqual(['batch-export-list']);
+  });
+
   it('routes a program that declares no binding with the default one', async () => {
     await runProgram('not-registered', input({ credentials }));
     expect(agentConfig().routing.binding).toEqual(DEFAULT_BINDING);

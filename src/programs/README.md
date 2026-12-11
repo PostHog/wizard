@@ -85,7 +85,8 @@ the registry:
   The runner reads it after login and fails the run before any agent starts when
   it is off.
 - **PostHog tools.** `posthogTools` lists the only PostHog MCP tools the agent
-  may call. The harness blocks every other call.
+  may call. The harness blocks every other call. `deniedPosthogTools` blocks
+  single tools of a program that has no such list.
 
 ## What goes in and out of `runProgram`
 
