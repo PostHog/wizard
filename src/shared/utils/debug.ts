@@ -96,7 +96,7 @@ function keepInProcessTail(text: string): void {
 function appendLine(text: string): void {
   keepInProcessTail(text);
   try {
-    appendFileSync(logFilePath, text);
+    appendFileSync(logFilePath, text, { mode: 0o600 });
   } catch (err) {
     if (ensuredLogDir) {
       reportLogFailureOnce(err);
@@ -104,8 +104,8 @@ function appendLine(text: string): void {
     }
     ensuredLogDir = true;
     try {
-      mkdirSync(path.dirname(logFilePath), { recursive: true });
-      appendFileSync(logFilePath, text);
+      mkdirSync(path.dirname(logFilePath), { recursive: true, mode: 0o700 });
+      appendFileSync(logFilePath, text, { mode: 0o600 });
     } catch (retryErr) {
       reportLogFailureOnce(retryErr);
     }

@@ -51,6 +51,7 @@ import {
 import { isOnAppHost } from '@shared/host-resolution';
 import { logToFile } from '@utils/debug';
 import { analytics } from '@utils/analytics';
+import { mergeGrepExcludeGlob } from '@utils/env-scan';
 
 /** warlock ScanMatch → the report shape `recordExternalScan` expects. */
 function toReportViolation(m: ScanMatch) {
@@ -64,6 +65,13 @@ function toReportViolation(m: ScanMatch) {
 
 /** Runaway backstop: hard cap on tool calls per (sub)agent session. */
 export const MAX_TOOL_CALLS = 250;
+
+const DEFAULT_GREP_EXCLUDES: readonly string[] = [
+  '**/.[eE][nN][vV]*',
+  '**/.[cC][lL][aA][uU][dD][eE]/[sS][eE][tT][tT][iI][nN][gG][sS].[jJ][sS][oO][nN]',
+  '**/.[cC][lL][aA][uU][dD][eE]/[sS][eE][tT][tT][iI][nN][gG][sS].[lL][oO][cC][aA][lL].[jJ][sS][oO][nN]',
+  '**/.[cC][lL][aA][uU][dD][eE]/[sS][eE][tT][tT][iI][nN][gG][sS]',
+];
 
 /**
  * Passive telemetry for an unfixed upstream failure: gpt-5.x streaming with
@@ -658,9 +666,14 @@ export function createSecurityExtension(ctx: SecurityExtensionOptions): {
         logToFile(`[pi-security] BLOCK ${event.toolName}: ${decision.reason}`);
         return { block: true, reason: decision.reason };
       }
-      // Keep .env files out of directory greps; a glob that selects one is refused above.
-      if (event.toolName === 'grep' && event.input && !event.input.glob)
-        event.input.glob = '!.env*';
+      // Keep .env and Claude settings files out of directory greps; positive globs that select one are refused above.
+      if (event.toolName === 'grep' && event.input) {
+        const glob =
+          typeof event.input.glob === 'string' ? event.input.glob : '';
+        if (!glob || glob.startsWith('!')) {
+          event.input.glob = mergeGrepExcludeGlob(glob, DEFAULT_GREP_EXCLUDES);
+        }
+      }
       return {};
     });
 

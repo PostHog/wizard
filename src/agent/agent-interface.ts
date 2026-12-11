@@ -26,7 +26,10 @@ import {
 import type { WizardRunOptions } from '@utils/types';
 import { analytics } from '@utils/analytics';
 import {
+  globCanSelectClaudeSettings,
   globCanSelectEnvFile,
+  isClaudeDirPath,
+  isClaudeSettingsPath,
   isEnvFileNameAnyCase,
   isTemplateEnvFileName,
   TEMPLATE_ENV_FILE_NAMES,
@@ -536,11 +539,18 @@ export function wizardCanUseTool(
         message: `Direct ${toolName} of ${basename} is not allowed. Use the wizard-tools MCP server (check_env_keys / set_env_values) to read or modify environment variables.`,
       };
     }
+    if (isClaudeSettingsPath(filePath, context.workingDirectory)) {
+      logToFile(`Denying ${toolName} on Claude settings file: ${filePath}`);
+      return {
+        behavior: 'deny',
+        message: `Direct ${toolName} of Claude settings files (${basename}) is not allowed.`,
+      };
+    }
     return { behavior: 'allow', updatedInput: input };
   }
 
-  // Block Grep when it targets a .env file, by path or by a glob that selects
-  // one; ripgrep lets a glob override .gitignore.
+  // Block Grep when it targets a .env or Claude settings file, by path or by
+  // a glob that selects one; ripgrep lets a glob override .gitignore.
   if (toolName === 'Grep') {
     const grepPath = typeof input.path === 'string' ? input.path : '';
     const glob = typeof input.glob === 'string' ? input.glob : '';
@@ -554,6 +564,13 @@ export function wizardCanUseTool(
         message: `Grep with glob ${glob} can search .env files and is not allowed. Narrow the glob, or use the wizard-tools MCP server (check_env_keys) to check environment variables.`,
       };
     }
+    if (glob && globCanSelectClaudeSettings(glob)) {
+      logToFile(`Denying Grep glob that selects Claude settings: ${glob}`);
+      return {
+        behavior: 'deny',
+        message: `Grep with glob ${glob} can search Claude settings files and is not allowed. Narrow the glob to exclude .claude/settings*.`,
+      };
+    }
     if (grepPath && isEnvFileNameAnyCase(path.basename(grepPath))) {
       logToFile(`Denying Grep on env file: ${grepPath}`);
       return {
@@ -561,6 +578,19 @@ export function wizardCanUseTool(
         message: `Grep on ${path.basename(
           grepPath,
         )} is not allowed. Use the wizard-tools MCP server (check_env_keys) to check environment variables.`,
+      };
+    }
+    if (
+      grepPath &&
+      (isClaudeSettingsPath(grepPath, context.workingDirectory) ||
+        isClaudeDirPath(grepPath, context.workingDirectory))
+    ) {
+      logToFile(`Denying Grep on Claude settings path: ${grepPath}`);
+      return {
+        behavior: 'deny',
+        message: `Grep on ${path.basename(
+          grepPath,
+        )} is not allowed because it targets Claude settings files.`,
       };
     }
     return { behavior: 'allow', updatedInput: input };

@@ -965,6 +965,11 @@ describe('runProgram', () => {
       expect(result.outcome).toBe(RunOutcome.Success);
     });
 
+    const anthropicBinding = {
+      sequence: Sequence.linear,
+      harness: Harness.anthropic,
+    };
+
     it('fails closed on a settings conflict it cannot neutralize when there is no host to ask', async () => {
       vi.mocked(preflightClaudeSettings).mockReturnValueOnce(
         preflight({
@@ -973,7 +978,13 @@ describe('runProgram', () => {
         }),
       );
 
-      const result = await runProgram('metrics', input({ credentials }));
+      const result = await runProgram(
+        'metrics',
+        input({
+          credentials,
+          config: { run, appliesTo: undefined, binding: anthropicBinding },
+        }),
+      );
 
       expect(result).toMatchObject({
         outcome: RunOutcome.Failed,
@@ -1001,7 +1012,10 @@ describe('runProgram', () => {
 
         const result = await runProgram(
           'metrics',
-          input({ credentials }),
+          input({
+            credentials,
+            config: { run, appliesTo: undefined, binding: anthropicBinding },
+          }),
           answer ? { workflow: workflow(answer) } : {},
         );
 
@@ -1025,9 +1039,14 @@ describe('runProgram', () => {
         return true;
       });
 
-      const result = await runProgram('metrics', input({ credentials }), {
-        workflow: host,
-      });
+      const result = await runProgram(
+        'metrics',
+        input({
+          credentials,
+          config: { run, appliesTo: undefined, binding: anthropicBinding },
+        }),
+        { workflow: host },
+      );
 
       expect(host.steps).toContainEqual(
         expect.objectContaining({
@@ -1055,7 +1074,13 @@ describe('runProgram', () => {
           }),
         );
 
-        const result = await runProgram('metrics', input({ credentials }));
+        const result = await runProgram(
+          'metrics',
+          input({
+            credentials,
+            config: { run, appliesTo: undefined, binding: anthropicBinding },
+          }),
+        );
 
         expect(preflightClaudeSettings).toHaveBeenCalledWith('/project');
         expect(result.outcome).toBe(outcome);
@@ -1069,6 +1094,74 @@ describe('runProgram', () => {
         }
       },
     );
+
+    it.each([
+      ['plain run', {}],
+      ['prepared step', { runSteps: { prep: { onRunPrep: vi.fn() } } }],
+    ])(
+      'skips Claude settings preflight for the default Pi binding (%s)',
+      async (_label, extraConfig) => {
+        vi.mocked(preflightClaudeSettings).mockReturnValue(
+          preflight({
+            conflicts: [managedConflict],
+            unfixable: [managedConflict],
+          }),
+        );
+
+        const result = await runProgram(
+          'metrics',
+          input({
+            credentials,
+            config: {
+              run,
+              appliesTo: undefined,
+              binding: undefined,
+              ...extraConfig,
+            },
+          }),
+          { workflow: workflow() },
+        );
+
+        expect(preflightClaudeSettings).not.toHaveBeenCalled();
+        expect(restoreClaudeSettings).not.toHaveBeenCalled();
+        expect(result.outcome).toBe(RunOutcome.Success);
+        expect(runAgent).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('runs Claude settings preflight when a Pi binding has an Anthropic contextMillOverride role', async () => {
+      vi.mocked(preflightClaudeSettings).mockReturnValueOnce(
+        preflight({
+          conflicts: [managedConflict],
+          unfixable: [managedConflict],
+        }),
+      );
+
+      const result = await runProgram(
+        'metrics',
+        input({
+          credentials,
+          config: {
+            run,
+            appliesTo: undefined,
+            binding: {
+              sequence: Sequence.orchestrator,
+              harness: Harness.pi,
+              contextMillOverride: {
+                seed: { harness: Harness.anthropic },
+              },
+            },
+          },
+        }),
+      );
+
+      expect(preflightClaudeSettings).toHaveBeenCalledExactlyOnceWith(
+        '/project',
+      );
+      expect(result.outcome).toBe(RunOutcome.Failed);
+      expect(result.failure?.code).toBe(ErrorCodes.SettingsUnfixableConflict);
+      expect(runAgent).not.toHaveBeenCalled();
+    });
   });
 
   const closed = () => Promise.reject(new Error('caller closed'));
@@ -1305,6 +1398,7 @@ describe('runProgram', () => {
       'metrics',
       input({
         config: {
+          binding: { sequence: Sequence.linear, harness: Harness.anthropic },
           run: {
             ...run,
             integrationLabel: 'custom-label',
