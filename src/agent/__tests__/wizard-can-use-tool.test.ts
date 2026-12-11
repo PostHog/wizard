@@ -104,7 +104,15 @@ describe('wizardCanUseTool — .env guard ignores case', () => {
 
   it('denies a Grep glob that can pull .env files into the search', () => {
     // ripgrep lets a --glob override .gitignore, so these reach a real .env.
-    for (const glob of ['.env*', '**/.ENV', '*', '**/*', '{.env,x}', '?env']) {
+    for (const glob of [
+      '.env*',
+      '**/.ENV',
+      '*',
+      '**/*',
+      '{.env,x}',
+      '{.env}',
+      '?env',
+    ]) {
       expect(wizardCanUseTool('Grep', { path: '.', glob }).behavior).toBe(
         'deny',
       );
@@ -236,15 +244,21 @@ describe('wizardCanUseTool — Claude settings guard', () => {
         ).behavior,
       ).toBe('deny');
     }
-    expect(
-      wizardCanUseTool('Grep', { path: 'dir-link' }, { workingDirectory: root })
-        .behavior,
-    ).toBe('deny');
+    for (const dir of ['.claude', '.CLAUDE', 'dir-link']) {
+      expect(
+        wizardCanUseTool('Grep', { path: dir }, { workingDirectory: root })
+          .behavior,
+      ).toBe('deny');
+    }
     for (const glob of [
       '.claude/settings.json',
       '**/.claude/settings*.json',
       '.claude/*',
       '*.json',
+      '{settings.json}',
+      '.claude/{settings.json}',
+      '{*.json}',
+      '{**/.claude/settings.local.json}',
     ]) {
       expect(
         wizardCanUseTool(
@@ -284,6 +298,13 @@ describe('wizardCanUseTool — Claude settings guard', () => {
         ).behavior,
       ).toBe('allow');
     }
+    expect(
+      wizardCanUseTool(
+        'Grep',
+        { path: '.claude/skills' },
+        { workingDirectory: root },
+      ).behavior,
+    ).toBe('allow');
     expect(
       wizardCanUseTool(
         'Grep',

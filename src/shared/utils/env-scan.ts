@@ -107,8 +107,8 @@ export function isClaudeSettingsPath(
   return matchesClaudeSettingsSegments(resolveRealPath(resolved));
 }
 
-/** True when `targetPath` is a symlink alias pointing to a `.claude` directory. */
-export function isSymlinkToClaudeDir(
+/** True when `targetPath` names or resolves through symlinks to a `.claude` directory. */
+export function isClaudeDirPath(
   targetPath: string,
   workingDirectory?: string,
 ): boolean {
@@ -116,10 +116,9 @@ export function isSymlinkToClaudeDir(
   const resolved = workingDirectory
     ? path.resolve(workingDirectory, targetPath)
     : path.resolve(targetPath);
-  const real = resolveRealPath(resolved);
   return (
-    path.basename(real).toLowerCase() === '.claude' &&
-    path.basename(resolved).toLowerCase() !== '.claude'
+    path.basename(resolved).toLowerCase() === '.claude' ||
+    path.basename(resolveRealPath(resolved)).toLowerCase() === '.claude'
   );
 }
 
@@ -219,6 +218,17 @@ function globAlternativeCanSelectEnvFile(
   return existingEnvFiles().some((file) => globMatchesFile(glob, file));
 }
 
+/** Unwrap single-alternative `{x}` groups, which ripgrep expands but minimatch treats as literal. */
+function unwrapSingleBraces(glob: string): string {
+  let prev: string;
+  let next = glob;
+  do {
+    prev = next;
+    next = next.replace(/\{([^{},]*)\}/g, '$1');
+  } while (next !== prev);
+  return next;
+}
+
 /**
  * True when a ripgrep `--glob` can select a `.env*` file. Such a glob overrides
  * `.gitignore`, and ripgrep's `*` matches dotfiles. The glob's last segment is
@@ -238,7 +248,7 @@ export function globCanSelectEnvFile(
   const existingEnvFiles = () =>
     (listed ??= searchRoot ? listProjectEnvFiles(searchRoot) : []);
   return minimatch
-    .braceExpand(glob)
+    .braceExpand(unwrapSingleBraces(glob))
     .some((alternative) =>
       globAlternativeCanSelectEnvFile(alternative, existingEnvFiles),
     );
@@ -248,12 +258,37 @@ export function globCanSelectEnvFile(
 export function globCanSelectClaudeSettings(glob: string): boolean {
   if (glob.startsWith('!')) return false;
   return minimatch
-    .braceExpand(glob)
+    .braceExpand(unwrapSingleBraces(glob))
     .some((alternative) =>
       CLAUDE_SETTINGS_GLOB_TARGETS.some((target) =>
         globMatchesFile(alternative, target),
       ),
     );
+}
+
+/**
+ * Merge an optional negative ripgrep `--glob` (leading `!`) with default
+ * excludes. Unslashed branches get a recursive prefix so ripgrep does not
+ * anchor them when merged alongside slashed exclude paths.
+ */
+export function mergeGrepExcludeGlob(
+  glob: string | undefined,
+  excludes: readonly string[],
+): string {
+  const fallback = `!{${excludes.join(',')}}`;
+  if (!glob || !glob.startsWith('!')) return fallback;
+  const raw = unwrapSingleBraces(glob.slice(1));
+  if (!raw.trim() || (raw.match(/\{/g)?.length ?? 0) > 4) return fallback;
+  const branches = minimatch.braceExpand(raw).filter(Boolean);
+  if (
+    branches.length === 0 ||
+    branches.length > 64 ||
+    branches.some((b) => /[{},]/.test(b))
+  ) {
+    return fallback;
+  }
+  const normalized = branches.map((b) => (b.includes('/') ? b : `**/${b}`));
+  return `!{${[...normalized, ...excludes].join(',')}}`;
 }
 
 /**

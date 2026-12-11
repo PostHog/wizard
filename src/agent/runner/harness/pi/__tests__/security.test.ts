@@ -118,11 +118,22 @@ describe('pi-security: blocked-action corpus (parity with the anthropic fence)',
         handlers[event] = handler;
       },
     } as PiExtensionApiLike);
-    const input: Record<string, unknown> = { pattern: 'TOKEN', path: '.' };
-    expect(await handlers.tool_call({ toolName: 'grep', input })).toEqual({});
-    expect(input.glob).toBe(
-      '!{**/.env*,**/.claude/settings.json,**/.claude/settings.local.json,**/.claude/settings}',
-    );
+    const excludes =
+      '**/.[eE][nN][vV]*,**/.[cC][lL][aA][uU][dD][eE]/[sS][eE][tT][tT][iI][nN][gG][sS].[jJ][sS][oO][nN],**/.[cC][lL][aA][uU][dD][eE]/[sS][eE][tT][tT][iI][nN][gG][sS].[lL][oO][cC][aA][lL].[jJ][sS][oO][nN],**/.[cC][lL][aA][uU][dD][eE]/[sS][eE][tT][tT][iI][nN][gG][sS]';
+    for (const [glob, expected] of [
+      [undefined, `!{${excludes}}`],
+      ['!node_modules', `!{**/node_modules,${excludes}}`],
+      ['!{*.md,dist/**}', `!{**/*.md,dist/**,${excludes}}`],
+      ['**/*.ts', '**/*.ts'],
+    ] as const) {
+      const input: Record<string, unknown> = {
+        pattern: 'TOKEN',
+        path: '.',
+        ...(glob ? { glob } : {}),
+      };
+      expect(await handlers.tool_call({ toolName: 'grep', input })).toEqual({});
+      expect(input.glob).toBe(expected);
+    }
   });
 
   test('allows .env example/template files — they document keys, hold no secrets', async () => {

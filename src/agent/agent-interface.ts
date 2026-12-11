@@ -28,9 +28,9 @@ import { analytics } from '@utils/analytics';
 import {
   globCanSelectClaudeSettings,
   globCanSelectEnvFile,
+  isClaudeDirPath,
   isClaudeSettingsPath,
   isEnvFileNameAnyCase,
-  isSymlinkToClaudeDir,
   isTemplateEnvFileName,
   TEMPLATE_ENV_FILE_NAMES,
 } from '@utils/env-scan';
@@ -583,7 +583,7 @@ export function wizardCanUseTool(
     if (
       grepPath &&
       (isClaudeSettingsPath(grepPath, context.workingDirectory) ||
-        isSymlinkToClaudeDir(grepPath, context.workingDirectory))
+        isClaudeDirPath(grepPath, context.workingDirectory))
     ) {
       logToFile(`Denying Grep on Claude settings path: ${grepPath}`);
       return {
