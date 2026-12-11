@@ -66,7 +66,8 @@ const report: DiscoveryTestReport = {
   matchKeys: { framework: ['nextjs'] },
   decisions: {
     asked: false,
-    reason: 'no gateway token; set WIZARD_CI_GATEWAY_TOKEN_FILE to ask',
+    reason:
+      'no gateway token; pass --test-discovery-decisions with WIZARD_CI_GATEWAY_TOKEN_FILE set to ask',
   },
 };
 
@@ -173,7 +174,6 @@ describe('test discovery mode', () => {
       ...report,
       decisions: {
         asked: true,
-        use: 'traits',
         model: 'gpt-6-luna',
         answered: 2,
         total: 3,

@@ -2,22 +2,16 @@
 export type {
   DecisionAnswer,
   DecisionQuestionSpec,
-  DecisionsMode,
   DecisionsResult,
   DecisionsTransport,
 } from './types';
 export {
-  actionableAnswer,
-  actionableProbability,
   DECISIONS_KEY,
   DECISIONS_USE_KEY,
-  decisionsMode,
+  decisionsSwitchedOff,
   decisionsTransport,
-  decisionsUse,
   getDecisions,
   getDecisionsUse,
-  type DecisionsUse,
-  questionFacts,
   runDecisionSpecs,
   runProgramDecisions,
   summarizeAnswers,
@@ -48,9 +42,4 @@ export {
   type RankOutcome,
 } from './traits';
 export { choice, defineQuestions, predicate } from './builders';
-export {
-  compareProjectReports,
-  detectProjectsWithDecisions,
-  judgeProjects,
-  type JudgedProjects,
-} from './projects';
+export { judgeProjects, type JudgedProjects } from './projects';
