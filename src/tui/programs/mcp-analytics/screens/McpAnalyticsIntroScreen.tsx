@@ -60,6 +60,7 @@ export function McpAnalyticsIntroScreen({
     | string
     | undefined;
   const directory = scan?.directory ?? store.session.installDir;
+  const telemetryOptOut = store.session.noTelemetry ? ' --no-telemetry' : '';
 
   useInput((_input, key) => {
     if (key.escape && !submitting.current) {
@@ -250,7 +251,7 @@ export function McpAnalyticsIntroScreen({
             <>
               <Text>To use PostHog from your coding agent, run:</Text>
               <Text color="cyan">
-                {wizardCommand({ latest: true })} mcp add
+                {wizardCommand({ latest: true })} mcp add{telemetryOptOut}
               </Text>
               <Text dimColor>
                 MCP analytics is for measuring calls to a server you build.
@@ -261,7 +262,10 @@ export function McpAnalyticsIntroScreen({
               <Text>
                 To set up PostHog product analytics for your app, run:
               </Text>
-              <Text color="cyan">{wizardCommand({ latest: true })}</Text>
+              <Text color="cyan">
+                {wizardCommand({ latest: true })}
+                {telemetryOptOut}
+              </Text>
               <Text dimColor>
                 MCP analytics is for measuring calls to a server you build.
               </Text>

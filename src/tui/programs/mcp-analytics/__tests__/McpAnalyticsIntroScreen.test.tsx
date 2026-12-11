@@ -74,9 +74,10 @@ afterEach(() => {
 async function open(
   candidates: string[] = [],
   extras: Partial<McpPackageSuggestions> = {},
+  noTelemetry = false,
 ): Promise<void> {
   store = new WizardStore(Program.McpAnalytics);
-  store.launch(buildSession({ installDir: root }));
+  store.launch(buildSession({ installDir: root, noTelemetry }));
   store.setFrameworkContext(MCP_SCAN_KEY, {
     directory: root,
     candidates,
@@ -242,5 +243,13 @@ describe('McpAnalyticsIntroScreen', () => {
     expect(target()).toEqual({ directory: root, agentSearch: true });
     expect(lastSelection()?.selection_source).toBe('agent_search');
     expect(JSON.stringify(events)).not.toContain(root);
+  });
+
+  it('keeps a flag-only telemetry opt-out in the commands it hands off', async () => {
+    await open([], {}, true);
+    await press(DOWN, ENTER);
+    await shows('npx @posthog/wizard@latest mcp add --no-telemetry');
+    await press(ENTER, DOWN, DOWN, ENTER);
+    await shows('npx @posthog/wizard@latest --no-telemetry');
   });
 });
