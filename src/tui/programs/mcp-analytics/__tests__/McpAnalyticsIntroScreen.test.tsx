@@ -109,14 +109,14 @@ const lastSelection = () =>
 describe('McpAnalyticsIntroScreen', () => {
   it('keeps an invalid path editable and scans a corrected directory once', async () => {
     await open();
-    await shows('The quick scan didn’t find a server');
-    await press(DOWN, ENTER);
+    await shows('No MCP server found in this directory.');
+    await press(ENTER);
     await shows('Enter your server directory');
     await press('missing', ENTER);
     await shows('This path could not be opened');
     expect(store.setupConfirmed).toBe(false);
 
-    await press(ESC, DOWN, ENTER, 'server');
+    await press(ESC, ENTER, 'server');
     screen.stdin.write(ENTER);
     screen.stdin.write(ENTER);
     await shows('src/index.ts');
@@ -212,7 +212,7 @@ describe('McpAnalyticsIntroScreen', () => {
 
   it('reviews a manually entered file from its project directory', async () => {
     await open();
-    await press(DOWN, ENTER, 'server/src/index.ts', ENTER);
+    await press(ENTER, 'server/src/index.ts', ENTER);
     await shows('Server: src/index.ts');
     await press(ENTER);
     expect(target()).toEqual({
@@ -222,16 +222,25 @@ describe('McpAnalyticsIntroScreen', () => {
     expect(lastSelection()?.selection_source).toBe('manual');
   });
 
-  it('points PostHog MCP users elsewhere and keeps paths out of telemetry', async () => {
+  it('points PostHog MCP and product analytics users elsewhere and demotes agent search', async () => {
     await open();
-    await press(DOWN, DOWN, ENTER);
+    await press(DOWN, ENTER);
     await shows('npx @posthog/wizard@latest mcp add');
     expect(store.setupConfirmed).toBe(false);
     await press(ENTER);
-    await shows('The quick scan didn’t find a server');
+    await shows('No MCP server found in this directory.');
+
+    await press(DOWN, DOWN, ENTER);
+    await shows('To set up PostHog product analytics for your app, run:');
+    await shows('npx @posthog/wizard@latest');
+    expect(store.setupConfirmed).toBe(false);
     await press(ENTER);
+    await shows('No MCP server found in this directory.');
+
+    await press(DOWN, DOWN, DOWN, ENTER);
     await confirmed();
     expect(target()).toEqual({ directory: root, agentSearch: true });
+    expect(lastSelection()?.selection_source).toBe('agent_search');
     expect(JSON.stringify(events)).not.toContain(root);
   });
 });
