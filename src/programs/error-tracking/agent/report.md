@@ -2,10 +2,6 @@
 type: report
 flow: error-tracking
 label: Summarise and hand off
-model_pi: openai/gpt-5.6-luna
-effort_pi: low
-model_sdk: claude-sonnet-5
-effort_sdk: medium
 skills: []
 allowedTools: [Read, Glob, Grep, Write]
 disallowedTools: [enqueue_task, publish_handoff]

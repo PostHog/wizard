@@ -2,10 +2,6 @@
 type: link-releases
 flow: error-tracking
 label: Link deploys to releases
-model_pi: openai/gpt-5.6-sol
-effort_pi: medium
-model_sdk: claude-sonnet-5
-effort_sdk: high
 skills: []
 allowedTools: [Read, Write, Edit, Glob, Grep, Bash, load_skill_menu, install_skill, detect_package_manager]
 disallowedTools: [enqueue_task]

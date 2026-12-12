@@ -2,10 +2,6 @@
 type: create-flag
 flow: feature-flags
 label: Create the example flags in PostHog
-model_pi: openai/gpt-5.6-terra
-effort_pi: low
-model_sdk: claude-sonnet-5
-effort_sdk: medium
 skills: [integration-mcp]
 allowedTools: [Read, posthog_exec]
 disallowedTools: [Write, Edit, Bash, enqueue_task]

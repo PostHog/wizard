@@ -228,10 +228,6 @@ exports[`e2e flow snapshot — self-driving > integration-first (no existing Pos
     },
     {
       "action": "(external)",
-      "screen": "self-driving-integration-detect",
-    },
-    {
-      "action": "(external)",
       "screen": "run",
     },
     {
@@ -272,10 +268,6 @@ exports[`e2e flow snapshot — upload-source-maps > walks a stable path 1`] = `
     {
       "action": "(external)",
       "screen": "auth",
-    },
-    {
-      "action": "(external)",
-      "screen": "source-maps-detect",
     },
     {
       "action": "(external)",

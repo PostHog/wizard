@@ -3,10 +3,6 @@ type: audit-replay
 flow: spend-audit
 label: Audit session replay settings
 optional: true
-model_pi: openai/gpt-5.6-sol
-effort_pi: medium
-model_sdk: claude-sonnet-5
-effort_sdk: medium
 skills: [spend-audit-findings, spend-audit-queries, spend-audit-replay]
 allowedTools: [Read, Glob, Grep, posthog_exec]
 disallowedTools: [Write, Edit, Bash, enqueue_task]

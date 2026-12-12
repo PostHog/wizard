@@ -6,6 +6,9 @@ import {
   GPT5_6_SOL_MODEL,
   GPT5_6_TERRA_MODEL,
   GPT6_SOL_MODEL,
+  GPT6_1_TERRA_MODEL,
+  GPT6_2_SOL_MODEL,
+  SONNET_5_5_MODEL,
   HAIKU_TRIAGE_MODEL,
   Harness,
 } from '@shared/constants';
@@ -26,6 +29,11 @@ export function isThinkingLevel(value: unknown): value is ThinkingLevel {
   return (THINKING_LEVELS as readonly unknown[]).includes(value);
 }
 
+/** Whether Pi sends this effort unchanged: the wizard's gateway model declares no `xhigh`, so Pi lowers it to `high`. */
+export function isSendableEffort(value: unknown): value is ThinkingLevel {
+  return isThinkingLevel(value) && value !== 'xhigh';
+}
+
 /**
  * An effort *override* is always a positive level — `'off'` is a model trait
  * (`reasoning: false`), not something a flag may force onto a reasoning model.
@@ -43,15 +51,12 @@ export interface ModelCapabilities {
  * Explicit per-model traits. Anything absent falls back to `defaultCaps`.
  *
  * A reasoning model without a `thinkingLevel` leaves the effort to the harness,
- * and the mint pins effort per model (posthog `WIZARD_MODEL_ALLOWLIST`), so an
- * unpinned reasoning model is refused with no tool calls. Every level below is
- * one the mint allows for that model.
+ * which the gateway refuses with no tool calls, so every reasoning model here
+ * names a level the gateway allowlist admits.
  */
 export const MODEL_CAPABILITIES: Record<string, ModelCapabilities> = {
-  // The mint takes sonnet 5 at `none` or `high`; high is the only level it
-  // serves once reasoning is on.
   [SONNET_5_MODEL]: { reasoning: true, thinkingLevel: 'high' },
-  // The mint takes haiku with no effort parameter at all, which is `off`.
+  // Haiku runs with no effort parameter at all, which is `off`.
   [HAIKU_MODEL]: { reasoning: true, thinkingLevel: 'off' },
   // The openai 5.6 line; all reasoning models, so they must opt in past the
   // openai-completions default (reasoning off). Luna stays low for cheap,
@@ -61,20 +66,10 @@ export const MODEL_CAPABILITIES: Record<string, ModelCapabilities> = {
   [GPT5_6_TERRA_MODEL]: { reasoning: true, thinkingLevel: 'medium' },
   [GPT5_6_SOL_MODEL]: { reasoning: true, thinkingLevel: 'medium' },
   [GPT6_SOL_MODEL]: { reasoning: true, thinkingLevel: 'medium' },
-};
-
-/**
- * The mint's per-model effort pin, mirrored from posthog
- * `WIZARD_MODEL_ALLOWLIST`. `'off'` is the CLI's spelling of the mint's
- * `"none"` — a call carrying no effort parameter.
- */
-export const MINT_ALLOWED_EFFORTS: Record<string, readonly ThinkingLevel[]> = {
-  [SONNET_5_MODEL]: ['off', 'high'],
-  [HAIKU_MODEL]: ['off'],
-  [GPT5_6_LUNA_MODEL]: ['low'],
-  [GPT5_6_SOL_MODEL]: ['medium'],
-  [GPT5_6_TERRA_MODEL]: ['low', 'medium', 'high'],
-  [GPT6_SOL_MODEL]: ['low', 'medium', 'high'],
+  // The models the first override test compares. Sonnet 5.5 is the default, at high.
+  [GPT6_1_TERRA_MODEL]: { reasoning: true, thinkingLevel: 'medium' },
+  [GPT6_2_SOL_MODEL]: { reasoning: true, thinkingLevel: 'medium' },
+  [SONNET_5_5_MODEL]: { reasoning: true, thinkingLevel: 'high' },
 };
 
 // Local model choices; gateway admission also requires allowed models, efforts, and prompt compatibility.
@@ -82,9 +77,25 @@ export const VALID_MODELS: ReadonlySet<string> = new Set(
   Object.keys(MODEL_CAPABILITIES),
 );
 
-/** Whether the value is an allow-listed model. */
-export function isValidModel(model: unknown): model is string {
+/** OpenAI reasoning models from GPT 5 on, which Pi reaches through the Responses transport. */
+const OPENAI_REASONING_FAMILY =
+  /^openai\/gpt-(?:[5-9]|[1-9]\d)(?:\.\d+)?(?:-[a-z0-9]+)*$/;
+/** Anthropic models, which Pi reaches through the Messages transport. */
+const CLAUDE_FAMILY = /^claude-[a-z]+(?:-\d+)+$/;
+
+/** Whether the value is a registered model: the only kind a prompt or binding may set. */
+export function isRegisteredModel(model: unknown): model is string {
   return typeof model === 'string' && VALID_MODELS.has(model);
+}
+
+/** Whether the value names a model the wizard can dispatch on: a registered one, or one of a known family. The gateway still decides admission. */
+export function isValidModel(model: unknown): model is string {
+  return (
+    typeof model === 'string' &&
+    (VALID_MODELS.has(model) ||
+      OPENAI_REASONING_FAMILY.test(model) ||
+      CLAUDE_FAMILY.test(model))
+  );
 }
 
 /** First allow-listed candidate, else throw so a bad id fails loud. */
@@ -98,8 +109,11 @@ export function requireKnownModel(
   );
 }
 
-// Unknown Anthropic models default to reasoning; OpenAI models must opt in through the local table.
+// Unregistered models: the OpenAI reasoning family and Anthropic models reason; other OpenAI models don't.
 function defaultCaps(modelId: string): ModelCapabilities {
+  if (OPENAI_REASONING_FAMILY.test(modelId)) {
+    return { reasoning: true, thinkingLevel: 'medium' };
+  }
   return { reasoning: !modelId.startsWith('openai/') };
 }
 

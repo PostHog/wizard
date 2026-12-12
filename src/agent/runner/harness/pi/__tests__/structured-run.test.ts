@@ -1,7 +1,9 @@
 import { piBackend } from '..';
 import { runPiTask } from '../task';
+import { getActivePiSessions, STREAM_STALL_EVENT } from '../stream-stall';
 import { AgentSignals, REMARK_INSTRUCTION } from '@agent/signals';
 import { analytics } from '@utils/analytics';
+import { logToFile } from '@utils/debug';
 import { createSecurityExtension } from '../security';
 import { setupPostHogMcp } from '../mcp';
 import { createWizardPiTools } from '../tools';
@@ -11,7 +13,7 @@ import {
   GPT5_6_LUNA_MODEL,
   WIZARD_USER_AGENT,
 } from '@shared/constants';
-import { AgentErrorType } from '@agent/agent-interface';
+import { AgentErrorType } from '@agent/signals';
 import { HostResolution } from '@shared/host-resolution';
 import type { BackendRunInputs } from '../../types';
 import type {
@@ -22,6 +24,7 @@ import type {
 const state = vi.hoisted(() => ({
   listener: undefined as ((event: unknown) => void) | undefined,
   factories: [] as ExtensionFactory[],
+  systemPrompt: '',
   text: '',
   // The reply to the remark ask, when it differs from `text`.
   remark: undefined as string | undefined,
@@ -43,10 +46,19 @@ const state = vi.hoisted(() => ({
   // Commentary blocks sent before the answer in the same turn.
   preamble: [] as string[],
   toolName: 'find',
+  toolArgs: {} as Record<string, unknown>,
   toolError: undefined as string | undefined,
   toolResult: undefined as string | undefined,
   // A second turn in the same prompt: complete_task runs, then the agent replies.
   report: undefined as { settle: () => void; reply: string } | undefined,
+  // Assistant message_end error string (for stream-stall runner wiring tests).
+  messageError: undefined as string | undefined,
+  // Reject prompt() with a transport error before message_end.
+  promptError: undefined as string | undefined,
+  // The pi settings the harness created, and what the loader and the session got.
+  settings: undefined as { options: unknown } | undefined,
+  loaderSettings: undefined as unknown,
+  sessionSettings: undefined as unknown,
 }));
 vi.mock('@utils/analytics', () => ({
   analytics: { wizardCapture: vi.fn(), capture: vi.fn() },
@@ -113,8 +125,14 @@ vi.mock('../subagent', () => ({
 }));
 vi.mock('@earendil-works/pi-coding-agent', () => ({
   DefaultResourceLoader: class {
-    constructor(options: { extensionFactories: ExtensionFactory[] }) {
+    constructor(options: {
+      extensionFactories: ExtensionFactory[];
+      settingsManager: unknown;
+      systemPrompt: string;
+    }) {
       state.factories = options.extensionFactories;
+      state.loaderSettings = options.settingsManager;
+      state.systemPrompt = options.systemPrompt;
     }
     reload() {
       return Promise.resolve();
@@ -131,6 +149,12 @@ vi.mock('@earendil-works/pi-coding-agent', () => ({
       }),
   },
   SessionManager: { inMemory: () => ({}) },
+  SettingsManager: {
+    inMemory: (_settings: unknown, options: unknown) => {
+      state.settings = { options };
+      return state.settings;
+    },
+  },
   getAgentDir: () => '/tmp/test-agent',
   ...Object.fromEntries(
     ['Ls', 'Find', 'Grep', 'Bash', 'Read', 'Edit', 'Write'].map((name) => [
@@ -138,8 +162,12 @@ vi.mock('@earendil-works/pi-coding-agent', () => ({
       () => ({ name: name.toLowerCase() }),
     ]),
   ),
-  createAgentSession: (options: { customTools: { name: string }[] }) => {
+  createAgentSession: (options: {
+    customTools: { name: string }[];
+    settingsManager: unknown;
+  }) => {
     state.tools = options.customTools;
+    state.sessionSettings = options.settingsManager;
     return Promise.resolve({
       session: {
         bindExtensions: async () => {
@@ -164,11 +192,28 @@ vi.mock('@earendil-works/pi-coding-agent', () => ({
         prompt: (prompt: string) => {
           state.prompts.push(prompt);
           state.onPrompt?.(state.prompts);
+          if (state.promptError) {
+            return Promise.reject(new Error(state.promptError));
+          }
+          if (state.messageError) {
+            state.listener?.({ type: 'turn_start' });
+            state.listener?.({
+              type: 'message_end',
+              message: {
+                role: 'assistant',
+                stopReason: 'error',
+                errorMessage: state.messageError,
+                content: [],
+              },
+            });
+            state.listener?.({ type: 'agent_end', willRetry: false });
+            return Promise.resolve();
+          }
           if (!state.noTools)
             state.listener?.({
               type: 'tool_execution_start',
               toolName: state.toolName,
-              args: {},
+              args: state.toolArgs,
             });
           if (state.toolError ?? state.toolResult)
             state.listener?.({
@@ -315,6 +360,7 @@ function runInputs(
 }
 
 beforeEach(() => {
+  state.systemPrompt = '';
   state.prompts = [];
   state.onPrompt = undefined;
   state.tasks.clear();
@@ -325,10 +371,13 @@ beforeEach(() => {
   state.noTools = false;
   state.preamble = [];
   state.toolName = 'find';
+  state.toolArgs = {};
   state.toolError = undefined;
   state.toolResult = undefined;
   state.remark = undefined;
   state.report = undefined;
+  state.messageError = undefined;
+  state.promptError = undefined;
   vi.mocked(analytics.wizardCapture).mockClear();
 });
 
@@ -516,6 +565,20 @@ describe.each(['linear', 'task'] as const)('%s setup signals', (mode) => {
           analyticsProperties: {},
         });
 
+  // A pi settings file can install packages with its own npmCommand.
+  it('gives the loader and the session the same in-memory settings', async () => {
+    state.settings = undefined;
+    state.text = 'Installed the SDK.';
+
+    await run(runInputs(vi.fn(), null));
+
+    // Read back through the state type: the reset above narrows the field to undefined.
+    const created = state.settings as { options: unknown } | undefined;
+    expect(created?.options).toEqual({ projectTrusted: false });
+    expect(state.loaderSettings).toBe(created);
+    expect(state.sessionSettings).toBe(created);
+  });
+
   it.each([
     [AgentSignals.ERROR_MCP_MISSING, AgentErrorType.MCP_MISSING],
     [AgentSignals.ERROR_RESOURCE_MISSING, AgentErrorType.RESOURCE_MISSING],
@@ -545,6 +608,23 @@ describe.each(['linear', 'task'] as const)('%s setup signals', (mode) => {
       );
     },
   );
+
+  it('logs the env keys set_env_values writes and none of their values', async () => {
+    state.toolName = 'set_env_values';
+    state.toolArgs = {
+      filePath: '.env',
+      values: { DATABASE_URL: 'app:dsnpass-0001@tcp(db:3306)/app' },
+    };
+    vi.mocked(logToFile).mockClear();
+
+    await run(runInputs(vi.fn(), null));
+
+    const logged = vi.mocked(logToFile).mock.calls.map(([line]) => line);
+    expect(logged.join('\n')).not.toContain('dsnpass-0001');
+    expect(logged).toContainEqual(
+      expect.stringMatching(/set_env_values .*\.env.*DATABASE_URL/),
+    );
+  });
 
   it('does not nudge unfinished work after a fatal setup signal', async () => {
     state.tasks.set('1', { status: 'in_progress' });
@@ -819,6 +899,20 @@ it('registers only filesystem readers for a read-only scan and fences tool calls
   );
 });
 
+it('skips PostHog MCP setup and omits posthog_exec guidance when posthogTools is empty', async () => {
+  const inputs = runInputs(vi.fn(), null);
+  inputs.config.posthogTools = [];
+  vi.mocked(setupPostHogMcp).mockClear();
+
+  await piBackend.run(inputs);
+
+  expect(setupPostHogMcp).not.toHaveBeenCalled();
+  expect(state.systemPrompt).not.toContain('posthog_exec');
+  expect(state.tools.map((tool) => tool.name)).toEqual(
+    expect.arrayContaining(['edit', 'write', 'bash', 'set_env_values']),
+  );
+});
+
 it("installs the program's PostHog tool allowlist in the security gate", async () => {
   state.text = '{"repoType":"single","projects":[]}';
   const inputs = runInputs(vi.fn());
@@ -828,7 +922,10 @@ it("installs the program's PostHog tool allowlist in the security gate", async (
   await piBackend.run(inputs);
 
   expect(createSecurityExtension).toHaveBeenCalledWith(
-    expect.objectContaining({ posthogTools: ['batch-export-get'] }),
+    expect.objectContaining({
+      posthogTools: ['batch-export-get'],
+      appHost: 'https://us.posthog.com',
+    }),
   );
 });
 
@@ -858,4 +955,90 @@ it('forwards config.run.detectPackageManager into createWizardPiTools on orchest
   expect(createWizardPiTools).toHaveBeenCalledWith(
     expect.objectContaining({ detectPackageManager: customDetector }),
   );
+});
+
+describe('stream stall telemetry wiring', () => {
+  it('captures mid-stream stall events in piBackend.run and cleans up active sessions', async () => {
+    state.messageError = 'request deadline exceeded mid-stream';
+
+    await piBackend.run(runInputs(vi.fn(), null));
+
+    expect(analytics.wizardCapture).toHaveBeenCalledWith(
+      STREAM_STALL_EVENT,
+      expect.objectContaining({
+        stage: 'failed',
+        harness: 'pi',
+        sequence: Sequence.linear,
+        model: GPT5_6_LUNA_MODEL,
+        effort: 'low',
+        api: 'openai-responses',
+        error_kind: 'deadline_exceeded',
+        error_message: 'request deadline exceeded mid-stream',
+      }),
+    );
+    expect(getActivePiSessions()).toBe(0);
+  });
+
+  it('captures mid-stream stall events in runPiTask with task analyticsProperties', async () => {
+    state.messageError = 'upstream closed the stream';
+
+    await runPiTask({
+      ...runInputs(vi.fn(), null),
+      orchestrator: {
+        currentTaskId: 'logs',
+        validTypes: ['logs'],
+        store: { get: () => ({ status: 'running' }) },
+      } as never,
+      spinnerMessage: '',
+      successMessage: '',
+      requestRemark: false,
+      allowedTools: ['Read'],
+      analyticsProperties: { task_type: 'logs', task_id: 'task-7' },
+    });
+
+    expect(analytics.wizardCapture).toHaveBeenCalledWith(
+      STREAM_STALL_EVENT,
+      expect.objectContaining({
+        stage: 'failed',
+        harness: 'pi',
+        sequence: Sequence.orchestrator,
+        model: GPT5_6_LUNA_MODEL,
+        task_type: 'logs',
+        task_id: 'task-7',
+        error_kind: 'upstream_closed',
+      }),
+    );
+    expect(getActivePiSessions()).toBe(0);
+  });
+
+  it('captures thrown transport errors in runPiTask via noteTransportError', async () => {
+    state.promptError = 'read ECONNRESET';
+
+    await runPiTask({
+      ...runInputs(vi.fn(), null),
+      orchestrator: {
+        currentTaskId: 'logs',
+        validTypes: ['logs'],
+        store: { get: () => ({ status: 'running' }) },
+      } as never,
+      spinnerMessage: '',
+      successMessage: '',
+      requestRemark: false,
+      allowedTools: ['Read'],
+      analyticsProperties: { task_type: 'logs', task_id: 'task-8' },
+    });
+
+    expect(analytics.wizardCapture).toHaveBeenCalledWith(
+      STREAM_STALL_EVENT,
+      expect.objectContaining({
+        stage: 'failed',
+        harness: 'pi',
+        sequence: Sequence.orchestrator,
+        task_type: 'logs',
+        task_id: 'task-8',
+        error_kind: 'connection_reset',
+      }),
+    );
+    expect(getActivePiSessions()).toBe(0);
+  });
 });

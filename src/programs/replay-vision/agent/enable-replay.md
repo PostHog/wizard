@@ -2,10 +2,6 @@
 type: enable-replay
 flow: replay-vision
 label: Make session replay record
-model_pi: openai/gpt-5.6-terra
-effort_pi: low
-model_sdk: claude-sonnet-5
-effort_sdk: medium
 skills: [integration-session-replay]
 allowedTools: [Read, Edit, Glob, Grep, posthog_exec]
 disallowedTools: [Write, Bash, enqueue_task]

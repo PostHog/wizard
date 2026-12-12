@@ -1,19 +1,19 @@
+import { WIZARD_TOOL_NAMES } from '@agent';
 import type { ProgramConfig } from '@programs/program-contract';
 import type { ProgramRun } from '@programs/program-contract';
 import type { ProgramSession } from '@programs/program-contract';
 import { LONGER_ASK_TIMEOUT_MS } from '@shared/ask-policy';
-import { WAREHOUSE_SOURCE_SCOPE_ADDITIONS } from '../shared/program-scopes';
+import {
+  WAREHOUSE_SOURCE_POSTHOG_TOOLS,
+  WAREHOUSE_SOURCE_SCOPE_ADDITIONS,
+} from '../shared/program-scopes';
 import {
   detectWarehousePrerequisites,
   WAREHOUSE_ABORT_CASES,
 } from './detect.js';
 import { getDetectedWarehouseSources } from '@services/warehouse-sources';
 
-/**
- * Inject the detected sources (and their creation mode) into the prompt so the
- * skill knows what to set up. The *how* — in-CLI creation vs deep-link, field
- * collection, validation — lives in the skill, not here.
- */
+/** Inject the detected sources and the connect-page rule, which is stated here because it must hold whatever the skill release says. */
 function buildPrompt(session: ProgramSession): string {
   const sources = getDetectedWarehouseSources(session);
   if (sources.length === 0) {
@@ -21,8 +21,7 @@ function buildPrompt(session: ProgramSession): string {
   }
 
   const lines = sources.map(
-    (s) =>
-      `- ${s.label} (kind: ${s.kind}, mode: ${s.mode}) — ${s.matchedSignal}`,
+    (s) => `- ${s.label} (kind: ${s.kind}) — ${s.matchedSignal}`,
   );
 
   return [
@@ -33,11 +32,25 @@ function buildPrompt(session: ProgramSession): string {
       'read it. To confirm a key is set, call `check_env_keys` with the key ' +
       'names and no `filePath`; it scans every `.env` file in the project.',
     '',
-    'Set these up in PostHog following the skill instructions: create `in-cli` ' +
-      'sources directly via the PostHog MCP after collecting credentials; for ' +
-      '`deep-link` sources, provide the user the pre-filled new-source URL.',
-    'Use the `kind` string exactly as printed above for `source_type` — ' +
-      'PostHog rejects the display label.',
+    'Set these up in PostHog. Credentials never pass through the terminal: ' +
+      'this overrides any instruction to collect a credential from the user ' +
+      'or to create a source with a tool call. After the code work, call ' +
+      '`connect_sources` once with the `kinds` of every source above. The ' +
+      'wizard fetches each PostHog connect page and shows it to the user, ' +
+      'who connects the sources in the browser; the page creates the source ' +
+      'when the user saves it. The tool returns which pages the user opened ' +
+      'and which sources PostHog lists as connected, and never a link: do ' +
+      'not write a URL for any source. Report a source as connected only ' +
+      'when the tool marks it connected; when its `connectedChecked` is ' +
+      'false, call `external-data-sources-list` to see which sources exist. ' +
+      'Never ' +
+      'ask the user to paste a password, API key, token or connection ' +
+      'string, and never put one in a tool argument; the tools that create a ' +
+      'source from a tool argument are refused. Every source, OAuth ones ' +
+      'included, goes to the connect page; this overrides any skill rule ' +
+      'about source modes or deep links.',
+    'Pass each `kind` string exactly as printed above — PostHog rejects ' +
+      'the display label.',
   ].join('\n');
 }
 
@@ -51,25 +64,27 @@ export const config: ProgramConfig = {
   onReady: (ctx) =>
     detectWarehousePrerequisites(ctx.session, ctx.setFrameworkContext),
   oauthScopeAdditions: WAREHOUSE_SOURCE_SCOPE_ADDITIONS,
+  posthogTools: WAREHOUSE_SOURCE_POSTHOG_TOOLS,
+  refuseTextAsks: true,
   // No health-check screen in the TUI flow; the run skips the readiness check.
   healthCheck: false,
   reportFile: 'posthog-warehouse-report.md',
-  allowedTools: ['Agent'],
+  allowedTools: ['Agent', WIZARD_TOOL_NAMES.connectSources],
+  disallowedTools: [WIZARD_TOOL_NAMES.wizardAsk],
   run: (session: ProgramSession): Promise<ProgramRun> =>
     Promise.resolve({
       skillId: 'data-warehouse-source-setup',
       integrationLabel: 'data-warehouse-source-setup',
       customPrompt: () => buildPrompt(session),
-      successMessage: 'Data warehouse source connected!',
+      successMessage: 'Data warehouse setup finished',
       reportFile: 'posthog-warehouse-report.md',
       docsUrl: 'https://posthog.com/docs/data-warehouse',
       spinnerMessage: 'Connecting your data source...',
       estimatedDurationMinutes: 5,
-      // Same questions the orchestrator's seeded warehouse task asks, so the
-      // same allowance. On the 5-minute default a user who went to fetch a
-      // database password came back to a cancelled prompt and the browser
-      // fallback — in the command the outro sends declines to.
+      // The user leaves the terminal to enter credentials in the browser.
       askTimeoutMs: LONGER_ASK_TIMEOUT_MS,
+      // Rich links let the user open or copy the connect page URL whole.
+      richLinks: true,
       abortCases: WAREHOUSE_ABORT_CASES,
     }),
   requires: ['posthog-integration'],

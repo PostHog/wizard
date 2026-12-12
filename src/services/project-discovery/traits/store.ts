@@ -11,7 +11,7 @@ import type {
   Traits,
 } from '@programs/program-contract';
 import { DISCOVERY_KEY, getDiscovery, type Discovery } from '../discover';
-import { TRAIT_NAMES, TRAITS } from './registry';
+import { scannedMcpServers, TRAIT_NAMES, TRAITS } from './registry';
 
 /** Where trait writes land: the session, and the setter that replaces its project list. */
 export type TraitSink = Pick<ProgramReadyContext, 'session' | 'setProjects'>;
@@ -226,19 +226,25 @@ const SESSION_TRAITS = [
   'warehouseSources',
 ] as const;
 
-/** Keep what static detection read for the run project in the discovery, so a run that moves to another project still knows it. */
+/** Keep what static detection read from the session in the discovery, so a run that moves to another project still knows it. */
 function keepRunProjectDetection(sink: DetectionSink): void {
   const { session } = sink;
   const discovery = getDiscovery(session);
   if (!discovery) return;
-  const detected: Record<string, unknown> = {};
+  const own: Record<string, unknown> = {};
   for (const name of SESSION_TRAITS) {
     const value = TRAITS[name].detect(session, session.runProject);
-    if (value !== undefined) detected[name] = value;
+    if (value !== undefined) own[name] = value;
+  }
+  const detected = { ...discovery.detected, [session.runProject]: own };
+  // The run's scan also found the servers of the projects below it.
+  for (const [projectPath, mcpServers] of scannedMcpServers(session)) {
+    if (projectPath === session.runProject) continue;
+    detected[projectPath] = { ...detected[projectPath], mcpServers };
   }
   sink.setFrameworkContext(DISCOVERY_KEY, {
     ...discovery,
-    detected: { ...discovery.detected, [session.runProject]: detected },
+    detected,
   } satisfies Discovery);
 }
 

@@ -40,14 +40,6 @@ import type { DetectedSource } from '@services/warehouse-sources';
 /** frameworkContext key holding the deterministic PostHog-presence result. */
 export const POSTHOG_PRESENT_KEY = 'postHogPresent';
 
-/**
- * frameworkContext key holding the repo-relative path of the project the user
- * picked on the integration-detect screen ("." for the repo root). The
- * integrate-run phase scopes its install dir to this so a monorepo integrates
- * into the chosen sub-app, not the root.
- */
-export const SELF_DRIVING_INTEGRATE_PATH_KEY = 'selfDrivingIntegratePath';
-
 /** Self-driving's own detected-tools key — not the warehouse one, which the integration program reads. */
 export const SELF_DRIVING_DETECTED_TOOLS_KEY = 'selfDrivingDetectedTools';
 

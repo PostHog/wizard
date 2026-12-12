@@ -500,6 +500,73 @@ export async function fetchMarkdownNotebook(
   }
 }
 
+const ConnectLinkSchema = z.object({
+  source_type: z.string(),
+  auth_method: z.enum(['oauth', 'credentials']).catch('credentials'),
+  connect_url: z.string(),
+  index_url: z.string(),
+});
+
+type ConnectLink = z.infer<typeof ConnectLinkSchema>;
+
+const CONNECT_LINK_TIMEOUT_MS = 15_000;
+
+export async function fetchConnectLink(
+  accessToken: string,
+  projectId: number,
+  baseUrl: string,
+  sourceType: string,
+  signal?: AbortSignal,
+): Promise<ConnectLink> {
+  const response = await retryTransient(() =>
+    axios.get(
+      `${baseUrl}/api/projects/${projectId}/external_data_sources/connect_link/`,
+      {
+        params: { source_type: sourceType, return_to: 'index' },
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'User-Agent': WIZARD_USER_AGENT,
+        },
+        timeout: CONNECT_LINK_TIMEOUT_MS,
+        signal,
+      },
+    ),
+  );
+  return ConnectLinkSchema.parse(response.data);
+}
+
+const WarehouseSourcesSchema = z.object({
+  results: z.array(z.object({ id: z.string(), source_type: z.string() })),
+});
+
+export type WarehouseSource = z.infer<
+  typeof WarehouseSourcesSchema
+>['results'][number];
+
+const WAREHOUSE_SOURCES_PAGE_SIZE = 100;
+
+export async function fetchWarehouseSources(
+  accessToken: string,
+  projectId: number,
+  baseUrl: string,
+  sourceType: string,
+  signal?: AbortSignal,
+): Promise<WarehouseSource[]> {
+  const response = await axios.get(
+    `${baseUrl}/api/projects/${projectId}/external_data_sources/`,
+    {
+      params: { search: sourceType, limit: WAREHOUSE_SOURCES_PAGE_SIZE },
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'User-Agent': WIZARD_USER_AGENT,
+      },
+      timeout: CONNECT_LINK_TIMEOUT_MS,
+      signal,
+    },
+  );
+  return WarehouseSourcesSchema.parse(response.data).results;
+}
+
 function hostOf(error: AxiosError): string | undefined {
   try {
     return error.config?.url ? new URL(error.config.url).host : undefined;

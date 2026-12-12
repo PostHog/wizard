@@ -165,7 +165,7 @@ async function atTheQuestion(store: () => WizardStore): Promise<void> {
     );
   });
   await vi.waitFor(() =>
-    expect(terminal.app?.lastFrame()).toContain('Want to try it?'),
+    expect(terminal.app?.lastFrame()).toContain('Want to try sending'),
   );
 }
 

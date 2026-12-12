@@ -21,8 +21,8 @@ import {
   wizardUserAgentForProgram,
 } from '@shared/constants';
 import { analytics } from '@utils/analytics';
-import { AgentErrorType } from '../../../agent-interface';
 import {
+  AgentErrorType,
   AgentSignals,
   REMARK_INSTRUCTION,
   policyAbortReason,
@@ -38,6 +38,7 @@ import {
   withGatewayRemint,
   createGatewayRuntime,
 } from './gateway';
+import { createStreamStallWatcher } from './stream-stall';
 import { createAioCapture } from '../../../aio-capture';
 import type {
   AgentResult,
@@ -57,7 +58,9 @@ import {
   setupSignalFailure,
 } from './completion';
 import { bindPiCancellation } from './cancellation';
+import { loggedToolArgs } from './logged-tool-args';
 import { structuredOutputExtension } from './structured-output';
+import { wizardPiSettings } from './settings';
 import { classifyRunFailure, ErrorCodes } from '@shared/errors';
 
 /** Injects the MCP server `instructions` pi-mcp-adapter drops (project env, skill steer, tool domains) into the system prompt, falling back to a bootstrap-derived project block when the warm-connect captured none. */
@@ -357,6 +360,7 @@ export const piBackend: AgentHarness = {
     let mcpCleanup: (() => void) | undefined;
     let aioFailed = true;
     let cancellation: ReturnType<typeof bindPiCancellation> | undefined;
+    let streamStall: ReturnType<typeof createStreamStallWatcher> | undefined;
     let timedOut = false;
     let timeoutAbort: Promise<void> | undefined;
     let abortReason: string | undefined;
@@ -395,6 +399,7 @@ export const piBackend: AgentHarness = {
         createAgentSession,
         DefaultResourceLoader,
         SessionManager,
+        SettingsManager,
         getAgentDir,
         createLsToolDefinition,
         createFindToolDefinition,
@@ -460,6 +465,9 @@ export const piBackend: AgentHarness = {
         readOnly: config.readOnly,
         disallowedTools: runConfig.disallowedTools,
         posthogTools: runConfig.posthogTools,
+        deniedPosthogTools: runConfig.deniedPosthogTools,
+        refuseTextAsks: runConfig.refuseTextAsks,
+        appHost: boot.credentials.host.appHost,
         getWizardAskPending: () => askState.pending,
         triageProvider: boot.triageProvider,
         // Where pi's bash runs; the rm allowance is confined to this tree.
@@ -486,7 +494,8 @@ export const piBackend: AgentHarness = {
       // not the intent — a hardcoded `true` told the agent to call a tool the
       // failed handshake never registered. `task.ts` has always done this.
       let posthogMcp = false;
-      if (!config.readOnly) {
+      // An empty posthogTools allowlist means the program uses no PostHog MCP tools.
+      if (!config.readOnly && runConfig.posthogTools?.length !== 0) {
         try {
           const { setupPostHogMcp, fetchInstructions } = await import('./mcp');
           const mcpToken = await currentAccessToken(boot.credentials);
@@ -533,9 +542,11 @@ export const piBackend: AgentHarness = {
         );
       }
 
+      const settingsManager = wizardPiSettings(SettingsManager);
       const resourceLoader = new DefaultResourceLoader({
         cwd: input.installDir,
         agentDir: getAgentDir(),
+        settingsManager,
         systemPrompt:
           assembleCommandments({
             program: runConfig.programId,
@@ -607,6 +618,7 @@ export const piBackend: AgentHarness = {
           // the user through pi. Threaded from the runner, same path as the
           // anthropic harness. Absent in CI → the tool errors on call.
           askBridge: inputs.askBridge,
+          connectSources: inputs.connectSources,
           maxQuestions: config.maxQuestions,
           onAskPendingChange: (pending) => {
             askState.pending = pending;
@@ -627,6 +639,7 @@ export const piBackend: AgentHarness = {
           modelRuntime: registry,
           cwd: input.installDir,
           agentDir: getAgentDir(),
+          settingsManager,
           securityFactory: security.subagentFactory,
           bashTool: scrubbedBash,
           sdk: { createAgentSession, DefaultResourceLoader, SessionManager },
@@ -641,6 +654,7 @@ export const piBackend: AgentHarness = {
         thinkingLevel: caps.thinkingLevel,
         cwd: input.installDir,
         sessionManager: SessionManager.inMemory(input.installDir),
+        settingsManager,
         resourceLoader,
         // Disable the default built-in tools; `customTools` re-registers
         // read/edit/write + an env-scrubbed bash, so no subprocess inherits the
@@ -679,6 +693,13 @@ export const piBackend: AgentHarness = {
         },
       });
 
+      streamStall = createStreamStallWatcher({
+        sequence: Sequence.linear,
+        model: modelId,
+        effort: caps.thinkingLevel,
+        api,
+        tag: 'pi',
+      });
       // Map pi events onto the run spinner + the log file, mirroring the
       // anthropic path's log shape (assistant turns + tool I/O) and driving the
       // single run spinner with one stable status at a time (no overlap).
@@ -687,6 +708,7 @@ export const piBackend: AgentHarness = {
         // before the role guard so the module's own filter (assistant-only)
         // stays the single source of truth for what's captured.
         capture.captureFromPiMessageEndEvent(event);
+        streamStall?.onEvent(event);
 
         switch (event.type) {
           case 'message_end': {
@@ -726,7 +748,7 @@ export const piBackend: AgentHarness = {
           }
           case 'tool_execution_start': {
             toolCalls += 1;
-            const args = JSON.stringify(event.args ?? {}).slice(0, 200);
+            const args = loggedToolArgs(event.toolName, event.args);
             logToFile(`[pi] → ${event.toolName} ${args}`);
             if (structured) {
               inputs.middleware?.onMessage({
@@ -995,6 +1017,7 @@ export const piBackend: AgentHarness = {
       if (timedOut && structured) return timedOutResult(structured.timeoutMs);
       const message = err instanceof Error ? err.message : String(err);
       logToFile(`[pi] run error: ${message}`);
+      streamStall?.noteTransportError(message);
       spinner.stop(config.errorMessage ?? `${config.integrationLabel} failed`);
       log.error(`pi backend error: ${message}`);
       const coded = classifyRunFailure(err);
@@ -1016,6 +1039,9 @@ export const piBackend: AgentHarness = {
     } finally {
       await cancellation?.settle();
       await timeoutAbort;
+      streamStall?.dispose({
+        cancelled: Boolean(inputs.signal?.aborted || timedOut),
+      });
       try {
         mcpCleanup?.();
       } catch {

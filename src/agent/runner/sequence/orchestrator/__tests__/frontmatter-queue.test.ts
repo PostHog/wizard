@@ -18,7 +18,6 @@ vi.mock('../../../switchboard', async () => {
   const { VALID_MODELS } = await import('../../../switchboard/models');
   return {
     resolveHarness: () => ({ harness: 'pi', model: [...VALID_MODELS][0] }),
-    resolveStageOverrides: () => ({}),
     getHarness: () => ({ runTask: (inputs: unknown) => harnessRun(inputs) }),
   };
 });
@@ -39,6 +38,8 @@ const FLOW: Record<string, string> = {
 const PLANNER = '---\nseed: true\n---\nplan';
 
 type Inputs = {
+  model: string;
+  effort?: string;
   emit: (event: { kind: 'handoff'; text: string }) => void;
   analyticsProperties: { task_type: string; task_id?: string };
   orchestrator: { store: QueueStore };
@@ -49,6 +50,7 @@ let traitKeys: Record<string, readonly string[]> | undefined;
 let bundleFails = false;
 let bundled: Record<string, string> | undefined;
 let ran: string[] = [];
+let models: Record<string, { model: string; effort?: string }> = {};
 let queue: QueueStore | undefined;
 
 /** The fake harness: a planner queues install then report, and every task completes. */
@@ -58,6 +60,7 @@ function harnessRun(raw: unknown) {
   const type = inputs.analyticsProperties.task_type;
   queue = store;
   ran.push(type);
+  models[type] = { model: inputs.model, effort: inputs.effort };
   if (type === 'seed') {
     const install = store.enqueue({ type: 'install' });
     store.enqueue({ type: 'report', dependsOn: [install.id] });
@@ -78,6 +81,7 @@ describe('queueing a flow from its frontmatter', () => {
     bundleFails = false;
     bundled = FLOW;
     ran = [];
+    models = {};
     queue = undefined;
     vi.mocked(analytics.wizardCapture).mockClear();
     vi.mocked(analytics.setTag).mockClear();
@@ -86,13 +90,22 @@ describe('queueing a flow from its frontmatter', () => {
 
   afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-  const run = (excluded: string[] = []) =>
+  const run = (
+    excluded: string[] = [],
+    flags: Record<string, string> = {},
+    flagPayloads: Record<string, unknown> = {},
+  ) =>
     runOrchestrator({
       config: {
         programId: 'flow',
         wizardFlags: {},
         wizardFlagPayloads: {},
-        switchboard: {},
+        switchboard: {
+          program: 'flow',
+          binding: { sequence: 'orchestrator', harness: 'pi' },
+          flags,
+          flagPayloads,
+        } as never,
         excludedTaskTypes: () => excluded,
         traitKeys: traitKeys && (() => traitKeys),
         agentPrompts:
@@ -124,6 +137,82 @@ describe('queueing a flow from its frontmatter', () => {
     vi
       .mocked(analytics.wizardCapture)
       .mock.calls.find(([event]) => event === 'orchestrator seeded')?.[1];
+
+  it('resolves each task scope by scope: a flag task entry, then the prompt, then the flag default', async () => {
+    const MO = 'wizard-model-overrides';
+    bundled = {
+      ...FLOW,
+      capture:
+        '---\ndependsOn: [install, logs]\nmodel_pi: openai/gpt-5.6-terra\neffort_pi: low\n---\ncapture',
+      report:
+        '---\nsink: true\ndependsOn: [capture]\nmodel_pi: openai/gpt-5.6-luna\n---\nreport',
+    };
+
+    await run(
+      [],
+      { [MO]: 'variant-b' },
+      {
+        'wizard-gateway-allowlist': {
+          models: ['claude-sonnet-5-5', 'gpt-6.2-sol', 'gpt-5.6-terra'],
+          efforts: ['low', 'medium', 'high'],
+          programs: ['flow'],
+        },
+        [MO]: {
+          default: { model: 'claude-sonnet-5-5', effort: 'high' },
+          programs: {
+            flow: {
+              tasks: {
+                report: { model: 'openai/gpt-6.2-sol' },
+                ghost: { effort: 'low' },
+                // This flow has no planner, so its seed entry names no task either.
+                seed: { effort: 'high' },
+              },
+            },
+          },
+        },
+      },
+    );
+
+    expect(models).toEqual({
+      install: { model: 'claude-sonnet-5-5', effort: 'high' },
+      logs: { model: 'claude-sonnet-5-5', effort: 'high' },
+      capture: { model: 'openai/gpt-5.6-terra', effort: 'low' },
+      report: { model: 'openai/gpt-6.2-sol', effort: 'high' },
+    });
+    const captured = (name: string) =>
+      vi
+        .mocked(analytics.wizardCapture)
+        .mock.calls.filter(([event]) => event === name)
+        .map(([, props]) => props);
+    expect(captured('orchestrator task models')[0]).toMatchObject({
+      capture: 'openai/gpt-5.6-terra',
+      task_model_sources: {
+        install: 'flag',
+        capture: 'dag',
+        report: 'flag',
+      },
+      task_effort_sources: { install: 'flag', capture: 'dag', report: 'flag' },
+      model_overrides_variant: 'variant-b',
+    });
+    // The task events name the model each task ran on, not the harness pick's.
+    expect(
+      captured('orchestrator task started').map((props) => [
+        (props as { type: string }).type,
+        (props as { model: string }).model,
+      ]),
+    ).toEqual(Object.entries(models).map(([type, m]) => [type, m.model]));
+    expect(captured('model override rejected')).toEqual([
+      {
+        variant: 'variant-b',
+        rejected_count: 2,
+        reasons: { 'unknown task': 2 },
+        sample: [
+          { scope: 'programs.flow.tasks.ghost', reason: 'unknown task' },
+          { scope: 'programs.flow.tasks.seed', reason: 'unknown task' },
+        ],
+      },
+    ]);
+  });
 
   it('runs the bundled tasks in order, with no planner', async () => {
     const result = await run();

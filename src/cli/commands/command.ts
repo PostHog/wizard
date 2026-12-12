@@ -6,6 +6,7 @@ import type {
   PositionalOptions,
 } from 'yargs';
 import { setEntryCommand } from '@utils/links';
+import { trackWork } from '../runners/signals';
 
 export interface Command {
   /** Yargs command name. Use `['$0']` for the default command. */
@@ -26,12 +27,13 @@ export interface Command {
   /** `--help` examples shown for this command. */
   examples?: ReadonlyArray<readonly [string, string]>;
   /**
-   * Called synchronously by yargs when the command matches. Wrap async work in
-   * `void (async () => { ... })()`. Optional only when `children` is set — in
+   * Called synchronously by yargs when the command matches. Return async work
+   * rather than dropping it, so a run that hands back its code instead of
+   * exiting waits for it. Optional only when `children` is set — in
    * that case yargs requires the user to pick a subcommand (or to set
    * `interactiveDefault` for an in-process picker).
    */
-  handler?: (argv: Arguments) => void;
+  handler?: (argv: Arguments) => void | Promise<void>;
   /**
    * Cross-flag validation run by yargs after parsing. Throw to reject (yargs
    * prints the message and exits non-zero); return `true` to accept. Prefer
@@ -99,7 +101,8 @@ export function toCommandModule(
     handler: (argv: Arguments) => {
       if (entryCommand) setEntryCommand(entryCommand);
       const run = cmd.handler ?? cmd.interactiveDefault ?? (() => undefined);
-      run(argv);
+      const work = run(argv);
+      if (work) trackWork(work);
     },
   };
 }

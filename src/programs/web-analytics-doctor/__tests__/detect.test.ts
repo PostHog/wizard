@@ -50,11 +50,11 @@ describe('detectWebAnalyticsPrerequisites', () => {
     );
   });
 
-  it('errors when no package.json exists', () => {
+  it('errors when no manifest lists a PostHog SDK', () => {
     const session = buildSession({ installDir: tmpDir });
     detectWebAnalyticsPrerequisites(session, setCtx);
 
-    expect(ctx.detectError).toEqual({ kind: 'no-package-json' });
+    expect(ctx.detectError).toEqual({ kind: 'no-posthog', scannedCount: 0 });
   });
 
   it('errors when no PostHog SDK is found', () => {

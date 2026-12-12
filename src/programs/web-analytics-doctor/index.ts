@@ -4,11 +4,24 @@ import {
   detectWebAnalyticsPrerequisites,
   WEB_ANALYTICS_ABORT_CASES,
 } from './detect.js';
+import { hasPostHog, NEEDS_POSTHOG } from '../shared/project-exclusions';
 
 const REPORT_FILE = 'posthog-web-analytics-report.md';
 const DOCS_URL = 'https://posthog.com/docs/web-analytics';
 
 export const config: ProgramConfig = {
+  // An app with a web frontend that PostHog is in.
+  appliesTo: (traits) =>
+    traits.projectRole === 'app' &&
+    traits.webFrontend === 'yes' &&
+    hasPostHog(traits),
+  exclusion: (traits) => {
+    if (traits.projectRole !== 'app') return undefined;
+    if (traits.webFrontend !== 'yes') {
+      return { reason: 'no-web-frontend', label: 'no web frontend' };
+    }
+    return hasPostHog(traits) ? undefined : NEEDS_POSTHOG;
+  },
   ...createSkillProgram({
     skillId: 'web-analytics-doctor',
     command: 'web-analytics',

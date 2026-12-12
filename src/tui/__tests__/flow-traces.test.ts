@@ -27,11 +27,7 @@ import { WizardReadiness } from '@shared/health-checks/readiness';
 import { analytics } from '@utils/analytics';
 import { TOOL_REGISTRY } from '@tools';
 import type { ProgramId } from '@programs/types';
-import { SELF_DRIVING_INTEGRATE_PATH_KEY } from '@programs/self-driving';
-import { ERROR_TRACKING_PROJECT_PATH_KEY } from '@programs/error-tracking';
-import { SOURCE_MAPS_CONTEXT_KEYS } from '@programs/error-tracking-upload-source-maps';
 import { AuditScreenId } from '@tui/programs/audit';
-import { ErrorTrackingScreenId } from '@tui/programs/error-tracking';
 import { McpScreenId } from '@tui/tools/mcp';
 import { PostHogIntegrationScreenId } from '@tui/programs/posthog-integration';
 import { PosthogDoctorScreenId } from '@tui/tools/doctor';
@@ -67,8 +63,6 @@ function screenEvents(): ScreenEvent[] {
       program: (props as Record<string, unknown>)?.program_id,
     }));
 }
-
-const NODE = FRAMEWORK_REGISTRY[Integration.javascriptNode];
 
 function createStore(program: ProgramId, integration: Integration | null) {
   const store = new WizardStore(program);
@@ -168,26 +162,11 @@ function advance(store: WizardStore, screen: string): boolean {
     case SelfDrivingScreenId.IntegrationCheck:
       store.setIntegrate(true);
       return true;
-    case SelfDrivingScreenId.IntegrationDetect:
-      store.setFrameworkContext(SELF_DRIVING_INTEGRATE_PATH_KEY, '.');
-      store.setFrameworkConfig(Integration.javascriptNode, NODE);
-      return true;
     case SelfDrivingScreenId.Handoff:
       store.confirmSelfDrivingHandoff();
       return true;
     case SelfDrivingScreenId.Github:
       store.setGithubConnected(true);
-      return true;
-    case ErrorTrackingScreenId.Detect:
-      store.setFrameworkContext(ERROR_TRACKING_PROJECT_PATH_KEY, '.');
-      store.setFrameworkConfig(Integration.javascriptNode, NODE);
-      return true;
-    case SourceMapsScreenId.Detect:
-      store.setFrameworkContext(
-        SOURCE_MAPS_CONTEXT_KEYS.selectedVariant,
-        'node',
-      );
-      store.setFrameworkContext(SOURCE_MAPS_CONTEXT_KEYS.selectedPath, '.');
       return true;
     default:
       return false;

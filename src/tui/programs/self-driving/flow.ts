@@ -1,15 +1,16 @@
 /**
  * Self-driving program step list.
  *
- * detect → intro → integration-check → health-check → auth → integrate-detect →
+ * detect → intro → integration-check → health-check → auth → project-selection →
  * integrate-run → self-driving-handoff → self-driving-github → run → outro. A deterministic check in
  * `detect` decides whether PostHog is already in the project: found → the
  * integration screens are skipped and the integrate-run phase never shows; not
  * found → integration-check reports it and the only action sets up PostHog.
- * After auth, `integrate-detect` runs the Haiku detector and has the user pick
- * which project to set PostHog up in (a monorepo can have several);
+ * After auth, the shared project picker asks which project the run works in
+ * when a monorepo has several, and detection reads that project again.
  * `integrate-run` then runs the real integration program's agent (its own task
- * list) in that project. `self-driving-handoff` then bridges to Self-driving
+ * list) in that project, unless PostHog is already there.
+ * `self-driving-handoff` then bridges to Self-driving
  * ("PostHog is installed — now set up Self-driving"), then `self-driving-github`
  * gates on the GitHub App connection the run cannot proceed without.
  */
@@ -17,12 +18,18 @@
 import type { FlowStep } from '@tui/flow';
 import { RunPhase } from '@shared/run-state';
 import type { WizardSession } from '@programs/types';
+import type { TuiView } from '@tui/tui-state';
 import { HEALTH_CHECK_STEP } from '@tui/programs/shared/health-check-step';
+import { PROJECT_SELECTION_STEP } from '@tui/programs/shared/project-selection-step';
 import { POSTHOG_PRESENT_KEY } from '@programs/self-driving';
 
 /** True once detection found PostHog already present in the project. */
 const postHogPresent = (session: WizardSession): boolean =>
   session.frameworkContext[POSTHOG_PRESENT_KEY] === true;
+
+/** The run sets PostHog up first: the person said so, and the project the run works in has none. */
+const integrates = (tui: TuiView): boolean =>
+  tui.integrate === true && !postHogPresent(tui.session);
 
 export const SELF_DRIVING_FLOW: FlowStep[] = [
   {
@@ -51,30 +58,17 @@ export const SELF_DRIVING_FLOW: FlowStep[] = [
     screenId: 'auth',
     isComplete: ({ session }) => session.credentials !== null,
   },
-  {
-    // After auth, before the integration runs: the detector scans the repo and
-    // the user picks which project to set PostHog up in — a single project or
-    // the repo root is still a one-item confirm. The pick writes the framework +
-    // path to the session. Shown only while integrating and undecided; complete
-    // once a project is picked (the orchestrator waits on this live).
-    id: 'integrate-detect',
-    label: 'Detecting',
-    screenId: 'self-driving-integration-detect',
-    show: (tui) => tui.integrate === true && tui.session.integration == null,
-    // Complete on a picked project OR "continue with existing"
-    // (integrate=false); without the latter the orchestrator's waitUntil hangs.
-    isComplete: (tui) =>
-      tui.session.integration != null || tui.integrate === false,
-  },
+  PROJECT_SELECTION_STEP,
   {
     // The integration agent (its prompt, tools, task list) runs composed in
-    // the picked project's dir; the program's `config.runSteps` owns that run.
-    // Shown only when integrating. Completion is tracked via `completedRuns`,
-    // separate from the Self-driving run's `runPhase`.
+    // the picked project; the program's `config.runSteps` owns that run.
+    // Shown only when integrating: a picked project that already has PostHog
+    // skips it. Completion is tracked via `completedRuns`, separate from the
+    // Self-driving run's `runPhase`.
     id: 'integrate-run',
     label: 'Integration',
     screenId: 'run',
-    show: (tui) => tui.integrate === true,
+    show: integrates,
     isComplete: (tui) => tui.completedRuns.includes('integrate-run'),
   },
   {
@@ -84,7 +78,7 @@ export const SELF_DRIVING_FLOW: FlowStep[] = [
     id: 'self-driving-handoff',
     label: 'Ready',
     screenId: 'self-driving-handoff',
-    show: (tui) => tui.integrate === true,
+    show: integrates,
     isComplete: (tui) => tui.selfDrivingHandoffConfirmed,
   },
   {

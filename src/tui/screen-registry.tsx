@@ -38,6 +38,7 @@ import { ExitScreen } from './screens/ExitScreen.js';
 import { AuthErrorScreen } from './screens/AuthErrorScreen.js';
 import { SessionTimeoutScreen } from './screens/SessionTimeoutScreen.js';
 import { WizardAskScreen } from './screens/WizardAskScreen.js';
+import { ConnectSourcesScreen } from './screens/ConnectSourcesScreen.js';
 import { createMcpInstaller } from './services/mcp-installer.js';
 import type { McpInstaller } from './services/mcp-installer.js';
 
@@ -79,6 +80,7 @@ export function createScreens(
     [Overlay.AuthError]: <AuthErrorScreen store={store} />,
     [Overlay.SessionTimeout]: <SessionTimeoutScreen store={store} />,
     [Overlay.WizardAsk]: <WizardAskScreen store={store} />,
+    [Overlay.ConnectSources]: <ConnectSourcesScreen store={store} />,
 
     // Core flow screens
     [ScreenId.HealthCheck]: <HealthCheckScreen store={store} />,

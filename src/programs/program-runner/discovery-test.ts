@@ -21,7 +21,6 @@ import {
   toMatchKeys,
   toolsByProject,
   type ProjectSelection,
-  type ProjectDiscoveryMode,
 } from '@services/project-discovery';
 import { scopeToRunProject } from './detect-program';
 import { decisionKeys } from './run-program';
@@ -51,8 +50,6 @@ export type DiscoveryTestProject = Project & {
 /** What a run knows about the repo before login. */
 export type DiscoveryTestReport = {
   program: string;
-  /** The `wizard-project-discovery` value the run read. */
-  mode: ProjectDiscoveryMode;
   runDir: string;
   rootDir: string;
   runProject: string;
@@ -126,14 +123,13 @@ async function previewDecisions(
     host: HostResolution.fromRegion(store.session.region ?? 'us'),
     gateway,
   });
-  const asTraits =
-    use === 'traits' && (getDiscovery(store.session)?.mode ?? 'off') !== 'off';
+  const asTraits = use === 'traits';
   const result = await runDecisionsSource(decisionKeys(config, []), {
     session: store.session,
     setFrameworkContext: (key, value) => store.setFrameworkContext(key, value),
     programId: config.id,
     ...(asTraits && { sink: store.readyContext() }),
-    rankProjects: picksProject(store.session, config),
+    rankProjects: picksProject(config),
   });
   if (!result) {
     return { asked: false, reason: 'the program declares no question to ask' };
@@ -189,14 +185,13 @@ export async function testDiscovery(
     requestedProjectPath,
   );
   // A program that picks no project works where the run started.
-  const selectedProjectPath = picksProject(session, config)
+  const selectedProjectPath = picksProject(config)
     ? projectSelection.selectedProjectPath
     : session.runProject;
   // The report reads top down: short facts first, each long list last.
   const { projects: options, ...facts } = projectSelection;
   return {
     program: config.id,
-    mode: discovery?.mode ?? 'off',
     runDir: discovery?.runDir ?? session.installDir,
     rootDir: discovery?.rootDir ?? session.installDir,
     runProject: session.runProject,

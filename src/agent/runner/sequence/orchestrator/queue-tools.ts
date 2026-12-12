@@ -9,7 +9,6 @@
 import { z } from 'zod';
 import { analytics } from '@utils/analytics';
 import { redactSecrets } from '@shared/mcp-clients/results';
-import { isValidModel, VALID_MODELS } from '../../switchboard/models';
 import {
   isNotNeededReason,
   NotNeededReason,
@@ -33,20 +32,6 @@ import {
 export const NOT_NEEDED_REASON_ASK = `Required when status is 'not needed': which of these ended the task. '${NotNeededReason.NotApplicable}' — the step genuinely does not apply to this project. '${NotNeededReason.UserDeclined}' — you asked the user and they declined, cancelled, or never answered. '${NotNeededReason.Blocked}' — something outside your and the user's control stopped you (a credential the project does not have, a plan or permission it lacks, an endpoint you could not reach). Ignored for any other status.`;
 
 /**
- * The `enqueue_task` `model` description, shared by both harnesses' schemas.
- *
- * The field was declared as a bare optional string while
- * {@link checkEnqueueGuards} rejects anything outside {@link VALID_MODELS}, so
- * the allow-list existed only in the rejection message — an agent had to guess
- * a gateway model id, trip the `invalid-model` guard, and spend a turn reading
- * the list back before it could enqueue. Naming the list where the agent picks
- * the value costs nothing and makes the guess unnecessary.
- */
-export const ENQUEUE_MODEL_DESCRIPTION = `Optional model override for this task. Omit it to use the task's default, which is almost always right. If you do set it, it must be one of: ${[
-  ...VALID_MODELS,
-].join(', ')}.`;
-
-/**
  * The `complete_task` tool description, shared by both harnesses' schemas so
  * the outcome contract cannot drift — the same discipline {@link HANDOFF_FIELDS}
  * applies to the fields inside the handoff.
@@ -55,7 +40,7 @@ export const ENQUEUE_MODEL_DESCRIPTION = `Optional model override for this task.
  * rejection instead: a first call with `goals`/`did`/`forNextAgent` at the top
  * level fails schema validation, and reading that error back was the only place
  * the shape was stated. Naming it where the agent fills the call in costs
- * nothing, the same reasoning as {@link ENQUEUE_MODEL_DESCRIPTION}.
+ * nothing.
  */
 export const COMPLETE_TASK_DESCRIPTION =
   'Report the outcome of your task. Always call this exactly once when you finish, with a structured handoff for the next agent. ' +
@@ -118,7 +103,6 @@ export interface EnqueueArgs {
   label?: string;
   inputs?: Record<string, unknown>;
   dependsOn?: string[];
-  model?: string;
   reason: string;
 }
 
@@ -236,19 +220,6 @@ export function checkEnqueueGuards(
     };
   }
 
-  // Reject an agent pinning a task to a non-allow-listed model.
-  if (args.model !== undefined && !isValidModel(args.model)) {
-    return {
-      ok: false,
-      guard: 'invalid-model',
-      message: `Model "${
-        args.model
-      }" is not allowed. Omit model to use the task default, or pick one of: ${[
-        ...VALID_MODELS,
-      ].join(', ')}.`,
-    };
-  }
-
   for (const dep of args.dependsOn ?? []) {
     if (!ctx.store.get(dep)) {
       return {
@@ -329,7 +300,6 @@ export function applyEnqueue(
     label: args.label,
     inputs: args.inputs ?? {},
     dependsOn: args.dependsOn ?? [],
-    model: args.model,
     optional: (ctx.optionalTypes ?? []).includes(args.type) || undefined,
     enqueuedBy: ctx.currentTaskId ?? 'orchestrator',
   });
@@ -537,7 +507,6 @@ export function buildOrchestratorTools(
         .array(z.string())
         .optional()
         .describe('Task ids that must be done before this task runs.'),
-      model: z.string().optional().describe(ENQUEUE_MODEL_DESCRIPTION),
       reason: z.string().describe('One line on why this task is needed.'),
     },
     ((args: EnqueueArgs) => {

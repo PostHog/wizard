@@ -202,11 +202,6 @@ describe('pi wizard_ask — sensitive answers are vaulted', () => {
   });
 
   it('carries the shared secretRef guidance (parity with the MCP server)', () => {
-    // The pi harness runs the orchestrator's warehouse credential task, so its
-    // `sensitive` guidance must warn — like the MCP server's — that a vaulted
-    // { secretRef } is rejected by the PostHog data-warehouse tools. Without it
-    // the agent vaults a credential it must hand to source creation, the create
-    // tool rejects the ref, and the task dead-ends into the browser fallback.
     const { wizardAsk } = makeTools({});
     const desc = (
       wizardAsk as unknown as {
@@ -222,8 +217,7 @@ describe('pi wizard_ask — sensitive answers are vaulted', () => {
       }
     ).parameters.properties.questions.items.properties.sensitive.description;
     expect(desc).toBe(WIZARD_ASK_SENSITIVE_DESCRIPTION);
-    expect(desc).toMatch(/data-warehouse tools/);
-    expect(desc).toMatch(/reject it/);
+    expect(desc).toMatch(/PostHog connect page/);
   });
 });
 
@@ -235,11 +229,17 @@ describe('pi check_env_keys — failures arrive as rejections', () => {
     // instead of arriving as a failed tool call. Dropping `async` here — the
     // scan removed the last `await` — is what made that reachable.
     const { checkEnvKeys } = makeTools({});
-    const run = () =>
-      call(checkEnvKeys, { keys: ['ANY'], filePath: '../../etc/passwd' });
+    let result: Promise<unknown> | undefined;
 
-    expect(run).not.toThrow();
-    return expect(run()).rejects.toThrow('Path traversal rejected');
+    // One call, so no second rejected promise is left unhandled.
+    expect(() => {
+      result = call(checkEnvKeys, {
+        keys: ['ANY'],
+        filePath: '../../etc/passwd',
+      });
+    }).not.toThrow();
+
+    return expect(result).rejects.toThrow('Path traversal rejected');
   });
 
   it('answers normally for a path inside the working directory', async () => {
@@ -415,6 +415,26 @@ describe('pi set_env_values — resolves vault refs host-side', () => {
     expect(textOf(written)).not.toContain(SECRET);
     const env = await readFile(join(workingDirectory, '.env'), 'utf8');
     expect(env).toContain(`ZENDESK_TOKEN=${SECRET}`);
+  });
+
+  it('keeps both keys when parallel tasks write the same file at once', async () => {
+    const { setEnvValues, workingDirectory } = makeTools({});
+    await writeFile(join(workingDirectory, '.env.local'), 'OTHER=1\n');
+
+    await Promise.all([
+      call(setEnvValues, {
+        filePath: '.env.local',
+        values: { ZENDESK_SUBDOMAIN: 'acme' },
+      }),
+      call(setEnvValues, {
+        filePath: '.env.local',
+        values: { ZENDESK_EMAIL: 'ops@example.com' },
+      }),
+    ]);
+
+    const env = await readFile(join(workingDirectory, '.env.local'), 'utf8');
+    expect(env).toContain('ZENDESK_SUBDOMAIN=acme');
+    expect(env).toContain('ZENDESK_EMAIL=ops@example.com');
   });
 
   it('gitignores the env file it just wrote, like the MCP facade does', async () => {

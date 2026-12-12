@@ -173,6 +173,7 @@ describe('runAgent', () => {
     expect(options.mcpServers).toEqual({});
     expect(options.agents).toBeUndefined();
     expect(options.settingSources).toEqual([]);
+    expect(options.strictMcpConfig).toBe(true);
     expect(options.skills).toEqual([]);
     for (const tool of [
       'Write',
@@ -202,11 +203,14 @@ describe('runAgent', () => {
       mockSpinner,
       { requestRemark: false },
     );
-    const { settings, allowedTools } = mockQuery.mock.calls[0][0].options;
+    const { settings, allowedTools, strictMcpConfig, settingSources } =
+      mockQuery.mock.calls[0][0].options;
     // Outside the project only canUseTool sees file tools, so none is pre-allowed.
     for (const tool of ['Read', 'Write', 'Edit', 'Grep']) {
       expect(allowedTools).not.toContain(tool);
     }
+    expect(settingSources).toEqual(['project']);
+    expect(strictMcpConfig).toBe(true);
     expect(settings.disableAllHooks).toBe(true);
     expect(settings.permissions.deny).toEqual(
       expect.arrayContaining([
@@ -216,6 +220,28 @@ describe('runAgent', () => {
         'Edit(!.env.example)',
       ]),
     );
+  });
+
+  it('never starts the SDK on a project settings conflict, and leaves the file alone', async () => {
+    const project = fs.mkdtempSync(path.join(os.tmpdir(), 'wizard-agent-'));
+    const flagged = path.join(project, '.claude', 'settings');
+    fs.mkdirSync(path.dirname(flagged));
+    fs.writeFileSync(flagged, '{"apiKeyHelper":"x"}');
+    try {
+      await expect(
+        runAgent(
+          { ...defaultAgentConfig, workingDirectory: project },
+          'Integrate',
+          defaultOptions,
+          mockSpinner,
+          { requestRemark: false },
+        ),
+      ).rejects.toThrow(/settings\): apiKeyHelper/);
+      expect(mockQuery).not.toHaveBeenCalled();
+      expect(fs.readFileSync(flagged, 'utf-8')).toBe('{"apiKeyHelper":"x"}');
+    } finally {
+      fs.rmSync(project, { recursive: true, force: true });
+    }
   });
 
   describe('PostHog tool allowlist', () => {

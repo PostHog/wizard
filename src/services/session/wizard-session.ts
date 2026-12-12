@@ -12,7 +12,7 @@ import type { Harness, Integration, Sequence } from '@shared/constants';
 import type { WizardReadinessResult } from '@shared/health-checks/readiness';
 import type { ApiProject, GatewayCredential } from '@shared/api';
 import type { CloudRegion } from '@utils/types';
-import type { PendingQuestion, TaskNotice } from '@agent/types';
+import type { PendingConnect, PendingQuestion, TaskNotice } from '@agent/types';
 import { RunPhase, DiscoveryConsent } from '@shared/run-state';
 import type { ProgramSession } from '@programs/program-contract';
 
@@ -73,6 +73,7 @@ export interface WizardSession extends ProgramSession {
   taskNotice: TaskNotice | null;
   /** Active wizard_ask request, set by the bridge when the agent calls the tool. */
   pendingQuestion: PendingQuestion | null;
+  pendingConnect: PendingConnect | null;
 }
 
 /** The launch values a host builds a session from. */
@@ -155,5 +156,6 @@ export function buildSession(args: SessionArgs): WizardSession {
     skillId: null,
     frameworkConfig: null,
     pendingQuestion: null,
+    pendingConnect: null,
   };
 }

@@ -26,7 +26,6 @@ vi.mock('@services/detection/decisions', async (importOriginal) => ({
   runDecisionsSource: vi.fn(),
 }));
 
-import { WIZARD_PROJECT_DISCOVERY_FLAG_KEY } from '@shared/constants';
 import { runDecisionsSource } from '@services/detection/decisions';
 import { analytics } from '@utils/analytics';
 import type { ProgramConfig } from '@programs/program-contract';
@@ -49,9 +48,7 @@ beforeEach(() => {
   write('pnpm-workspace.yaml', 'packages:\n  - apps/*\n');
   write('apps/web/package.json', '{"dependencies":{"next":"15.0.0"}}');
   write('apps/admin/package.json', '{"dependencies":{"vue":"^3.4.0"}}');
-  vi.mocked(analytics.getAllFlagsForWizard).mockResolvedValue({
-    [WIZARD_PROJECT_DISCOVERY_FLAG_KEY]: 'one-project',
-  });
+  vi.mocked(analytics.getAllFlagsForWizard).mockResolvedValue({});
 });
 
 afterEach(() => fs.rmSync(repo, { recursive: true, force: true }));
@@ -61,7 +58,6 @@ describe('the project selection a test discovery previews', () => {
     const report = await testDiscovery(program({ appliesTo: () => true }), {
       installDir: repo,
     });
-    expect(report.mode).toBe('one-project');
     expect(report.projectSelection.asks).toBe(true);
   });
 
@@ -98,16 +94,10 @@ describe('the project selection a test discovery previews', () => {
     expect(detectedIn).toEqual([path.join(repo, 'apps/web')]);
   });
 
-  it('asks nothing in a CI run or with the flag off', async () => {
+  it('asks nothing in a CI run', async () => {
     const picks = program({ appliesTo: () => true });
     const ci = await testDiscovery(picks, { installDir: repo, ci: true });
     expect(ci.projectSelection.asks).toBe(false);
-
-    vi.mocked(analytics.getAllFlagsForWizard).mockResolvedValue({});
-    const off = await testDiscovery(picks, { installDir: repo });
-    expect(off.mode).toBe('off');
-    expect(off.projectSelection.asks).toBe(false);
-    expect(off.projectSelection.selectedProjectPath).toBe('.');
   });
 });
 
@@ -122,7 +112,6 @@ describe('the Decisions call a test discovery makes', () => {
   });
   const bothFlags = (decisions: string) =>
     vi.mocked(analytics.getAllFlagsForWizard).mockResolvedValue({
-      [WIZARD_PROJECT_DISCOVERY_FLAG_KEY]: 'one-project',
       'wizard-decisions-detection': decisions,
     });
 

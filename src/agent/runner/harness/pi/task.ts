@@ -29,8 +29,11 @@ import {
   queueTools,
   renderToolInventory,
 } from '../../../agent-prompt-loader';
-import { AgentErrorType } from '../../../agent-interface';
-import { REMARK_INSTRUCTION, policyAbortReason } from '../../../signals';
+import {
+  AgentErrorType,
+  REMARK_INSTRUCTION,
+  policyAbortReason,
+} from '../../../signals';
 import { AgentOutputSignals } from '../../../output-signals';
 import {
   taskReported,
@@ -45,8 +48,10 @@ import {
   withGatewayRemint,
   createGatewayRuntime,
 } from './gateway';
+import { createStreamStallWatcher } from './stream-stall';
 import { runErrorType, setupSignalFailure } from './completion';
 import { bindPiCancellation } from './cancellation';
+import { loggedToolArgs } from './logged-tool-args';
 import type { SecurityState } from './security';
 import { classifyRunFailure, ErrorCodes } from '@shared/errors';
 import { assembleCommandments } from '../../switchboard/commandments';
@@ -59,6 +64,7 @@ import {
   withMode,
 } from './index';
 import { createAioCapture } from '../../../aio-capture';
+import { wizardPiSettings } from './settings';
 
 /** wizard tool vocabulary → the pi tool definitions it unlocks. */
 const CODING_TOOL_MAP: Record<string, readonly string[]> = {
@@ -124,6 +130,7 @@ const OPT_IN_WIZARD_TOOLS = [
   'audit_resolve_checks',
   // The one task that writes the run's machine-readable result (spend audit).
   'publish_program_result',
+  'connect_sources',
 ];
 
 export function allowedPiWizardTools(
@@ -192,6 +199,7 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
     allowedTools,
     disallowedTools,
     askBridge,
+    connectSources,
     orchestrator,
     spinnerMessage,
     successMessage,
@@ -244,6 +252,7 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
   let mcpCleanup: (() => void) | undefined;
   let aioFailed = true;
   let cancellation: ReturnType<typeof bindPiCancellation> | undefined;
+  let streamStall: ReturnType<typeof createStreamStallWatcher> | undefined;
   let securityState: SecurityState | undefined;
   let abortReason: string | undefined;
   let remarkTurn = false;
@@ -261,6 +270,7 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
       createAgentSession,
       DefaultResourceLoader,
       SessionManager,
+      SettingsManager,
       getAgentDir,
       createLsToolDefinition,
       createFindToolDefinition,
@@ -290,7 +300,7 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
       // back to the model table.
       effort,
     });
-    const { provider, caps } = buildGatewayProvider(providerInputs(auth));
+    const { provider, caps, api } = buildGatewayProvider(providerInputs(auth));
     const registry = await createGatewayRuntime(provider);
     const model = registry.getModel(GATEWAY_PROVIDER, modelId);
     if (!model) {
@@ -315,6 +325,9 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
       signal: inputs.signal,
       disallowedTools: fenceDisallowList(disallowedTools),
       posthogTools: config.posthogTools,
+      deniedPosthogTools: config.deniedPosthogTools,
+      refuseTextAsks: config.refuseTextAsks,
+      appHost: boot.credentials.host.appHost,
       triageProvider: boot.triageProvider,
       getWizardAskPending: () => askState.pending,
       workingDirectory: input.installDir,
@@ -364,9 +377,11 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
     const codingTools = allowedPiCodingTools(allowedTools);
     const orchestratorTools = allowedOrchestratorTools(disallowedTools);
 
+    const settingsManager = wizardPiSettings(SettingsManager);
     const resourceLoader = new DefaultResourceLoader({
       cwd: input.installDir,
       agentDir: getAgentDir(),
+      settingsManager,
       systemPrompt: assembleCommandments({
         program: config.programId,
         sequence: Sequence.orchestrator,
@@ -428,6 +443,7 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
       // Present only for a task allowed to ask; without it wizard_ask errors
       // instead of hanging on a prompt nobody will ever see.
       askBridge,
+      connectSources,
       // Pause Write/Edit while the ask overlay is open (see askState above).
       onAskPendingChange: (pending) => {
         askState.pending = pending;
@@ -446,6 +462,7 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
       thinkingLevel: caps.thinkingLevel,
       cwd: dir,
       sessionManager: SessionManager.inMemory(dir),
+      settingsManager,
       resourceLoader,
       noTools: 'builtin',
       customTools,
@@ -481,10 +498,19 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
     logToFile(`[pi-task] tools passed to model: ${toolNames.join(', ')}`);
     const taskPrompt = `${prompt}\n\n${renderToolInventory(toolNames)}`;
 
+    streamStall = createStreamStallWatcher({
+      sequence: Sequence.orchestrator,
+      model: modelId,
+      effort: caps.thinkingLevel,
+      api,
+      tag: 'pi-task',
+      analyticsProperties,
+    });
     const unsubscribe = agentSession.subscribe((event) => {
       // Mirror the turn into AIO. No-op when --capture-aio is off. Runs
       // before the role guard so the module's own filter is authoritative.
       capture.captureFromPiMessageEndEvent(event);
+      streamStall?.onEvent(event);
 
       switch (event.type) {
         case 'message_end': {
@@ -519,7 +545,7 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
               typeof command === 'string' ? command : undefined,
             );
           }
-          const args = JSON.stringify(event.args ?? {}).slice(0, 200);
+          const args = loggedToolArgs(event.toolName, event.args);
           logToFile(`[pi-task] → ${event.toolName} ${args}`);
           break;
         }
@@ -561,6 +587,7 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
     capture.setInitialPrompt(taskPrompt);
 
     let terminal = turns.terminalFailure();
+    let nudges = 0;
     try {
       if (inputs.signal?.aborted)
         return {
@@ -574,7 +601,6 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
       // pi's prompt() resolves the moment a turn carries no tool call — which
       // an agent mid-plan does emit. While the work has not reached its
       // terminal state (task not reported, seed queue still empty), nudge.
-      let nudges = 0;
       while (
         nudges < MAX_TASK_NUDGES &&
         !security.state.criticalViolation &&
@@ -684,6 +710,7 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
       ...durations,
       model: modelId,
       num_turns: assistantTurns,
+      completion_nudges: nudges,
       input_tokens: stats.tokens.input,
       output_tokens: stats.tokens.output,
       cache_creation_input_tokens: stats.tokens.cacheWrite,
@@ -717,6 +744,7 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
     }
     const message = err instanceof Error ? err.message : String(err);
     logToFile(`[pi-task] run error: ${message}`);
+    streamStall?.noteTransportError(message);
     if (errorMessage || spinnerMessage) {
       spinner.stop(errorMessage ?? 'Task failed');
     }
@@ -738,6 +766,7 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
     };
   } finally {
     await cancellation?.settle();
+    streamStall?.dispose({ cancelled: Boolean(inputs.signal?.aborted) });
     try {
       mcpCleanup?.();
     } catch {

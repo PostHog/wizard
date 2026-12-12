@@ -6,7 +6,6 @@ import { getTips } from './deck/tips.js';
 import { SelfDrivingScreenId } from './screen-ids.js';
 import { SelfDrivingIntroScreen } from './screens/SelfDrivingIntroScreen.js';
 import { SelfDrivingIntegrationCheckScreen } from './screens/SelfDrivingIntegrationCheckScreen.js';
-import { SelfDrivingIntegrationDetectScreen } from './screens/SelfDrivingIntegrationDetectScreen.js';
 import { SelfDrivingHandoffScreen } from './screens/SelfDrivingHandoffScreen.js';
 import { SelfDrivingGitHubScreen } from './screens/SelfDrivingGitHubScreen.js';
 
@@ -23,9 +22,6 @@ export const TUI_PROGRAMS: TuiPrograms = {
       ),
       [SelfDrivingScreenId.IntegrationCheck]: (store) => (
         <SelfDrivingIntegrationCheckScreen store={store} />
-      ),
-      [SelfDrivingScreenId.IntegrationDetect]: (store) => (
-        <SelfDrivingIntegrationDetectScreen store={store} />
       ),
       [SelfDrivingScreenId.Handoff]: (store) => (
         <SelfDrivingHandoffScreen store={store} />

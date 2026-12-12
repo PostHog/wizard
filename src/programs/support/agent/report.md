@@ -3,10 +3,6 @@ type: report
 flow: support
 label: Write the setup report
 sink: true
-model_pi: openai/gpt-6.1-terra
-effort_pi: medium
-model_sdk: claude-sonnet-5-5
-effort_sdk: medium
 skills: [integration-notebook, integration-mcp]
 allowedTools: [Read, Glob, Grep, posthog_exec]
 disallowedTools: [enqueue_task]

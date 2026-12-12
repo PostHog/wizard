@@ -23,7 +23,6 @@ vi.mock('../../../switchboard', async () => {
   const { VALID_MODELS } = await import('../../../switchboard/models');
   return {
     resolveHarness: () => ({ harness: 'pi', model: [...VALID_MODELS][0] }),
-    resolveStageOverrides: () => ({}),
     getHarness: () => ({ runTask: (inputs: unknown) => harnessRun(inputs) }),
   };
 });
@@ -68,7 +67,7 @@ vi.mock('../../../../agent-prompt-loader', async (importActual) => {
 
 import { createBashToolDefinition } from '@earendil-works/pi-coding-agent';
 import { analytics } from '@utils/analytics';
-import { AgentErrorType } from '../../../../agent-interface';
+import { AgentErrorType } from '../../../../signals';
 import { RunOutcome } from '../../../shared/types';
 import { runOrchestrator } from '../orchestrator-runner';
 import type { SequenceContext } from '../../../shared/types';
@@ -146,7 +145,11 @@ describe('a task failing after the run report was published', () => {
         programId: 'test-flow',
         wizardFlags: {},
         wizardFlagPayloads: {},
-        switchboard: {},
+        switchboard: {
+          program: 'flow',
+          binding: { sequence: 'orchestrator', harness: 'pi' },
+          flags: {},
+        } as never,
         agentPrompts: () => Promise.resolve({}),
       },
       input: { installDir: dir, flags: { ci: true } },
@@ -490,7 +493,11 @@ describe('the account owner in task prompts', () => {
         programId: 'test-flow',
         wizardFlags: {},
         wizardFlagPayloads: {},
-        switchboard: {},
+        switchboard: {
+          program: 'flow',
+          binding: { sequence: 'orchestrator', harness: 'pi' },
+          flags: {},
+        } as never,
         agentPrompts: () => Promise.resolve({}),
         accountOwnerContext,
       },

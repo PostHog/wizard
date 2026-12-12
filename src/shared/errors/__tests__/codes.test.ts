@@ -29,6 +29,10 @@ describe('error catalog', () => {
       group: 'gateway',
       retry: 'case-by-case',
     });
+    expect(ERROR_CATALOG[ErrorCodes.GatewayRunLimit]).toMatchObject({
+      group: 'gateway',
+      retry: 'no',
+    });
     expect(ERROR_CATALOG[ErrorCodes.GatewayMintFailed]).toMatchObject({
       group: 'gateway',
       retry: 'yes',

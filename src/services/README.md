@@ -85,20 +85,20 @@ and only as far as its flag allows.
 - **Questions.** A program lists its questions in `ProgramConfig.decisions`.
   `runDecisionsSource` asks them once per run and keeps the result in the
   session.
-- **Traits.** With the flag at `traits` and `wizard-project-discovery` on, the
-  run waits for the answers and writes them as traits of source `decisions`:
-  `calls_llm_api` as `callsLlmApi`, `web_frontend` as `webFrontend` and
-  `is_mcp_server` as `mcpServers`, each with its probability as confidence. A
-  predicate reads as `yes` at 0.6 or above and as `no` at 0.1 or below; between
-  the two it writes nothing.
+- **Traits.** With the flag at `traits`, the run waits for the answers and
+  writes them as traits of source `decisions`: `calls_llm_api` as `callsLlmApi`,
+  `web_frontend` as `webFrontend` and `is_mcp_server` as `mcpServers`, each with
+  its probability as confidence. A predicate reads as `yes` at 0.6 or above and
+  as `no` at 0.1 or below; between the two it writes nothing.
 - **Ranking.** A program that picks its project also has the repo's projects
   ranked, with `judgeProjects`, and that report written through the detection
   report adapter. The ranking reads the walk of the workspace root, so a run
   that started in one member ranks them all. A project whose target is below 0.6
-  writes nothing, the main-app mark included. A folder whose path the secret
-  filter flags is left out of the questions and of the choices. The same
-  question of the same walk is asked once in a run, and the summary is filtered
-  once.
+  writes nothing, the main-app mark included. One call judges up to 30 folders:
+  the apps static detection found, then the rest by depth and name. A folder
+  whose path the secret filter flags is left out of the questions and of the
+  choices. The same question of the same walk is asked once in a run, and the
+  summary is filtered once.
 - **Per pair.** The questions are asked of the run project. When the pick moves
   the run to another project, the run asks them again there, without ranking the
   repo a second time.
@@ -116,20 +116,21 @@ program's detection, and keeps a `Discovery` in the session. Discovery holds
 facts and decides nothing: each program reads them in its `onReady` and decides
 there.
 
-| Field          | What it holds                                                                                |
-| -------------- | -------------------------------------------------------------------------------------------- |
-| `rootDir`      | The directory discovery walked: the workspace root, or the run directory                     |
-| `runDir`       | The directory the run started in                                                             |
-| `runProject`   | The project the run started in, as a path from `rootDir`                                     |
-| `mode`         | The `wizard-project-discovery` flag mode discovery ran in                                    |
-| `discoveredAt` | When it ran                                                                                  |
-| `files`        | The walk (`RepoFiles`): file tree, manifests, lockfiles, workspace markers, `.env` key names |
-| `tools`        | The tool match (`DiscoveredTools`): catalog tools, whether the walk was complete, `failed`   |
-| `projects`     | The project list (`DiscoveredProjects`): `repoType`, `workspaceTool`, workspaces, projects   |
+| Field            | What it holds                                                                                |
+| ---------------- | -------------------------------------------------------------------------------------------- |
+| `rootDir`        | The directory discovery walked: the workspace root, or the run directory                     |
+| `runDir`         | The directory the run started in                                                             |
+| `runProject`     | The project the run started in, as a path from `rootDir`                                     |
+| `discoveredAt`   | When it ran                                                                                  |
+| `files`          | The walk (`RepoFiles`): file tree, manifests, lockfiles, workspace markers, `.env` key names |
+| `tools`          | The tool match (`DiscoveredTools`): catalog tools, whether the walk was complete, `failed`   |
+| `projects`       | The project list (`DiscoveredProjects`): `repoType`, `workspaceTool`, workspaces, projects   |
+| `detected`       | What static detection read in each project but the run project                               |
+| `detectComplete` | Whether framework detection reached every project, within its cap and its time budget        |
 
-Discovery first runs before login, where the flag answers for an anonymous user.
-`rediscoverAfterLogin` runs it once more, right after login, when the flag then
-gives another mode. `Discovery.mode` is the mode every later step follows.
+Discovery always walks up to the workspace root, so `rootDir` is that root and
+the run project is the run directory's path from it. With no workspace, the run
+directory is the root.
 
 It also writes `session.projects` and `session.runProject` through the store's
 `setProjects` and `setRunProject`. A project's path is relative to `rootDir`, so
@@ -179,39 +180,39 @@ started in.
   project selection for one program: every project, the ones eligible under
   `appliesTo`, an exclusion reason for each of the others (already has PostHog,
   unsupported framework, library, tooling, workspace root), and the project that
-  starts selected. A run that started inside a project keeps it, and
-  so does a run at a workspace root that is an app itself. A run at any other
-  workspace root takes the main app, else the only eligible app, else stays where
-  it started. That root is listed with the exclusion reason `workspace-root` and
-  is not eligible, so one app below it is no choice to make. There is a choice to make
-  only in a monorepo: a single app is one project, whatever manifests sit below
-  it. `reportProjectsDiscovered` and `reportProjectsSelected` send the
+  starts selected. A project left out on a guess stays `pickable`, and so does
+  the project the run started in. A run that started inside a project keeps it,
+  and so does a run at a workspace root that is an app itself. A run at any
+  other root that only holds the apps takes the main app, else the first app in
+  the list's order. That root is listed with the exclusion reason
+  `workspace-root` and is not eligible, so one app below it is no choice to
+  make. There is a choice to make in a monorepo, and where two projects the run
+  can end on sit side by side: a single app is one project, whatever manifests
+  sit below it. `reportProjectsDiscovered` and `reportProjectsSelected` send the
   `wizard: projects discovered` and `wizard: projects selected` events under
   discovery consent. The second carries the pick beside the default and each
   model source's main app.
 - [`report.ts`](project-discovery/report.ts) is the one place discovery leaves
   the machine, as a `DiscoveryReport`. It carries the tools found at or below
-  the run project, under the fingerprint of the folder the run started in. It
-  needs discovery consent (`maySendDiscovery`) and telemetry.
-  [`tags.ts`](project-discovery/tags.ts) holds the analytics tags under the same
-  consent.
+  the run project, each with the project it sits in, under the fingerprint of
+  the folder the run started in. The runner hands it off once the project is
+  picked, so it also carries the discovery data. It needs discovery consent
+  (`maySendDiscovery`) and telemetry.
+- [`discovery-data.ts`](project-discovery/discovery-data.ts) builds the
+  discovery data: the repo type, each project with its settled traits and what
+  each source said, and the selection with the pick. It caps what it sends at 25
+  projects, 25 options, 512 characters a path, 64 traits a project, 64
+  characters a trait name, 8 answers a trait and 64 KB in all. Under the cap the
+  picked project goes first, then the eligible ones. The task stream posts it
+  with the report. [`tags.ts`](project-discovery/tags.ts) holds the analytics
+  tags under the same consent.
 - [`fingerprint.ts`](project-discovery/fingerprint.ts) hashes the workspace for
   the report, from `runDir`.
 
-[`flag.ts`](project-discovery/flag.ts) reads the `wizard-project-discovery`
-flag:
-
-| Value         | What runs                                                                                                       |
-| ------------- | --------------------------------------------------------------------------------------------------------------- |
-| `off`         | Discovery walks from the run directory, so `rootDir` is the run directory and the run project is `.`            |
-| `one-project` | The walk up to the workspace root, and the project selection: a program with `appliesTo` works in one picked project per run |
-| `run-lists`   | Everything in `one-project`                                                                                     |
-
-Any other value, or a failed flag read, is `off`.
-
-PostHog reads the report's wire names, so they keep theirs: the `wizard/scans`
-endpoint, its `scanned_at`, `workspace_fingerprint`, `complete` and `tools`
-fields, and the `scan_consent` analytics property. Security scanning is a
+PostHog reads the report's wire names, so they keep theirs: its `scanned_at`,
+`workspace_fingerprint`, `complete` and `tools` fields, and the `scan_consent`
+analytics property. The report posts to `wizard/discovery`, and to
+`wizard/scans` on a PostHog that has no such route. Security scanning is a
 separate concern and keeps "scan" throughout.
 
 ### Project traits
@@ -244,7 +245,8 @@ workspaces, and `Discovery.detected`, the framework and warehouse sources
 discovery read in that project's directory.
 
 Four sources say what a trait is: `static` detection, `decisions`, `agentic`
-detection and the `person`. No source outranks another.
+detection and the `person`. No source outranks another. No program writes
+`agentic` traits: the project picker ranks with Decisions.
 
 - **Writing.** Every source but static detection writes through `setTrait` in
   [`traits/store.ts`](project-discovery/traits/store.ts). The session keeps one
@@ -282,7 +284,7 @@ below it; the main run drops the matching task and names the upgrade in its
 outro.
 
 A program's `rankWith` names the model sources that rank its projects beside
-static detection: `decisions`, `agentic`, both or neither.
+static detection: `decisions`, or none.
 
 ## Session store and task streams
 

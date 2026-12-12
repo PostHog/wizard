@@ -39,6 +39,11 @@ export const OutroScreen = ({ store }: OutroScreenProps) => {
     );
   }
 
+  // An error and a nothing-to-set-up ending both end the run on this screen.
+  const endsRun =
+    outroData.kind === OutroKind.Error ||
+    outroData.kind === OutroKind.NothingToSetUp;
+
   return (
     <Box flexDirection="column" flexGrow={1}>
       {outroData.kind === OutroKind.Success && (
@@ -179,11 +184,16 @@ export const OutroScreen = ({ store }: OutroScreenProps) => {
         </Box>
       )}
 
-      {outroData.kind === OutroKind.Error && (
+      {(outroData.kind === OutroKind.Error ||
+        outroData.kind === OutroKind.NothingToSetUp) && (
         <Box flexDirection="column">
-          <Text color="red" bold>
-            ✘ {outroData.message || 'An error occurred'}
-          </Text>
+          {outroData.kind === OutroKind.Error ? (
+            <Text color="red" bold>
+              ✘ {outroData.message || 'An error occurred'}
+            </Text>
+          ) : (
+            <Text bold>◇ {outroData.message || 'Nothing to set up'}</Text>
+          )}
 
           {outroData.instruction && (
             <Box marginTop={1}>
@@ -220,10 +230,9 @@ export const OutroScreen = ({ store }: OutroScreenProps) => {
         </Box>
       )}
 
-      <Box marginTop={outroData.kind === OutroKind.Error ? 2 : 1}>
+      <Box marginTop={endsRun ? 2 : 1}>
         <Text color={Colors.muted}>
-          Press any key to{' '}
-          {outroData.kind === OutroKind.Error ? 'exit' : 'continue'}
+          Press any key to {endsRun ? 'exit' : 'continue'}
         </Text>
       </Box>
     </Box>

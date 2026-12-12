@@ -3,10 +3,6 @@ type: report
 flow: feature-flags
 label: Write the setup report
 sink: true
-model_pi: openai/gpt-5.6-sol
-effort_pi: medium
-model_sdk: claude-sonnet-5
-effort_sdk: medium
 skills: [integration-notebook, integration-mcp]
 allowedTools: [Read, Glob, Grep, posthog_exec]
 disallowedTools: [enqueue_task]
@@ -47,4 +43,4 @@ reads only it knows which flags were created, which side evaluates each and
 where, which are still off and need turning on, and how to confirm an
 evaluation reaches PostHog. Every claim in it traces to a handoff. The notebook
 mirror is best effort: when it was created, the user has its link, and when it
-wasn't, your final message says why. A missing notebook never fails this task.
+wasn't, your handoff says why. A missing notebook never fails this task.

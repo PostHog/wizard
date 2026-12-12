@@ -3,10 +3,6 @@ type: audit-errors
 flow: spend-audit
 label: Audit error tracking volume
 optional: true
-model_pi: openai/gpt-5.6-sol
-effort_pi: medium
-model_sdk: claude-sonnet-5
-effort_sdk: medium
 skills: [spend-audit-findings, spend-audit-queries, spend-audit-errors]
 allowedTools: [Read, Glob, Grep, posthog_exec]
 disallowedTools: [Write, Edit, Bash, enqueue_task]

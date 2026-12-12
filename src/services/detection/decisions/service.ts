@@ -7,6 +7,7 @@
 
 import { gatewayAuth, isTrustedGatewayUrl } from '@agent';
 import { WIZARD_DECISIONS_DETECTION_FLAG_KEY } from '@shared/constants';
+import { type ErrorCode, ErrorCodes, WizardError } from '@shared/errors';
 import { analytics } from '@utils/analytics';
 import { logToFile } from '@utils/debug';
 import type { ProgramSession } from '@programs/program-contract';
@@ -70,18 +71,32 @@ export async function decisionsTransport(
   session: ProgramSession,
   programId: string,
 ): Promise<DecisionsTransport | null> {
-  if (getDecisionsUse(session) === 'off') return null;
+  return (await resolveTransport(session, programId)).transport;
+}
+
+/** The codes a refusal from the gateway mint carries. */
+const MINT_REFUSALS: ReadonlySet<ErrorCode> = new Set([
+  ErrorCodes.GatewayMintRefused,
+  ErrorCodes.GatewayRunLimit,
+]);
+
+/** {@link decisionsTransport}, and the refusal's code when the mint refused the run's gateway token. */
+export async function resolveTransport(
+  session: ProgramSession,
+  programId: string,
+): Promise<{ transport: DecisionsTransport | null; mintRefused?: ErrorCode }> {
+  if (getDecisionsUse(session) === 'off') return { transport: null };
   const { credentials } = session;
-  if (!credentials) return null;
+  if (!credentials) return { transport: null };
   if (credentials.gateway?.token.trim()) {
     // The agent run checks this origin later. The repo summary must not reach an origin it would refuse.
     const { url } = credentials.gateway;
     // The same check the agent run applies to a pre-issued gateway.
     if (!/^https?:\/\//.test(url) || !isTrustedGatewayUrl(url, '')) {
       logToFile('[decisions] the pre-issued gateway is no trusted origin');
-      return null;
+      return { transport: null };
     }
-    return { gateway: credentials.gateway };
+    return { transport: { gateway: credentials.gateway } };
   }
   try {
     const auth = await gatewayAuth(
@@ -89,12 +104,18 @@ export async function decisionsTransport(
       credentials.accessToken,
       programId,
     );
-    return auth.token.trim()
-      ? { gateway: { token: auth.token, url: auth.gatewayUrl } }
-      : null;
+    return {
+      transport: auth.token.trim()
+        ? { gateway: { token: auth.token, url: auth.gatewayUrl } }
+        : null,
+    };
   } catch (error) {
     logToFile(`[decisions] no gateway token: ${String(error)}`);
-    return null;
+    const code = error instanceof WizardError ? error.code : undefined;
+    return {
+      transport: null,
+      ...(code && MINT_REFUSALS.has(code) && { mintRefused: code }),
+    };
   }
 }
 
@@ -126,7 +147,8 @@ export async function runDecisionSpecs(
   ctx: RunDecisionsContext,
 ): Promise<DecisionsResult | null> {
   // The flag leaves Decisions off: nothing is asked and nothing is stored.
-  if (getDecisionsUse(ctx.session) === 'off') return null;
+  const use = getDecisionsUse(ctx.session);
+  if (use === 'off') return null;
   const mode = decisionsMode();
   const sharing = maySendDiscovery(ctx.session);
   const specs = questions.filter((spec) => sharing || !spec.shared);
@@ -163,7 +185,8 @@ export async function runDecisionSpecs(
     ? compareFramework(ctx.session, result.answers)
     : {};
   logToFile(
-    `[decisions] mode=${mode} answered=${Object.keys(result.answers).length}/${
+    // The run's real use of the answers: `compare` or `traits`.
+    `[decisions] mode=${use} answered=${Object.keys(result.answers).length}/${
       specs.length
     } ms=${result.durationMs} tokens=${result.inputTokens} redacted=${
       result.redactedLines
@@ -174,7 +197,7 @@ export async function runDecisionSpecs(
   );
   if (sharing) {
     analytics.wizardCapture('decisions detection completed', {
-      mode,
+      mode: use,
       model: result.model,
       duration_ms: result.durationMs,
       input_tokens: result.inputTokens,

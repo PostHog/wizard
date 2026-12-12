@@ -3,6 +3,9 @@ import type { ProgramSession } from '@programs/program-contract';
 import type { AbortCase } from '@agent/types';
 import { ErrorCodes } from '@shared/errors';
 import { findPackageJsons } from '@services/detection';
+import { getTraits } from '@services/project-discovery';
+import { hasPostHog } from '../shared/project-exclusions';
+import { wizardCommand } from '@shared/launcher';
 
 export type WebAnalyticsDetectError =
   | {
@@ -10,7 +13,6 @@ export type WebAnalyticsDetectError =
       path: string;
       reason: 'missing' | 'not-dir' | 'unreadable';
     }
-  | { kind: 'no-package-json' }
   | { kind: 'no-posthog'; scannedCount: number };
 
 export const WEB_ANALYTICS_ABORT_CASES: AbortCase[] = [
@@ -39,7 +41,7 @@ export const WEB_ANALYTICS_ABORT_CASES: AbortCase[] = [
     message: 'PostHog SDK not installed',
     body:
       'The doctor could not find a PostHog SDK in this project. Install and ' +
-      'configure PostHog first (run `npx @posthog/wizard`), then run the ' +
+      `configure PostHog first (run \`${wizardCommand()}\`), then run the ` +
       'doctor to check your web analytics setup.',
     docsUrl: 'https://posthog.com/docs/libraries/js',
   },
@@ -69,13 +71,11 @@ export function detectWebAnalyticsPrerequisites(
   }
 
   const matches = findPackageJsons(installDir);
-
-  if (matches.length === 0) {
-    fail({ kind: 'no-package-json' });
-    return;
-  }
-
   const sdks = [...new Set(matches.flatMap((m) => m.posthogSdks))];
+  // The project selection's own fact, so a project it offers is never refused here.
+  if (sdks.length === 0 && hasPostHog(getTraits(session, session.runProject))) {
+    sdks.push('posthog');
+  }
 
   if (sdks.length === 0) {
     fail({ kind: 'no-posthog', scannedCount: matches.length });

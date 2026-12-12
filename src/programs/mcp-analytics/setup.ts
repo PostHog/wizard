@@ -36,7 +36,7 @@ export function mcpScan(session: ProgramSession): McpServerScan | undefined {
   return session.frameworkContext[MCP_SCAN_KEY] as McpServerScan | undefined;
 }
 
-/** The run's working directory: the selected server, else the directory the wizard started in. */
+/** The directory the selected server lives in, which the prompt names. The run's own directory with no selection. */
 export function mcpAnalyticsTargetDir(session: ProgramSession): string {
   return mcpTarget(session)?.directory ?? session.installDir;
 }

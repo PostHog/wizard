@@ -43,7 +43,7 @@ const WRITE_NO_FOLLOW =
   (fs.constants.O_NOFOLLOW ?? 0);
 
 /** Refuses a path below `boundary` that passes through a link there: a repo's files can hold a link to anywhere on the machine. */
-function refuseLinksBelow(boundary: string, file: string): void {
+function refuseLinksBelow(boundary: string, file: string, flag: string): void {
   const base = path.resolve(boundary);
   const below = path.relative(base, file).split(path.sep);
   // Elsewhere on the machine, or on another drive: not this boundary's to check.
@@ -55,7 +55,7 @@ function refuseLinksBelow(boundary: string, file: string): void {
     const found = fs.lstatSync(current, { throwIfNoEntry: false });
     if (found && !found.isDirectory()) {
       throw new Error(
-        `--test-discovery-out: ${current} is a link or not a folder, so the report was not saved to ${file}.`,
+        `${flag}: ${current} is a link or not a folder, so the report was not saved to ${file}.`,
       );
     }
   }
@@ -70,12 +70,14 @@ export function saveDiscoveryReport(
   file: string,
   text: string,
   boundaries: readonly string[],
+  /** The option that named the file, for the refusal's words. */
+  flag = '--test-discovery-out',
 ): void {
-  for (const boundary of boundaries) refuseLinksBelow(boundary, file);
+  for (const boundary of boundaries) refuseLinksBelow(boundary, file, flag);
   const found = fs.lstatSync(file, { throwIfNoEntry: false });
   if (found && !found.isFile()) {
     throw new Error(
-      `--test-discovery-out: ${file} is a link or not a plain file, so the report was not saved.`,
+      `${flag}: ${file} is a link or not a plain file, so the report was not saved.`,
     );
   }
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -200,7 +202,6 @@ export function formatDiscoveryTest(report: DiscoveryTestReport): string {
   const lines = [
     `Project discovery, test mode: ${report.program}`,
     '',
-    `  ${pad('Flag')} wizard-project-discovery = ${report.mode}`,
     `  ${pad('Run directory')} ${report.runDir}`,
     `  ${pad('Workspace root')} ${
       report.rootDir === report.runDir ? '(the run directory)' : report.rootDir
@@ -230,14 +231,8 @@ export function formatDiscoveryTest(report: DiscoveryTestReport): string {
     ...decisionLines(report.decisions),
     '',
     `Project selection for ${report.program}: ${
-      report.mode === 'off'
-        ? `not used while the flag is off; the run works in ${clean(
-            projectSelection.selectedProjectPath,
-          )}`
-        : `${
-            projectSelection.asks ? 'asks after login' : 'asks nothing'
-          }, picks ${clean(projectSelection.selectedProjectPath)}`
-    }`,
+      projectSelection.asks ? 'asks after login' : 'asks nothing'
+    }, picks ${clean(projectSelection.selectedProjectPath)}`,
     ...projectSelection.projects.map((project) => {
       const mark =
         project.path === projectSelection.selectedProjectPath ? '*' : ' ';

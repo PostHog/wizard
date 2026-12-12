@@ -1,5 +1,7 @@
-import { execFileSync } from 'node:child_process';
-import { findTrustedCommand } from '@shared/trusted-command';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { coerce, gt, lt, type SemVer } from 'semver';
+import { readProjectFile } from '@utils/bounded-fs';
 import type { WizardRunOptions } from '@utils/types';
 
 export enum PythonPackageManager {
@@ -14,33 +16,106 @@ export enum PythonPackageManager {
   UNKNOWN = 'unknown',
 }
 
-/**
- * Get the installed Python version
- */
-export function getPythonVersion(
-  options: WizardRunOptions,
+// Digits and dots only, so `path:`, `/` and `..` never pass (pyenv
+// CVE-2022-35861). Up to four digits a part keeps every value inside semver's
+// range; leading zeros drop, as in PEP 440 (`3.07` is `3.7`).
+const VERSION = /^\d{1,4}(?:\.\d{1,4}){0,2}$/;
+
+const normalize = (value: string | undefined): string | undefined => {
+  const version = value?.trim();
+  return version && VERSION.test(version)
+    ? version.split('.').map(Number).join('.')
+    : undefined;
+};
+
+/** A pinned version names a major and minor: a bare `3` names no version. */
+const plain = (value: string | undefined): string | undefined => {
+  const version = normalize(value);
+  return version?.includes('.') ? version : undefined;
+};
+
+/** A version file in the project, or '' when missing or a symlink, which could point outside the project. */
+function readVersionFile(installDir: string, name: string): string {
+  const file = path.join(installDir, name);
+  try {
+    if (!fs.lstatSync(file).isFile()) return '';
+  } catch {
+    return '';
+  }
+  return readProjectFile(file) ?? '';
+}
+
+/** The string value of `key` in the TOML table `[table]`, or undefined. */
+function tomlString(
+  content: string,
+  table: string,
+  key: string,
 ): string | undefined {
-  for (const name of ['python', 'python3']) {
-    const command = findTrustedCommand(name, options.installDir);
-    if (!command) continue;
-    try {
-      return execFileSync(
-        command.executable,
-        [...command.prefixArgs, '--version'],
-        {
-          cwd: options.installDir,
-          env: command.env,
-          encoding: 'utf-8',
-          timeout: 5000,
-        },
-      )
-        .trim()
-        .replace('Python ', '');
-    } catch {
-      continue;
+  const header = new RegExp(
+    `^[ \\t]*\\[[ \\t]*${table}[ \\t]*\\][ \\t]*(?:#.*)?$`,
+    'm',
+  ).exec(content);
+  if (!header) return undefined;
+  const rest = content.slice(header.index + header[0].length);
+  // TOML allows indented table headers.
+  const next = /^[ \t]*\[/m.exec(rest);
+  const body = next ? rest.slice(0, next.index) : rest;
+  return new RegExp(
+    `^[ \\t]*${key}[ \\t]*=[ \\t]*["']([^"'\\n]*)["']`,
+    'm',
+  ).exec(body)?.[1];
+}
+
+/** The highest lower bound in a PEP 440 specifier such as `>=3.8,<4`, or undefined when it has none. */
+function specifierFloor(specifier: string): string | undefined {
+  let floor: string | undefined;
+  let highest: SemVer | null = null;
+  for (const clause of specifier.split(',')) {
+    const match =
+      /^\s*(?:>=|>|==|===|~=)\s*(\d+(?:\.\d+){0,2})(?:\.\*)?\s*$/.exec(clause);
+    const version = normalize(match?.[1]);
+    const parsed = coerce(version);
+    if (parsed && (!highest || gt(parsed, highest))) {
+      floor = version;
+      highest = parsed;
     }
   }
-  return undefined;
+  return floor;
+}
+
+/**
+ * The Python version the project pins, read from files and never by running an
+ * interpreter: `.python-version`, `runtime.txt`, then `python_version` in
+ * `Pipfile`. Undefined when none pins a major and minor.
+ */
+export function getPinnedPythonVersion(
+  options: Pick<WizardRunOptions, 'installDir'>,
+): string | undefined {
+  const read = (name: string) => readVersionFile(options.installDir, name);
+  return (
+    plain(read('.python-version').split('\n')[0]) ??
+    plain(/^python-(.*)$/.exec(read('runtime.txt').trim())?.[1]) ??
+    plain(tomlString(read('Pipfile'), 'requires', 'python_version'))
+  );
+}
+
+/**
+ * A warning when nothing pins a version and the `requires-python` floor in
+ * `pyproject.toml` is below `minimum`. A floor says what a project supports,
+ * not what it runs, so it never blocks.
+ */
+export function getPythonFloorWarning(
+  options: Pick<WizardRunOptions, 'installDir'>,
+  minimum: string,
+): string | undefined {
+  if (getPinnedPythonVersion(options)) return undefined;
+  const pyproject = readVersionFile(options.installDir, 'pyproject.toml');
+  const floor = specifierFloor(
+    tomlString(pyproject, 'project', 'requires-python') ?? '',
+  );
+  const parsed = coerce(floor);
+  if (!floor || !parsed || !lt(parsed, minimum)) return undefined;
+  return `pyproject.toml requires-python allows Python ${floor}, but PostHog needs ${minimum} or later. Continuing, since no .python-version, runtime.txt or Pipfile pins a version.`;
 }
 
 /**

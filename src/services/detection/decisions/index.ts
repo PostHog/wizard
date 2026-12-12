@@ -45,6 +45,7 @@ export {
   rankProjectsWithDecisions,
   runDecisionsSource,
   type DecisionsSourceContext,
+  type RankOutcome,
 } from './traits';
 export { choice, defineQuestions, predicate } from './builders';
 export {

@@ -2,10 +2,6 @@
 type: verify
 flow: error-tracking
 label: Build and check the setup
-model_pi: openai/gpt-5.6-sol
-effort_pi: medium
-model_sdk: claude-sonnet-5
-effort_sdk: medium
 skills: []
 allowedTools: [Read, Write, Edit, Glob, Grep, Bash, check_env_keys, detect_package_manager]
 disallowedTools: [enqueue_task]

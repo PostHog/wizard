@@ -144,7 +144,8 @@ unit tests in
 
 ## Related
 
-- Scanner engine & rules: the [warlock](https://github.com/PostHog/warlock)
-  sibling repo.
+- Scanner engine & rules: the
+  [`@posthog/warlock`](https://www.npmjs.com/package/@posthog/warlock) package
+  (source in the internal `PostHog/warlock` repo).
 - Hook wiring: [`src/agent/yara-hooks.ts`](../../src/agent/yara-hooks.ts).
 - Feedback / questions: wizard@posthog.com.

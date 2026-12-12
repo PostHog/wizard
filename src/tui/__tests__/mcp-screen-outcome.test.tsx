@@ -22,6 +22,7 @@ import { McpClientStatus } from '@shared/mcp-clients/results';
 import type { McpInstaller } from '@tui/services/mcp-installer';
 import { McpScreen } from '@tui/screens/McpScreen';
 import { WizardStore } from '@tui/store';
+import { programStatusOf } from '@tui/program-status';
 import { Tool } from '@tools';
 
 afterEach(() => {
@@ -94,6 +95,52 @@ it('reports a removal once, as its results show, before the Enter that completes
   stdin.write('\r');
   await vi.waitFor(() => expect(store.mcpComplete).toBe(true));
   expect(mcpCompleteCalls()).toHaveLength(1);
+});
+
+it('leaves an error status when one of the ticked agents fails to remove', async () => {
+  const store = new WizardStore(Tool.McpRemove);
+  store.session = buildSession({ installDir: '/app' });
+  const detectInstalled = () =>
+    Promise.resolve(
+      ['Cursor', 'Codex'].map((name) => ({
+        name,
+        kind: 'local' as const,
+        supportsPlugin: false,
+        pluginBundlesMcp: false,
+      })),
+    );
+  const remove = () =>
+    Promise.resolve([
+      { name: 'Cursor', status: McpClientStatus.Changed },
+      {
+        name: 'Codex',
+        status: McpClientStatus.Failed,
+        detail: 'EACCES: permission denied',
+      },
+    ]);
+  const { stdin, lastFrame } = render(
+    <McpScreen
+      store={store}
+      installer={{ ...installer, detectInstalled, remove }}
+      mode="remove"
+    />,
+  );
+  await vi.waitFor(() =>
+    expect(lastFrame()).toContain('Select the coding agents'),
+  );
+  await tick();
+  // Tick both, then move onto Confirm.
+  for (const key of [ENTER, DOWN, ENTER, DOWN, ENTER]) {
+    stdin.write(key);
+    await tick();
+  }
+  await vi.waitFor(() => expect(lastFrame()).toContain('Press enter'));
+  await tick();
+  stdin.write(ENTER);
+  await vi.waitFor(() => expect(store.mcpComplete).toBe(true));
+  store.requestExit(0);
+
+  expect(programStatusOf(store).get('')).toMatchObject({ state: 'error' });
 });
 
 it('removes only the coding agents the user ticks', async () => {

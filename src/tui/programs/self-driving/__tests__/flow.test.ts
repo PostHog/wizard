@@ -26,7 +26,7 @@ describe('self-driving TUI program', () => {
       'integration-check',
       'health-check',
       'auth',
-      'integrate-detect',
+      'project-selection',
       'integrate-run',
       'self-driving-handoff',
       'self-driving-github',
@@ -36,14 +36,19 @@ describe('self-driving TUI program', () => {
   });
 });
 
-describe('integrate-detect step', () => {
-  const step = selfDriving.flow.find((s) => s.id === 'integrate-detect');
+describe('integrate-run step', () => {
+  const step = selfDriving.flow.find((s) => s.id === 'integrate-run');
 
-  it('is complete once the user continues with an existing install', () => {
-    // integrate=false must complete the step or the orchestrator hangs.
+  it('shows while the person chose to integrate and the project has no PostHog', () => {
     const view = tuiView();
-    view.integrate = false;
-    view.session.integration = null;
-    expect(step?.isComplete?.(view)).toBe(true);
+    view.integrate = true;
+    expect(step?.show?.(view)).toBe(true);
+  });
+
+  it('hides once the picked project already has PostHog, so the run goes straight to Self-driving', () => {
+    const view = tuiView();
+    view.integrate = true;
+    view.session.frameworkContext.postHogPresent = true;
+    expect(step?.show?.(view)).toBe(false);
   });
 });

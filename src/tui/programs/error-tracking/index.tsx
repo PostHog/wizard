@@ -5,7 +5,6 @@ import { getContentBlocks } from './deck/index.js';
 import { getTips } from './deck/tips.js';
 import { ErrorTrackingScreenId } from './screen-ids.js';
 import { ErrorTrackingIntroScreen } from './screens/ErrorTrackingIntroScreen.js';
-import { ErrorTrackingDetectScreen } from './screens/ErrorTrackingDetectScreen.js';
 
 export { ErrorTrackingScreenId } from './screen-ids.js';
 
@@ -17,9 +16,6 @@ export const TUI_PROGRAMS: TuiPrograms = {
     screens: {
       [ErrorTrackingScreenId.Intro]: (store) => (
         <ErrorTrackingIntroScreen store={store} />
-      ),
-      [ErrorTrackingScreenId.Detect]: (store) => (
-        <ErrorTrackingDetectScreen store={store} />
       ),
     },
   },

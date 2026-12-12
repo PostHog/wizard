@@ -7,6 +7,7 @@
  */
 
 import { redactSecretLines } from '@agent';
+import type { ErrorCode } from '@shared/errors';
 import { logToFile } from '@utils/debug';
 import type { ProgramSession } from '@programs/program-contract';
 import type {
@@ -17,7 +18,7 @@ import type {
 import { getRepoFiles } from '../../project-discovery/discover';
 import { POSTHOG_SDK, sdksIn } from '../../project-discovery/traits/sdks';
 import { manifestDirs, type RepoFiles } from '../../project-discovery/walk';
-import { askDecisions } from './ask';
+import { askDecisions, DECISIONS_MAX_QUESTIONS_PER_CALL } from './ask';
 import {
   NOT_A_TARGET,
   QUESTIONS,
@@ -27,11 +28,11 @@ import {
   projectTargetQuestion,
 } from './questions';
 import { renderDecisionState } from './input';
-import { decisionsTransport } from './service';
+import { resolveTransport } from './service';
 import type { DecisionQuestionSpec, DecisionsTransport } from './types';
 
-/** Folders classified in one call; the gateway takes 32 questions and two are fixed. */
-const MAX_CANDIDATES = 12;
+/** Folders classified in one call: what the gateway takes, less the two fixed questions. */
+export const MAX_CANDIDATES = DECISIONS_MAX_QUESTIONS_PER_CALL - 2;
 /** A target or main-app answer below this probability isn't acted on. */
 export const PROJECT_CONFIDENCE = 0.6;
 
@@ -41,6 +42,8 @@ export type JudgedProjects = {
   confidence: Record<string, number>;
   /** Every listed project's target, and the main app when asked for, cleared {@link PROJECT_CONFIDENCE}. */
   confident: boolean;
+  /** The probability that each candidate is the main app, by path. Empty when the main app was not asked. */
+  mainAppOdds: Record<string, number>;
 };
 
 export type JudgeProjectsOptions = {
@@ -49,6 +52,8 @@ export type JudgeProjectsOptions = {
   programId: string;
   purpose?: string;
   recommend?: boolean;
+  /** Folders judged before the others, so the cap leaves out packages, not apps. */
+  first?: readonly string[];
   fetchImpl?: typeof fetch;
   /** Where a failed call's reason goes. Defaults to the log file. */
   onError?: (message: string) => void;
@@ -61,11 +66,14 @@ function hasPostHogIn(scan: RepoFiles, dir: string): boolean {
   );
 }
 
+/** A judgment of the repo, or null and the refusal's code when the mint refused the run's gateway token. */
+export type ProjectJudging = {
+  judged: JudgedProjects | null;
+  mintRefused?: ErrorCode;
+};
+
 /** Each walk's judgment by what was asked of it, so the trait source and the agent scan's comparison share one call. */
-const JUDGED = new WeakMap<
-  RepoFiles,
-  Map<string, Promise<JudgedProjects | null>>
->();
+const JUDGED = new WeakMap<RepoFiles, Map<string, Promise<ProjectJudging>>>();
 
 /**
  * Classify the repo's candidate apps. Returns null when the call can't be made
@@ -73,31 +81,45 @@ const JUDGED = new WeakMap<
  * the run directory's by default. The same question of the same walk is asked
  * once per run.
  */
-export function detectProjectsWithDecisions(
+export async function detectProjectsWithDecisions(
   session: ProgramSession,
   options: JudgeProjectsOptions,
   scan: RepoFiles = getRepoFiles(session),
 ): Promise<JudgedProjects | null> {
+  return (await judgeRepoProjects(session, options, scan)).judged;
+}
+
+/** {@link detectProjectsWithDecisions}, and whether the mint refused the token, so nothing was asked. */
+export function judgeRepoProjects(
+  session: ProgramSession,
+  options: JudgeProjectsOptions,
+  scan: RepoFiles = getRepoFiles(session),
+): Promise<ProjectJudging> {
   const asked = JSON.stringify([
     options.programId,
     options.targets.map((target) => target.id),
     options.purpose ?? null,
     options.recommend ?? false,
+    options.first ?? [],
   ]);
   const known = JUDGED.get(scan) ?? new Map();
   JUDGED.set(scan, known);
   const kept = known.get(asked);
   // A stand-in network function is a test's; it always asks.
   if (kept && !options.fetchImpl) return kept;
-  const judging = (async () => {
-    const transport = await decisionsTransport(session, options.programId);
-    if (!transport) return null;
-    return judgeProjects(scan, transport, options);
+  const judging = (async (): Promise<ProjectJudging> => {
+    const { transport, mintRefused } = await resolveTransport(
+      session,
+      options.programId,
+    );
+    if (!transport)
+      return { judged: null, ...(mintRefused && { mintRefused }) };
+    return { judged: await judgeProjects(scan, transport, options) };
   })();
   known.set(asked, judging);
   // A call that gave no answer is asked again next time.
   void judging.then(
-    (judged) => judged ?? known.delete(asked),
+    ({ judged }) => judged ?? known.delete(asked),
     () => known.delete(asked),
   );
   return judging;
@@ -122,11 +144,15 @@ export async function judgeProjects(
 
   // A folder's path goes into its question and into the main-app choices, which
   // the summary's secret filter never reads. A flagged path is left out.
+  const dirs = manifestDirs(scan);
+  const first = new Set(options.first ?? []);
+  const ordered = [
+    ...dirs.filter((dir) => first.has(dir)),
+    ...dirs.filter((dir) => !first.has(dir)),
+  ];
   let candidates: string[];
   try {
-    candidates = await withoutFlaggedPaths(
-      manifestDirs(scan).slice(0, MAX_CANDIDATES),
-    );
+    candidates = await withoutFlaggedPaths(ordered.slice(0, MAX_CANDIDATES));
   } catch (error) {
     (options.onError ?? logToFile)(
       `[decisions] secret scanner unavailable, nothing sent: ${String(error)}`,
@@ -174,8 +200,10 @@ export async function judgeProjects(
     });
   }
 
+  let mainAppOdds: Record<string, number> = {};
   if (recommend) {
     const primary = result.answers[PRIMARY_APP];
+    if (primary?.kind === 'choice') mainAppOdds = { ...primary.probabilities };
     const pick =
       candidates.length === 1
         ? projects[0]
@@ -195,11 +223,36 @@ export async function judgeProjects(
     (monorepo?.kind === 'predicate' && monorepo.probability >= 0.5)
       ? 'monorepo'
       : 'single';
+  if (recommend)
+    logToFile(
+      `[decisions] main app: ${describeMainApp(mainAppOdds, projects)}`,
+    );
   return {
     report: { repoType, projects },
     confidence,
     confident: confident && projects.length > 0,
+    mainAppOdds,
   };
+}
+
+/** One log line: the main app picked, or why none was, then the likeliest others. */
+export function describeMainApp(
+  odds: Record<string, number>,
+  projects: readonly AgenticProject[],
+): string {
+  const ranked = Object.entries(odds).sort(([, a], [, b]) => b - a);
+  const picked = projects.find((project) => project.recommended)?.path;
+  const head = picked
+    ? `${picked} (${(odds[picked] ?? 1).toFixed(2)})`
+    : ranked.length === 0
+    ? 'not asked'
+    : `none at or above ${PROJECT_CONFIDENCE}`;
+  const others = ranked
+    .filter(([projectPath]) => projectPath !== picked)
+    .slice(0, 4)
+    .map(([projectPath, odd]) => `${projectPath} ${odd.toFixed(2)}`);
+  const rest = ranked.length - (picked ? 1 : 0) - others.length;
+  return [head, ...others, ...(rest > 0 ? [`${rest} more`] : [])].join(' · ');
 }
 
 /** Flat comparison of two reports for the shadow log. */

@@ -1,6 +1,7 @@
 import type { AbortCase } from '@agent/types';
 import { ErrorCodes } from '@shared/errors';
 import { createSkillProgram } from '../shared/skill-program';
+import { firstEligible } from '../shared/project-exclusions';
 import type {
   ProgramConfig,
   ProgramRun,
@@ -8,7 +9,8 @@ import type {
 } from '@programs/program-contract';
 import type { Credentials } from '@shared/api';
 import { OutroKind, type OutroData } from '@shared/outro';
-import { join, relative } from 'path';
+import { relative } from 'path';
+import { detectMcpServer } from '@services/detection';
 import { McpDiscoveryHint } from '@services/mcp-servers';
 import {
   MCP_SCAN_ERROR_KEY,
@@ -18,6 +20,7 @@ import {
   mcpTarget,
   scanMcpAnalyticsProject,
 } from './setup';
+import { wizardCommand } from '@shared/launcher';
 
 const MCP_ANALYTICS_REPORT_FILE = 'posthog-mcp-analytics-report.md';
 
@@ -48,7 +51,7 @@ export const MCP_ANALYTICS_ABORT_CASES: AbortCase[] = [
     body:
       'This command instruments an existing MCP server with PostHog analytics, ' +
       'but no MCP server was found in this project. If you just want PostHog ' +
-      'product analytics, run `npx @posthog/wizard` instead.',
+      `product analytics, run \`${wizardCommand()}\` instead.`,
   },
   {
     match: /^go mcp server is not built on the official go-sdk$/i,
@@ -192,16 +195,31 @@ function outroData(reportFile: string, credentials: Credentials): OutroData {
 /** What the user selected before setup, and what the scan found when they left it to the agent. */
 function targetGuidance(session: ProgramSession): string[] {
   const target = mcpTarget(session);
+  // The run works in the project the wizard started in; a server below it is named by its path.
+  const directory = relative(
+    session.installDir,
+    mcpAnalyticsTargetDir(session),
+  );
+  const workIn =
+    directory === ''
+      ? []
+      : [
+          `The server's application directory is ${JSON.stringify(
+            directory,
+          )}. Run its package manager and build commands there.`,
+        ];
   if (target?.entryPoint) {
     return [
+      ...workIn,
       `The user selected this server entry point: ${JSON.stringify(
-        relative(mcpAnalyticsTargetDir(session), target.entryPoint),
+        relative(session.installDir, target.entryPoint),
       )}. Verify it and instrument this server.`,
     ];
   }
   const guidance =
     target && !target.agentSearch
       ? [
+          ...workIn,
           'The user selected this application directory. Resolve its launch and deployment entry points and follow local workspace imports. Keep instrumentation scoped to this application; do not instrument every consumer of a shared factory.',
         ]
       : [];
@@ -219,6 +237,10 @@ function targetGuidance(session: ProgramSession): string[] {
 }
 
 export const config: ProgramConfig = {
+  // A project that holds an MCP server.
+  appliesTo: (traits) => (traits.mcpServers?.length ?? 0) > 0,
+  exclusion: () => ({ reason: 'no-mcp-server', label: 'no MCP server found' }),
+  defaultProject: firstEligible,
   rankWith: ['decisions'],
   decisions: ['is_mcp_server'],
   ...skillProgram,
@@ -226,10 +248,10 @@ export const config: ProgramConfig = {
   // Before setup, suggest server apps so a monorepo root doesn't instrument a shared helper.
   onReady: async (ctx) => {
     try {
-      ctx.setFrameworkContext(
-        MCP_SCAN_KEY,
-        await scanMcpAnalyticsProject(ctx.session.installDir),
-      );
+      const scan = await scanMcpAnalyticsProject(ctx.session.installDir);
+      ctx.setFrameworkContext(MCP_SCAN_KEY, scan);
+      // The rule reads the servers from the same scan, so the picker and the program agree.
+      await detectMcpServer(ctx, ctx.session.installDir, scan.candidates);
     } catch (error) {
       ctx.setFrameworkContext(
         MCP_SCAN_ERROR_KEY,
@@ -239,9 +261,16 @@ export const config: ProgramConfig = {
       );
     }
   },
-  // Headless runs have no screen to offer the scan's suggestions, and the agent searches anyway.
-  ciPreRun: () => Promise.resolve(),
-  runSteps: { run: { targetDir: mcpAnalyticsTargetDir } },
+  // Headless runs have no screen to offer the scan's suggestions, but the rule still reads its servers.
+  ciPreRun: (session) =>
+    detectMcpServer(
+      {
+        setMcpServerCandidates: (candidates) => {
+          session.mcpServerCandidates = candidates;
+        },
+      },
+      session.installDir,
+    ),
   run: (session) =>
     Promise.resolve({
       ...skillRun,
@@ -249,16 +278,8 @@ export const config: ProgramConfig = {
         [skillRun.customPrompt?.(ctx), ...targetGuidance(session)]
           .filter(Boolean)
           .join('\n'),
-      // The runner passes buildOutroData the run's session, whose installDir is
-      // the selected app; the outro resolves the report from where the wizard started.
       buildOutroData: (_runSession, credentials) =>
-        outroData(
-          relative(
-            session.installDir,
-            join(mcpAnalyticsTargetDir(session), MCP_ANALYTICS_REPORT_FILE),
-          ),
-          credentials,
-        ),
+        outroData(MCP_ANALYTICS_REPORT_FILE, credentials),
     }),
 };
 

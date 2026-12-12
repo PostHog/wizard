@@ -1,4 +1,5 @@
 import type { FlowStep } from '@tui/flow';
+import { PROJECT_SELECTION_STEP } from '@tui/programs/shared/project-selection-step';
 import { RunPhase } from '@shared/run-state';
 import { HEALTH_CHECK_STEP } from '@tui/programs/shared/health-check-step';
 
@@ -16,6 +17,7 @@ export const MIGRATION_FLOW: FlowStep[] = [
     screenId: 'auth',
     isComplete: ({ session }) => session.credentials !== null,
   },
+  PROJECT_SELECTION_STEP,
   {
     id: 'run',
     label: 'Migration',

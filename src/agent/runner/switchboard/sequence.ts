@@ -5,7 +5,6 @@
 import { IS_PRODUCTION_BUILD } from '@env';
 import { Sequence } from '@shared/constants';
 import { logToFile } from '@utils/debug';
-import { resolveFlagRoute } from './flags';
 import { getHarness, resolveHarness } from './harness';
 import type { SequenceResult, SequenceContext } from '../shared/types';
 import { runLinearProgram } from '../sequence/linear';
@@ -59,14 +58,6 @@ const cliSequenceMw: Middleware<Sequence> = (ctx, next) => {
   return ctx.cliSequence;
 };
 
-/** A program's own flag route may pin the sequence, traced as 'payload'. */
-const flagRouteSequenceMw: Middleware<Sequence> = (ctx, next) => {
-  const route = resolveFlagRoute(ctx.program, ctx.flags, ctx.flagPayloads);
-  if (!route?.sequence) return next();
-  if (ctx.trace) ctx.trace.sequence = 'payload';
-  return route.sequence;
-};
-
 /**
  * The orchestrator drives harnesses through `runTask`; a harness that has not
  * implemented it clamps the run to linear. A capability check, not a harness
@@ -81,16 +72,15 @@ const runTaskCapabilityClampMw: Middleware<Sequence> = (ctx, next) => {
   return Sequence.linear;
 };
 
-// Order = precedence: composed clamp > CLI > capability clamp > flag payload > binding.
+// Order = precedence: composed clamp > CLI > capability clamp > binding.
 // The prod spread collapses to [], dropping cliSequenceMw from the chain.
 const SEQUENCE_MIDDLEWARE: Middleware<Sequence>[] = [
   composedClampMw,
   ...(IS_PRODUCTION_BUILD ? [] : [cliSequenceMw]),
   runTaskCapabilityClampMw,
-  flagRouteSequenceMw,
 ];
 
-/** CLI wins over a program's flag payload, which wins over its binding. */
+/** CLI wins over the program's binding. */
 export function resolveSequence(ctx: SwitchboardCtx): Sequence {
   const sequence = runChain(SEQUENCE_MIDDLEWARE, ctx, () => {
     if (ctx.trace) ctx.trace.sequence = 'binding';

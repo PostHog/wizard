@@ -20,7 +20,6 @@ import {
 } from '@programs';
 import type { WizardSession } from '@programs/types';
 import { SOURCE_MAPS_CONTEXT_KEYS } from '@programs/error-tracking-upload-source-maps';
-import { SELF_DRIVING_INTEGRATE_PATH_KEY } from '@programs/self-driving';
 import {
   AuditScreenId,
   createTuiStore,
@@ -265,7 +264,6 @@ const PAIRS: Pair[] = [
       s.setReadinessResult(clean);
       authed(s);
       s.setGithubConnected(false);
-      s.setFrameworkContext(SELF_DRIVING_INTEGRATE_PATH_KEY, '.');
       s.setFrameworkConfig(
         Integration.javascriptNode,
         FRAMEWORK_REGISTRY[Integration.javascriptNode],

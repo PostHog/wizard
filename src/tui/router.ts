@@ -72,7 +72,8 @@ export class WizardRouter {
     if (
       !runFailed &&
       session.runPhase === RunPhase.Error &&
-      session.outroData?.kind === OutroKind.Error
+      (session.outroData?.kind === OutroKind.Error ||
+        session.outroData?.kind === OutroKind.NothingToSetUp)
     ) {
       return view.outroDismissed ? ScreenId.Exit : ScreenId.Outro;
     }
@@ -121,6 +122,12 @@ export class WizardRouter {
    */
   popOverlay(): void {
     this.overlays.pop();
+  }
+
+  removeOverlay(overlay: Overlay): void {
+    const index = this.overlays.lastIndexOf(overlay);
+    if (index === -1) return;
+    this.overlays.splice(index, 1);
   }
 
   /**

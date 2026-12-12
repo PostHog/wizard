@@ -2,6 +2,7 @@
 
 import path from 'path';
 import fs from 'fs';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { unzipSync } from 'fflate';
 import { logToFile } from '@utils/debug';
 import { analytics } from '@utils/analytics';
@@ -113,6 +114,66 @@ async function downloadWithRetry(
 ): Promise<Uint8Array> {
   const resp = await fetchWithRetry(url, opts);
   return new Uint8Array(await resp.arrayBuffer());
+}
+
+/** Error codes Windows gives a rename while another process (antivirus, the search indexer) holds a file. */
+const LOCKED_CODES = new Set(['EPERM', 'EACCES', 'EBUSY']);
+/** Waits between rename attempts, as graceful-fs does on Windows. */
+const MOVE_BACKOFF_MS = [100, 200, 400, 800, 1600];
+
+function isLocked(err: unknown): boolean {
+  return LOCKED_CODES.has((err as NodeJS.ErrnoException)?.code ?? '');
+}
+
+/** Rename a folder, retrying while it is locked, and throw the last error when the lock stays. */
+async function renameWithRetry(
+  from: string,
+  to: string,
+  sleepImpl: (ms: number) => Promise<unknown> = sleep,
+): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      fs.renameSync(from, to);
+      return;
+    } catch (err) {
+      if (!isLocked(err) || attempt === MOVE_BACKOFF_MS.length) throw err;
+      await sleepImpl(MOVE_BACKOFF_MS[attempt]);
+    }
+  }
+}
+
+/** Move a folder to an absent `to`, retrying a locked rename and then copying when the lock stays. */
+async function moveDir(
+  from: string,
+  to: string,
+  sleepImpl: (ms: number) => Promise<unknown> = sleep,
+): Promise<void> {
+  try {
+    await renameWithRetry(from, to, sleepImpl);
+    return;
+  } catch (err) {
+    if (!isLocked(err)) throw err;
+    logToFile(`moveDir: rename stays locked, copying instead: ${String(err)}`);
+  }
+  // A non-recursive mkdir refuses anything already at `to`, a link included.
+  fs.mkdirSync(to);
+  try {
+    for (const name of fs.readdirSync(from)) {
+      fs.cpSync(path.join(from, name), path.join(to, name), {
+        recursive: true,
+        errorOnExist: true,
+        force: false,
+      });
+    }
+  } catch (err) {
+    fs.rmSync(to, { recursive: true, force: true, maxRetries: 3 });
+    throw err;
+  }
+  try {
+    fs.rmSync(from, { recursive: true, force: true, maxRetries: 3 });
+  } catch (err) {
+    logToFile(`moveDir: could not remove ${from}: ${String(err)}`);
+  }
 }
 
 /** The file the wizard drops in every skill folder it installs. */
@@ -272,21 +333,29 @@ export async function downloadSkill(
         parentDir,
         `.${skillEntry.id}.bak-${process.pid}-${Date.now()}`,
       );
-      fs.renameSync(skillDir, backupDir);
+      // Never copy the installed folder: deleting a locked one would leave a partial skill.
+      await renameWithRetry(skillDir, backupDir);
       try {
-        fs.renameSync(stagingDir, skillDir);
+        await moveDir(stagingDir, skillDir);
         stagingDir = undefined;
       } catch (swapErr) {
         try {
-          fs.renameSync(backupDir, skillDir);
+          await renameWithRetry(backupDir, skillDir);
         } catch {
           // Best-effort restore of previous folder.
         }
         throw swapErr;
       }
-      fs.rmSync(backupDir, { recursive: true, force: true });
+      try {
+        fs.rmSync(backupDir, { recursive: true, force: true, maxRetries: 3 });
+      } catch (err) {
+        // The new skill is in place; a locked backup only leaves a hidden folder.
+        logToFile(
+          `downloadSkill: could not remove ${backupDir}: ${String(err)}`,
+        );
+      }
     } else {
-      fs.renameSync(stagingDir, skillDir);
+      await moveDir(stagingDir, skillDir);
       stagingDir = undefined;
     }
 
@@ -461,4 +530,5 @@ export function isSkillInstallCommand(command: string): boolean {
 export const __test = {
   extractZipArchive,
   downloadWithRetry,
+  moveDir,
 };

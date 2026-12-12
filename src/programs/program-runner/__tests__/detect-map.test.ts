@@ -12,7 +12,6 @@ const ALL_KINDS: readonly DetectErrorKind[] = [
   'unsupported-platform',
   'no-project-files',
   'no-sources',
-  'no-package-json',
   'no-sdks',
   'missing-stripe',
   'no-posthog-sdk',

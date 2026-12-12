@@ -13,7 +13,6 @@ import type { WizardStore } from '@tui/store';
 import { PickerMenu } from '@tui/primitives/index';
 import { Colors } from '@tui/styles';
 import { SETUP_REPORT_FILE } from '@shared/constants';
-import { SELF_DRIVING_INTEGRATE_PATH_KEY } from '@programs/self-driving';
 
 interface SelfDrivingHandoffScreenProps {
   store: WizardStore;
@@ -29,8 +28,8 @@ export const SelfDrivingHandoffScreen = ({
 
   // The integration ran in the picked project (a monorepo sub-app, or the
   // root), so the report sits under that path.
-  const rel = store.session.frameworkContext[SELF_DRIVING_INTEGRATE_PATH_KEY];
-  const dir = typeof rel === 'string' && rel !== '.' ? `${rel}/` : '';
+  const rel = store.session.runProject;
+  const dir = rel !== '.' ? `${rel}/` : '';
   const reportPath = `./${dir}${SETUP_REPORT_FILE}`;
 
   return (

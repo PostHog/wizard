@@ -221,23 +221,18 @@ exports[`flow traces per program > error-tracking-upload-source-maps (node) 1`] 
       "program": "error-tracking-upload-source-maps",
     },
     {
-      "event": "screen source-maps-detect",
+      "event": "screen run",
       "from": "auth",
       "program": "error-tracking-upload-source-maps",
     },
     {
       "event": "screen ai-opt-in",
-      "from": "source-maps-detect",
-      "program": "error-tracking-upload-source-maps",
-    },
-    {
-      "event": "screen source-maps-detect",
-      "from": "ai-opt-in",
+      "from": "run",
       "program": "error-tracking-upload-source-maps",
     },
     {
       "event": "screen run",
-      "from": "source-maps-detect",
+      "from": "ai-opt-in",
       "program": "error-tracking-upload-source-maps",
     },
     {
@@ -256,7 +251,6 @@ exports[`flow traces per program > error-tracking-upload-source-maps (node) 1`] 
     "source-maps-intro",
     "auth",
     "ai-opt-in",
-    "source-maps-detect",
     "run",
     "source-maps-outro",
     "exit",

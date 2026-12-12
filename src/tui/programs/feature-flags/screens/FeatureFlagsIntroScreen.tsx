@@ -3,6 +3,12 @@ import type { ReactNode } from 'react';
 import { useState, useSyncExternalStore } from 'react';
 import type { WizardStore } from '@tui/store';
 import {
+  findProgramConfig,
+  noFrameworkOutro,
+  pickLeavesRunProject,
+} from '@programs';
+import { leaveWithNothingToSetUp } from '@tui/nothing-to-set-up';
+import {
   FEATURE_FLAGS_STEP_SKILL_ID,
   FEATURE_FLAGS_UNSUPPORTED,
 } from '@programs/feature-flags';
@@ -91,7 +97,24 @@ export const FeatureFlagsIntroScreen = ({
   };
 
   const selectMenuAction = (value: string) => menuActions[value]?.();
-  const blockedBody = bodyThatBlocksContinue(session);
+  const program = findProgramConfig(store.router.activeProgram);
+  // The pick after login takes the run to another project, so this one's framework does not block it.
+  const picksLater =
+    program !== undefined &&
+    session.detectionComplete &&
+    pickLeavesRunProject(session, program);
+  const blockedBody = picksLater ? null : bodyThatBlocksContinue(session);
+  // With no framework here and no other project to pick, leaving is a nothing-to-set-up ending.
+  const leaveBlocked = (): void =>
+    session.detectionComplete && session.integration === null
+      ? leaveWithNothingToSetUp(
+          store,
+          noFrameworkOutro({
+            docsLabel: 'Set feature flags up manually:',
+            docsUrl: 'https://posthog.com/docs/feature-flags',
+          }),
+        )
+      : store.requestExit(0);
 
   if (blockedBody) {
     return (
@@ -102,7 +125,7 @@ export const FeatureFlagsIntroScreen = ({
         programLabel={store.programLabel}
         skillId={session.skillId}
         menuOptions={CANCEL_ONLY_MENU}
-        onSelect={selectMenuAction}
+        onSelect={leaveBlocked}
       />
     );
   }
