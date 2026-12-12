@@ -22,21 +22,38 @@ jobs:
   # POST WELCOME: First-time hint with all available apps
   # ============================================================================
   post-welcome:
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    if: |
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Generate wizard-workbench token
+        id: workbench-token
+        continue-on-error: true
+        uses: actions/create-github-app-token@29824e69f54612133e76f7eaac726eef6c875baf # v2.2.1
+        with:
+          app-id: ${{ secrets.GH_APP_POSTHOG_WIZARD_CI_BOT_APP_ID }}
+          private-key: ${{ secrets.GH_APP_POSTHOG_WIZARD_CI_BOT_PRIVATE_KEY }}
+          owner: PostHog
+          repositories: wizard-workbench
+          permission-contents: read
+
       - name: Fetch available apps from wizard-workbench
         id: fetch-apps
+        env:
+          WORKBENCH_TOKEN: ${{ steps.workbench-token.outputs.token }}
         run: |
           # Fetch app categories from wizard-workbench repo
           CATEGORIES=$(curl -s "https://api.github.com/repos/PostHog/wizard-workbench/contents/apps" \
+            -H "Authorization: Bearer $WORKBENCH_TOKEN" \
             -H "Accept: application/vnd.github.v3+json" \
-            | jq -r '[.[] | select(.type == "dir") | .name] | sort | .[]')
+            | jq -r '[.[] | select(.type == "dir") | .name] | sort | .[]' 2>/dev/null || echo "")
 
           # Only advertise directories whose workflow is CI-capable (apps/manifest.json).
           # Left empty on fetch failure, in which case no filtering is applied.
           CI_CAPABLE=$(curl -s "https://api.github.com/repos/PostHog/wizard-workbench/contents/apps/manifest.json" \
+            -H "Authorization: Bearer $WORKBENCH_TOKEN" \
             -H "Accept: application/vnd.github.raw" \
             | jq -r '[.workflows[] | select(.ciCapable == true) | .dir] | .[]' 2>/dev/null || echo "")
 
@@ -55,6 +72,7 @@ jobs:
 
             # Fetch apps in this category
             APPS=$(curl -s "https://api.github.com/repos/PostHog/wizard-workbench/contents/apps/$category" \
+              -H "Authorization: Bearer $WORKBENCH_TOKEN" \
               -H "Accept: application/vnd.github.v3+json" \
               | jq -r '[.[] | select(.type == "dir") | .name] | sort | .[]' 2>/dev/null || echo "")
 
@@ -92,6 +110,8 @@ jobs:
             echo -e "$APP_LIST_COLLAPSED"
             echo "EOF"
           } >> $GITHUB_OUTPUT
+
+          echo "app_count=$APP_COUNT" >> $GITHUB_OUTPUT
 
       - name: Post wizard-ci hint
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
@@ -151,6 +171,12 @@ jobs:
               issue_number: prNumber,
               body
             });
+
+      - name: Fail when the app list could not be read
+        if: steps.fetch-apps.outputs.app_count == '0'
+        run: |
+          echo "::error::Could not read the app list from wizard-workbench"
+          exit 1
 
   # ============================================================================
   # HANDLE COMMAND: Parse /wizard-ci and trigger workflow

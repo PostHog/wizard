@@ -1,4 +1,5 @@
-import { initializeAgent, wizardCanUseTool } from '@agent/agent-interface';
+import { initializeAgent } from '@agent/agent-interface';
+import { wizardCanUseTool } from '@agent/tool-policy';
 import { createAskBridge } from '../../../shared/ask';
 import { anthropicBackend } from '..';
 import type { BackendRunInputs, TaskRunInputs } from '../../types';

@@ -18,7 +18,7 @@
 import fs from 'fs';
 import path from 'path';
 import { LINTING_TOOLS } from './safe-tools';
-import { isEnvFileNameAnyCase } from '@utils/env-scan';
+import { isClaudeSettingsPath, isEnvFileNameAnyCase } from '@utils/env-scan';
 
 export type BashFenceDecision =
   | { allowed: true }
@@ -536,6 +536,7 @@ function isDeletableProjectFile(
   if (/[*?[\]~]/.test(target)) return false; // glob / home expansion
   if (target.split('/').includes('..')) return false; // bash follows a symlink before `..`
   if (isEnvFileNameAnyCase(p.basename(target))) return false; // secrets
+  if (isClaudeSettingsPath(target, root)) return false; // secrets
 
   // Compare real paths, so a symlinked directory on the way can't lead out.
   const resolved = p.resolve(root, target);

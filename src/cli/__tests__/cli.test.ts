@@ -408,30 +408,33 @@ describe('CLI argument parsing', { timeout: CLI_TEST_TIMEOUT_MS }, () => {
       expect(analytics.setTag).toHaveBeenCalledWith('launcher', undefined);
     });
 
-    // The tutorial streams through the Claude Agent SDK, which the archive leaves out.
-    // A new process would not see this run's opt-out, so the command carries it.
+    // The tutorial streams on Pi, so standalone launcher builds run it directly.
     test.each([
-      ['', false, /npx @posthog\/wizard@latest mcp tutorial$/m],
-      [
-        ' with the opt-out',
-        true,
-        /npx @posthog\/wizard@latest mcp tutorial --no-telemetry$/m,
-      ],
+      ['', false],
+      [' with the opt-out', true],
     ])(
-      'sends the MCP tutorial back to npx under a launcher%s',
-      async (_case, noTelemetry, command) => {
+      'runs the MCP tutorial under a launcher%s',
+      async (_case, noTelemetry) => {
         const { setLauncher } = await import('@shared/launcher');
         const tui = await import('@tui');
         const runTuiTool = vi.spyOn(tui, 'runTuiTool').mockResolvedValue(0);
         const { runCli } = await import('../index');
         setLauncher({ name: 'hog', command: 'hog wizard', runId: 'run-1' });
 
-        await expect(
-          runCli(['mcp', 'tutorial'], { noTelemetry }),
-        ).resolves.toBe(1);
+        try {
+          await expect(
+            runCli(['mcp', 'tutorial'], { noTelemetry }),
+          ).resolves.toBe(0);
 
-        expect(printed.join('\n')).toMatch(command);
-        expect(runTuiTool).not.toHaveBeenCalled();
+          expect(runTuiTool).toHaveBeenCalledWith(
+            'mcp-tutorial',
+            expect.objectContaining({
+              session: expect.objectContaining({ noTelemetry }),
+            }),
+          );
+        } finally {
+          setLauncher(undefined);
+        }
       },
     );
 

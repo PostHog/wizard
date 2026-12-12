@@ -323,9 +323,9 @@ it; see
   fails while a bundle still holds that path. Bump `LAYOUT` in the build
   script when the archive's files or entry change shape.
 - The hog archive leaves out the Claude Agent SDK, and a run from it or under
-  a launcher resolves every role to the pi harness. Code that needs the SDK,
-  such as the MCP tutorial, checks `withoutClaudeCode()` from
-  `@shared/launcher` and sends the person to `npx` instead.
+  a launcher resolves every role to the pi harness. Code that still needs the
+  SDK checks `withoutClaudeCode()` from `@shared/launcher` and sends the person
+  to `npx` instead.
 - `src/shared/coding-agent.ts` is a copy of hog's agent detection
   (`hog/src/core/agent.ts` in PostHog/posthog). Change the marker list or the
   order of its checks in both places, so the Wizard and `hog setup` agree on

@@ -1,9 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { LLMProvider } from '@posthog/warlock';
 import { createWizardPiTools } from '@agent/runner/harness/pi/tools';
-import { createWizardToolsServer } from '../mcp';
 import { WIZARD_TOOL_NAMES } from '../tools';
 import {
   MAX_RESULT_TEXT_CHARS,
@@ -11,16 +9,6 @@ import {
   publishProgramResult,
 } from '../program-result';
 import { TASK_REPORTING_NOTE } from '../handoff';
-
-// The MCP server's tool list, without the SDK's transport around it.
-vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
-  tool: ((name: string) => ({ name })) as never,
-  createSdkMcpServer: (options: unknown) => options,
-}));
-vi.mock('../tools', async (original) => ({
-  ...(await original<typeof import('../tools')>()),
-  fetchSkillMenu: vi.fn().mockResolvedValue(null),
-}));
 
 const RESULT = {
   version: 1,
@@ -177,17 +165,6 @@ describe('publish_program_result registration', () => {
       allowedTools,
     }).map((t) => t.name);
 
-  const mcpToolNames = async (allowedTools?: readonly string[]) => {
-    const server = (await createWizardToolsServer({
-      workingDirectory: tmpdir(),
-      detectPackageManager: vi.fn(),
-      skillsBaseUrl: 'http://localhost:0',
-      triageProvider: {} as LLMProvider,
-      allowedTools,
-    })) as unknown as { tools: { name: string }[] };
-    return server.tools.map((t) => t.name);
-  };
-
   it('is left off the Pi tools unless the allow list names it', () => {
     expect(piToolNames()).not.toContain(PUBLISH_PROGRAM_RESULT_TOOL_NAME);
     expect(piToolNames(['Read'])).not.toContain(
@@ -197,18 +174,6 @@ describe('publish_program_result registration', () => {
       PUBLISH_PROGRAM_RESULT_TOOL_NAME,
     );
     expect(piToolNames([WIZARD_TOOL_NAMES.publishProgramResult])).toContain(
-      PUBLISH_PROGRAM_RESULT_TOOL_NAME,
-    );
-  });
-
-  it('is left off the wizard-tools MCP server unless the allow list names it', async () => {
-    expect(await mcpToolNames()).not.toContain(
-      PUBLISH_PROGRAM_RESULT_TOOL_NAME,
-    );
-    expect(
-      await mcpToolNames([WIZARD_TOOL_NAMES.publishProgramResult]),
-    ).toContain(PUBLISH_PROGRAM_RESULT_TOOL_NAME);
-    expect(await mcpToolNames([PUBLISH_PROGRAM_RESULT_TOOL_NAME])).toContain(
       PUBLISH_PROGRAM_RESULT_TOOL_NAME,
     );
   });

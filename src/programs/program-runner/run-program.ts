@@ -1,7 +1,12 @@
 /** Run a registered program on a session store the caller owns. It never exits the process. */
 import path from 'path';
 import { randomUUID } from 'crypto';
-import { DEFAULT_BINDING, runAgent, RunOutcome } from '@agent';
+import {
+  DEFAULT_BINDING,
+  runAgent,
+  RunOutcome,
+  usesAnthropicHarness,
+} from '@agent';
 import type {
   AgentProgress,
   AgentRunDefinition,
@@ -472,10 +477,13 @@ async function invokeProgram(
       payloads: { ...input.wizardFlagPayloads },
     };
     try {
-      // A plain run's settings are checked before login. A prepared or composed run checks its own after its prep.
+      // Pre-login Claude settings preflight runs only when a plain planned step resolves to the Anthropic harness. Prepared or composed steps check after prep.
       if (
         !input.discoveryOnly &&
-        plannedRuns.some((planned) => !planned.runStep)
+        plannedRuns.some(
+          (planned) =>
+            !planned.runStep && plannedUsesAnthropic(planned, store.session),
+        )
       ) {
         const settings = await checkSettingsConflicts(programId, installDir, {
           workflow: options.workflow,
@@ -756,11 +764,13 @@ async function invokeProgram(
 
       const settings =
         checked ??
-        (await checkSettingsConflicts(programId, runDir, {
-          workflow: options.workflow,
-          park,
-          signal,
-        }));
+        (plannedUsesAnthropic(planned, session())
+          ? await checkSettingsConflicts(programId, runDir, {
+              workflow: options.workflow,
+              park,
+              signal,
+            })
+          : { backedUp: false });
       if ('failure' in settings) {
         return settle(RunOutcome.Failed, settings.failure);
       }
@@ -1270,6 +1280,16 @@ async function checkReadiness(
     for (const reason of readiness.reasons) warn(reason);
   }
   return null;
+}
+
+/** Whether `planned` resolves to the Anthropic harness and needs Claude settings preflight. */
+function plannedUsesAnthropic(
+  planned: PlannedRun,
+  session: WizardSession,
+): boolean {
+  return usesAnthropicHarness(planned.config.binding ?? DEFAULT_BINDING, {
+    harness: session.harness,
+  });
 }
 
 /** Claude settings in the run's directory; `backedUp` when the run must restore them. */
