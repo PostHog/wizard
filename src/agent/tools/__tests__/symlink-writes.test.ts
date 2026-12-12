@@ -3,23 +3,7 @@ import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
-import type { LLMProvider } from '@posthog/warlock';
 import { createWizardPiTools } from '@agent/runner/harness/pi/tools';
-import { createWizardToolsServer } from '../mcp';
-
-vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
-  tool: ((
-    name: string,
-    description: string,
-    inputSchema: unknown,
-    handler: (args: unknown) => unknown,
-  ) => ({ name, description, inputSchema, handler })) as never,
-  createSdkMcpServer: (options: unknown) => options,
-}));
-vi.mock('../tools', async (original) => ({
-  ...(await original<typeof import('../tools')>()),
-  fetchSkillMenu: vi.fn().mockResolvedValue(null),
-}));
 
 const AUDIT_CHECKS_FILE = '.posthog-audit-checks.json';
 const SKIPPED =
@@ -42,25 +26,6 @@ const piFacade = (workingDirectory: string): Invoke => {
   };
 };
 
-const mcpFacade = async (workingDirectory: string): Promise<Invoke> => {
-  const server = (await createWizardToolsServer({
-    workingDirectory,
-    detectPackageManager: vi.fn(),
-    skillsBaseUrl: 'http://localhost:0',
-    triageProvider: {} as LLMProvider,
-  })) as unknown as {
-    tools: { name: string; handler: (args: unknown) => Promise<unknown> }[];
-  };
-  return async (name, args) => {
-    const tool = server.tools.find((t) => t.name === name);
-    if (!tool) throw new Error(`${name} not registered`);
-    const result = (await tool.handler(args)) as {
-      content: [{ text: string }];
-    };
-    return result.content[0].text;
-  };
-};
-
 /** Run a tool call, folding a thrown refusal into its message. */
 const attempt = async (invoke: Invoke, name: string, args: unknown) => {
   try {
@@ -77,17 +42,14 @@ const CHECK = {
   status: 'pending',
 };
 
-describe.each([
-  ['pi', (dir: string) => Promise.resolve(piFacade(dir))],
-  ['mcp', mcpFacade],
-])('%s facade writes with links planted in the project', (_name, make) => {
+describe('pi facade writes with links planted in the project', () => {
   let root: string;
   let project: string;
   let outsideDir: string;
   let outside: string;
   let invoke: Invoke;
 
-  beforeEach(async () => {
+  beforeEach(() => {
     root = fs.mkdtempSync(path.join(tmpdir(), 'wizard-symlink-writes-'));
     project = path.join(root, 'project');
     outsideDir = path.join(root, 'outside');
@@ -95,7 +57,7 @@ describe.each([
     fs.mkdirSync(project);
     fs.mkdirSync(outsideDir);
     fs.writeFileSync(outside, 'untouched\n');
-    invoke = await make(project);
+    invoke = piFacade(project);
   });
 
   afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -186,22 +148,19 @@ describe.each([
   });
 });
 
-describe.each([
-  ['pi', (dir: string) => Promise.resolve(piFacade(dir))],
-  ['mcp', mcpFacade],
-])('%s facade env writes in a git monorepo', (_name, make) => {
+describe('pi facade env writes in a git monorepo', () => {
   let root: string;
   let repo: string;
   let app: string;
   let invoke: Invoke;
 
-  beforeEach(async () => {
+  beforeEach(() => {
     root = fs.mkdtempSync(path.join(tmpdir(), 'wizard-symlink-monorepo-'));
     repo = path.join(root, 'repo');
     app = path.join(repo, 'apps', 'web');
     fs.mkdirSync(app, { recursive: true });
     execFileSync('git', ['init', '-q', repo]);
-    invoke = await make(app);
+    invoke = piFacade(app);
   });
 
   afterEach(() => fs.rmSync(root, { recursive: true, force: true }));

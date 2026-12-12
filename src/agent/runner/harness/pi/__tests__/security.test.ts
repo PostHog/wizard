@@ -103,6 +103,39 @@ describe('pi-security: blocked-action corpus (parity with the anthropic fence)',
     expect(await block('grep', { path: '.', glob: '**/*.ts' })).toBe(false);
   });
 
+  test('blocks Claude settings access and excludes them from default directory grep', async () => {
+    expect(await block('read', { path: '.claude/settings.json' })).toBe(true);
+    expect(await block('read', { path: '@.claude/settings.local.json' })).toBe(
+      true,
+    );
+    expect(await block('grep', { path: '.', glob: '.claude/settings*' })).toBe(
+      true,
+    );
+    const { factory } = createSecurityExtension({ workingDirectory: PROJECT });
+    const handlers: Record<string, (e: any) => Promise<any>> = {};
+    factory({
+      on: (event: string, handler: (e: any) => Promise<any>) => {
+        handlers[event] = handler;
+      },
+    } as PiExtensionApiLike);
+    const excludes =
+      '**/.[eE][nN][vV]*,**/.[cC][lL][aA][uU][dD][eE]/[sS][eE][tT][tT][iI][nN][gG][sS].[jJ][sS][oO][nN],**/.[cC][lL][aA][uU][dD][eE]/[sS][eE][tT][tT][iI][nN][gG][sS].[lL][oO][cC][aA][lL].[jJ][sS][oO][nN],**/.[cC][lL][aA][uU][dD][eE]/[sS][eE][tT][tT][iI][nN][gG][sS]';
+    for (const [glob, expected] of [
+      [undefined, `!{${excludes}}`],
+      ['!node_modules', `!{**/node_modules,${excludes}}`],
+      ['!{*.md,dist/**}', `!{**/*.md,dist/**,${excludes}}`],
+      ['**/*.ts', '**/*.ts'],
+    ] as const) {
+      const input: Record<string, unknown> = {
+        pattern: 'TOKEN',
+        path: '.',
+        ...(glob ? { glob } : {}),
+      };
+      expect(await handlers.tool_call({ toolName: 'grep', input })).toEqual({});
+      expect(input.glob).toBe(expected);
+    }
+  });
+
   test('allows .env example/template files — they document keys, hold no secrets', async () => {
     expect(
       await block('write', { path: '.env.example', content: 'KEY=' }),

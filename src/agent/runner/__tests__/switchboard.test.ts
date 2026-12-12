@@ -28,6 +28,7 @@ import {
   DEFAULT_BINDING,
   resolveBinding,
   resolveScanBinding,
+  usesAnthropicHarness,
   type ProgramBinding,
   type SwitchboardCtx,
 } from '@agent/runner/switchboard';
@@ -201,6 +202,38 @@ describe('switchboard CLI precedence (dev builds)', () => {
       trace: { ...BUILTIN_TRACE, model: 'cli' },
     },
   ]);
+});
+
+describe('usesAnthropicHarness', () => {
+  const piWithAnthropicSeed: ProgramBinding = {
+    sequence: Sequence.orchestrator,
+    harness: Harness.pi,
+    contextMillOverride: {
+      seed: { harness: Harness.anthropic },
+    },
+  };
+
+  it('detects Anthropic on the default binding or a contextMillOverride role', () => {
+    expect(usesAnthropicHarness(DEFAULT_BINDING, undefined, false)).toBe(false);
+    expect(usesAnthropicHarness(ORCHESTRATOR_ANTHROPIC, undefined, false)).toBe(
+      true,
+    );
+    expect(usesAnthropicHarness(piWithAnthropicSeed, undefined, false)).toBe(
+      true,
+    );
+    expect(
+      usesAnthropicHarness(piWithAnthropicSeed, { harness: Harness.pi }, false),
+    ).toBe(false);
+  });
+
+  it('returns false when piOnly overrides an Anthropic binding or role override', () => {
+    expect(usesAnthropicHarness(ORCHESTRATOR_ANTHROPIC, undefined, true)).toBe(
+      false,
+    );
+    expect(usesAnthropicHarness(piWithAnthropicSeed, undefined, true)).toBe(
+      false,
+    );
+  });
 });
 
 describe('switchboard decision trace', () => {
