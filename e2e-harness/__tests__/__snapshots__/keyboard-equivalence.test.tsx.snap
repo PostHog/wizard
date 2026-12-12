@@ -13,6 +13,32 @@ exports[`keyboard commit vs control action commit > audit-outro: any key vs dism
 }
 `;
 
+exports[`keyboard commit vs control action commit > audit-outro: any key vs dismiss_outro 2`] = `
+{
+  "action": {
+    "outroDismissed": true,
+    "screen": "mcp",
+  },
+  "keyboard": {
+    "outroDismissed": true,
+    "screen": "mcp",
+  },
+}
+`;
+
+exports[`keyboard commit vs control action commit > audit-outro: any key vs dismiss_outro 3`] = `
+{
+  "action": {
+    "outroDismissed": true,
+    "screen": "exit",
+  },
+  "keyboard": {
+    "outroDismissed": true,
+    "screen": "exit",
+  },
+}
+`;
+
 exports[`keyboard commit vs control action commit > intro: enter on Continue vs confirm_setup 1`] = `
 {
   "action": {
@@ -63,7 +89,7 @@ exports[`keyboard commit vs control action commit > mcp: enter on install result
       "Claude Code",
     ],
     "mcpOutcome": "installed",
-    "screen": "exit",
+    "screen": "hog-install",
   },
   "keyboard": {
     "mcpComplete": true,
@@ -72,7 +98,7 @@ exports[`keyboard commit vs control action commit > mcp: enter on install result
       "Claude Code",
     ],
     "mcpOutcome": "installed",
-    "screen": "exit",
+    "screen": "hog-install",
   },
 }
 `;
@@ -119,6 +145,19 @@ exports[`keyboard commit vs control action commit > self-driving-handoff: enter 
 `;
 
 exports[`keyboard commit vs control action commit > self-driving-integration-check: log me in vs set_integrate true 1`] = `
+{
+  "action": {
+    "integrate": true,
+    "screen": "health-check",
+  },
+  "keyboard": {
+    "integrate": true,
+    "screen": "health-check",
+  },
+}
+`;
+
+exports[`keyboard commit vs control action commit > self-driving-integration-check: log me in vs set_integrate true 2`] = `
 {
   "action": {
     "integrate": true,

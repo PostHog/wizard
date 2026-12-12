@@ -137,6 +137,7 @@ import {
 } from '@shared/health-checks/readiness';
 import { ServiceHealthStatus } from '@shared/health-checks/types';
 import { SOURCE_MAPS_CONTEXT_KEYS } from '@programs/error-tracking-upload-source-maps';
+import { HogInstallMethod, hogMachine } from '@shared/hog-install';
 import { AUDIT_CHECKS_KEY, AUDIT_SEED_CHECKS } from '@programs/audit';
 import type { McpInstaller } from '@tui/services/mcp-installer';
 import type { McpSuggestedPromptsServices } from '@tui/tools/mcp';
@@ -251,6 +252,19 @@ function makeStore(program: ProgramId): WizardStore {
   store.session = buildSession({ installDir: '/app' });
   return store;
 }
+
+// hog isn't installed, so its offer shows; nothing here installs it.
+vi.spyOn(hogMachine, 'check').mockReturnValue({
+  hog: null,
+  plan: {
+    method: HogInstallMethod.InstallScript,
+    command: 'curl -fsSL https://posthog.com/install.sh | sh',
+    executable: '/bin/sh',
+    args: ['-c', 'curl -fsSL https://posthog.com/install.sh | sh'],
+    env: {},
+  },
+});
+vi.spyOn(hogMachine, 'install').mockImplementation(pending);
 
 function makeServices(store: WizardStore): ScreenServices {
   return {
@@ -491,6 +505,7 @@ const FIXTURES: Record<string, Fixture> = {
       s.setCredentials(CREDENTIALS);
       s.setFrameworkContext(SOURCE_MAPS_CONTEXT_KEYS.selectedVariant, 'node');
       s.setFrameworkContext(SOURCE_MAPS_CONTEXT_KEYS.selectedPath, '.');
+      s.setHogInstallDone();
       ranSuccessfully(s);
     },
   },
@@ -683,6 +698,16 @@ const FIXTURES: Record<string, Fixture> = {
       ranSuccessfully(s);
       s.setOutroDismissed();
       s.setMcpComplete();
+    },
+  },
+  [ScreenId.HogInstall]: {
+    program: Program.PostHogIntegration,
+    arrange: (s) => {
+      authed(s);
+      ranSuccessfully(s);
+      s.setOutroDismissed();
+      s.setMcpComplete();
+      s.setEmailProviderOfferDone();
     },
   },
   [ScreenId.MintFailure]: {

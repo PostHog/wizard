@@ -122,18 +122,21 @@ Then seed the graph:
 - When an uploader variant matched, add the upload subgraph:
   - `credentials`, no dependencies — it stops to ask the user for a personal
     API key, so keep it a root task: the prompt reaches the user early while
-    the code tasks run.
+    the code tasks run. Skip it for the native variants (iOS, Android, React
+    Native, Flutter, Go, Rust): their upload runs hog, the PostHog command
+    line, which uses the person's login from `hog auth login` on their machine and
+    `hog ci setup` in CI, so nobody pastes a key.
   - `configure`, after `capture-exceptions` — build-config changes; it runs
     after the code edits so the two never fight over the same files.
-  - `wire-ci`, after `configure` and `credentials`.
+  - `wire-ci`, after `configure`, and after `credentials` when you queued it.
 - When a release-linking variant matched, `link-releases`, after
   `capture-exceptions` — and after `wire-ci` too when you queued the upload
   subgraph, because both edit the deploy pipeline. It changes production
   deploys only, needs nothing from the user during the run, and leaves local
   development as it is.
 - When you queued the upload subgraph, `verify`, after every other task that
-  edits code: `capture-exceptions`, `configure`, `credentials`, and
-  `link-releases` when you queued it. It builds the project once every edit is
+  edits code: `capture-exceptions`, `configure`, and `credentials` and
+  `link-releases` when you queued them. It builds the project once every edit is
   in, with the upload credentials in place, and fixes what broke. It does not
   wait for `wire-ci`: that task edits only CI files, which a local build never
   reads, so the two run side by side. A project without the upload subgraph

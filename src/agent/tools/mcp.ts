@@ -4,8 +4,8 @@
  * envelope live here; all behavior is imported from the shared core.
  *
  * Provides: check_env_keys, set_env_values, detect_package_manager,
- * load_skill_menu / install_skill, audit_* ledger tools, wizard_ask, and the
- * orchestrator queue tools. Secret values never leave the machine.
+ * load_skill_menu / install_skill, audit_* ledger tools, wizard_ask, the
+ * opt-in install_hog, and the orchestrator queue tools. Secret values never leave the machine.
  */
 
 import path from 'path';
@@ -34,6 +34,12 @@ import {
   allowsPublishProgramResult,
   publishProgramResult,
 } from './program-result';
+import {
+  INSTALL_HOG_TOOL_DESCRIPTION,
+  INSTALL_HOG_TOOL_NAME,
+  allowsInstallHog,
+  installHog,
+} from './install-hog';
 import { createSecretVault, type SecretVault } from '@shared/secret-vault';
 import type { ProgressEmitter } from '../progress';
 import {
@@ -175,6 +181,9 @@ export interface WizardToolsOptions {
 
   /** The run's allow list; opt-in tools such as `publish_program_result` register only when it names them. */
   allowedTools?: readonly string[];
+
+  /** Tools the run never registers, whatever an allow list says, such as `install_hog` after a person refused it. */
+  deniedTools?: readonly string[];
 }
 
 /** Default per-run cap on wizard_ask calls when no override is provided. */
@@ -200,6 +209,7 @@ export async function createWizardToolsServer(options: WizardToolsOptions) {
     programId,
     handoffNotebook,
     allowedTools,
+    deniedTools,
   } = options;
   const sdk = await getSDKModule();
   const { tool, createSdkMcpServer } = sdk;
@@ -859,6 +869,23 @@ export async function createWizardToolsServer(options: WizardToolsOptions) {
     },
   );
 
+  // -- install_hog ----------------------------------------------------------
+
+  const installHogTool = tool(
+    INSTALL_HOG_TOOL_NAME,
+    INSTALL_HOG_TOOL_DESCRIPTION,
+    {},
+    async () => {
+      const result = await installHog(workingDirectory, askBridge);
+      logToFile(`install_hog: ${result.status}`);
+      return {
+        content: [
+          { type: 'text' as const, text: JSON.stringify(result, null, 2) },
+        ],
+      };
+    },
+  );
+
   // -- Assemble server ------------------------------------------------------
 
   const orchestratorTools = orchestrator
@@ -884,6 +911,8 @@ export async function createWizardToolsServer(options: WizardToolsOptions) {
       ...(allowsPublishProgramResult(allowedTools)
         ? [publishProgramResultTool]
         : []),
+      // Opt-in: only a program or task whose allow list names it installs hog.
+      ...(allowsInstallHog(allowedTools, deniedTools) ? [installHogTool] : []),
       ...orchestratorTools,
     ],
   });

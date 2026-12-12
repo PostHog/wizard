@@ -6,7 +6,9 @@ import {
   runAgent,
   RunOutcome,
   usesAnthropicHarness,
+  WIZARD_TOOL_NAMES,
 } from '@agent';
+import { hogInstallRefused } from '@shared/hog-install';
 import type {
   AgentProgress,
   AgentRunDefinition,
@@ -810,7 +812,13 @@ async function invokeProgram(
             wizardFlags: { ...flags.flags },
             wizardFlagPayloads: { ...flags.payloads },
             allowedTools: planned.config.allowedTools,
-            disallowedTools: planned.config.disallowedTools,
+            // On the run's deny list, a refused install holds for every task too, whatever its own allow list says.
+            disallowedTools: hogInstallRefused(current)
+              ? [
+                  ...(planned.config.disallowedTools ?? []),
+                  WIZARD_TOOL_NAMES.installHog,
+                ]
+              : planned.config.disallowedTools,
             posthogTools: planned.config.posthogTools,
             deniedPosthogTools: planned.config.deniedPosthogTools,
             refuseTextAsks: planned.config.refuseTextAsks,

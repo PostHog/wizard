@@ -16,6 +16,7 @@ export enum ScreenId {
   Exit = 'exit',
   AiOptIn = 'ai-opt-in',
   ProjectPicker = 'project-picker',
+  HogInstall = 'hog-install',
 }
 
 /** Screens that interrupt programs as overlays. */
