@@ -67,7 +67,7 @@ vi.mock('../../../../agent-prompt-loader', async (importActual) => {
 
 import { createBashToolDefinition } from '@earendil-works/pi-coding-agent';
 import { analytics } from '@utils/analytics';
-import { AgentErrorType } from '../../../../agent-interface';
+import { AgentErrorType } from '../../../../signals';
 import { RunOutcome } from '../../../shared/types';
 import { runOrchestrator } from '../orchestrator-runner';
 import type { SequenceContext } from '../../../shared/types';

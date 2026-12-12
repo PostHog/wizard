@@ -1,5 +1,56 @@
 # Changelog
 
+## [3.4.1](https://github.com/PostHog/wizard/compare/v3.4.0...v3.4.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **mcp-analytics:** close false-negative gaps in MCP server quick scan ([#1698](https://github.com/PostHog/wizard/issues/1698)) ([fefda9a](https://github.com/PostHog/wizard/commit/fefda9a5a316ce6625b287a65344fcb4c4a2442d))
+* **mcp-analytics:** gate zero-candidate intro menu away from agent search ([#1697](https://github.com/PostHog/wizard/issues/1697)) ([57d9a7a](https://github.com/PostHog/wizard/commit/57d9a7a2c0b7d2160a5081ae91b06b7b6342b45f))
+* never send a flag value as the command in flag requests ([#1675](https://github.com/PostHog/wizard/issues/1675)) ([240e82e](https://github.com/PostHog/wizard/commit/240e82e47f6105a946feb198da2c477d2d5239a2))
+* **pi:** end a task's turn on complete_task ([#1689](https://github.com/PostHog/wizard/issues/1689)) ([b2d9f93](https://github.com/PostHog/wizard/commit/b2d9f93c3adf111995548ff3593194bd490aad73))
+* **pi:** read no pi settings files during a Wizard run ([#1672](https://github.com/PostHog/wizard/issues/1672)) ([fdd6147](https://github.com/PostHog/wizard/commit/fdd6147f626a9852b4d8e17a0ed8ab6dae4b1cda))
+* **security:** isolate SDK MCP config and block helper and proxy settings ([#1690](https://github.com/PostHog/wizard/issues/1690)) ([986e2aa](https://github.com/PostHog/wizard/commit/986e2aa9ba3319d195363b7c609c71dbc40da3fb))
+* **settings:** skip Claude settings check on Pi runs ([#1691](https://github.com/PostHog/wizard/issues/1691)) ([533467a](https://github.com/PostHog/wizard/commit/533467a8046d09531775bd6362d4273a98ede148))
+
+
+### Miscellaneous
+
+* add team-wizard-docs as an owner on every CODEOWNERS rule ([#1694](https://github.com/PostHog/wizard/issues/1694)) ([2abc2de](https://github.com/PostHog/wizard/commit/2abc2de23e24998b2a4e3a1705473d58b5b7d70a))
+* **deps:** remove unused dependencies ([#1696](https://github.com/PostHog/wizard/issues/1696)) ([0801bee](https://github.com/PostHog/wizard/commit/0801bee1b95f960d075fc4bcd00a24664e77f09c))
+
+## [3.4.0](https://github.com/PostHog/wizard/compare/v3.3.2...v3.4.0) (2026-12-10)
+
+
+### Features
+
+* **analytics:** tag every event with the calling coding agent ([#1683](https://github.com/PostHog/wizard/issues/1683)) ([3b91d27](https://github.com/PostHog/wizard/commit/3b91d27bef3b991a62a38be70afa96e47778c6d4))
+* build the archive hog runs and attach it to each release ([#1651](https://github.com/PostHog/wizard/issues/1651)) ([1c3ffc6](https://github.com/PostHog/wizard/commit/1c3ffc6b48422c8bbe484787b37cf16ee49c8195))
+* **cli:** run a command line in-process with run(args) ([#1649](https://github.com/PostHog/wizard/issues/1649)) ([ac000b2](https://github.com/PostHog/wizard/commit/ac000b27edc5f50ffd8f52a425a82ed266798be2))
+* **hog:** run every program on pi under a launcher ([#1654](https://github.com/PostHog/wizard/issues/1654)) ([3fadd94](https://github.com/PostHog/wizard/commit/3fadd94cca92bbc1623d1d49ffa4c4e2ae757232))
+* make --no-telemetry and DO_NOT_TRACK stop all analytics ([#1673](https://github.com/PostHog/wizard/issues/1673)) ([f3562ff](https://github.com/PostHog/wizard/commit/f3562ff76b1d0ee983961a0513e919974ff0f530))
+* name the launching program's command and tag its run ([#1650](https://github.com/PostHog/wizard/issues/1650)) ([8f97cbb](https://github.com/PostHog/wizard/commit/8f97cbbd3680dd6fe8f86625644c6b26dcf40e0c))
+* point coding agents that start a setup to hog setup ([#1652](https://github.com/PostHog/wizard/issues/1652)) ([3970189](https://github.com/PostHog/wizard/commit/39701894f349b4e87db082596bcc2c354bdaa285))
+* **tui:** report the run's status to the terminal (OSC 7501) ([#1677](https://github.com/PostHog/wizard/issues/1677)) ([fc7e220](https://github.com/PostHog/wizard/commit/fc7e220bac430e6967c992dd1e3e39d9cbcb50bb))
+* **warehouse:** wizard-drawn connect screen for data sources ([#1680](https://github.com/PostHog/wizard/issues/1680)) ([6b915f9](https://github.com/PostHog/wizard/commit/6b915f91dcdceea80684a178cefd2553688ac43d))
+
+
+### Bug Fixes
+
+* **error-tracking:** write the project token when an existing init's variable is missing ([#1688](https://github.com/PostHog/wizard/issues/1688)) ([0eff0cd](https://github.com/PostHog/wizard/commit/0eff0cdf97a949dba223fef1f59ae41efdb1141e))
+* **tui:** report tool runs' status and send the final status before teardown ([#1682](https://github.com/PostHog/wizard/issues/1682)) ([e1e13c2](https://github.com/PostHog/wizard/commit/e1e13c2e85efd767f7978530e18f52edb740862a))
+
+
+### Documentation
+
+* ask TUI PRs for real screenshots or a clip ([#1679](https://github.com/PostHog/wizard/issues/1679)) ([f7fe299](https://github.com/PostHog/wizard/commit/f7fe299eb7c29981e5af34ea9260e31275170ccf))
+* point Warlock links to the npm package now the repo is internal ([#1685](https://github.com/PostHog/wizard/issues/1685)) ([7051cf2](https://github.com/PostHog/wizard/commit/7051cf27964b8b77c0f4480b6e6dcac0bf0ac634))
+
+
+### Miscellaneous
+
+* pin node 24.24.0 ([#1687](https://github.com/PostHog/wizard/issues/1687)) ([beacc62](https://github.com/PostHog/wizard/commit/beacc6285dc1333f1e5df18f813600f99922c148))
+
 ## [3.3.2](https://github.com/PostHog/wizard/compare/v3.3.1...v3.3.2) (2026-12-09)
 
 

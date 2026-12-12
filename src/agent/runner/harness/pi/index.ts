@@ -21,8 +21,8 @@ import {
   wizardUserAgentForProgram,
 } from '@shared/constants';
 import { analytics } from '@utils/analytics';
-import { AgentErrorType } from '../../../agent-interface';
 import {
+  AgentErrorType,
   AgentSignals,
   REMARK_INSTRUCTION,
   policyAbortReason,
@@ -60,6 +60,7 @@ import {
 import { bindPiCancellation } from './cancellation';
 import { loggedToolArgs } from './logged-tool-args';
 import { structuredOutputExtension } from './structured-output';
+import { wizardPiSettings } from './settings';
 import { classifyRunFailure, ErrorCodes } from '@shared/errors';
 
 /** Injects the MCP server `instructions` pi-mcp-adapter drops (project env, skill steer, tool domains) into the system prompt, falling back to a bootstrap-derived project block when the warm-connect captured none. */
@@ -398,6 +399,7 @@ export const piBackend: AgentHarness = {
         createAgentSession,
         DefaultResourceLoader,
         SessionManager,
+        SettingsManager,
         getAgentDir,
         createLsToolDefinition,
         createFindToolDefinition,
@@ -540,9 +542,11 @@ export const piBackend: AgentHarness = {
         );
       }
 
+      const settingsManager = wizardPiSettings(SettingsManager);
       const resourceLoader = new DefaultResourceLoader({
         cwd: input.installDir,
         agentDir: getAgentDir(),
+        settingsManager,
         systemPrompt:
           assembleCommandments({
             program: runConfig.programId,
@@ -636,6 +640,7 @@ export const piBackend: AgentHarness = {
           modelRuntime: registry,
           cwd: input.installDir,
           agentDir: getAgentDir(),
+          settingsManager,
           securityFactory: security.subagentFactory,
           bashTool: scrubbedBash,
           sdk: { createAgentSession, DefaultResourceLoader, SessionManager },
@@ -650,6 +655,7 @@ export const piBackend: AgentHarness = {
         thinkingLevel: caps.thinkingLevel,
         cwd: input.installDir,
         sessionManager: SessionManager.inMemory(input.installDir),
+        settingsManager,
         resourceLoader,
         // Disable the default built-in tools; `customTools` re-registers
         // read/edit/write + an env-scrubbed bash, so no subprocess inherits the

@@ -43,7 +43,7 @@ import { ciExcludedTaskTypes } from '@utils/ci-flag-overrides';
 import { logToFile } from '@utils/debug';
 import { ringTerminalBell } from '@utils/terminal-bell';
 import { AGENT_ERROR_CODE } from '../../../error-map';
-import { AgentErrorType } from '../../../agent-interface';
+import { AgentErrorType } from '../../../signals';
 import {
   classifyRunFailure,
   type ErrorCode,

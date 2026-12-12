@@ -136,7 +136,12 @@ export function resolveScanBinding(
 }
 
 // ── Unified re-export surface ───────────────────────────────────────────
-export { HARNESS_OPTIONS, getHarness, resolveHarness } from './harness';
+export {
+  HARNESS_OPTIONS,
+  getHarness,
+  resolveHarness,
+  usesAnthropicHarness,
+} from './harness';
 export {
   SEQUENCE_OPTIONS,
   getSequence,
