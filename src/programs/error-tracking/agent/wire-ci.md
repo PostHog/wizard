@@ -26,7 +26,9 @@ key; reference it by name and carry that follow-up, plus any deploy path you
 could not trace, into your handoff for the report. A native upload runs hog,
 the PostHog command line: follow the skill's `hog ci setup` path where the
 provider supports it, which needs no secret, and its `HOG_PERSONAL_API_KEY`
-secret elsewhere.
+secret elsewhere. Don't run hog yourself: name the CI provider and each
+workflow file you changed that runs hog in your handoff, and the `trust-ci`
+task after you asks PostHog to trust them.
 
 A package inside a workspace rarely holds its own pipeline. The CI config and
 deploy files usually sit at the repository root, above this directory

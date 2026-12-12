@@ -3,12 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 
 import { findTrustedBinary, findTrustedCommand } from '@shared/trusted-command';
-import {
-  childEnv,
-  HogInstallMethod,
-  hogMachine,
-  toHogFound,
-} from '@shared/hog-install';
+import { childEnv, HogInstallMethod, hogMachine } from '@shared/hog-install';
 
 vi.mock('@utils/analytics');
 vi.mock('@shared/trusted-command', () => ({
@@ -223,26 +218,5 @@ describe('hogMachine.version', () => {
 
     expect(plain).toBe('1.2.0');
     expect(noisy).toBeNull();
-  });
-});
-
-describe('what a run keeps of a hog', () => {
-  it('runs the install script hog by its path, and any other by name', () => {
-    const scriptBin = path.join(os.homedir(), '.local', 'bin');
-    const command = { executable: '', prefixArgs: [], env: {} };
-
-    const script = toHogFound({
-      path: path.join(scriptBin, 'hog'),
-      binFolder: scriptBin,
-      command,
-    });
-    const brew = toHogFound({
-      path: '/opt/homebrew/bin/hog',
-      binFolder: '/opt/homebrew/bin',
-      command,
-    });
-
-    expect(script.shellCommand).toBe('~/.local/bin/hog');
-    expect(brew.shellCommand).toBe('hog');
   });
 });

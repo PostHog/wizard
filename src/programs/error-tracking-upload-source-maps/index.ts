@@ -17,6 +17,8 @@ import {
 } from './detect.js';
 import { detectSourceMapsProjects } from './detect-agentic.js';
 import { warnWithoutHog } from '../shared/hog-check';
+import { hogCiInputs } from '../shared/hog-ci';
+import { WIZARD_TOOL_NAMES } from '@agent';
 import {
   NEEDS_POSTHOG,
   UNSUPPORTED_PLATFORM,
@@ -84,6 +86,8 @@ export const config: ProgramConfig = {
   command: 'upload-source-maps',
   description: 'Upload source maps to PostHog Error Tracking',
   id: 'error-tracking-upload-source-maps',
+  // The native CI step installs hog through the tool, once the person agreed.
+  allowedTools: [WIZARD_TOOL_NAMES.installHog],
   // No health-check screen in the TUI flow; the run skips the readiness check.
   healthCheck: false,
   reportFile: REPORT_FILE,
@@ -138,7 +142,9 @@ export const config: ProgramConfig = {
           return SOURCE_MAPS_DETECTION_FAILED_PROMPT;
         }
 
-        if (VARIANTS_REQUIRING_HOG.has(variant)) {
+        const uiHost = ctx.host.appHost.replace(/\/$/, '');
+        const usesHog = VARIANTS_REQUIRING_HOG.has(variant);
+        if (usesHog) {
           warnWithoutHog(
             session,
             'source maps hog missing',
@@ -146,8 +152,6 @@ export const config: ProgramConfig = {
             runner.log,
           );
         }
-
-        const uiHost = ctx.host.appHost.replace(/\/$/, '');
 
         return buildSourceMapsUploadPrompt({
           displayName,
@@ -159,6 +163,7 @@ export const config: ProgramConfig = {
           apiKeyUrl: `${uiHost}/source-maps-key`,
           uiHost,
           reportFile: REPORT_FILE,
+          hogCi: usesHog ? hogCiInputs(session, uiHost) : undefined,
         });
       },
 

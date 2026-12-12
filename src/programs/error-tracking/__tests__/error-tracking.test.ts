@@ -12,6 +12,12 @@ import {
   testRunnerContext,
 } from '@programs/shared/__tests__/runner-context.no-jest';
 import type { WizardSession } from '@services/session';
+import {
+  HOG_OFFER_CONTEXT_KEY,
+  HogOfferAnswer,
+  hogMachine,
+} from '@shared/hog-install';
+import { HostResolution } from '@shared/host-resolution';
 import { analytics } from '@utils/analytics';
 import { ProgramAbort } from '@programs/program-contract';
 
@@ -168,6 +174,69 @@ describe('error-tracking hog check', () => {
     );
 
     expect(warnWithoutHog).not.toHaveBeenCalled();
+  });
+});
+
+describe('error-tracking CI trust request', () => {
+  const session = (fields: Partial<WizardSession> = {}) =>
+    ({
+      ci: false,
+      e2eAsk: false,
+      installDir: '/app',
+      frameworkContext: {},
+      ...fields,
+    } as unknown as WizardSession);
+
+  test('leaves it out of a run with nobody to answer, or after the person turned hog down', () => {
+    const excluded = (fields: Partial<WizardSession>) =>
+      errorTracking.excludedTaskTypes?.({}, session(fields));
+
+    expect(excluded({ ci: true })).toContain('trust-ci');
+    expect(excluded({})).not.toContain('trust-ci');
+    for (const answer of [HogOfferAnswer.Declined, HogOfferAnswer.Failed]) {
+      expect(
+        excluded({ frameworkContext: { [HOG_OFFER_CONTEXT_KEY]: answer } }),
+      ).toContain('trust-ci');
+    }
+  });
+
+  test("queues it for a framework whose upload runs hog, with the run's hog and login command", () => {
+    vi.spyOn(hogMachine, 'check').mockReturnValue({ hog: null, plan: null });
+    const credentials = {
+      host: HostResolution.fromApiHost('https://eu.posthog.com'),
+    };
+    const seeds = (integration: Integration) =>
+      errorTracking.seedTasks?.(
+        session({ integration, credentials } as Partial<WizardSession>),
+      );
+
+    expect(seeds(Integration.swift)).toEqual([
+      {
+        type: 'trust-ci',
+        inputs: {
+          hog: expect.stringContaining(
+            "hog, the PostHog command line, isn't installed",
+          ),
+          loginCommand: 'hog auth login --region eu -o json',
+        },
+      },
+    ]);
+    expect(seeds(Integration.nextjs)).toEqual([]);
+  });
+
+  test('may install hog through install_hog, which asks the person itself, never through its own shell', async () => {
+    const prompts = (await errorTracking.agentPrompts?.()) ?? {};
+    const trustCi = prompts['trust-ci'];
+
+    expect(trustCi).toMatch(/^allowedTools: \[.*\binstall_hog\b.*\]$/m);
+    expect(trustCi).toContain("so don't ask first");
+    expect(trustCi).not.toContain('| sh');
+    expect(trustCi).toContain(
+      '`posthog.json` follows the rule about recording the project for hog',
+    );
+    expect(trustCi).toMatch(
+      /When the file names a different `host` or `projectId` than this run's,\s+don't log in: go to the follow-up/,
+    );
   });
 });
 

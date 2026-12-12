@@ -35,6 +35,10 @@ export function wizardCanUseTool(
     onDebug?: (line: string) => void;
     /** Project root; the bash fence allows a plain `rm` of files inside it. */
     workingDirectory?: string;
+    /** The run's PostHog app, the only host `hog auth login --host` may name. */
+    appHost?: string;
+    /** The machine hog's absolute path, the only way Bash may run hog. */
+    hogPath?: () => string | null;
   } = {},
 ):
   | { behavior: 'allow'; updatedInput: Record<string, unknown> }
@@ -155,6 +159,8 @@ export function wizardCanUseTool(
 
   const decision = evaluateBashCommand(command, {
     projectRoot: context.workingDirectory,
+    appHost: context.appHost,
+    hogPath: context.hogPath,
   });
   if (decision.allowed) {
     logToFile(`Allowing bash command: ${command}`);

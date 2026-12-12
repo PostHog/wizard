@@ -94,6 +94,7 @@ import {
   createIsolatedAgentConfigDir,
 } from './stored-login';
 import { sanitizeAgentSubprocessEnv } from '@shared/agent-env-isolation';
+import { machineHogPath } from '@shared/hog-install';
 
 // Dynamic import cache for ESM module
 let _sdkModule: any = null;
@@ -337,6 +338,8 @@ export function createStopHook(
 type AgentRunConfig = {
   signal?: AbortSignal;
   workingDirectory: string;
+  /** The run's PostHog app, for the bash fence's hog rules. */
+  appHost?: string;
   mcpServers: McpServersConfig;
   model: string;
   outputFormat?: AgentConfig['outputFormat'];
@@ -567,6 +570,7 @@ export async function initializeAgent(
     const queue = config.orchestrator;
     const agentRunConfig: AgentRunConfig = {
       workingDirectory: config.workingDirectory,
+      appHost: config.host.appHost,
       mcpServers,
       model,
       outputFormat: config.outputFormat,
@@ -1120,6 +1124,8 @@ export async function runAgent(
                 wizardAskPending: agentConfig.getPendingQuestion?.() != null,
                 disallowedTools,
                 onDebug: (line) => debugLine(emit, options, line),
+                appHost: agentConfig.appHost,
+                hogPath: () => machineHogPath(agentConfig.workingDirectory),
               },
             );
             logToFile('canUseTool result:', result);

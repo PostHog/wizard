@@ -62,6 +62,7 @@ import { loggedToolArgs } from './logged-tool-args';
 import { structuredOutputExtension } from './structured-output';
 import { wizardPiSettings } from './settings';
 import { classifyRunFailure, ErrorCodes } from '@shared/errors';
+import { machineHogPath } from '@shared/hog-install';
 
 /** Injects the MCP server `instructions` pi-mcp-adapter drops (project env, skill steer, tool domains) into the system prompt, falling back to a bootstrap-derived project block when the warm-connect captured none. */
 function piMcpContext(
@@ -472,6 +473,7 @@ export const piBackend: AgentHarness = {
         triageProvider: boot.triageProvider,
         // Where pi's bash runs; the rm allowance is confined to this tree.
         workingDirectory: input.installDir,
+        hogPath: () => machineHogPath(input.installDir),
       });
       securityState = security.state;
 

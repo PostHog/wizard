@@ -45,13 +45,9 @@ a failure. Upgrade one only when the install or build fails on it, or when the
 skill requires a newer version for the feature you are wiring. Keep the
 project's version style: an exact pin stays exact.
 
-A native upload runs hog, the PostHog command line, only from the SDK version
-your skill names: posthog-ios's `upload-symbols.sh` from 4.2.4, the
-posthog-android Gradle plugin from 1.9.0, `@posthog/react-native-plugin` 3.x,
-and posthog_flutter 6.x. When the project's version is older, bump it within
-its major version. When only a new major version has it, change nothing: skip
-the upload step, and name the upgrade in your handoff as a follow-up. A native
-upload reads no credentials from the environment, so it has no "Make
+{{> hogSdkVersions}}
+
+A native upload reads no credentials from the environment, so it has no "Make
 credentials available at build time" step.
 
 Wire the upload into a build the project already has, in this directory or in
