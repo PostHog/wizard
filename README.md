@@ -571,7 +571,7 @@ Built with [tsdown](https://tsdown.dev/) (Rolldown). `pnpm build` bundles `bin.t
 
 ### The hog archive
 
-[hog](https://github.com/PostHog/posthog/tree/master/hog), PostHog's CLI, runs the Wizard on its own Bun runtime from one archive, with no Node and no `npx`. After `pnpm build`, `bun scripts/hog-archive/build.no-jest.mjs` writes two files to `hog-archive/`:
+[hog](https://github.com/PostHog/hog), PostHog's CLI, runs the Wizard on its own Bun runtime from one archive, with no Node and no `npx`. After `pnpm build`, `bun scripts/hog-archive/build.no-jest.mjs` writes two files to `hog-archive/`:
 
 - `posthog-wizard.zip`: `wizard.js`, one bundle of `main.ts` with every dependency except the Claude Agent SDK, plus the files it reads at run time: warlock's rules, the YARA-X, QuickJS and photon WASM files, opn's `xdg-open` script, and the MCP adapter. The build fails when a bundle still names a path on the build machine.
 
