@@ -553,3 +553,55 @@ describe('not-needed reasons', () => {
     expect(isNotNeededReason(undefined)).toBe(false);
   });
 });
+
+describe('QueueStore with links planted in the project', () => {
+  let root: string;
+  let project: string;
+  let outside: string;
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'queue-links-'));
+    project = path.join(root, 'project');
+    outside = path.join(root, 'outside');
+    fs.mkdirSync(project);
+    fs.mkdirSync(outside);
+    fs.writeFileSync(path.join(outside, 'target.txt'), 'untouched');
+  });
+
+  afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  const target = () => path.join(outside, 'target.txt');
+
+  it('refuses a cache folder that is a link', () => {
+    fs.symlinkSync(outside, path.join(project, QUEUE_DIR_NAME));
+
+    expect(() => new QueueStore(project, 'run-1')).toThrow(/not a directory/);
+
+    expect(fs.readdirSync(outside)).toEqual(['target.txt']);
+  });
+
+  it('never writes the note through a link', () => {
+    const cache = path.join(project, QUEUE_DIR_NAME);
+    fs.mkdirSync(cache);
+    fs.symlinkSync(target(), path.join(cache, '.DELETE-ME.md'));
+
+    expect(() => new QueueStore(project, 'run-1')).toThrow(
+      /not a regular file/,
+    );
+
+    expect(fs.readFileSync(target(), 'utf8')).toBe('untouched');
+  });
+
+  it('never writes queue.json through a link at the temp name', () => {
+    const cache = path.join(project, QUEUE_DIR_NAME);
+    fs.mkdirSync(cache);
+    fs.symlinkSync(target(), path.join(cache, 'queue.json.tmp'));
+
+    const q = new QueueStore(project, 'run-1');
+    q.enqueue({ type: 'install' });
+
+    expect(fs.readFileSync(target(), 'utf8')).toBe('untouched');
+    const file = JSON.parse(fs.readFileSync(q.queuePath, 'utf8')) as QueueFile;
+    expect(file.tasks).toHaveLength(1);
+  });
+});

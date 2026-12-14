@@ -20,6 +20,7 @@ import { EmailProviderOfferScreen } from '@tui/programs/posthog-integration/scre
 import { ScreenContainer } from '@tui/primitives/ScreenContainer';
 import { VIEWPORT_TOO_SMALL_MESSAGE } from '@tui/primitives/index';
 import { createScreens, createServices } from '@tui/screen-registry';
+import { hogMachine } from '@shared/hog-install';
 import { buildSession } from '@programs';
 
 vi.mock('ink', () => vi.importActual<typeof import('ink')>('ink-actual'));
@@ -150,6 +151,15 @@ function setup(visible = true, run?: Run) {
 }
 
 function setupInContainer(store = storeAfterInstallWithResend()) {
+  // hog is installed already, so the hog offer after this screen completes at once.
+  vi.spyOn(hogMachine, 'check').mockReturnValue({
+    hog: {
+      path: '/usr/local/bin/hog',
+      binFolder: null,
+      command: { executable: '/usr/local/bin/hog', prefixArgs: [], env: {} },
+    },
+    plan: null,
+  });
   const app = render(
     <ScreenContainer
       store={store}
@@ -236,7 +246,7 @@ describe('the email provider offer after install', () => {
     await press(...keys);
 
     expect(await offerEvents()).toEqual([SHOWN, answered(answer)]);
-    expect(store.router.resolve(store)).toBe(ScreenId.Exit);
+    expect(store.router.resolve(store)).toBe(ScreenId.HogInstall);
   });
 
   it('shows the email command and the Workflows link on yes, keeps them for the exit summary, and moves on at the next key', async () => {
@@ -257,7 +267,7 @@ describe('the email provider offer after install', () => {
 
     await press(ENTER);
 
-    expect(store.router.resolve(store)).toBe(ScreenId.Exit);
+    expect(store.router.resolve(store)).toBe(ScreenId.HogInstall);
     const exitLines = getExitLine(store).split('\n');
     expect(exitLines).toContain(COMMAND);
     expect(exitLines).toContain(WORKFLOWS_URL);

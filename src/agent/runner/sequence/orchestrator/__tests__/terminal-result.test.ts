@@ -3,7 +3,7 @@ vi.mock('@utils/analytics', () => ({
   analytics: { wizardCapture: vi.fn(), captureException: vi.fn() },
 }));
 
-import { AgentErrorType } from '@agent/agent-interface';
+import { AgentErrorType } from '@agent/signals';
 import { terminalResult } from '@agent/runner/sequence/orchestrator/orchestrator-runner';
 import { formatYaraAbortMessage } from '@agent/yara-hooks';
 import { ErrorCodes } from '@shared/errors';

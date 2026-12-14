@@ -1,6 +1,7 @@
 import type { ProgramConfig } from '@programs/program-contract';
 import type { AbortCase } from '@agent/types';
 import { WIZARD_TOOL_NAMES } from '@agent';
+import { wizardCommand } from '@shared/launcher';
 
 const MIGRATION_REPORT_FILE = 'migration-report.md';
 
@@ -12,7 +13,7 @@ const MIGRATION_ABORT_CASES: AbortCase[] = [
       'The migration needs an existing third-party SDK to migrate from. No ' +
       'calls to the source SDK appear anywhere in this project. If you ' +
       "haven't installed PostHog yet, you don't need this command — run " +
-      '`npx @posthog/wizard@latest` to add PostHog from scratch.',
+      `\`${wizardCommand({ latest: true })}\` to add PostHog from scratch.`,
   },
 ];
 

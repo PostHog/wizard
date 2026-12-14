@@ -23,16 +23,18 @@ First establish three facts from the repo:
 the dependency manifests, or a `posthog.init(...)` / snippet in the source.
 Check the project state for existing events if the repo is ambiguous.
 
-Integrated means the init runs, not that the package is listed. An init point
-is a pair: the call, and the key it is constructed from. A repo can carry the
-call while the key it names is defined nowhere — then the client is built from
-an empty string and captures nothing, however complete the manifest looks. So
-when you find an init that reads a variable, look for that same name in the
-repo's committed env template or its build config. Found, or the project state
-shows real events arriving: integrated. Named nowhere, or you cannot tell:
-**queue `init`**. It re-checks the pair itself and leaves a complete init
-alone, so queuing it when you are unsure costs one cheap task, while skipping
-it on a keyless init costs the whole run.
+Integrated means the init runs, not that the package is listed. An init point is
+a pair: the call, and the key it is constructed from. A repo can carry the call
+while the key it names is defined nowhere — then the client is built from an
+empty string and captures nothing, however complete the manifest looks. So when
+an init reads its key from an environment variable, **queue `init`**: it checks
+that variable in the env file the project loads, which you can't read, writes
+the value when it's missing and leaves a complete pair alone. Neither a
+committed template such as `.env.example`, which names the variable without a
+value, nor events in the project state, which can come from a deployed copy,
+show that the value is set in this checkout. Skip `init` only when the key is a
+literal in the source or in a committed config file the build reads. Queuing it
+costs one cheap task; skipping it on a keyless init costs the whole run.
 
 **2. Which uploader variant is this project — or none?** Read the manifests
 and pick at most one, by this precedence (first match wins):
@@ -120,18 +122,23 @@ Then seed the graph:
 - When an uploader variant matched, add the upload subgraph:
   - `credentials`, no dependencies — it stops to ask the user for a personal
     API key, so keep it a root task: the prompt reaches the user early while
-    the code tasks run.
+    the code tasks run. Skip it for the native variants (iOS, Android, React
+    Native, Flutter, Go, Rust): their upload runs hog, the PostHog command
+    line, which uses the person's login from `hog auth login` on their machine and
+    `hog ci setup` in CI, so nobody pastes a key.
   - `configure`, after `capture-exceptions` — build-config changes; it runs
     after the code edits so the two never fight over the same files.
-  - `wire-ci`, after `configure` and `credentials`.
+  - `wire-ci`, after `configure`, and after `credentials` when you queued it.
+    For the native variants, the wizard queues `trust-ci` after it, which asks
+    PostHog to trust the CI jobs that upload with hog, so they need no API key.
 - When a release-linking variant matched, `link-releases`, after
   `capture-exceptions` — and after `wire-ci` too when you queued the upload
   subgraph, because both edit the deploy pipeline. It changes production
   deploys only, needs nothing from the user during the run, and leaves local
   development as it is.
 - When you queued the upload subgraph, `verify`, after every other task that
-  edits code: `capture-exceptions`, `configure`, `credentials`, and
-  `link-releases` when you queued it. It builds the project once every edit is
+  edits code: `capture-exceptions`, `configure`, and `credentials` and
+  `link-releases` when you queued them. It builds the project once every edit is
   in, with the upload credentials in place, and fixes what broke. It does not
   wait for `wire-ci`: that task edits only CI files, which a local build never
   reads, so the two run side by side. A project without the upload subgraph

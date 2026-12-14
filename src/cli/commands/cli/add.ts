@@ -3,11 +3,12 @@ import { CLI_STEERING_TARGETS } from '@shared/install-cli-steering';
 import { runCliAdd } from '@tools';
 import { exitWith } from '@cli/runners';
 import type { Command } from '../command';
+import { wizardCommand } from '@shared/launcher';
 
 export const cliAddCommand: Command = {
   name: 'add',
   description:
-    "Install or update PostHog CLI and add steering instructions to your coding agent's global instructions file",
+    "Install hog, the PostHog command line, and point your coding agent's global instructions file at it",
   options: {
     agent: {
       describe: 'Agent to install the instructions for',
@@ -26,14 +27,14 @@ export const cliAddCommand: Command = {
     },
   },
   examples: [
-    ['wizard cli add', 'Detect your coding agents and pick one'],
+    [`${wizardCommand()} cli add`, 'Detect your coding agents and pick one'],
     [
-      'wizard cli add --agent claude-code',
+      `${wizardCommand()} cli add --agent claude-code`,
       'Install for Claude Code (~/.claude/CLAUDE.md)',
     ],
-    ['wizard cli add --all', 'Install for every detected agent'],
+    [`${wizardCommand()} cli add --all`, 'Install for every detected agent'],
     [
-      'wizard cli add --path ./AGENTS.md',
+      `${wizardCommand()} cli add --path ./AGENTS.md`,
       'Install into a specific instructions file',
     ],
   ],

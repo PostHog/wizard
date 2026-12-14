@@ -14,7 +14,7 @@ import type { LLMProvider } from '@posthog/warlock';
  */
 export type * from './types';
 export { runAgent, RunOutcome } from './runner';
-export { AgentSignals } from './agent-interface';
+export { AgentSignals } from './signals';
 export { gatewayAuth, isTrustedGatewayUrl } from './gateway-session';
 export { WIZARD_TOOL_NAMES } from './tools';
 

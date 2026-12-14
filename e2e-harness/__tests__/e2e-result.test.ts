@@ -41,10 +41,12 @@ const question = (id: string, prompt: string): AskQuestion => ({
 function observed(over: {
   pendingQuestion?: WizardSession['pendingQuestion'];
   taskNotice?: WizardSession['taskNotice'];
+  pendingConnect?: WizardSession['pendingConnect'];
 }) {
   return {
     pendingQuestion: over.pendingQuestion ?? null,
     taskNotice: over.taskNotice ?? null,
+    pendingConnect: over.pendingConnect ?? null,
   };
 }
 
@@ -261,6 +263,46 @@ describe('E2eRunRecorder — task notices', () => {
   });
 });
 
+describe('E2eRunRecorder — connect screens', () => {
+  it('records the kinds and the profile decision, never a link', () => {
+    const recorder = new E2eRunRecorder(() => '2026-08-27T12:00:00.000Z');
+    const session = observed({
+      pendingConnect: {
+        id: 'connect-1',
+        indexUrl: 'https://us.posthog.com/project/1/data-warehouse',
+        sources: [
+          {
+            kind: 'Stripe',
+            authMethod: 'oauth',
+            connectUrl:
+              'https://us.posthog.com/project/1/data-warehouse/connect/Stripe',
+          },
+        ],
+      },
+    });
+    recorder.observe(session);
+    recorder.observe(session);
+    const decision = decideE2eAction(
+      {
+        currentScreen: Overlay.ConnectSources,
+        pendingConnect: session.pendingConnect,
+      } as unknown as CiState,
+      DEFAULT_E2E_PROFILE,
+    );
+    if (decision.report) recorder.applyReport(decision.report);
+    expect(recorder.connects).toEqual([
+      {
+        id: 'connect-1',
+        kinds: ['Stripe'],
+        decision: 'done',
+        opened: ['Stripe'],
+        at: '2026-08-27T12:00:00.000Z',
+      },
+    ]);
+    expect(JSON.stringify(recorder.connects)).not.toMatch(/https?:/);
+  });
+});
+
 describe('abortReasonFrom', () => {
   it('is null for a run that did not abort', () => {
     expect(abortReasonFrom({ outroData: null })).toBeNull();
@@ -445,6 +487,7 @@ describe('buildE2eResult', () => {
       [
         'abort',
         'asks',
+        'connects',
         'detectedSources',
         'envFile',
         'hasPosthogDep',

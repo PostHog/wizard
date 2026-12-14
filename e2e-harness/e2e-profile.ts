@@ -92,14 +92,13 @@ export const DEFAULT_E2E_PROFILE: WizardE2eProfile = {
  * A switchboard configuration to snapshot for a program — the same `profile`/
  * `path` run once per variation. Omitted fields fall back to the program's
  * resolved binding, so `{ name: 'default' }` is the no-override baseline. The
- * harness maps each field to its `--harness` / `--sequence` / `--model`
- * override.
+ * harness maps each field to its `--sequence` / `--model` override.
  */
 export interface WizardE2eVariation {
   /** Snapshot id, e.g. `pi-openai-linear`. */
   name: string;
   summary?: string;
-  harness?: 'anthropic' | 'pi';
+  harness?: 'pi';
   sequence?: 'linear' | 'orchestrator';
   /** Gateway model id, e.g. `openai/gpt-5`. */
   model?: string;
@@ -136,7 +135,13 @@ export type E2eDecisionReport =
        */
       refusedIds: string[];
     }
-  | { kind: 'notice'; title: string; decision: 'keep' | 'decline' };
+  | { kind: 'notice'; title: string; decision: 'keep' | 'decline' }
+  | {
+      kind: 'connect';
+      id: string;
+      decision: 'done' | 'skipped';
+      opened: string[];
+    };
 
 /** What the harness should do for the current screen. */
 export interface E2eDecision {
@@ -327,6 +332,16 @@ export function decideE2eAction(
       };
     }
 
+    case Overlay.ConnectSources: {
+      const pending = state.pendingConnect;
+      if (!pending) return { wait: true };
+      const opened = pending.sources.map((source) => source.kind);
+      return {
+        action: { id: 'finish_connect', params: { opened } },
+        report: { kind: 'connect', id: pending.id, decision: 'done', opened },
+      };
+    }
+
     case Overlay.TaskNotice: {
       const notice = state.taskNotice;
       if (!notice) return { wait: true };
@@ -357,6 +372,7 @@ export const E2E_DRIVABLE_SCREENS: readonly string[] = [
   ScreenId.Mcp,
   ScreenId.SlackConnect,
   Overlay.WizardAsk,
+  Overlay.ConnectSources,
   Overlay.TaskNotice,
 ];
 

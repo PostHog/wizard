@@ -16,14 +16,11 @@ export const SONNET_5_MODEL = 'claude-sonnet-5';
  */
 export const DEFAULT_AGENT_MODEL = SONNET_5_MODEL;
 
-/** Undated haiku, for scan triage. The alias tracks the current 4.5 release rather than pinning one. */
-export const HAIKU_TRIAGE_MODEL = 'claude-haiku-4-5';
-
 /**
  * Cheaper, faster model for mechanical agent work (e.g. repo classification
  * during source-map detection). Passed via AgentConfig.modelOverride.
  */
-export const HAIKU_MODEL = HAIKU_TRIAGE_MODEL;
+export const HAIKU_MODEL = 'claude-haiku-4-5';
 
 // Locally supported OpenAI models; constants alone do not authorize gateway use.
 export const GPT5_6_LUNA_MODEL = 'openai/gpt-5.6-luna';
@@ -51,8 +48,6 @@ export const DEFAULT_RUN_EFFORT = 'high' as const;
  * and `src/agent/runner/sequence/`.
  */
 export enum Harness {
-  /** Deprecated and unused for now: no program binds it and no run falls back to it. */
-  anthropic = 'anthropic',
   pi = 'pi',
 }
 
@@ -337,6 +332,9 @@ export const WIZARD_DECISIONS_DETECTION_FLAG_KEY = 'wizard-decisions-detection';
 /** Boolean flag: true lets the warehouse-destination program run. */
 export const WIZARD_WAREHOUSE_DESTINATIONS_FLAG_KEY =
   'wizard-warehouse-destinations';
+/** Boolean flag: ONLY an explicit 'true' offers to describe the imported tables from the project's code. Read before login, so it sees no person or organization. */
+export const WIZARD_WAREHOUSE_CATALOG_HINTS_FLAG_KEY =
+  'wizard-warehouse-catalog-hints';
 /** Boolean flag: ONLY an explicit 'true' asks the email provider question after a successful interactive install. */
 export const WIZARD_EMAIL_PROVIDER_OFFER_FLAG_KEY =
   'wizard-email-provider-offer';
@@ -353,6 +351,7 @@ export const WIZARD_FLAG_KEYS = [
   WIZARD_DEFAULT_MCP_ANALYTICS_FLAG_KEY,
   WIZARD_DECISIONS_DETECTION_FLAG_KEY,
   WIZARD_WAREHOUSE_DESTINATIONS_FLAG_KEY,
+  WIZARD_WAREHOUSE_CATALOG_HINTS_FLAG_KEY,
   WIZARD_EMAIL_PROVIDER_OFFER_FLAG_KEY,
   WIZARD_VERSIONED_SDK_SKILLS_FLAG_KEY,
 ] as const;

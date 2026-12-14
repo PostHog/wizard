@@ -10,6 +10,7 @@ import { runSkillMode } from './basic-integration/skill';
 import { skillProgramOptions } from './skill-program-options';
 import { runCommandHandler } from './factories/shared';
 import type { Command } from './command';
+import { wizardCommand } from '@shared/launcher';
 
 /** Read the `<skill-name>` positional (yargs camelCases the hyphenated key). */
 function readSkillName(argv: Arguments): string {
@@ -50,7 +51,7 @@ async function assertSkillExists(skillName: string): Promise<void> {
     /* best-effort */
   }
   throw new Error(
-    `Unknown skill "${skillName}". Run \`wizard skill list\` to see available skills.`,
+    `Unknown skill "${skillName}". Run \`${wizardCommand()} skill list\` to see available skills.`,
   );
 }
 
@@ -85,7 +86,7 @@ export const skillCommand: Command = {
   check: (argv) => {
     if (!readSkillName(argv)) {
       throw new Error(
-        'skill needs a skill name, e.g. `wizard skill audit-events`',
+        `skill needs a skill name, e.g. \`${wizardCommand()} skill audit-events\``,
       );
     }
     return true;
@@ -93,7 +94,7 @@ export const skillCommand: Command = {
   handler: (argv) => {
     // `list` is the positional's one reserved value, not a skill id.
     if (readSkillName(argv) === 'list') return exitWith(listSkills);
-    runCommandHandler(async () => {
+    return runCommandHandler(async () => {
       const skillName = readSkillName(argv);
       await assertSkillExists(skillName);
       // runSkillMode reads `argv.skill`; bridge the positional onto it.

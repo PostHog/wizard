@@ -4,6 +4,7 @@ import { ErrorCodes, emitWizardError } from '@shared/errors';
 import { Tool } from '@tools';
 import { exitWith, underSignals } from '@cli/runners';
 import type { Command } from '../command';
+import { resolveNoTelemetry } from '../../runners/resolve-no-telemetry';
 
 export const mcpTutorialCommand: Command = {
   name: 'tutorial',
@@ -29,6 +30,7 @@ function runMcpTutorial(argv: Arguments): void {
             debug: argv.debug as boolean | undefined,
             localMcp: argv.local as boolean | undefined,
             baseUrl: argv.baseUrl as string | undefined,
+            noTelemetry: resolveNoTelemetry(argv),
           },
           signal,
         }),

@@ -1,6 +1,7 @@
 import type { Arguments, Options } from 'yargs';
 
 import { runWizard, runWizardCI, runWizardHeadless } from '@cli/runners';
+import { endWith, RunEnded } from '../../runners/signals';
 import { isHeadless } from '@shared/headless-mode';
 import type { ProgramConfig } from '@programs/types';
 
@@ -16,23 +17,22 @@ import { emitWizardError } from '@shared/errors';
  * Every command file used to inline this; the factories call it instead.
  */
 /**
- * Run a command's async body as fire-and-forget while still surfacing failures.
- * yargs handlers are synchronous, so async work kicks off a detached promise —
- * without this, a rejection becomes an unhandled promise rejection (no message,
- * wrong exit code). This awaits the work and turns any error into a clean
- * message + non-zero exit.
+ * Run a command's async body and turn a failure into a clean message and a
+ * non-zero exit, instead of an unhandled rejection. The handler returns the
+ * promise, so the run waits for it.
  */
-export function runCommandHandler(work: () => void | Promise<void>): void {
-  void (async () => {
-    try {
-      await work();
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      process.stderr.write(`\n\x1b[1;91m✖ ${msg}\x1b[0m\n\n`);
-      emitWizardError({ code: ErrorCodes.InternalUnhandled, message: msg });
-      process.exit(1);
-    }
-  })();
+export async function runCommandHandler(
+  work: () => void | Promise<void>,
+): Promise<void> {
+  try {
+    await work();
+  } catch (err) {
+    if (err instanceof RunEnded) throw err;
+    const msg = err instanceof Error ? err.message : String(err);
+    process.stderr.write(`\n\x1b[1;91m✖ ${msg}\x1b[0m\n\n`);
+    emitWizardError({ code: ErrorCodes.InternalUnhandled, message: msg });
+    endWith(1);
+  }
 }
 
 export function dispatchProgram(config: ProgramConfig, argv: Arguments): void {

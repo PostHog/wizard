@@ -20,7 +20,11 @@ import type { SessionStore, TaskItem } from '../session-store';
 import { TaskStatus } from '@shared/task-status';
 import { RunPhase } from '@shared/run-state';
 import { OutroKind } from '@shared/outro';
-import { type OutroData, type PendingQuestion } from '@agent/types';
+import {
+  type OutroData,
+  type PendingConnect,
+  type PendingQuestion,
+} from '@agent/types';
 import {
   type TaskStreamDestination,
   type TaskStreamUpdate,
@@ -107,6 +111,19 @@ function buildPendingInput(
     question_count: question.questions.length,
     sensitive,
     prompts: sensitive ? undefined : question.questions.map((q) => q.prompt),
+  };
+}
+
+function buildConnectPendingInput(
+  pendingConnect: PendingConnect | null | undefined,
+): StreamPendingInput | undefined {
+  if (!pendingConnect) return undefined;
+  return {
+    id: pendingConnect.id,
+    asked_at: new Date().toISOString(),
+    question_count: pendingConnect.sources.length,
+    sensitive: false,
+    prompts: ['Connect your data sources in PostHog'],
   };
 }
 
@@ -298,7 +315,10 @@ export class TaskStreamPush {
     }
 
     const phaseChanged = phase !== this.lastPushedPhase;
-    const questionId = this.store.session.pendingQuestion?.id ?? null;
+    const questionId =
+      this.store.session.pendingQuestion?.id ??
+      this.store.session.pendingConnect?.id ??
+      null;
     const questionChanged = questionId !== this.lastPushedQuestionId;
     if (phaseChanged || questionChanged) {
       // Phase transitions bypass the debounce: the web app needs to
@@ -373,7 +393,9 @@ export class TaskStreamPush {
       tasks: [...programTasks, ...auditAreas],
       event_plan: eventPlan.length > 0 ? { events: eventPlan } : undefined,
       error: buildError(phase, session.outroData),
-      pending_input: buildPendingInput(session.pendingQuestion),
+      pending_input:
+        buildPendingInput(session.pendingQuestion) ??
+        buildConnectPendingInput(session.pendingConnect),
       // Included on every push once captured; the backend keeps it sticky, so
       // pushes that raced the capture cannot un-set it.
       handoff_text: handoffText ?? undefined,

@@ -6,15 +6,28 @@
  * additions live in its folder.
  */
 
-/**
- * Extra scopes the warehouse-source program needs on top of
- * `WIZARD_OAUTH_SCOPES`. The agent creates data warehouse sources directly
- * (`external-data-sources-create`) and lists what's connected
- * (`external-data-sources-list`) to verify the result. Both are already within
- * the wizard OAuth app's scope ceiling — the self-driving program requests the
- * same pair.
- */
+/** Extra scopes for creating and listing data warehouse sources, within the wizard OAuth app's scope ceiling. */
 export const WAREHOUSE_SOURCE_SCOPE_ADDITIONS = [
   'external_data_source:read',
   'external_data_source:write',
+] as const;
+
+/** The PostHog tools that describe source types and list sources; none takes a credential, creates a source or returns a connect link. */
+export const WAREHOUSE_SOURCE_POSTHOG_TOOLS = [
+  'external-data-sources-wizard',
+  'external-data-sources-list',
+] as const;
+
+/**
+ * Asked only when the user chose to describe their tables from the code.
+ * `wizard warehouse` then sends catalog hints with
+ * `external-data-sources-catalog-hints-create`, which also needs the public
+ * `warehouse_table:write`, because PostHog applies the hints as table
+ * descriptions. It sends the joins it finds with
+ * `data-catalog-join-candidates-create`, which needs `data_catalog:write`.
+ * The default integration flow sends neither, so it asks for neither scope.
+ */
+export const CATALOG_HINTS_SCOPE_ADDITIONS = [
+  'warehouse_table:write',
+  'data_catalog:write',
 ] as const;

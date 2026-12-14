@@ -2,4 +2,9 @@
 import type { TuiTools } from '@tui/tools/types';
 import { SLACK_FLOW } from './flow.js';
 
-export const TUI_TOOLS: TuiTools = { slack: { flow: SLACK_FLOW } };
+export const TUI_TOOLS: TuiTools = {
+  slack: {
+    flow: SLACK_FLOW,
+    result: ({ slackConnected }) => (slackConnected ? 'done' : null),
+  },
+};
