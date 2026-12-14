@@ -162,6 +162,51 @@ describe('parseEnvKeyNames', () => {
     expect(keys).toEqual(['API_KEY']);
   });
 
+  it.each([
+    [
+      'an escaped single quote',
+      ["CONFIG='first line", 'c2VjcmV0X2tleV9tYXRlcmlhbA==', "don\\'t", "end'"],
+    ],
+    [
+      'an escaped quote that ends its opening line',
+      ["CONFIG='it\\'", 'c2VjcmV0X2tleV9tYXRlcmlhbA==', "'"],
+    ],
+    [
+      'an escaped backtick',
+      ['CONFIG=`first line', 'c2VjcmV0X2tleV9tYXRlcmlhbA==', 'x\\` y', 'end`'],
+    ],
+    [
+      'a double quote after two backslashes',
+      ['CONFIG="C:\\\\"', 'c2VjcmV0X2tleV9tYXRlcmlhbA==', '"'],
+    ],
+  ])('reads a multi-line value through %s, as dotenv does', (_, lines) => {
+    expect(parseEnvKeyNames([...lines, 'API_KEY=abc'].join('\n'))).toEqual([
+      'CONFIG',
+      'API_KEY',
+    ]);
+  });
+
+  it('reads no key name from a value that `KEY: value` or an empty `KEY=` opens', () => {
+    const assignments = parseEnvAssignments(
+      [
+        "CONFIG: 'first line",
+        'c2VjcmV0X2tleV9tYXRlcmlhbA==',
+        "last line'",
+        'PRIVATE_KEY=',
+        '"-----BEGIN KEY-----',
+        'QUJDRA==',
+        '-----END KEY-----"',
+        'NOTE:',
+        'c2VjcmV0X2tleV9tYXRlcmlhbA==',
+        'API_KEY=abc',
+      ].join('\r\n'),
+    );
+    expect(assignments).toEqual([
+      { name: 'PRIVATE_KEY', empty: false },
+      { name: 'API_KEY', empty: false },
+    ]);
+  });
+
   it('reads a quote that never closes as one line, so the keys after it are kept', () => {
     expect(
       parseEnvKeyNames('TITLE="unfinished\nAPI_KEY=abc\nOTHER=1\n'),

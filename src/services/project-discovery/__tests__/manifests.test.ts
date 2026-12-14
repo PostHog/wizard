@@ -42,12 +42,14 @@ unrelated = ["not-a-dependency"]`;
       'internal @ git+https://user:secret@git.example.com/org/internal.git',
       'tools@https://user:secret@pkgs.example.com/tools-2.0.tar.gz',
       'openai @ https://user:secret@pkgs.example.com/openai-0.28.1-py3-none-any.whl?token=secret',
+      'nightly @ https://pkgs.example.com/nightly-latest.tar.gz',
     ].join('\n');
     expect(parseRequirementsTxt(content)).toEqual({
       posthog: '>=7.40',
       internal: '',
       tools: '==2.0',
       openai: '==0.28.1',
+      nightly: '',
     });
   });
 
@@ -64,6 +66,15 @@ unrelated = ["not-a-dependency"]`;
       posthog: '==7.40.0',
       openai: '>=1.0',
     });
+  });
+
+  it('requirements.txt: CRLF lines join, and a backslash on the last line keeps it', () => {
+    const content = [
+      'https://user:\\',
+      'ghp_TOKEN123@pkgs.example.com/private-1.0-py3-none-any.whl',
+      'posthog==7.40.0 \\',
+    ].join('\r\n');
+    expect(parseRequirementsTxt(content)).toEqual({ posthog: '==7.40.0' });
   });
 
   it('requirements.txt: a pin padded with spaces reads in linear time', () => {

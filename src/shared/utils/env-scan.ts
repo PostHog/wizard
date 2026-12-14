@@ -307,61 +307,111 @@ export function isTemplateEnvFileName(name: string): boolean {
   return TEMPLATE_ENV_FILE_NAMES.includes(name);
 }
 
-/** Whether an odd run of backslashes ends just before `index`, which escapes the character there. */
-function isEscaped(text: string, index: number): boolean {
-  let backslashes = 0;
-  for (let i = index - 1; i >= 0 && text[i] === '\\'; i -= 1) {
-    backslashes += 1;
-  }
-  return backslashes % 2 === 1;
-}
-
-/** The index of the first `quote` in `text` at or after `from` that closes a value, or -1. A backslash escapes only inside double quotes, as dotenv reads it. */
-function closingQuoteIndex(text: string, quote: string, from: number): number {
-  for (
-    let i = text.indexOf(quote, from);
-    i !== -1;
-    i = text.indexOf(quote, i + 1)
-  ) {
-    if (quote !== '"' || !isEscaped(text, i)) return i;
-  }
-  return -1;
-}
-
 /** The names `parseEnvAssignments` returns; callers quote them into prompts. */
 const ENV_STYLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
-/** What dotenv lets follow a closing quote on its line. */
-const AFTER_CLOSING_QUOTE = /^\s*(?:#.*)?$/;
+/** An assignment as dotenv reads one: `KEY=value`, `export KEY=value` or `KEY: value`. */
+const ASSIGNMENT = /^(?:export\s+)?([\w.-]+)(\s*=|:(?=\s|$))\s*(.*)$/;
 /** An assignment whose line holds only its value's opening quote, such as `KEY="`. */
 const OPENS_EMPTY_QUOTED_VALUE =
-  /^(?:export\s+)?[\w.-]+\s*=\s*(["'`])\s*(?:#.*)?$/;
+  /^(?:export\s+)?[\w.-]+(?:\s*=|:\s)\s*(["'`])\s*(?:#.*)?$/;
+/** `KEY=`, `KEY=""` or `KEY="" # note`. */
+const EMPTY_VALUE = /^(?:""|''|``)?(?:\s+#.*)?$/;
+/** What dotenv lets follow a closing quote on its line, matched from `lastIndex`. */
+const AFTER_CLOSING_QUOTE = /\s*(?:#.*)?$/y;
+const QUOTES = new Set(['"', "'", '`']);
 
-/** The last line of a quoted value that opens on line `start` and does not close there; adds a quote no later line holds to `absent`. */
-function multiLineValueEnd(
-  lines: string[],
+type QuotePosition = { line: number; at: number };
+
+/** Whether only blanks or a comment follow the quote at `at` in `text`. */
+function closesValue(text: string, at: number): boolean {
+  AFTER_CLOSING_QUOTE.lastIndex = at + 1;
+  return AFTER_CLOSING_QUOTE.test(text);
+}
+
+/** The first `quote` from `from` on line `start` with no backslash before it; each one with a backslash before it goes to `escaped`. */
+function firstUnescapedQuote(
+  lines: readonly string[],
   start: number,
+  from: number,
   quote: string,
-  absent: Set<string>,
-): number {
-  let end = start;
-  for (;;) {
-    let j = end + 1;
-    let at = -1;
-    for (; j < lines.length; j += 1) {
-      at = closingQuoteIndex(lines[j], quote, 0);
-      if (at !== -1) break;
-    }
-    if (j === lines.length) {
-      absent.add(quote);
-      return end;
-    }
-    if (!AFTER_CLOSING_QUOTE.test(lines[j].slice(at + 1))) return end;
-    end = j;
-    // A closing line such as `KEY="` could open the next value instead, so the value runs on through that one.
-    if (lines[j].trim().match(OPENS_EMPTY_QUOTED_VALUE)?.[1] !== quote) {
-      return end;
+  escaped: QuotePosition[],
+): QuotePosition | null {
+  for (let line = start; line < lines.length; line += 1) {
+    const text = lines[line];
+    for (
+      let at = text.indexOf(quote, line === start ? from : 0);
+      at !== -1;
+      at = text.indexOf(quote, at + 1)
+    ) {
+      if (text[at - 1] !== '\\') return { line, at };
+      escaped.push({ line, at });
     }
   }
+  return null;
+}
+
+/** Where dotenv closes a `quote` value whose text starts at `from` on line `start`, or null when it reads no quoted value there. */
+function closingQuote(
+  lines: readonly string[],
+  start: number,
+  from: number,
+  quote: string,
+): QuotePosition | null {
+  // A quote after a backslash may be escaped: dotenv tries the first quote with none before it, then the escaped ones before that, latest first.
+  const escaped: QuotePosition[] = [];
+  const first = firstUnescapedQuote(lines, start, from, quote, escaped);
+  if (first && closesValue(lines[first.line], first.at)) return first;
+  for (let k = escaped.length - 1; k >= 0; k -= 1) {
+    if (closesValue(lines[escaped[k].line], escaped[k].at)) return escaped[k];
+  }
+  return null;
+}
+
+/** The last line of a `quote` value whose text starts at `from` on line `start`, or -1 when dotenv reads no quoted value there. */
+function quotedValueEnd(
+  lines: readonly string[],
+  start: number,
+  from: number,
+  quote: string,
+): number {
+  let opened = start;
+  let close = closingQuote(lines, start, from, quote);
+  if (!close) return -1;
+  // A closing line such as `KEY="` could open the next value instead, so the value runs on through that one.
+  while (
+    close.line > opened &&
+    lines[close.line].match(OPENS_EMPTY_QUOTED_VALUE)?.[1] === quote
+  ) {
+    const next = closingQuote(lines, close.line, close.at + 1, quote);
+    if (!next) break;
+    opened = close.line;
+    close = next;
+  }
+  return close.line;
+}
+
+/** The last line of the value assigned on line `i`, and whether it is empty. */
+function readValue(
+  lines: readonly string[],
+  i: number,
+  value: string,
+  colon: boolean,
+): { end: number; empty: boolean } {
+  if (value) {
+    const end = QUOTES.has(value[0])
+      ? quotedValueEnd(lines, i, lines[i].length - value.length + 1, value[0])
+      : -1;
+    return { end: Math.max(end, i), empty: EMPTY_VALUE.test(value) };
+  }
+  // With nothing after the separator, dotenv reads a quoted value that opens on the next line that is not blank.
+  let next = i + 1;
+  while (next < lines.length && !lines[next]) next += 1;
+  const quote = lines[next]?.[0];
+  const end =
+    quote && QUOTES.has(quote) ? quotedValueEnd(lines, next, 1, quote) : -1;
+  if (end !== -1) return { end, empty: EMPTY_VALUE.test(lines[next]) };
+  // `KEY:` takes the next line as its value even unquoted.
+  return { end: colon && lines[i + 1] ? i + 1 : i, empty: true };
 }
 
 /** One assignment in a dotenv file: the key NAME, and whether the value is empty. */
@@ -378,36 +428,37 @@ export interface EnvAssignment {
  * Handles the `export KEY=value` form, skips comments and blank lines, and
  * tolerates whitespace around the key. A quoted value can run over several
  * lines, as a private key does. None of those lines is a key, even one that
- * looks like `name=`, so no part of a value is ever returned as a name. As
- * dotenv reads it, a value that does not close on its own line runs to the
- * next matching quote when nothing but blanks or a comment follows that
- * quote, and is one line otherwise. A closing line that could also open a
- * value, such as `KEY="`, runs on through that value too. A dotted or dashed
- * name, such as `service.credential`, is read the same way but not returned.
+ * looks like `name=`, so no part of a value is ever returned as a name.
+ *
+ * Values end where dotenv ends them. A quoted value closes at the first
+ * matching quote with no backslash before it when nothing but blanks or a
+ * comment follows that quote, else at the latest backslashed quote before it
+ * that they follow, and is one line otherwise. With nothing after `=`, a
+ * quoted value can open on the next line that is not blank. A closing line
+ * that could also open a value, such as `KEY="`, runs on through that value
+ * too. A dotted or dashed name, such as `service.credential`, and a
+ * `KEY: value` line are read the same way but not returned.
  */
 export function parseEnvAssignments(content: string): EnvAssignment[] {
   const assignments: EnvAssignment[] = [];
-  const lines = content.split('\n');
-  // Quote characters no later line holds, so each is searched for once.
-  const absent = new Set<string>();
+  // dotenv reads `\r\n` and `\r` as line breaks.
+  const lines = content
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line) => line.trim());
   for (let i = 0; i < lines.length; i += 1) {
-    const trimmed = lines[i].trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    // Any name dotenv reads, so its quoted value is read through; only an env-style name is returned.
-    const match = trimmed.match(/^(?:export\s+)?([\w.-]+)\s*=\s*(.*)$/);
+    const line = lines[i];
+    if (!line || line.startsWith('#')) continue;
+    const match = ASSIGNMENT.exec(line);
     if (!match) continue;
-    const value = match[2];
-    if (ENV_STYLE_NAME.test(match[1])) {
-      assignments.push({
-        name: match[1],
-        empty: /^(?:""|''|``)?(?:\s+#.*)?$/.test(value),
-      });
+    const [, name, separator, value] = match;
+    const colon = separator.trim() === ':';
+    const { end, empty } = readValue(lines, i, value, colon);
+    // Only an env-style `KEY=` name is returned; `set_env_values` rewrites only that form.
+    if (!colon && ENV_STYLE_NAME.test(name)) {
+      assignments.push({ name, empty });
     }
-    const quote = value[0];
-    if (quote !== '"' && quote !== "'" && quote !== '`') continue;
-    if (closingQuoteIndex(value, quote, 1) !== -1 || absent.has(quote))
-      continue;
-    i = multiLineValueEnd(lines, i, quote, absent);
+    i = end;
   }
   return assignments;
 }
