@@ -67,7 +67,7 @@ vi.mock('../../../../agent-prompt-loader', async (importActual) => {
 
 import { createBashToolDefinition } from '@earendil-works/pi-coding-agent';
 import { analytics } from '@utils/analytics';
-import { AgentErrorType } from '../../../../agent-interface';
+import { AgentErrorType } from '@agent/signals';
 import { RunOutcome } from '../../../shared/types';
 import { runOrchestrator } from '../orchestrator-runner';
 import type { SequenceContext } from '../../../shared/types';
@@ -80,7 +80,6 @@ type Inputs = {
   signal: AbortSignal;
   analyticsProperties: { task_type: string; task_id?: string };
   orchestrator: { store: QueueStore };
-  boot: { handoffAppendix?: () => string | undefined };
 };
 
 type Behavior = (inputs: Inputs, taskId: string) => void | Promise<void>;
@@ -140,7 +139,7 @@ describe('a task failing after the run report was published', () => {
 
   afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-  const run = (signal?: AbortSignal, over: { boot?: object } = {}) =>
+  const run = (signal?: AbortSignal) =>
     runOrchestrator({
       config: {
         programId: 'test-flow',
@@ -164,7 +163,6 @@ describe('a task failing after the run report was published', () => {
             appHost: 'https://us.posthog.test',
           },
         },
-        ...over.boot,
       },
       emit: vi.fn(),
       interaction: undefined,
@@ -446,27 +444,6 @@ describe('a task failing after the run report was published', () => {
     const result = await run(host.signal);
 
     expect(result.outcome).toBe(RunOutcome.Aborted);
-  });
-
-  it('gives the program appendix to the report task only', async () => {
-    const appendixByTask: Record<string, string | undefined> = {};
-    const record: Behavior = (inputs, id) => {
-      appendixByTask[inputs.analyticsProperties.task_type] =
-        inputs.boot.handoffAppendix?.();
-      inputs.orchestrator.store.complete(id);
-    };
-    behaviors.install = record;
-    behaviors.report = record;
-
-    const result = await run(undefined, {
-      boot: { handoffAppendix: () => '## Connect your data sources' },
-    });
-
-    expect(result.outcome).toBe(RunOutcome.Success);
-    expect(appendixByTask).toEqual({
-      install: undefined,
-      report: '## Connect your data sources',
-    });
   });
 });
 

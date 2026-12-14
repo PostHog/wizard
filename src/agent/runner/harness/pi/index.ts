@@ -21,8 +21,8 @@ import {
   wizardUserAgentForProgram,
 } from '@shared/constants';
 import { analytics } from '@utils/analytics';
-import { AgentErrorType } from '../../../agent-interface';
 import {
+  AgentErrorType,
   AgentSignals,
   REMARK_INSTRUCTION,
   policyAbortReason,
@@ -58,8 +58,11 @@ import {
   setupSignalFailure,
 } from './completion';
 import { bindPiCancellation } from './cancellation';
+import { loggedToolArgs } from './logged-tool-args';
 import { structuredOutputExtension } from './structured-output';
+import { wizardPiSettings } from './settings';
 import { classifyRunFailure, ErrorCodes } from '@shared/errors';
+import { machineHogPath } from '@shared/hog-install';
 
 /** Injects the MCP server `instructions` pi-mcp-adapter drops (project env, skill steer, tool domains) into the system prompt, falling back to a bootstrap-derived project block when the warm-connect captured none. */
 function piMcpContext(
@@ -397,6 +400,7 @@ export const piBackend: AgentHarness = {
         createAgentSession,
         DefaultResourceLoader,
         SessionManager,
+        SettingsManager,
         getAgentDir,
         createLsToolDefinition,
         createFindToolDefinition,
@@ -462,10 +466,14 @@ export const piBackend: AgentHarness = {
         readOnly: config.readOnly,
         disallowedTools: runConfig.disallowedTools,
         posthogTools: runConfig.posthogTools,
+        deniedPosthogTools: runConfig.deniedPosthogTools,
+        refuseTextAsks: runConfig.refuseTextAsks,
+        appHost: boot.credentials.host.appHost,
         getWizardAskPending: () => askState.pending,
         triageProvider: boot.triageProvider,
         // Where pi's bash runs; the rm allowance is confined to this tree.
         workingDirectory: input.installDir,
+        hogPath: () => machineHogPath(input.installDir),
       });
       securityState = security.state;
 
@@ -488,7 +496,10 @@ export const piBackend: AgentHarness = {
       // not the intent — a hardcoded `true` told the agent to call a tool the
       // failed handshake never registered. `task.ts` has always done this.
       let posthogMcp = false;
-      if (!config.readOnly) {
+      // Set with the parent's MCP, so a subagent's PostHog calls go to the same server as the same program.
+      let subagentPosthog: { mcpUrl: string; userAgent: string } | undefined;
+      // An empty posthogTools allowlist means the program uses no PostHog MCP tools.
+      if (!config.readOnly && runConfig.posthogTools?.length !== 0) {
         try {
           const { setupPostHogMcp, fetchInstructions } = await import('./mcp');
           const mcpToken = await currentAccessToken(boot.credentials);
@@ -513,6 +524,10 @@ export const piBackend: AgentHarness = {
           mcpCleanup = mcp.cleanup;
           mcpInstructions = await instructionsPromise;
           posthogMcp = true;
+          subagentPosthog = {
+            mcpUrl: boot.credentials.host.mcpUrl,
+            userAgent: mcpUserAgent,
+          };
         } catch (err) {
           try {
             mcpCleanup?.();
@@ -535,9 +550,11 @@ export const piBackend: AgentHarness = {
         );
       }
 
+      const settingsManager = wizardPiSettings(SettingsManager);
       const resourceLoader = new DefaultResourceLoader({
         cwd: input.installDir,
         agentDir: getAgentDir(),
+        settingsManager,
         systemPrompt:
           assembleCommandments({
             program: runConfig.programId,
@@ -565,6 +582,18 @@ export const piBackend: AgentHarness = {
       const { createWizardPiTools } = await import('./tools');
       const { createWizardPiTaskTools } = await import('./tasks');
       const { createDispatchAgentTool } = await import('./subagent');
+      const { createSubagentPosthogTool } = await import('./subagent-posthog');
+      const subagentPosthogTools = runConfig.subagentPosthogTools ?? [];
+      const subagentExtraTools =
+        subagentPosthog && subagentPosthogTools.length > 0
+          ? [
+              createSubagentPosthogTool({
+                ...subagentPosthog,
+                accessToken: () => currentAccessToken(boot.credentials),
+                allowed: subagentPosthogTools,
+              }),
+            ]
+          : [];
       // Created once so the run loop can read the store for the completion guard.
       const wizardTaskTools = createWizardPiTaskTools((tasks) =>
         emit({ kind: 'tasks', tasks }),
@@ -604,12 +633,12 @@ export const piBackend: AgentHarness = {
           emit,
           programId: boot.programId,
           handoffNotebook: boot.handoffNotebook,
-          handoffAppendix: boot.handoffAppendix,
           detectPackageManager: config.detectPackageManager,
           // The host ask bridge — lets interactive programs (self-driving) ask
           // the user through pi. Threaded from the runner, same path as the
           // anthropic harness. Absent in CI → the tool errors on call.
           askBridge: inputs.askBridge,
+          connectSources: inputs.connectSources,
           maxQuestions: config.maxQuestions,
           onAskPendingChange: (pending) => {
             askState.pending = pending;
@@ -618,6 +647,7 @@ export const piBackend: AgentHarness = {
           // don't match the MCP-prefixed disallow list at the security gate).
           disallowedTools: runConfig.disallowedTools,
           allowedTools: runConfig.allowedTools,
+          deniedTools: runConfig.disallowedTools,
         }),
         // Task/todo tools (#526): render the todo list live in the TUI, parity
         // with the anthropic path.
@@ -630,8 +660,10 @@ export const piBackend: AgentHarness = {
           modelRuntime: registry,
           cwd: input.installDir,
           agentDir: getAgentDir(),
+          settingsManager,
           securityFactory: security.subagentFactory,
           bashTool: scrubbedBash,
+          extraTools: subagentExtraTools,
           sdk: { createAgentSession, DefaultResourceLoader, SessionManager },
         }),
       ].filter((tool) => !config.readOnly || READ_ONLY_PI_TOOLS.has(tool.name));
@@ -644,6 +676,7 @@ export const piBackend: AgentHarness = {
         thinkingLevel: caps.thinkingLevel,
         cwd: input.installDir,
         sessionManager: SessionManager.inMemory(input.installDir),
+        settingsManager,
         resourceLoader,
         // Disable the default built-in tools; `customTools` re-registers
         // read/edit/write + an env-scrubbed bash, so no subprocess inherits the
@@ -737,7 +770,7 @@ export const piBackend: AgentHarness = {
           }
           case 'tool_execution_start': {
             toolCalls += 1;
-            const args = JSON.stringify(event.args ?? {}).slice(0, 200);
+            const args = loggedToolArgs(event.toolName, event.args);
             logToFile(`[pi] → ${event.toolName} ${args}`);
             if (structured) {
               inputs.middleware?.onMessage({

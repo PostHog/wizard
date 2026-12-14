@@ -43,7 +43,7 @@ import { ciExcludedTaskTypes } from '@utils/ci-flag-overrides';
 import { logToFile } from '@utils/debug';
 import { ringTerminalBell } from '@utils/terminal-bell';
 import { AGENT_ERROR_CODE } from '../../../error-map';
-import { AgentErrorType } from '../../../agent-interface';
+import { AgentErrorType } from '@agent/signals';
 import {
   classifyRunFailure,
   type ErrorCode,
@@ -65,6 +65,10 @@ import {
 } from '../../shared/trait-skills';
 import { createEmitSpinner } from '../../shared/progress-collector';
 import { createAskBridge } from '../../shared/ask';
+import {
+  allowsConnectSources,
+  createConnectSourcesAnswerer,
+} from '../../../tools/connect-sources';
 import {
   getHarness,
   resolveHarness,
@@ -122,6 +126,7 @@ import {
   type OrchestratorPromptContext,
   accountOwnerFromEnv,
 } from '../../../agent-prompt-loader';
+import { wizardCommand } from '@shared/launcher';
 
 /** Docs page (`django.md`, `nuxt-js-3-6.md`) — steps start with a digit, agent artifacts (`SKILL.md`, `EXAMPLE*`, `COMMANDMENTS.md`) have uppercase. */
 const isDocPage = (name: string): boolean =>
@@ -459,6 +464,10 @@ function canAsk(prompt: AgentPrompt | undefined): boolean {
   return (prompt?.allowedTools ?? []).includes(ASK_TOOL);
 }
 
+function waitsOnPerson(prompt: AgentPrompt | undefined): boolean {
+  return canAsk(prompt) || allowsConnectSources(prompt?.allowedTools);
+}
+
 /** Every task holds publish_handoff, but only the flow's sink owns the run report. */
 export function deliversRunReport(
   sinkTypes: readonly string[],
@@ -786,7 +795,7 @@ async function executeOrchestrator(
     const prompt = type === 'seed' ? seedPrompt : registry.get(type);
     return resolveModelFor(switchboardCtx, {
       task: type,
-      node: prompt && promptModelFor(prompt, harness),
+      node: prompt && promptModelFor(prompt),
       harness,
     });
   };
@@ -1028,7 +1037,7 @@ async function executeOrchestrator(
         (outdated
           ? 'This version of the wizard uses setup instructions that are no longer published.\n' +
             'Run the latest version and try again:\n' +
-            '  npx @posthog/wizard@latest\n\n'
+            `  ${wizardCommand({ latest: true })}\n\n`
           : 'Setup instructions for this project failed to download.\n' +
             'Please try again, or contact wizard@posthog.com.\n\n') +
         'You can also set up with your agent by downloading the skills here:\n' +
@@ -1180,7 +1189,7 @@ async function executeOrchestrator(
   const askingTypes = seededTasks
     .filter((task) => seededConsent.get(task.id)?.keep !== false)
     .map((task) => task.type)
-    .filter((type) => canAsk(registry.get(type)));
+    .filter((type) => waitsOnPerson(registry.get(type)));
   analytics.setTag('orchestrator_awaits_user', askingTypes.length > 0);
   analytics.setTag(
     'orchestrator_runner_seeded_types',
@@ -1215,6 +1224,15 @@ async function executeOrchestrator(
         // A task ask waits on a person, and the drain waits it out — the
         // executor holds the task's promise — so this is the only real limit.
         timeoutMs: LONGER_ASK_TIMEOUT_MS,
+      });
+  const connectSources = shouldDisableAsk(input.flags)
+    ? undefined
+    : createConnectSourcesAnswerer(interaction, {
+        timeoutMs: LONGER_ASK_TIMEOUT_MS,
+        beforeShow: () => {
+          metrics.recordAsk(Date.now());
+          ringTerminalBell();
+        },
       });
 
   const spinner = createEmitSpinner(emit);
@@ -1429,6 +1447,11 @@ async function executeOrchestrator(
       // auto-load them and they must never land in the project (or a CI PR).
       // The prompt points the agent at them instead.
       const skillPaths: string[] = [];
+      const installTaskSkill = (variantId: string) =>
+        installSkillById(variantId, input.installDir, boot.skillsBaseUrl, {
+          skillsRoot: taskSkillsRoot,
+          scan: (dir) => scanInstalledSkill(dir, boot.triageProvider),
+        });
       for (const skillId of resolved.skills) {
         if (signal?.aborted) return;
         // A prompt names a skill by menu id or by family; a family resolves
@@ -1462,15 +1485,7 @@ async function executeOrchestrator(
           skillPaths.push(path.join(completed, 'SKILL.md'));
           continue;
         }
-        const result = await installSkillById(
-          variantId,
-          input.installDir,
-          boot.skillsBaseUrl,
-          {
-            skillsRoot: taskSkillsRoot,
-            scan: (dir) => scanInstalledSkill(dir, boot.triageProvider),
-          },
-        );
+        const result = await installTaskSkill(variantId);
         if (signal?.aborted) return;
         if (result.kind === 'ok') {
           skillPaths.push(path.join(result.path, 'SKILL.md'));
@@ -1486,6 +1501,18 @@ async function executeOrchestrator(
           throw new Error(
             `Skill "${variantId}" for task "${task.type}" could not be installed (${result.kind}). ` +
               'If this is a permissions error, check that the project directory is writable.',
+          );
+        }
+      }
+      for (const skillId of run?.optionalTaskSkills?.[task.type] ?? []) {
+        if (signal?.aborted) return;
+        const result = await installTaskSkill(skillId);
+        if (signal?.aborted) return;
+        if (result.kind === 'ok') {
+          skillPaths.push(path.join(result.path, 'SKILL.md'));
+        } else {
+          logToFile(
+            `[orchestrator] optional skill install skipped type=${task.type} skill=${skillId} ${result.kind}`,
           );
         }
       }
@@ -1517,10 +1544,7 @@ async function executeOrchestrator(
               signal: taskSignal,
               config,
               input,
-              // Only the report task's handoff is the run report, so only it carries the appendix.
-              boot: registry.sinkTypes.includes(task.type)
-                ? boot
-                : { ...boot, handoffAppendix: undefined },
+              boot,
               emit: (event) => {
                 if (deliversRunReport(registry.sinkTypes, task.type, event)) {
                   reportDeliveredIds.add(task.id);
@@ -1539,6 +1563,11 @@ async function executeOrchestrator(
               disallowedTools: resolved.disallowedTools,
               askBridge: canAsk(registry.get(task.type))
                 ? askBridge
+                : undefined,
+              connectSources: allowsConnectSources(
+                registry.get(task.type)?.allowedTools,
+              )
+                ? connectSources
                 : undefined,
               orchestrator: orchestratorCtx(task.id),
               spinnerMessage: '',
