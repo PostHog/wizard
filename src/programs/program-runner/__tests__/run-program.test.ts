@@ -20,12 +20,6 @@ import { ErrorCodes } from '@shared/errors';
 import { OutroKind } from '@shared/outro';
 import { RunPhase } from '@shared/run-state';
 import {
-  preflightClaudeSettings,
-  restoreClaudeSettings,
-  type ClaudeSettingsPreflight,
-  type SettingsConflict,
-} from '@shared/claude-settings';
-import {
   evaluateWizardReadiness,
   WizardReadiness,
   type WizardReadinessResult,
@@ -131,11 +125,6 @@ vi.mock(import('@shared/health-checks/readiness'), async (importOriginal) => ({
 vi.mock(import('@programs/shared/hog-check'), () => ({
   warnWithoutHog: vi.fn(),
 }));
-vi.mock(import('@shared/claude-settings'), async (importOriginal) => ({
-  ...(await importOriginal()),
-  preflightClaudeSettings: vi.fn(),
-  restoreClaudeSettings: vi.fn(),
-}));
 
 const run = {
   integrationLabel: 'metrics',
@@ -230,28 +219,6 @@ const readiness = (decision: WizardReadiness): WizardReadinessResult => ({
   reasons: [],
 });
 
-const managedConflict: SettingsConflict = {
-  source: 'managed',
-  path: '/etc/claude/managed-settings.json',
-  keys: ['ANTHROPIC_BASE_URL'],
-  writable: false,
-};
-const projectConflict: SettingsConflict = {
-  source: 'project',
-  path: '/project/.claude/settings',
-  keys: ['apiKeyHelper'],
-  writable: true,
-};
-const preflight = (
-  over: Partial<ClaudeSettingsPreflight> = {},
-): ClaudeSettingsPreflight => ({
-  conflicts: [],
-  warnOnly: [],
-  neutralized: [],
-  unfixable: [],
-  ...over,
-});
-
 const agentConfig = (call = 0) => vi.mocked(runAgent).mock.calls[call][0];
 const agentInput = (call = 0) => vi.mocked(runAgent).mock.calls[call][1];
 
@@ -266,7 +233,6 @@ describe('runProgram', () => {
     vi.mocked(evaluateWizardReadiness).mockResolvedValue(
       readiness(WizardReadiness.Yes),
     );
-    vi.mocked(preflightClaudeSettings).mockReturnValue(preflight());
   });
 
   it("runs the registered program with the caller's config laid over it, routed by its binding, and records the run in the store", async () => {
@@ -275,7 +241,7 @@ describe('runProgram', () => {
     const interaction = { ask: vi.fn() };
     const resolved = {
       sequence: Sequence.linear,
-      harness: Harness.anthropic,
+      harness: Harness.pi,
       model: 'm',
     };
     vi.mocked(runAgent).mockImplementationOnce((_config, _input, options) => {
@@ -289,7 +255,7 @@ describe('runProgram', () => {
       });
       return Promise.resolve({ outcome: RunOutcome.Success, snapshot });
     });
-    const s = store({ harness: Harness.anthropic, sequence: Sequence.linear });
+    const s = store({ sequence: Sequence.linear });
     const seen: ProgramProgress[] = [];
     const outcome = await runProgram(
       'metrics',
@@ -322,7 +288,7 @@ describe('runProgram', () => {
       // The agent resolves the launch overrides and flags over the program's own binding.
       routing: {
         binding: metrics.binding,
-        overrides: { harness: Harness.anthropic, sequence: Sequence.linear },
+        overrides: { sequence: Sequence.linear },
       },
     });
     expect(config.excludedTaskTypes?.({})).toEqual(['logs']);
@@ -1029,204 +995,6 @@ describe('runProgram', () => {
       );
       expect(result.outcome).toBe(RunOutcome.Success);
     });
-
-    const anthropicBinding = {
-      sequence: Sequence.linear,
-      harness: Harness.anthropic,
-    };
-
-    it('fails closed on a settings conflict it cannot neutralize when there is no host to ask', async () => {
-      vi.mocked(preflightClaudeSettings).mockReturnValueOnce(
-        preflight({
-          conflicts: [managedConflict],
-          unfixable: [managedConflict],
-        }),
-      );
-
-      const result = await runProgram(
-        'metrics',
-        input({
-          credentials,
-          config: { run, appliesTo: undefined, binding: anthropicBinding },
-        }),
-      );
-
-      expect(result).toMatchObject({
-        outcome: RunOutcome.Failed,
-        failure: {
-          code: ErrorCodes.SettingsUnfixableConflict,
-          message: expect.stringContaining('ANTHROPIC_BASE_URL'),
-        },
-      });
-      expect(runAgent).not.toHaveBeenCalled();
-    });
-
-    it.each([
-      ['no host to ask', undefined],
-      ['the host declines', () => false],
-    ])(
-      'puts moved settings back when another conflict fails the run (%s)',
-      async (_label, answer) => {
-        vi.mocked(preflightClaudeSettings).mockReturnValueOnce(
-          preflight({
-            conflicts: [projectConflict, managedConflict],
-            neutralized: [projectConflict],
-            unfixable: [managedConflict],
-          }),
-        );
-
-        const result = await runProgram(
-          'metrics',
-          input({
-            credentials,
-            config: { run, appliesTo: undefined, binding: anthropicBinding },
-          }),
-          answer ? { workflow: workflow(answer) } : {},
-        );
-
-        expect(result.outcome).toBe(RunOutcome.Failed);
-        expect(runAgent).not.toHaveBeenCalled();
-        expect(restoreClaudeSettings).toHaveBeenCalledWith('/project');
-      },
-    );
-
-    it('hands an unfixable conflict to the host with a fix it can apply, then runs and puts the settings back', async () => {
-      vi.mocked(preflightClaudeSettings)
-        .mockReturnValueOnce(
-          preflight({
-            conflicts: [managedConflict],
-            unfixable: [managedConflict],
-          }),
-        )
-        .mockReturnValueOnce(preflight({ neutralized: [projectConflict] }));
-      const host = workflow((step) => {
-        if (step.kind === 'settings-conflict') step.fix();
-        return true;
-      });
-
-      const result = await runProgram(
-        'metrics',
-        input({
-          credentials,
-          config: { run, appliesTo: undefined, binding: anthropicBinding },
-        }),
-        { workflow: host },
-      );
-
-      expect(host.steps).toContainEqual(
-        expect.objectContaining({
-          kind: 'settings-conflict',
-          conflicts: [managedConflict],
-        }),
-      );
-      expect(preflightClaudeSettings).toHaveBeenNthCalledWith(2, '/project');
-      expect(result.outcome).toBe(RunOutcome.Success);
-      expect(restoreClaudeSettings).toHaveBeenCalledWith('/project');
-    });
-
-    it.each([
-      [true, RunOutcome.Success],
-      [false, RunOutcome.Failed],
-    ])(
-      'backs up a writable project settings conflict without asking (backed up: %s → %s)',
-      async (backedUp, outcome) => {
-        vi.mocked(preflightClaudeSettings).mockReturnValueOnce(
-          preflight({
-            conflicts: [projectConflict],
-            ...(backedUp
-              ? { neutralized: [projectConflict] }
-              : { unfixable: [projectConflict] }),
-          }),
-        );
-
-        const result = await runProgram(
-          'metrics',
-          input({
-            credentials,
-            config: { run, appliesTo: undefined, binding: anthropicBinding },
-          }),
-        );
-
-        expect(preflightClaudeSettings).toHaveBeenCalledWith('/project');
-        expect(result.outcome).toBe(outcome);
-        if (backedUp) {
-          // The run neutralized them for itself; they're back once it settles.
-          expect(restoreClaudeSettings).toHaveBeenCalledWith('/project');
-        } else {
-          expect(result.failure?.code).toBe(
-            ErrorCodes.SettingsUnfixableConflict,
-          );
-        }
-      },
-    );
-
-    it.each([
-      ['plain run', {}],
-      ['prepared step', { runSteps: { prep: { onRunPrep: vi.fn() } } }],
-    ])(
-      'skips Claude settings preflight for the default Pi binding (%s)',
-      async (_label, extraConfig) => {
-        vi.mocked(preflightClaudeSettings).mockReturnValue(
-          preflight({
-            conflicts: [managedConflict],
-            unfixable: [managedConflict],
-          }),
-        );
-
-        const result = await runProgram(
-          'metrics',
-          input({
-            credentials,
-            config: {
-              run,
-              appliesTo: undefined,
-              binding: undefined,
-              ...extraConfig,
-            },
-          }),
-          { workflow: workflow() },
-        );
-
-        expect(preflightClaudeSettings).not.toHaveBeenCalled();
-        expect(restoreClaudeSettings).not.toHaveBeenCalled();
-        expect(result.outcome).toBe(RunOutcome.Success);
-        expect(runAgent).toHaveBeenCalledTimes(1);
-      },
-    );
-
-    it('runs Claude settings preflight when a Pi binding has an Anthropic contextMillOverride role', async () => {
-      vi.mocked(preflightClaudeSettings).mockReturnValueOnce(
-        preflight({
-          conflicts: [managedConflict],
-          unfixable: [managedConflict],
-        }),
-      );
-
-      const result = await runProgram(
-        'metrics',
-        input({
-          credentials,
-          config: {
-            run,
-            appliesTo: undefined,
-            binding: {
-              sequence: Sequence.orchestrator,
-              harness: Harness.pi,
-              contextMillOverride: {
-                seed: { harness: Harness.anthropic },
-              },
-            },
-          },
-        }),
-      );
-
-      expect(preflightClaudeSettings).toHaveBeenCalledExactlyOnceWith(
-        '/project',
-      );
-      expect(result.outcome).toBe(RunOutcome.Failed);
-      expect(result.failure?.code).toBe(ErrorCodes.SettingsUnfixableConflict);
-      expect(runAgent).not.toHaveBeenCalled();
-    });
   });
 
   const closed = () => Promise.reject(new Error('caller closed'));
@@ -1427,7 +1195,7 @@ describe('runProgram', () => {
     expect(runAgent).not.toHaveBeenCalled();
   });
 
-  it('runs in order: readiness, agent started, settings, credentials, approval, flags, the run step, refresh, agent', async () => {
+  it('runs in order: readiness, agent started, credentials, approval, flags, the run step, refresh, agent', async () => {
     const order: string[] = [];
     const answer = <T>(name: string, value: T) =>
       vi.fn(() => {
@@ -1437,10 +1205,6 @@ describe('runProgram', () => {
     vi.mocked(evaluateWizardReadiness).mockImplementationOnce(
       answer('readiness', readiness(WizardReadiness.Yes)),
     );
-    vi.mocked(preflightClaudeSettings).mockImplementationOnce(() => {
-      order.push('settings');
-      return preflight();
-    });
     vi.mocked(analytics.wizardCapture).mockImplementationOnce((event) => {
       order.push(event);
     });
@@ -1463,7 +1227,7 @@ describe('runProgram', () => {
       'metrics',
       input({
         config: {
-          binding: { sequence: Sequence.linear, harness: Harness.anthropic },
+          binding: { sequence: Sequence.linear, harness: Harness.pi },
           run: {
             ...run,
             integrationLabel: 'custom-label',
@@ -1489,7 +1253,6 @@ describe('runProgram', () => {
     expect(order).toEqual([
       'readiness',
       'agent started',
-      'settings',
       'credentials',
       'ai-approval',
       'flags',

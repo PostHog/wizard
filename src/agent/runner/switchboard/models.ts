@@ -9,7 +9,6 @@ import {
   GPT6_1_TERRA_MODEL,
   GPT6_2_SOL_MODEL,
   SONNET_5_5_MODEL,
-  HAIKU_TRIAGE_MODEL,
   Harness,
 } from '@shared/constants';
 
@@ -119,7 +118,6 @@ function defaultCaps(modelId: string): ModelCapabilities {
 
 // Triage requests must satisfy gateway safety policy and preserve Warlock’s classifier format.
 export const TRIAGE_MODELS: Record<Harness, string> = {
-  [Harness.anthropic]: HAIKU_TRIAGE_MODEL,
   [Harness.pi]: GPT5_6_LUNA_MODEL,
 };
 

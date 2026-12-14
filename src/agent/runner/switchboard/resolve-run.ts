@@ -1,10 +1,9 @@
 // Turns a caller's routing into the resolved config the sequences read.
 
 import { Sequence } from '@shared/constants';
-import { withoutClaudeCode } from '@shared/launcher';
 import { analytics } from '@utils/analytics';
 import { logToFile } from '@utils/debug';
-import { buildRunTags } from '../../run-tags';
+import { buildRunTags } from '@agent/run-tags';
 import type {
   ResolvedBinding,
   ResolvedRunConfig,
@@ -26,8 +25,6 @@ export function resolveRunConfig(config: RunConfig): ResolvedRunConfig {
     composed: config.composed,
     flags: config.wizardFlags,
     flagPayloads: config.wizardFlagPayloads,
-    piOnly: withoutClaudeCode(),
-    cliHarness: routing.overrides?.harness,
     cliSequence: routing.overrides?.sequence,
     cliModel: routing.overrides?.model,
     modelOverrides: readModelOverrides(
@@ -88,7 +85,6 @@ function captureSwitchboardDecision(
   const effortSource = perTaskModel ? 'per-task' : trace.effort;
   analytics.wizardCapture('switchboard resolved', {
     program: ctx.program,
-    cli_harness: ctx.cliHarness,
     cli_sequence: ctx.cliSequence,
     cli_model: ctx.cliModel,
     harness_source: trace.harness,
@@ -103,9 +99,7 @@ function captureSwitchboardDecision(
   });
   logToFile(
     `[switchboard] decision: program=${ctx.program}` +
-      ` in(cli=${ctx.cliHarness ?? '-'}/${ctx.cliSequence ?? '-'}/${
-        ctx.cliModel ?? '-'
-      })` +
+      ` in(cli=${ctx.cliSequence ?? '-'}/${ctx.cliModel ?? '-'})` +
       ` → harness=${binding.harness} (${trace.harness ?? '?'})` +
       ` model=${model} (${modelSource ?? '?'})` +
       ` sequence=${binding.sequence} (${trace.sequence ?? '?'})`,

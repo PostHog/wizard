@@ -43,7 +43,7 @@ import { ciExcludedTaskTypes } from '@utils/ci-flag-overrides';
 import { logToFile } from '@utils/debug';
 import { ringTerminalBell } from '@utils/terminal-bell';
 import { AGENT_ERROR_CODE } from '../../../error-map';
-import { AgentErrorType } from '../../../signals';
+import { AgentErrorType } from '@agent/signals';
 import {
   classifyRunFailure,
   type ErrorCode,
@@ -795,7 +795,7 @@ async function executeOrchestrator(
     const prompt = type === 'seed' ? seedPrompt : registry.get(type);
     return resolveModelFor(switchboardCtx, {
       task: type,
-      node: prompt && promptModelFor(prompt, harness),
+      node: prompt && promptModelFor(prompt),
       harness,
     });
   };

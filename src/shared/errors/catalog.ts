@@ -33,7 +33,7 @@ export const ERROR_CATALOG: Record<ErrorCode, ErrorCatalogEntry> = {
     group: 'cli',
     retry: 'no',
     description:
-      'No longer emitted. The command ran on Claude Code, which the copy of Wizard a launcher such as hog runs left out, before the MCP tutorial moved to Pi.',
+      'No longer emitted. The command required Claude Code in a launcher build, before the MCP tutorial moved to Pi.',
   },
   [ErrorCodes.ArgsMissingApiKey]: {
     group: 'args',

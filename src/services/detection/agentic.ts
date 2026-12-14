@@ -470,7 +470,6 @@ async function scanProjectsWithAgent(
     // Only the scan's harness comes from this routing, and every scanning program binds Pi, as DEFAULT_BINDING does.
     routing: {
       binding: DEFAULT_BINDING,
-      overrides: { harness: session.harness },
       record: false,
       scan: true,
     },

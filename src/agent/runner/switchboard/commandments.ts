@@ -42,8 +42,7 @@ const PROGRAM_COMMANDMENTS: Record<string, readonly string[]> = {
 
 /**
  * A harness contributes the guidance its own tools make true, so it needs the
- * sequence and the session's caps. The anthropic harness has no entry: its
- * `claude_code` preset already carries its tool semantics.
+ * sequence and the session's caps.
  */
 const HARNESS_NOTES: Partial<
   Record<Harness, (sequence: Sequence, caps: RuntimeCaps) => string>

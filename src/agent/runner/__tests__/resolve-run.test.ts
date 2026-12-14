@@ -55,7 +55,6 @@ describe('the switchboard resolved event', () => {
 
     expect(recorded()).toStrictEqual({
       program: 'posthog-integration',
-      cli_harness: undefined,
       cli_sequence: undefined,
       cli_model: undefined,
       harness_source: 'binding',

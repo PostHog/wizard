@@ -27,7 +27,7 @@ import {
 } from '@programs';
 import type { CredentialsProvider, SessionArgs } from '@programs/types';
 import type { GatewayCredential } from '@shared/api';
-import type { Harness, Sequence } from '@shared/constants';
+import type { Sequence } from '@shared/constants';
 import { initLocalDev } from '@shared/local-dev';
 import { initContextMillVersion } from '@shared/context-mill-version';
 import { readCiGatewayCredential } from '@shared/ci-gateway';
@@ -154,7 +154,6 @@ async function main() {
     localPosthog: envFlag('POSTHOG_WIZARD_LOCAL_POSTHOG'),
     // Switchboard variation overrides (see e2e.json `variations`), threaded by
     // the snapshot driver as one run per variation. Empty ⇒ resolved default.
-    harness: (process.env.SNAP_HARNESS || undefined) as Harness | undefined,
     sequence: (process.env.SNAP_SEQUENCE || undefined) as Sequence | undefined,
     model: process.env.SNAP_MODEL || undefined,
     // Dumped, never pushed: an e2e run is synthetic, like `--ci`.

@@ -11,7 +11,7 @@
  */
 
 import { OutroKind, type OutroData } from '@shared/outro';
-import { AgentErrorType } from '../../signals';
+import { AgentErrorType } from '@agent/signals';
 import { logToFile } from '@utils/debug';
 import { createBenchmarkPipeline } from '../../middleware/benchmark';
 import { ErrorCodes } from '@shared/errors';

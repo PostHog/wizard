@@ -1,5 +1,4 @@
 import * as path from 'node:path';
-import type { LLMProvider } from '@posthog/warlock';
 import { createWizardPiTools } from '@agent/runner/harness/pi/tools';
 import {
   HogInstallMethod,
@@ -7,7 +6,6 @@ import {
   type HogInstallPlan,
   type InstalledHog,
 } from '@shared/hog-install';
-import { createWizardToolsServer } from '../mcp';
 import { WIZARD_TOOL_NAMES } from '../tools';
 import {
   CANCELLED_SENTINEL,
@@ -15,14 +13,6 @@ import {
 } from '../../wizard-ask-bridge';
 import { INSTALL_HOG_TOOL_NAME, installHog } from '../install-hog';
 
-// The MCP server's tool list and handlers, without the SDK's transport around it.
-vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
-  tool: (name: string, _d: string, _s: unknown, handler: unknown) => ({
-    name,
-    handler,
-  }),
-  createSdkMcpServer: (options: unknown) => options,
-}));
 vi.mock('@shared/skill-menu', async (original) => ({
   ...(await original<typeof import('@shared/skill-menu')>()),
   fetchSkillMenu: vi.fn().mockResolvedValue(null),
@@ -156,7 +146,7 @@ describe('installHog', () => {
   );
 });
 
-describe('install_hog on the harnesses', () => {
+describe('install_hog on Pi', () => {
   beforeEach(() => {
     check.mockReturnValue({ hog: HOG, plan: null });
   });
@@ -178,52 +168,23 @@ describe('install_hog on the harnesses', () => {
     return JSON.parse(output.content[0].text) as unknown;
   };
 
-  const runMcp = async (
-    allowedTools: readonly string[],
-    deniedTools?: readonly string[],
-  ) => {
-    const server = (await createWizardToolsServer({
-      workingDirectory: PROJECT,
-      detectPackageManager: vi.fn(),
-      skillsBaseUrl: 'http://localhost:0',
-      triageProvider: {} as LLMProvider,
-      allowedTools,
-      deniedTools,
-    })) as unknown as {
-      tools: {
-        name: string;
-        handler: () => Promise<{ content: [{ text: string }] }>;
-      }[];
-    };
-    const tool = server.tools.find((t) => t.name === INSTALL_HOG_TOOL_NAME);
-    if (!tool) return null;
-    const output = await tool.handler();
-    return JSON.parse(output.content[0].text) as unknown;
-  };
+  it('registers only when the allow list names it and the deny list does not, by either name', async () => {
+    const unlisted = await runPi(['Read']);
+    const short = await runPi([INSTALL_HOG_TOOL_NAME]);
+    const qualified = await runPi([WIZARD_TOOL_NAMES.installHog]);
+    const deniedShort = await runPi(
+      [WIZARD_TOOL_NAMES.installHog],
+      [INSTALL_HOG_TOOL_NAME],
+    );
+    const deniedQualified = await runPi(
+      [INSTALL_HOG_TOOL_NAME],
+      [WIZARD_TOOL_NAMES.installHog],
+    );
 
-  it.each([
-    ['Pi', runPi],
-    ['MCP', runMcp],
-  ])(
-    'the %s tool registers only when the allow list names it and the deny list does not, by either name',
-    async (_label, run) => {
-      const unlisted = await run(['Read']);
-      const short = await run([INSTALL_HOG_TOOL_NAME]);
-      const qualified = await run([WIZARD_TOOL_NAMES.installHog]);
-      const deniedShort = await run(
-        [WIZARD_TOOL_NAMES.installHog],
-        [INSTALL_HOG_TOOL_NAME],
-      );
-      const deniedQualified = await run(
-        [INSTALL_HOG_TOOL_NAME],
-        [WIZARD_TOOL_NAMES.installHog],
-      );
-
-      expect(unlisted).toBeNull();
-      expect(short).toMatchObject({ status: 'already_installed' });
-      expect(qualified).toMatchObject({ status: 'already_installed' });
-      expect(deniedShort).toBeNull();
-      expect(deniedQualified).toBeNull();
-    },
-  );
+    expect(unlisted).toBeNull();
+    expect(short).toMatchObject({ status: 'already_installed' });
+    expect(qualified).toMatchObject({ status: 'already_installed' });
+    expect(deniedShort).toBeNull();
+    expect(deniedQualified).toBeNull();
+  });
 });

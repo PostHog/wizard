@@ -1,5 +1,5 @@
 import type { ProgressEmitter, SpinnerHandle } from '../../progress';
-import { AgentSignals } from '../../signals';
+import { AgentSignals } from '@agent/signals';
 import type { Middleware, MiddlewareContext, MiddlewareStore } from '../types';
 import type { TokenData } from './token-tracker';
 import type { TurnData } from './turn-counter';

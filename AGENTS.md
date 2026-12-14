@@ -25,12 +25,10 @@ Each domain has a dedicated boundary:
 - **Security policy** → YARA-X rules in the
   [`@posthog/warlock`](https://www.npmjs.com/package/@posthog/warlock) package
   (source in the internal `PostHog/warlock` repo). The wizard wires
-  the scanner through SDK hooks and Pi tool events; see
+  the scanner through Pi tool events; see
   [security boundaries](.claude/skills/wizard-development/references/ARCHITECTURE.md#security-boundaries).
   Gateway admission and required safety prompts live in
-  [ai-gateway](https://github.com/PostHog/ai-gateway). To disable scanning in
-  the field without a release, see the kill-switch runbook:
-  `docs/runbooks/warlock-kill-switch.md`. ONLY USE THIS IF ABSOLUTELY NECESSARY.
+  [ai-gateway](https://github.com/PostHog/ai-gateway).
 - **Agent** → `src/agent/`. Layer source outside it imports it only through
   `@agent` (values) and `@agent/types` (types); see
   [src/agent/README.md](src/agent/README.md)
@@ -131,11 +129,9 @@ any structural change; then load the relevant procedural skill:
 
 ## Agent execution policy
 
-Default new work to **Pi**, and prefer the **orchestrator** sequence. Linear
-execution remains useful for very simple tasks and legacy support. The Anthropic
-Agent SDK harness is deprecated and unused: no program binds it and no run falls
-back to it. Its code is retained for a major Pi vulnerability or a gap in Pi's
-support for a new Anthropic model.
+Every program runs on **Pi**, and new work should prefer the **orchestrator**
+sequence. Linear execution remains useful for very simple tasks and legacy
+support.
 
 This is the contribution policy; existing programs' bindings vary, and
 `DEFAULT_BINDING` is Pi + linear. Set new bindings
@@ -322,10 +318,6 @@ it; see
   there, since Bun inlines `__dirname` as the build machine's path; the build
   fails while a bundle still holds that path. Bump `LAYOUT` in the build
   script when the archive's files or entry change shape.
-- The hog archive leaves out the Claude Agent SDK, and a run from it or under
-  a launcher resolves every role to the pi harness. Code that still needs the
-  SDK checks `withoutClaudeCode()` from `@shared/launcher` and sends the person
-  to `npx` instead.
 - `src/shared/coding-agent.ts` is a copy of hog's agent detection
   (`hog/src/core/agent.ts` in PostHog/posthog). Change the marker list or the
   order of its checks in both places, so the Wizard and `hog setup` agree on

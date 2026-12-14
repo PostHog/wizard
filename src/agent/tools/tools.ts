@@ -1046,9 +1046,7 @@ export function appendAuditChecksToLedger(
   return { ok: true, added: additions.length };
 }
 
-export const SERVER_NAME = 'wizard-tools';
-
-/** The `hog_setup_reference` tool both facades declare: the exact files the hog commandment asks for, read only when it applies. */
+/** The `hog_setup_reference` tool: the exact files the hog commandment asks for, read only when it applies. */
 export const HOG_SETUP_REFERENCE_TOOL = {
   name: 'hog_setup_reference',
   description:
@@ -1062,23 +1060,23 @@ export const HOG_SETUP_REFERENCE_TOOL = {
 // MCP tool name, e.g. mcp__server__tool_name."). The colon form silently
 // fails to match, which made every program's `disallowedTools` entry a no-op.
 export const WIZARD_TOOL_NAMES = {
-  checkEnvKeys: `mcp__${SERVER_NAME}__check_env_keys`,
-  setEnvValues: `mcp__${SERVER_NAME}__set_env_values`,
-  detectPackageManager: `mcp__${SERVER_NAME}__detect_package_manager`,
-  loadSkillMenu: `mcp__${SERVER_NAME}__load_skill_menu`,
-  installSkill: `mcp__${SERVER_NAME}__install_skill`,
-  auditSeedChecks: `mcp__${SERVER_NAME}__audit_seed_checks`,
-  auditAddChecks: `mcp__${SERVER_NAME}__audit_add_checks`,
-  auditResolveChecks: `mcp__${SERVER_NAME}__audit_resolve_checks`,
-  wizardAsk: `mcp__${SERVER_NAME}__wizard_ask`,
-  connectSources: `mcp__${SERVER_NAME}__connect_sources`,
-  publishHandoff: `mcp__${SERVER_NAME}__publish_handoff`,
-  publishProgramResult: `mcp__${SERVER_NAME}__publish_program_result`,
-  installHog: `mcp__${SERVER_NAME}__install_hog`,
-  enqueueTask: `mcp__${SERVER_NAME}__enqueue_task`,
-  completeTask: `mcp__${SERVER_NAME}__complete_task`,
-  readHandoffs: `mcp__${SERVER_NAME}__read_handoffs`,
-  hogSetupReference: `mcp__${SERVER_NAME}__hog_setup_reference`,
+  checkEnvKeys: 'mcp__wizard-tools__check_env_keys',
+  setEnvValues: 'mcp__wizard-tools__set_env_values',
+  detectPackageManager: 'mcp__wizard-tools__detect_package_manager',
+  loadSkillMenu: 'mcp__wizard-tools__load_skill_menu',
+  installSkill: 'mcp__wizard-tools__install_skill',
+  auditSeedChecks: 'mcp__wizard-tools__audit_seed_checks',
+  auditAddChecks: 'mcp__wizard-tools__audit_add_checks',
+  auditResolveChecks: 'mcp__wizard-tools__audit_resolve_checks',
+  wizardAsk: 'mcp__wizard-tools__wizard_ask',
+  connectSources: 'mcp__wizard-tools__connect_sources',
+  publishHandoff: 'mcp__wizard-tools__publish_handoff',
+  publishProgramResult: 'mcp__wizard-tools__publish_program_result',
+  installHog: 'mcp__wizard-tools__install_hog',
+  enqueueTask: 'mcp__wizard-tools__enqueue_task',
+  completeTask: 'mcp__wizard-tools__complete_task',
+  readHandoffs: 'mcp__wizard-tools__read_handoffs',
+  hogSetupReference: 'mcp__wizard-tools__hog_setup_reference',
 } as const;
 
 /** Whether a run's allow list names an opt-in wizard tool, by its MCP name or its bare one. */
