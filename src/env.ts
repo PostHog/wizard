@@ -38,13 +38,6 @@ export const IS_DEV =
  */
 export const IS_PRODUCTION_BUILD = process.env.NODE_ENV === 'production';
 
-/**
- * True in the archive hog runs. Its build script defines
- * `process.env.POSTHOG_WIZARD_HOG_ARCHIVE` as `"1"` when it bundles `dist/`,
- * and the archive leaves out the Claude Agent SDK.
- */
-export const IS_HOG_ARCHIVE = process.env.POSTHOG_WIZARD_HOG_ARCHIVE === '1';
-
 /** 'cloud' when launched with the experimental headless flag, else 'local' — resolved once from argv at launch. */
 export const RUN_SURFACE: 'cloud' | 'local' = process.argv.some(
   (a) => a === `--${HEADLESS_FLAG}` || a.startsWith(`--${HEADLESS_FLAG}=`),
@@ -87,8 +80,6 @@ type RuntimeEnvKey =
   // name and email, shown to the user in the run's report.
   | 'POSTHOG_ACCOUNT_OWNER_NAME'
   | 'POSTHOG_ACCOUNT_OWNER_EMAIL'
-  // Local/CI escape hatch to disable Warlock scanning without the PostHog flag.
-  | 'POSTHOG_WIZARD_WARLOCK_DISABLED'
   | 'DEBUG'
   // Agent / MCP
   | 'MCP_URL'

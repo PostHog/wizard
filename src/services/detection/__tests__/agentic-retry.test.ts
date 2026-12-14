@@ -9,7 +9,6 @@ import { buildSession } from '@services/session/wizard-session';
 import { analytics } from '@utils/analytics';
 import { ErrorCodes, type ErrorCode } from '@shared/errors';
 import { HostResolution } from '@shared/host-resolution';
-import { Harness } from '@shared/constants';
 import { snapshot } from './helpers/run-snapshot.no-jest';
 
 vi.mock('@utils/analytics');
@@ -30,7 +29,7 @@ const verdict =
   '{"path":".","framework":"Next.js","targetId":"nextjs","hasPostHog":false}';
 
 function session() {
-  const value = buildSession({ installDir: '/repo', harness: Harness.pi });
+  const value = buildSession({ installDir: '/repo' });
   value.credentials = {
     accessToken: 'token',
     projectApiKey: 'key',
@@ -103,11 +102,10 @@ describe('agentic detection retry', () => {
 
     const calls = execute.mock.calls;
     expect(calls).toHaveLength(2);
-    // Both attempts take the launch's harness; the scan keeps out of the run's routing analytics.
+    // The scan keeps out of the run's routing analytics.
     for (const [config] of calls) {
       expect(config.routing).toEqual({
         binding: DEFAULT_BINDING,
-        overrides: { harness: Harness.pi },
         record: false,
         scan: true,
       });

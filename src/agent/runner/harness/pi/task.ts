@@ -33,7 +33,7 @@ import {
   AgentErrorType,
   REMARK_INSTRUCTION,
   policyAbortReason,
-} from '../../../signals';
+} from '@agent/signals';
 import { AgentOutputSignals } from '../../../output-signals';
 import {
   taskReported,

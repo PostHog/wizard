@@ -16,14 +16,11 @@ export const SONNET_5_MODEL = 'claude-sonnet-5';
  */
 export const DEFAULT_AGENT_MODEL = SONNET_5_MODEL;
 
-/** Undated haiku, for scan triage. The alias tracks the current 4.5 release rather than pinning one. */
-export const HAIKU_TRIAGE_MODEL = 'claude-haiku-4-5';
-
 /**
  * Cheaper, faster model for mechanical agent work (e.g. repo classification
  * during source-map detection). Passed via AgentConfig.modelOverride.
  */
-export const HAIKU_MODEL = HAIKU_TRIAGE_MODEL;
+export const HAIKU_MODEL = 'claude-haiku-4-5';
 
 // Locally supported OpenAI models; constants alone do not authorize gateway use.
 export const GPT5_6_LUNA_MODEL = 'openai/gpt-5.6-luna';
@@ -51,8 +48,6 @@ export const DEFAULT_RUN_EFFORT = 'high' as const;
  * and `src/agent/runner/sequence/`.
  */
 export enum Harness {
-  /** Deprecated and unused for now: no program binds it and no run falls back to it. */
-  anthropic = 'anthropic',
   pi = 'pi',
 }
 
