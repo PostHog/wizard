@@ -1,5 +1,21 @@
 # Changelog
 
+## [3.5.0](https://github.com/PostHog/wizard/compare/v3.4.1...v3.5.0) (2026-12-14)
+
+
+### Features
+
+* **hog:** have the agent ask PostHog to trust CI jobs that upload with hog ([#1658](https://github.com/PostHog/wizard/issues/1658)) ([715df5f](https://github.com/PostHog/wizard/commit/715df5f495601952da0f45e152e445d053599a29))
+* **hog:** have the agent record the PostHog project for hog ([#1656](https://github.com/PostHog/wizard/issues/1656)) ([8932682](https://github.com/PostHog/wizard/commit/893268245e70fdb9e0f5a3b9daeee8940fe3ef39))
+* **hog:** offer to install hog in place of posthog-cli ([#1657](https://github.com/PostHog/wizard/issues/1657)) ([c2229f1](https://github.com/PostHog/wizard/commit/c2229f15237b85f398153ce2197200bc1a194e84))
+* **posthog-integration:** link detected data sources in the cloud run report ([#1543](https://github.com/PostHog/wizard/issues/1543)) ([1543148](https://github.com/PostHog/wizard/commit/154314854eb4ac5590b8470b43bbbead9f067f25))
+* **warehouse-source:** pass ORM signals for catalog hints ([#1631](https://github.com/PostHog/wizard/issues/1631)) ([0bcc9ea](https://github.com/PostHog/wizard/commit/0bcc9ea93d20d791c304ca11630dfbc29690a5bf))
+
+
+### Documentation
+
+* link hog to its own repository ([#1703](https://github.com/PostHog/wizard/issues/1703)) ([0d3e19e](https://github.com/PostHog/wizard/commit/0d3e19ef1c101829905be48899161400c16c3b4e))
+
 ## [3.4.1](https://github.com/PostHog/wizard/compare/v3.4.0...v3.4.1) (2026-12-11)
 
 
