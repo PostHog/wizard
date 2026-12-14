@@ -79,6 +79,34 @@ describe('publishHandoff', () => {
     expect(result.message).toContain('truncated');
   });
 
+  it('ends the report with the program appendix', async () => {
+    const result = await publishHandoff('# Report\n\n', emit, {
+      appendix: () => '## Connect your data sources',
+    });
+
+    expect(result.ok).toBe(true);
+    expect(captured).toEqual(['# Report\n\n## Connect your data sources']);
+  });
+
+  it('publishes the report unchanged when the appendix is empty', async () => {
+    await publishHandoff('# Report\n', emit, { appendix: () => undefined });
+
+    expect(captured).toEqual(['# Report\n']);
+  });
+
+  it('trims a report at the cap to keep the whole appendix', async () => {
+    const appendix = '## Connect your data sources\n\n- [Stripe](https://x)';
+    const result = await publishHandoff(
+      'x'.repeat(MAX_HANDOFF_TEXT_CHARS),
+      emit,
+      { appendix: () => appendix },
+    );
+
+    expect(captured[0]).toHaveLength(MAX_HANDOFF_TEXT_CHARS);
+    expect(captured[0].endsWith(`\n\n${appendix}`)).toBe(true);
+    expect(result.message).toContain('truncated');
+  });
+
   it('mirrors the published handoff to the host-provided output path', async () => {
     const outputPath = join(temporaryDirectory, 'handoff.md');
     process.env.POSTHOG_HANDOFF_OUTPUT_PATH = outputPath;
