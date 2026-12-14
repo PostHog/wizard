@@ -996,9 +996,9 @@ describe('WizardStore', () => {
       });
 
       store.completeSetup(); // -> health-check
-      store.pushOverlay(Overlay.SettingsOverride); // -> settings-override
+      store.pushOverlay(Overlay.PortConflict); // -> port-conflict
       store.setCredentials({
-        // -> settings-override (overlay still on top)
+        // -> port-conflict (overlay still on top)
         accessToken: 'tok',
         projectApiKey: 'pk',
         host: HostResolution.fromApiHost('h'),
@@ -1008,8 +1008,8 @@ describe('WizardStore', () => {
 
       expect(screens).toEqual([
         ScreenId.HealthCheck,
-        Overlay.SettingsOverride,
-        Overlay.SettingsOverride,
+        Overlay.PortConflict,
+        Overlay.PortConflict,
         ScreenId.HealthCheck,
       ]);
     });

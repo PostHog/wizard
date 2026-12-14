@@ -4,14 +4,13 @@
 
  ✘ Authentication error
 
- The Wizard couldn't connect to the PostHog LLM Gateway. Claude Code settings on this machine override the Wizard's
- credentials.
+ The PostHog LLM Gateway rejected the API key. Common causes:
 
-   • /app/.claude/settings.json sets ANTHROPIC_BASE_URL
-
- Remove those keys from the file(s) above, or log out of Claude Code, then re-run the Wizard:
-
-   claude auth logout
+   • Wrong key type — pass a personal API key (phx_xxx).
+     pha_ is an OAuth access token, phc_ is a project key.
+   • Missing scope — the key needs llm_gateway:read.
+   • Expired or revoked key.
+   • Region mismatch — --region must match where the key was issued (us vs eu).
 
  Verbose log: /tmp/posthog-wizard.log
 
