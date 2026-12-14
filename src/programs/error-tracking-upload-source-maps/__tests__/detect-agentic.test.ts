@@ -560,6 +560,28 @@ describe('coerceReport', () => {
     });
   });
 
+  it('retains a Spring Boot project with PostHog as instrumentable', () => {
+    const report = coerceReport({
+      repoType: 'single',
+      projects: [
+        {
+          path: '.',
+          framework: 'Spring Boot',
+          targetId: 'java',
+          hasPostHog: true,
+        },
+      ],
+    });
+
+    expect(report.projects[0]).toEqual({
+      path: '.',
+      framework: 'Spring Boot',
+      variant: 'java',
+      hasPostHog: true,
+      instrumentable: true,
+    });
+  });
+
   it('points a Go project without the SDK at a manual module install', () => {
     const report = coerceReport({
       repoType: 'single',

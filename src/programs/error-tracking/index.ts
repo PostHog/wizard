@@ -45,6 +45,7 @@ export const SYMBOL_UPLOAD_HOG_FRAMEWORKS: ReadonlySet<Integration> = new Set([
   Integration.flutter,
   Integration.go,
   Integration.rust,
+  Integration.java,
 ]);
 
 /** What a person reads about a framework the flow has no skill variant for. */
@@ -99,11 +100,12 @@ const ERROR_TRACKING_PROMPT = `Set up PostHog error tracking end-to-end:
    the SDK's own mechanism, never manual capture calls sprinkled across files.
 
 3. When the platform ships minified bundles or stripped binaries (browser JS,
-   React Native, iOS, Android, Flutter, Go, Rust), wire up source-map /
+   React Native, iOS, Android, Flutter, Go, Rust) or runs on the JVM (Java and
+   Kotlin servers, which upload their sources), wire up source-map /
    debug-symbol upload too: install the matching
    "error-tracking-upload-source-maps" skill variant and follow it, including
    credentials and CI. Skip this step on platforms with readable stack traces
-   (plain Python, Ruby, PHP, Elixir, JVM servers).
+   (plain Python, Ruby, PHP, Elixir, .NET).
 
 4. On Python, Ruby, and PHP, link each production deploy to its release:
    install the matching "error-tracking-link-releases" skill variant
