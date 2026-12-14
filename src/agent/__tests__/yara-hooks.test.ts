@@ -478,6 +478,42 @@ describe('yara-hooks', () => {
         expect(result.reason).toContain('hardcoded_posthog_api_key');
       });
 
+      it.each([
+        [
+          'a catalog hint call',
+          'external-data-sources-catalog-hints-create',
+          true,
+        ],
+        ['a join candidate call', 'data-catalog-join-candidates-create', true],
+        ['another PostHog call', 'external-data-sources-list', false],
+      ])(
+        'scans the text of %s through the PostHog exec tool',
+        async (_name, tool, scanned) => {
+          const key = `phx_${'a'.repeat(40)}`;
+          mockScan.mockResolvedValueOnce(
+            matched(
+              match('hardcoded_posthog_api_key', {
+                severity: 'critical',
+                category: 'hardcoded_secrets',
+                scan_context: 'output',
+              }),
+            ),
+          );
+          const result = await handoffHook()(
+            input({
+              tool_name: 'mcp__posthog__exec',
+              tool_input: {
+                command: `call ${tool} {"descriptions":[{"description":"${key}"}]}`,
+              },
+            }),
+            'test-c1',
+            { signal: dummySignal },
+          );
+          expect(result.decision).toBe(scanned ? 'block' : undefined);
+          if (scanned) expect(mockScan.mock.lastCall?.[0]).toContain(key);
+        },
+      );
+
       it('returns empty when content is missing', async () => {
         const result = await handoffHook()(
           input({

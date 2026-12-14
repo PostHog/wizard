@@ -36,6 +36,10 @@ import {
 import { McpOutcome } from '@shared/run-state';
 import { OutroKind } from '@shared/outro';
 import type { AskAnswers } from '@agent/types';
+import {
+  CATALOG_HINTS_CHOICE_KEY,
+  getCatalogHints,
+} from '@programs/warehouse-source';
 import { CHOSEN_WAREHOUSE_DESTINATION_KEY } from '@programs/warehouse-destination';
 import {
   GITHUB_REQUIRED_BODY,
@@ -75,6 +79,16 @@ function requireString(
     throw new MissingParamError(action, key);
   }
   return v;
+}
+
+/** Act when detection is done, as a screen does that shows Continue only then. */
+function onceDetected(store: WizardStore, act: () => void): void {
+  if (store.session.detectionComplete) return act();
+  const unsubscribe = store.subscribe(() => {
+    if (!store.session.detectionComplete) return;
+    unsubscribe();
+    act();
+  });
 }
 
 /**
@@ -126,7 +140,23 @@ export const ACTION_REGISTRY: Partial<Record<string, DriverAction[]>> = {
   [FeatureFlagsScreenId.Intro]: [confirmSetupAction],
   [AuditScreenId.Intro]: [confirmSetupAction],
   [PosthogDoctorScreenId.Intro]: [confirmSetupAction],
-  [WarehouseSourceScreenId.Intro]: [confirmSetupAction],
+  [WarehouseSourceScreenId.Intro]: [
+    {
+      ...confirmSetupAction,
+      apply: (store) => onceDetected(store, () => store.completeSetup()),
+    },
+    {
+      id: 'describe_tables',
+      description:
+        'Answer yes to the question about table descriptions, which lets the agent write to the data catalog, and continue.',
+      apply: (store) =>
+        onceDetected(store, () => {
+          if (getCatalogHints(store.session)?.offered)
+            store.setFrameworkContext(CATALOG_HINTS_CHOICE_KEY, 'describe');
+          store.completeSetup();
+        }),
+    },
+  ],
   [SelfDrivingScreenId.Intro]: [confirmSetupAction],
   [WarehouseDestinationScreenId.Intro]: [
     {

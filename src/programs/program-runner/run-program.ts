@@ -819,9 +819,15 @@ async function invokeProgram(
                   WIZARD_TOOL_NAMES.installHog,
                 ]
               : planned.config.disallowedTools,
-            posthogTools: planned.config.posthogTools,
+            // An optional step's tools extend the allowlist; without an allowlist every tool already passes.
+            posthogTools: planned.config.posthogTools && [
+              ...planned.config.posthogTools,
+              ...(planned.config.optionalPosthogTools?.(current) ?? []),
+            ],
             deniedPosthogTools: planned.config.deniedPosthogTools,
             refuseTextAsks: planned.config.refuseTextAsks,
+            subagentPosthogTools:
+              planned.config.subagentPosthogTools?.(current),
             handoffNotebook:
               agentRun.handoffNotebook ?? planned.config.handoffNotebook,
             agentFlow: planned.config.agentFlow,

@@ -22,6 +22,7 @@
  * prompt-based commandments (L0) and the canUseTool() allowlist (L1).
  */
 
+import { publishesProjectText } from './posthog-tool-policy';
 import fs from 'fs';
 import path from 'path';
 import { createHash } from 'crypto';
@@ -829,6 +830,17 @@ export function createPreToolUseYaraHooks(
         async (input: HookInput): Promise<HookOutput> => {
           try {
             const toolName = input.tool_name as string;
+            const toolInput = (input.tool_input ?? {}) as Record<
+              string,
+              unknown
+            >;
+            // A PostHog call that stores catalog text, which every member of the project reads.
+            const mcpTool =
+              typeof toolName === 'string'
+                ? /^mcp__.+?__(.+)$/.exec(toolName)?.[1]
+                : undefined;
+            const sendsProjectText =
+              mcpTool !== undefined && publishesProjectText(mcpTool, toolInput);
             // The wizard's publish_handoff MCP tool, fully qualified by the
             // SDK (e.g. mcp__wizard-tools__publish_handoff). Matched by
             // suffix so a server rename can't silently reopen the gap — the
@@ -836,6 +848,7 @@ export function createPreToolUseYaraHooks(
             if (
               typeof toolName !== 'string' ||
               !(
+                sendsProjectText ||
                 toolName.endsWith('__publish_handoff') ||
                 toolName.endsWith('__publish_program_result')
               )
@@ -845,8 +858,9 @@ export function createPreToolUseYaraHooks(
 
             // publish_program_result carries an object; its evidence strings quote the
             // user's data, so its text clears the same bar.
-            const toolInput = input.tool_input as Record<string, unknown>;
-            const content = toolName.endsWith('__publish_program_result')
+            const content = sendsProjectText
+              ? flattenJsonForScan(toolInput)
+              : toolName.endsWith('__publish_program_result')
               ? flattenJsonForScan(toolInput?.result)
               : typeof toolInput?.content === 'string'
               ? toolInput.content
