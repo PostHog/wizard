@@ -60,7 +60,8 @@ and pick at most one, by this precedence (first match wins):
   directory or in a package nested below it, first match wins: `nuxt build` →
   `nuxt`; `next build` → `nextjs`; `ng build` → `angular`; `vite build` or a
   CLI built on Vite (`react-router build`, `vp build`) → `vite`; `webpack` →
-  `webpack`; `rollup` → `rollup`; `tsc`, `nest build`, or esbuild on
+  `webpack`; `rollup` → `rollup`; `bun build`, including
+  `bun build --compile` → `bun`; `tsc`, `nest build`, or esbuild on
   server-only code → `node`. Only when the script names none of these, read
   `package.json` `dependencies` and `devDependencies`, first match wins:
   `nuxt` → `nuxt`; `next` → `nextjs`; `@angular/core` → `angular`; `vite` →
@@ -68,7 +69,7 @@ and pick at most one, by this precedence (first match wins):
   other browser JS → `web`. A test runner or dev server does not count: a
   `vite` that only runs vitest, or a `webpack` that only serves hot reload,
   builds nothing that ships. Server JavaScript that no build touches runs as
-  written: **none**.
+  written, including TypeScript that Bun runs directly: **none**.
 - **none** for platforms whose stack traces are already readable: plain
   Python (Django, Flask, FastAPI), Ruby, PHP, Elixir, JVM servers, .NET.
   Skip the whole upload subgraph for them — a skipped upload on such a

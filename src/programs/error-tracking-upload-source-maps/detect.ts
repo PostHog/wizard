@@ -18,6 +18,7 @@ export type SkillVariant =
   | 'web'
   | 'nextjs'
   | 'node'
+  | 'bun'
   | 'react'
   | 'angular'
   | 'nuxt'
@@ -35,6 +36,7 @@ const DISPLAY_NAME: Record<SkillVariant, string> = {
   web: 'Web (JavaScript)',
   nextjs: 'Next.js',
   node: 'Node.js',
+  bun: 'Bun',
   react: 'React',
   angular: 'Angular',
   nuxt: 'Nuxt',
@@ -69,6 +71,7 @@ export const AUTOMATABLE_VARIANTS: readonly SkillVariant[] = [
   'web',
   'nextjs',
   'node',
+  'bun',
   'react',
   'angular',
   'nuxt',
