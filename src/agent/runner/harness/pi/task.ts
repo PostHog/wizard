@@ -445,6 +445,7 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
       taskAgent: orchestrator.currentTaskId !== undefined,
       programId: boot.programId,
       handoffNotebook: boot.handoffNotebook,
+      handoffAppendix: boot.handoffAppendix,
       allowedTools,
       // The task's and the run's deny lists, so a run-wide refusal holds in every task.
       deniedTools: [
