@@ -86,13 +86,14 @@ export const ERROR_CATALOG: Record<ErrorCode, ErrorCatalogEntry> = {
   [ErrorCodes.AuthSettingsConflict]: {
     group: 'auth',
     retry: 'no',
-    description: 'A Claude settings file overrides the gateway credential.',
+    description:
+      'No longer emitted. A Claude settings file overrode the gateway credential before the Claude Agent SDK was removed.',
   },
   [ErrorCodes.AuthStoredLoginConflict]: {
     group: 'auth',
     retry: 'no',
     description:
-      'The agent SDK used a stored Claude login instead of the gateway token.',
+      'No longer emitted. The Claude Agent SDK used a stored Claude login instead of the gateway token before it was removed.',
   },
   [ErrorCodes.AuthProjectFetchFailed]: {
     group: 'auth',
@@ -331,7 +332,7 @@ export const ERROR_CATALOG: Record<ErrorCode, ErrorCatalogEntry> = {
     group: 'settings',
     retry: 'no',
     description:
-      'A Claude settings conflict cannot be neutralized automatically.',
+      'No longer emitted. A Claude settings conflict could not be neutralized automatically before the Claude Agent SDK was removed.',
   },
   [ErrorCodes.InternalUnhandled]: {
     group: 'internal',

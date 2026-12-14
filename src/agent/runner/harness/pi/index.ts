@@ -61,7 +61,8 @@ import { bindPiCancellation } from './cancellation';
 import { loggedToolArgs } from './logged-tool-args';
 import { structuredOutputExtension } from './structured-output';
 import { wizardPiSettings } from './settings';
-import { classifyRunFailure, ErrorCodes } from '@shared/errors';
+import { classifyAuthFailure, classifyRunFailure } from '@shared/errors';
+import { isGrantRevoked } from '@shared/auth-session-state';
 import { machineHogPath } from '@shared/hog-install';
 
 /** Injects the MCP server `instructions` pi-mcp-adapter drops (project env, skill steer, tool domains) into the system prompt, falling back to a bootstrap-derived project block when the warm-connect captured none. */
@@ -270,6 +271,46 @@ const CONTINUE_INSTRUCTION =
 function hasOpenTasks(store: TaskStore): boolean {
   for (const t of store.values()) if (t.status !== 'completed') return true;
   return false;
+}
+
+function gatewayRegionFromUrl(
+  gatewayUrl: string,
+): 'us' | 'eu' | 'local' | undefined {
+  if (
+    gatewayUrl.includes('localhost') ||
+    gatewayUrl.includes('127.0.0.1') ||
+    gatewayUrl.includes('host.docker.internal')
+  ) {
+    return 'local';
+  }
+  if (gatewayUrl.includes('gateway.eu.')) return 'eu';
+  if (gatewayUrl.includes('gateway.us.')) return 'us';
+  return undefined;
+}
+
+export function piAuthFailure(
+  providerMessage: string,
+  host: BackendRunInputs['input']['host'],
+  gatewayUrl: string,
+): Extract<AgentResult, { kind: 'decided_failure' }> {
+  const sessionExpired = isGrantRevoked();
+  return {
+    kind: 'decided_failure',
+    failure: {
+      code: classifyAuthFailure({
+        sessionExpired,
+        apiKey: host.apiKey,
+        gatewayRegion: gatewayRegionFromUrl(gatewayUrl),
+        sessionRegion: host.region,
+      }),
+      message: 'Authentication failed (401)',
+      authErrorDetail: {
+        sessionExpired,
+        logFilePath: getLogFilePath(),
+      },
+      detail: { providerMessage },
+    },
+  };
 }
 
 export const piBackend: AgentHarness = {
@@ -917,14 +958,7 @@ export const piBackend: AgentHarness = {
           policyAborted ? 'gateway_policy' : undefined,
         );
         if (terminal.status === 401) {
-          return {
-            kind: 'decided_failure',
-            failure: {
-              code: ErrorCodes.AuthInvalidOrExpired,
-              message: 'Authentication failed (401)',
-              detail: { providerMessage: terminal.message },
-            },
-          };
+          return piAuthFailure(terminal.message, input.host, auth.gatewayUrl);
         }
         return terminal.classification === AgentErrorType.ABORT
           ? {

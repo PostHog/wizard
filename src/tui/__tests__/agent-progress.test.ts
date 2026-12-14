@@ -23,7 +23,7 @@ it('writes every scan progress event to the store, in order', () => {
     cacheCreation5m: 4,
     cacheCreation1h: 0,
   };
-  const detail = { hasSettingsConflict: false, logFilePath: '/tmp/wizard.log' };
+  const detail = { logFilePath: '/tmp/wizard.log' };
   const outro = { kind: OutroKind.Success, message: 'Finished' };
   const reduce = scanProgress(store);
 

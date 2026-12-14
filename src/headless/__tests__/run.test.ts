@@ -247,7 +247,6 @@ it("prints the gateway's 401 guidance before it ends the run", async () => {
       code: ErrorCodes.AgentApiError,
       message: 'Authentication failed (401)',
       authErrorDetail: {
-        hasSettingsConflict: false,
         logFilePath: '/tmp/wizard.log',
       },
     }),

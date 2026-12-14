@@ -53,13 +53,14 @@ import { runErrorType, setupSignalFailure } from './completion';
 import { bindPiCancellation } from './cancellation';
 import { loggedToolArgs } from './logged-tool-args';
 import type { SecurityState } from './security';
-import { classifyRunFailure, ErrorCodes } from '@shared/errors';
+import { classifyRunFailure } from '@shared/errors';
 import { assembleCommandments } from '../../switchboard/commandments';
 import {
   applyOutroMarkers,
   buildScrubbedEnv,
   extractText,
   lastStatusLine,
+  piAuthFailure,
   withBashTimeout,
   withMode,
 } from './index';
@@ -676,14 +677,7 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
         abortReason ? 'gateway_policy' : undefined,
       );
       if (terminal.status === 401) {
-        return {
-          kind: 'decided_failure',
-          failure: {
-            code: ErrorCodes.AuthInvalidOrExpired,
-            message: 'Authentication failed (401)',
-            detail: { providerMessage: terminal.message },
-          },
-        };
+        return piAuthFailure(terminal.message, input.host, auth.gatewayUrl);
       }
       return terminal.classification === AgentErrorType.ABORT
         ? {

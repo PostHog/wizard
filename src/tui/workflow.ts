@@ -18,9 +18,6 @@ export function tuiWorkflow(
           // The health-check screen shows the outage; the run stops.
           store.setReadinessResult(step.readiness);
           return false;
-        case 'settings-conflict':
-          await store.showSettingsOverride(step.conflicts, step.fix);
-          return true;
         case 'project-selection': {
           // The project picker holds here until the person picks a project.
           store.showProjectPicker(step.projectSelection);
