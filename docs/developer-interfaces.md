@@ -257,6 +257,7 @@ pre-issued one in `input.credentials.gateway`, as the quack example does.
 | `config.disallowedTools`                          | `readonly string[]`          | Tools removed from the base tools.                                                                                                            |
 | `config.accountOwnerContext`                      | `boolean`                    | Adds the account owner from `POSTHOG_ACCOUNT_OWNER_NAME` and `POSTHOG_ACCOUNT_OWNER_EMAIL` to each orchestrator task's project context.       |
 | `config.posthogTools`                             | `readonly string[]`          | When set, the only PostHog MCP tools the agent may call. Every harness blocks other calls.                                                    |
+| `config.deniedPosthogTools`                       | `readonly string[]`          | The PostHog MCP tools the agent may never call. Every harness blocks them.                                                                    |
 | `config.hooks`                                    | `RunHooks`                   | The caller's completion hooks: `postRun`, the outro builders and `recordTaskOutcomes`.                                                        |
 | [`input`](../src/agent/runner/shared/types.ts)    | `RunInput`                   | Where and as whom: `installDir`, `credentials`, `project`, `apiUser`, `flags` and `host`.                                                     |
 | `options.onProgress`                              | `(AgentProgress) => unknown` | Every progress event in order. Never awaited. A throwing observer is logged and the run goes on.                                              |
@@ -317,4 +318,6 @@ is optional.
 A host resolves 0 when the run succeeds and 1 when a decided failure ends it,
 unless the failure names another code. `runTuiTool` resolves the code a screen
 requests. Every host resolves 130 on SIGINT or SIGHUP and 143 on SIGTERM. Only
-the CLI and `bin.ts` call `process.exit`.
+the CLI's exit seam (`src/cli/runners/signals.ts`) and `bin.ts` call
+`process.exit`. `run(args)` in `main.ts` runs one command line and resolves its
+code without exiting, for a program that runs the Wizard in its own process.

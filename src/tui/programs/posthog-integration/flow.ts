@@ -10,6 +10,7 @@ import type { FlowStep } from '@tui/flow';
 import { RunPhase } from '@shared/run-state';
 import { HEALTH_CHECK_STEP } from '@tui/programs/shared/health-check-step';
 import { PROJECT_SELECTION_STEP } from '@tui/programs/shared/project-selection-step';
+import { HOG_INSTALL_STEP } from '@tui/programs/shared/hog-install-step';
 import type { WizardSession } from '@programs/types';
 import { emailProviderOffer } from '@programs/posthog-integration';
 import { PostHogIntegrationScreenId } from './screen-ids.js';
@@ -72,4 +73,5 @@ export const POSTHOG_INTEGRATION_FLOW: FlowStep[] = [
     show: ({ session }) => emailProviderOffer(session) !== undefined,
     isComplete: (tui) => tui.emailProviderOfferDone,
   },
+  HOG_INSTALL_STEP,
 ];

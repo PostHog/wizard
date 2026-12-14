@@ -38,8 +38,10 @@ import { ExitScreen } from './screens/ExitScreen.js';
 import { AuthErrorScreen } from './screens/AuthErrorScreen.js';
 import { SessionTimeoutScreen } from './screens/SessionTimeoutScreen.js';
 import { WizardAskScreen } from './screens/WizardAskScreen.js';
+import { ConnectSourcesScreen } from './screens/ConnectSourcesScreen.js';
 import { createMcpInstaller } from './services/mcp-installer.js';
 import type { McpInstaller } from './services/mcp-installer.js';
+import { HogInstallScreen } from './screens/HogInstallScreen.js';
 
 export interface ScreenServices extends MintFailureServices {
   mcpInstaller: McpInstaller;
@@ -79,6 +81,7 @@ export function createScreens(
     [Overlay.AuthError]: <AuthErrorScreen store={store} />,
     [Overlay.SessionTimeout]: <SessionTimeoutScreen store={store} />,
     [Overlay.WizardAsk]: <WizardAskScreen store={store} />,
+    [Overlay.ConnectSources]: <ConnectSourcesScreen store={store} />,
 
     // Core flow screens
     [ScreenId.HealthCheck]: <HealthCheckScreen store={store} />,
@@ -91,6 +94,7 @@ export function createScreens(
       <McpScreen store={store} installer={services.mcpInstaller} />
     ),
     [ScreenId.SlackConnect]: <SlackConnectScreen store={store} />,
+    [ScreenId.HogInstall]: <HogInstallScreen store={store} />,
     [ScreenId.Outro]: <OutroScreen store={store} />,
     [ScreenId.MintFailure]: (
       <MintFailureScreen store={store} services={services} />

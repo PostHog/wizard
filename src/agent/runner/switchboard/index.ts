@@ -11,7 +11,7 @@ import { resolveSequence } from './sequence';
 
 /** Which precedence rung decided each axis. Stamped by middlewares as they assert. */
 export interface SwitchboardTrace {
-  harness?: 'cli' | 'binding';
+  harness?: 'binding';
   model?: ValueSource;
   effort?: ValueSource;
   sequence?: 'cli' | 'composed' | 'runtask-clamp' | 'binding';
@@ -27,8 +27,6 @@ export interface SwitchboardCtx {
   flags: Record<string, string>;
   /** Flag payloads from the same snapshot (payload-carrying flags, e.g. self-driving pi). */
   flagPayloads?: Record<string, unknown>;
-  /** CLI override (`--harness`). Wins over `flags`. */
-  cliHarness?: Harness;
   /** CLI override (`--sequence`). Wins over `flags`. */
   cliSequence?: Sequence;
   /** CLI override (`--model`, gateway id). Wins over every other model source. */

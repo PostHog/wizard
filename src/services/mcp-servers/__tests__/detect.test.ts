@@ -88,6 +88,19 @@ describe('findMcpServers', () => {
       'src/app.module.ts',
       "import { McpModule } from '@rekog/mcp-nest';\n@Module({ imports: [McpModule.forRoot({ name: 'example' })] })\nexport class AppModule {}",
     ],
+    [
+      'src/async.module.ts',
+      "import { McpModule } from '@rekog/mcp-nest';\n@Module({ imports: [McpModule.forRootAsync({ useFactory: () => ({ name: 'example' }) })] })\nexport class AsyncModule {}",
+    ],
+    [
+      'src/agent.ts',
+      "import { McpAgent } from 'agents/mcp';\nexport class ExampleMcp extends McpAgent {}",
+    ],
+    [
+      'python/submod.py',
+      'from fastmcp.server import FastMCP\nmcp = FastMCP("example")',
+    ],
+    ['python/top.py', 'from mcp import FastMCP\nmcp = FastMCP("example")'],
     ['python/legacy.py', 'import fastmcp\nmcp = fastmcp.FastMCP("example")'],
     [
       'python/single.py',
@@ -160,15 +173,18 @@ describe('findMcpServers', () => {
     ]);
   });
 
-  it('finds MCP packages beyond a large unrelated source tree', async () => {
+  it('finds MCP packages and mcp-named entry files beyond a large unrelated source tree', async () => {
     for (let i = 0; i < 600; i++)
       file(`unrelated-${i}.ts`, 'export const page = {};');
-    const entry = 'packages/example-mcp/src/index.ts';
-    file(
-      entry,
-      "import { McpServer } from '@modelcontextprotocol/server'; new McpServer({});",
-    );
-    expect((await findMcpServers(root)).candidates).toContain(entry);
+    const dirEntry = 'packages/example-mcp/src/index.ts';
+    const fileEntry = 'src/mcp.ts';
+    const source =
+      "import { McpServer } from '@modelcontextprotocol/server'; new McpServer({});";
+    file(dirEntry, source);
+    file(fileEntry, source);
+    const candidates = (await findMcpServers(root)).candidates;
+    expect(candidates).toContain(dirEntry);
+    expect(candidates).toContain(fileEntry);
   });
 
   it('leaves an unrecognized custom server eligible for agent search', async () => {

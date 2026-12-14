@@ -21,7 +21,6 @@
  */
 import { IS_PRODUCTION_BUILD } from '@env';
 import {
-  DEFAULT_AGENT_MODEL,
   DEFAULT_RUN_EFFORT,
   DEFAULT_RUN_MODEL,
   Harness,
@@ -88,10 +87,6 @@ export function resolveModel(
   let model = chosen?.model as string;
   let source = modelSource;
   if (cliModel) [model, source] = [cliModel, 'cli'];
-  // The deprecated Anthropic harness runs Claude models only.
-  if (inputs.harness === Harness.anthropic && !model.startsWith('claude-')) {
-    [model, source] = [DEFAULT_AGENT_MODEL, 'builtin'];
-  }
   // No step set an effort: the model's own, then the run default.
   const effortStep: Step = steps.find(([c]) => c?.effort !== undefined) ?? [
     { effort: modelCapabilities(model).thinkingLevel ?? DEFAULT_RUN_EFFORT },

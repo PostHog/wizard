@@ -124,6 +124,12 @@ export class WizardRouter {
     this.overlays.pop();
   }
 
+  removeOverlay(overlay: Overlay): void {
+    const index = this.overlays.lastIndexOf(overlay);
+    if (index === -1) return;
+    this.overlays.splice(index, 1);
+  }
+
   /**
    * Direction hint for screen transitions.
    */

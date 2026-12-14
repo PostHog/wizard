@@ -42,3 +42,4 @@ e2e-tests/fixtures/.tracking/*
 # Generated at build time by scripts/generate-version.js
 src/shared/version.ts
 .tsbuild/
+/hog-archive/

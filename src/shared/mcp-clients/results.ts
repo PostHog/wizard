@@ -37,8 +37,10 @@ export interface InstallResult {
   reason?: string;
 }
 
-const SECRET_NAME =
-  '[A-Za-z0-9_-]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?)[A-Za-z0-9_-]*';
+const SECRET_WORD =
+  '(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|PWD|CREDENTIALS?|CONNECTION[_-]?STRING|DSN)';
+
+const SECRET_NAME = `[A-Za-z0-9_-]*${SECRET_WORD}[A-Za-z0-9_-]*`;
 
 /**
  * Failure text comes from CLIs we invoke with the user's personal API key on the
@@ -81,8 +83,15 @@ export const redactSecrets = (raw: string): string =>
     // The name is kept — `OPENAI_API_KEY` is wording an expected-failure hint
     // matches on, and masking it would turn that hint back into an exception.
     .replace(
-      /\b([A-Za-z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?)[A-Za-z0-9_]*)(\s*[=:]\s*)(?:\\"(?:\\\\.|\\[^"\\]|[^\\\n])+\\"|"(?:[^"\\\n]|\\.)+"|'(?:[^'\\\n]|\\.)+'|["']?[^\s"'\\,;}[\])]{8,})/gi,
+      new RegExp(
+        String.raw`\b([A-Za-z0-9_]*${SECRET_WORD}[A-Za-z0-9_]*)(\s*[=:]\s*)(?:\\"(?:\\\\.|\\[^"\\]|[^\\\n])+\\"|"(?:[^"\\\n]|\\.)+"|'(?:[^'\\\n]|\\.)+'|["']?[^\s"'\\,;}[\])]{8,})`,
+        'gi',
+      ),
       '$1$2[redacted]',
+    )
+    .replace(
+      /(\b(?:mysql[a-z]*|mariadb[a-z-]*)\b[^\n]*?\s-p)(?:\\"(?:[^"\\]|\\[^"])*\\"|"[^"\n]*"|'[^'\n]*'|[^\s"'\\]+)/g,
+      '$1[redacted]',
     )
     // The same names as JSON keys, raw or escaped, as tool inputs reach the log.
     .replace(
@@ -95,6 +104,10 @@ export const redactSecrets = (raw: string): string =>
     .replace(
       new RegExp(String.raw`("${SECRET_NAME}"\s*:\s*")(?:[^"\\]|\\.)+`, 'gi'),
       '$1[redacted]',
+    )
+    .replace(
+      /\b([A-Za-z0-9_]*(?:CONNECTION[_-]?STRING|DSN)[A-Za-z0-9_]*)(\s*[=:]\s*)(?![\s"'\\])(?:[^\n"\\]|\\[^"nr])+/gi,
+      '$1$2[redacted]',
     );
 
 /**

@@ -167,8 +167,8 @@ vi.mock('@agent/runner/switchboard/harness', () => {
       harnessState.selected.push(name);
       return { ...fake, name };
     },
-    resolveHarness: (ctx: { cliHarness?: Harness }) => ({
-      harness: ctx.cliHarness ?? Harness.pi,
+    resolveHarness: () => ({
+      harness: Harness.pi,
       model: DEFAULT_AGENT_MODEL,
     }),
   };
@@ -272,9 +272,7 @@ afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }));
 describe('runAgent standalone', () => {
   it.each([
     [Harness.pi, Sequence.linear],
-    [Harness.anthropic, Sequence.linear],
     [Harness.pi, Sequence.orchestrator],
-    [Harness.anthropic, Sequence.orchestrator],
   ])(
     'waits for the answer before completing %s %s',
     async (harness, sequence) => {
@@ -294,7 +292,6 @@ describe('runAgent standalone', () => {
         config({
           routing: {
             binding: { harness, sequence, model: DEFAULT_AGENT_MODEL },
-            overrides: { harness },
           },
         }),
         input(),
@@ -361,43 +358,38 @@ describe('runAgent standalone', () => {
     },
   );
 
-  it.each([Harness.pi, Harness.anthropic])(
-    'dispatches %s through both sequence arms',
-    async (harness) => {
-      for (const sequence of [Sequence.linear, Sequence.orchestrator]) {
-        const result = await runAgent(
-          config({
-            routing: {
-              binding: { harness, sequence, model: DEFAULT_AGENT_MODEL },
-              overrides: { harness },
-            },
-          }),
-          input(),
-        );
-        expect(result.outcome).toBe('success');
-        expect(harnessState.selected.at(-1)).toBe(harness);
-        if (sequence === Sequence.linear) {
-          expect(harnessState.tasks).toHaveLength(0);
-        } else {
-          expect(harnessState.tasks).toHaveLength(2);
-          expect(
-            harnessState.tasks[1].orchestrator.currentTaskId,
-          ).toBeDefined();
-          expect(result.snapshot.tasks).toEqual([
-            {
-              id: expect.any(String),
-              source: expect.any(String),
-              content: 'install',
-              activeForm: 'install',
-              status: 'completed',
-            },
-          ]);
-        }
+  it('dispatches pi through both sequence arms', async () => {
+    const harness = Harness.pi;
+    for (const sequence of [Sequence.linear, Sequence.orchestrator]) {
+      const result = await runAgent(
+        config({
+          routing: {
+            binding: { harness, sequence, model: DEFAULT_AGENT_MODEL },
+          },
+        }),
+        input(),
+      );
+      expect(result.outcome).toBe('success');
+      expect(harnessState.selected.at(-1)).toBe(harness);
+      if (sequence === Sequence.linear) {
+        expect(harnessState.tasks).toHaveLength(0);
+      } else {
+        expect(harnessState.tasks).toHaveLength(2);
+        expect(harnessState.tasks[1].orchestrator.currentTaskId).toBeDefined();
+        expect(result.snapshot.tasks).toEqual([
+          {
+            id: expect.any(String),
+            source: expect.any(String),
+            content: 'install',
+            activeForm: 'install',
+            status: 'completed',
+          },
+        ]);
       }
-      // Terminal analytics belong to the process, so to the host.
-      expect(analytics.shutdown).not.toHaveBeenCalled();
-    },
-  );
+    }
+    // Terminal analytics belong to the process, so to the host.
+    expect(analytics.shutdown).not.toHaveBeenCalled();
+  });
 
   it('cleans up when the seed fails before the drain starts', async () => {
     const failure = {
@@ -409,11 +401,10 @@ describe('runAgent standalone', () => {
       config({
         routing: {
           binding: {
-            harness: Harness.anthropic,
+            harness: Harness.pi,
             sequence: Sequence.orchestrator,
             model: DEFAULT_AGENT_MODEL,
           },
-          overrides: { harness: Harness.anthropic },
         },
       }),
       input(),
@@ -424,7 +415,7 @@ describe('runAgent standalone', () => {
     expect(fs.existsSync(path.join(tmp, QUEUE_DIR_NAME))).toBe(false);
   });
 
-  it('returns an anthropic orchestrator task failure and cleans up the queue', async () => {
+  it('returns an orchestrator task failure and cleans up the queue', async () => {
     const failure = {
       code: ErrorCodes.AgentAbort,
       message: 'Authentication failed (401)',
@@ -434,11 +425,10 @@ describe('runAgent standalone', () => {
       config({
         routing: {
           binding: {
-            harness: Harness.anthropic,
+            harness: Harness.pi,
             sequence: Sequence.orchestrator,
             model: DEFAULT_AGENT_MODEL,
           },
-          overrides: { harness: Harness.anthropic },
         },
       }),
       input(),
@@ -464,7 +454,6 @@ describe('runAgent standalone', () => {
             sequence: Sequence.orchestrator,
             model: DEFAULT_AGENT_MODEL,
           },
-          overrides: { harness: Harness.pi },
         },
       }),
       input(),
@@ -512,7 +501,6 @@ describe('runAgent standalone', () => {
             sequence: Sequence.orchestrator,
             model: DEFAULT_AGENT_MODEL,
           },
-          overrides: { harness: Harness.pi },
         },
       }),
       input(),
@@ -986,7 +974,6 @@ describe('runAgent standalone', () => {
               sequence,
               model: DEFAULT_AGENT_MODEL,
             },
-            overrides: { harness: Harness.pi },
           },
         }),
         input(),
@@ -1052,10 +1039,9 @@ describe('runAgent standalone', () => {
       routing: {
         binding: {
           sequence: Sequence.orchestrator,
-          harness: Harness.anthropic,
+          harness: Harness.pi,
           model: DEFAULT_AGENT_MODEL,
         },
-        overrides: { harness: Harness.pi },
         scan: true,
       },
     });

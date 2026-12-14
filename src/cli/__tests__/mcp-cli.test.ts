@@ -62,7 +62,7 @@ describe('mcp add handler', () => {
   afterEach(() => vi.restoreAllMocks());
 
   test('runs the mcp-add screens and exits with their code', async () => {
-    mcpAddCommand.handler!(makeArgv());
+    void mcpAddCommand.handler!(makeArgv());
     await flush();
     expect(mockRunTuiToolMcp).toHaveBeenCalledWith('mcp-add', {
       session: expect.any(Object),
@@ -72,7 +72,7 @@ describe('mcp add handler', () => {
   });
 
   test('passes --local through as localMcp', async () => {
-    mcpAddCommand.handler!(makeArgv({ local: true }));
+    void mcpAddCommand.handler!(makeArgv({ local: true }));
     await flush();
     expect(mockRunTuiToolMcp).toHaveBeenCalledWith(
       'mcp-add',
@@ -81,7 +81,7 @@ describe('mcp add handler', () => {
   });
 
   test('passes --api-key through to the session', async () => {
-    mcpAddCommand.handler!(makeArgv({ apiKey: 'phx_from_flag' }));
+    void mcpAddCommand.handler!(makeArgv({ apiKey: 'phx_from_flag' }));
     await flush();
     expect(mockRunTuiToolMcp).toHaveBeenCalledWith(
       'mcp-add',
@@ -91,7 +91,7 @@ describe('mcp add handler', () => {
 
   test('falls back to readApiKeyFromEnv when --api-key is omitted', async () => {
     mockReadApiKeyFromEnvMcp.mockReturnValueOnce('phx_from_env');
-    mcpAddCommand.handler!(makeArgv());
+    void mcpAddCommand.handler!(makeArgv());
     await flush();
     expect(mockRunTuiToolMcp).toHaveBeenCalledWith(
       'mcp-add',
@@ -104,7 +104,7 @@ describe('mcp add handler', () => {
       new Error('Raw mode is not supported on the current process.stdin'),
     );
     const before = process.listenerCount('SIGINT');
-    mcpAddCommand.handler!(makeArgv({ local: true }));
+    void mcpAddCommand.handler!(makeArgv({ local: true }));
     await flush();
     expect(mockAddMCPServerToClientsStepMcp).toHaveBeenCalledWith(
       expect.objectContaining({ local: true }),
@@ -116,7 +116,7 @@ describe('mcp add handler', () => {
   });
 
   test('parses --features into a trimmed array', async () => {
-    mcpAddCommand.handler!(makeArgv({ features: 'flags, errors , logs' }));
+    void mcpAddCommand.handler!(makeArgv({ features: 'flags, errors , logs' }));
     await flush();
     expect(mockRunTuiToolMcp).toHaveBeenCalledWith(
       'mcp-add',
@@ -150,7 +150,7 @@ describe('mcp remove handler', () => {
   afterEach(() => vi.restoreAllMocks());
 
   test('passes --local through as localMcp', async () => {
-    mcpRemoveCommand.handler!(makeArgv({ local: true }));
+    void mcpRemoveCommand.handler!(makeArgv({ local: true }));
     await flush();
     expect(mockRunTuiToolMcp).toHaveBeenCalledWith(
       'mcp-remove',

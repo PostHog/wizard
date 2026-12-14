@@ -1,11 +1,6 @@
 import { completeSimple } from '@earendil-works/pi-ai/compat';
 import { createTriageLLMProvider } from '@agent/triage-provider';
-import {
-  CallType,
-  GPT5_6_LUNA_MODEL,
-  HAIKU_TRIAGE_MODEL,
-  Harness,
-} from '@shared/constants';
+import { CallType, GPT5_6_LUNA_MODEL, Harness } from '@shared/constants';
 import { triageModelFor } from '@agent/runner/switchboard/models';
 import { logToFile } from '@utils/debug';
 
@@ -24,8 +19,7 @@ beforeEach(() => {
 });
 
 describe('triage model routing', () => {
-  it('binds each harness to the cheap model of the line it already speaks', () => {
-    expect(triageModelFor(Harness.anthropic)).toBe(HAIKU_TRIAGE_MODEL);
+  it('binds pi to its cheap triage model', () => {
     expect(triageModelFor(Harness.pi)).toBe(GPT5_6_LUNA_MODEL);
   });
 });
@@ -37,9 +31,9 @@ describe('createTriageLLMProvider', () => {
     process.env.ANTHROPIC_BASE_URL = 'https://env.posthog.test';
     process.env.ANTHROPIC_AUTH_TOKEN = 'env-tok';
     complete.mockResolvedValue(reply('false_positive'));
-    const provider = createTriageLLMProvider(AUTH, Harness.anthropic);
+    const provider = createTriageLLMProvider(AUTH, Harness.pi);
     return provider('verdict?').then(() => {
-      expect(complete.mock.calls[0][0].baseUrl).toBe(AUTH.baseURL);
+      expect(complete.mock.calls[0][0].baseUrl).toBe(`${AUTH.baseURL}/v1`);
       expect(complete.mock.calls[0][2]?.apiKey).toBe(AUTH.authToken);
     });
   });
@@ -57,18 +51,6 @@ describe('createTriageLLMProvider', () => {
     // Luna rejects the request without an effort it recognises.
     expect(options?.reasoning).toBe('low');
     expect(context.messages[0].content).toBe('verdict?');
-  });
-
-  it('triages an anthropic run on haiku over anthropic-messages', async () => {
-    complete.mockResolvedValue(reply('false_positive'));
-    const provider = createTriageLLMProvider(AUTH, Harness.anthropic);
-
-    await expect(provider('verdict?')).resolves.toBe('false_positive');
-
-    const [model] = complete.mock.calls[0];
-    expect(model.id).toBe(HAIKU_TRIAGE_MODEL);
-    expect(model.api).toBe('anthropic-messages');
-    expect(model.baseUrl).toBe('https://gw.posthog.test');
   });
 
   it('carries the same gateway properties blob as every other model call', async () => {
@@ -107,7 +89,7 @@ describe('createTriageLLMProvider', () => {
           call_type: CallType.yaraTriage,
         },
       },
-      Harness.anthropic,
+      Harness.pi,
     );
 
     await provider('verdict?');
@@ -125,7 +107,7 @@ describe('createTriageLLMProvider', () => {
     const tokens = ['tok-1', 'tok-2'];
     const provider = createTriageLLMProvider(
       () => Promise.resolve({ ...AUTH, authToken: tokens.shift() ?? 'tok-3' }),
-      Harness.anthropic,
+      Harness.pi,
     );
 
     await provider('first?');

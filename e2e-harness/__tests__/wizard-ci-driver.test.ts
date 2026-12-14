@@ -22,8 +22,13 @@ import {
   ScreenId,
   SelfDrivingScreenId,
   tuiScreenIds,
+  WarehouseSourceScreenId,
   type WizardStore,
 } from '@tui';
+import {
+  CATALOG_HINTS_CHOICE_KEY,
+  CATALOG_HINTS_KEY,
+} from '@programs/warehouse-source';
 import { WizardCiDriver, UnknownActionError } from '../wizard-ci-driver';
 import {
   ACTION_REGISTRY,
@@ -49,6 +54,38 @@ const cleanReadiness = {
   health: {} as never,
   reasons: [] as string[],
 };
+
+describe('WizardCiDriver — warehouse intro', () => {
+  it.each([
+    ['confirm_setup', undefined],
+    ['describe_tables', 'describe'],
+  ])(
+    '%s leaves the table descriptions answer at %s',
+    async (action, answer) => {
+      const store = await createTuiStore(Program.WarehouseSource);
+      store.session = {
+        ...buildSession({ installDir: '/tmp/ci-driver-test', ci: true }),
+        detectionComplete: true,
+        frameworkContext: {
+          [CATALOG_HINTS_KEY]: { signals: [], offered: true },
+        },
+      };
+
+      const driver = new WizardCiDriver(store);
+      expect(driver.readState().currentScreen).toBe(
+        WarehouseSourceScreenId.Intro,
+      );
+      driver.performAction(action);
+
+      expect(driver.readState().currentScreen).not.toBe(
+        WarehouseSourceScreenId.Intro,
+      );
+      expect(store.session.frameworkContext[CATALOG_HINTS_CHOICE_KEY]).toBe(
+        answer,
+      );
+    },
+  );
+});
 
 describe('WizardCiDriver — full integration flow', () => {
   it('lets a failed run exit or continue to MCP', async () => {
@@ -191,6 +228,54 @@ describe('WizardCiDriver — wizard_ask overlay', () => {
     await expect(answersPromise).resolves.toEqual({ router: 'app' });
     // Overlay popped; back to the underlying screen.
     expect(driver.readState().currentScreen).not.toBe(Overlay.WizardAsk);
+  });
+});
+
+describe('WizardCiDriver — connect-sources overlay', () => {
+  const connectRequest = {
+    id: 'c1',
+    sources: [
+      {
+        kind: 'Stripe',
+        authMethod: 'oauth' as const,
+        connectUrl:
+          'https://us.posthog.com/project/1/data-warehouse/new-source?kind=Stripe',
+      },
+    ],
+    indexUrl: 'https://us.posthog.com/project/1/data-warehouse/new-source',
+  };
+
+  it('finishes the screen through the driver, resolving the agent promise', async () => {
+    const store = await freshStore();
+    const driver = new WizardCiDriver(store);
+    const connectPromise = store.requestConnect(connectRequest);
+
+    const state = driver.readState();
+    expect(state.currentScreen).toBe(Overlay.ConnectSources);
+    expect(state.pendingConnect?.sources[0].kind).toBe('Stripe');
+
+    driver.performAction('finish_connect', { opened: ['Stripe'] });
+
+    await expect(connectPromise).resolves.toEqual({
+      outcome: 'done',
+      opened: ['Stripe'],
+    });
+    expect(driver.readState().currentScreen).not.toBe(Overlay.ConnectSources);
+    expect(driver.readState().pendingConnect).toBeNull();
+  });
+
+  it('skips the screen through the driver with nothing opened', async () => {
+    const store = await freshStore();
+    const driver = new WizardCiDriver(store);
+    const connectPromise = store.requestConnect(connectRequest);
+
+    driver.performAction('skip_connect', {});
+
+    await expect(connectPromise).resolves.toEqual({
+      outcome: 'skipped',
+      opened: [],
+    });
+    expect(driver.readState().currentScreen).not.toBe(Overlay.ConnectSources);
   });
 });
 

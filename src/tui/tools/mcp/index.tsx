@@ -1,4 +1,6 @@
 /** The MCP tools' TUI: add, remove and the tutorial. */
+import { McpOutcome } from '@shared/run-state';
+import type { TuiView } from '@tui/tui-state';
 import { McpScreen } from '@tui/screens/McpScreen';
 import type { TuiTool, TuiTools } from '@tui/tools/types';
 import { MCP_ADD_FLOW, MCP_REMOVE_FLOW, MCP_TUTORIAL_FLOW } from './flow.js';
@@ -37,8 +39,19 @@ const screens: TuiTool['screens'] = {
 
 const shared = { screens };
 
+/** Done only when every selected editor changed or was already right. */
+const mcpResult = ({
+  mcpOutcome,
+  mcpFailedClients,
+}: TuiView): 'done' | 'error' | null =>
+  mcpOutcome === McpOutcome.Failed || mcpFailedClients.length > 0
+    ? 'error'
+    : mcpOutcome === McpOutcome.Installed
+    ? 'done'
+    : null;
+
 export const TUI_TOOLS: TuiTools = {
-  'mcp-add': { flow: MCP_ADD_FLOW, ...shared },
-  'mcp-remove': { flow: MCP_REMOVE_FLOW, ...shared },
+  'mcp-add': { flow: MCP_ADD_FLOW, ...shared, result: mcpResult },
+  'mcp-remove': { flow: MCP_REMOVE_FLOW, ...shared, result: mcpResult },
   'mcp-tutorial': { flow: MCP_TUTORIAL_FLOW, ...shared },
 };

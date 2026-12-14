@@ -3,7 +3,7 @@
  * `WizardSession` extends it with the launch values and run state.
  */
 
-import type { Harness, Integration } from '@shared/constants';
+import type { Integration } from '@shared/constants';
 import type { ApiUser, Credentials } from '@shared/api';
 import type { DiscoveredFeature } from '@shared/discovered-feature';
 import type { DiscoveryConsent } from '@shared/run-state';
@@ -48,8 +48,6 @@ export interface ProgramSession {
    * `@utils/urls`. Empty/unset → region-based resolution.
    */
   baseUrl?: string;
-  /** `--harness` override, read by `resolveHarness`. Wins over the runner flag. */
-  harness?: Harness;
   projectId?: number;
   /**
    * Gates reporting only; local detection runs either way. Reporting treats
@@ -57,7 +55,11 @@ export interface ProgramSession {
    * asked sends nothing rather than everything.
    */
   discoveryConsent: DiscoveryConsent;
-  /** `--no-telemetry`: nothing about the run leaves the machine, whatever the consent. */
+  /**
+   * `--no-telemetry`, `POSTHOG_WIZARD_NO_TELEMETRY` or `DO_NOT_TRACK`: no run
+   * state, discovery report, analytics event, exception or feature flag
+   * request leaves the machine, whatever the consent.
+   */
   noTelemetry: boolean;
   /** Guards against reporting twice; consent resolves from two paths. */
   warehouseSourcesReported: boolean;

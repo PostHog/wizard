@@ -26,7 +26,7 @@
   "path": [
     {
       "screen": "detect",
-      "auto": "(headless) — framework detection puts the framework id on session.skillId; pre-installs posthog-cli for symbol-upload platforms"
+      "auto": "(headless) — framework detection puts the framework id on session.skillId; checks for hog on symbol-upload platforms"
     },
     {
       "screen": "error-tracking-intro",

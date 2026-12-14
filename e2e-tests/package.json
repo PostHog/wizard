@@ -8,7 +8,7 @@
     "test": "jest -c=\"./jest.config.ts\" ./ --runInBand -t"
   },
   "volta": {
-    "node": "20.18.3",
+    "node": "22.22.0",
     "pnpm": "10.34.9"
   }
 }

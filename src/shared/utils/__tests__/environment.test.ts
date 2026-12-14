@@ -17,6 +17,7 @@ const TOUCHED = [
   'POSTHOG_WIZARD_e2e_ask',
   'POSTHOG_WIZARD_E2e_Ask',
   'POSTHOG_WIZARD_e2eAsk',
+  'POSTHOG_WIZARD_NO_TELEMETRY',
 ];
 
 describe('readEnvironment', () => {
@@ -39,6 +40,12 @@ describe('readEnvironment', () => {
     'POSTHOG_WIZARD_e2eAsk',
   ])('drops the harness-only ask flag set as %s', (name) => {
     process.env[name] = 'true';
+    expect(Object.keys(readEnvironment())).toEqual([]);
+  });
+
+  // The CLI resolves the opt-out from every source; a raw `false` here would turn it back on.
+  it('drops the telemetry opt-out variable', () => {
+    process.env.POSTHOG_WIZARD_NO_TELEMETRY = 'false';
     expect(Object.keys(readEnvironment())).toEqual([]);
   });
 

@@ -1,6 +1,6 @@
 {
   "program": "warehouse-source",
-  "summary": "Happy path: confirm the intro over the detected sources, keep any task notice, answer the agent's credential questions from E2E_* env vars. No rule is marked \"secret\". The data-warehouse-source-setup skill tells the agent to collect a warehouse credential as ordinary (non-sensitive) text, because external-data-sources-create rejects a { secretRef }. A secret rule answers only a sensitive text question, so a secret rule refused every credential question the skill asked, and no source could ever be created. Each value here is a fake, unroutable placeholder, and the workbench's \"no secret leakage\" check is what holds those placeholders out of the report, the result payload, the MCP journal and the captured frames.",
+  "summary": "Happy path: confirm the intro over the detected sources, keep any task notice, then finish the connect-sources screen with every source marked opened. The wizard sends the user to PostHog's connect page for every credential, and a headless run has no browser to finish that page, so no source is created. The askAnswers rules are inert while the program disallows wizard_ask, and apply again only if a release allows it; the program refuses the PostHog tools that take a raw credential. Each value here is a fake, unroutable placeholder.",
   "profile": {
     "setup": "first",
     "healthCheck": "dismiss",
@@ -84,11 +84,11 @@
     },
     {
       "screen": "run",
-      "auto": "(external) — the agent runs the data-warehouse-source-setup skill: it collects credentials through wizard_ask, creates in-cli sources over the PostHog MCP, and emits a deep link for the rest"
+      "auto": "(external) — the agent runs the data-warehouse-source-setup skill: it calls connect_sources, and the wizard shows each source's PostHog connect page, which creates the source the user saves"
     },
     {
-      "screen": "wizard-ask",
-      "auto": "answer every question in the batch — askAnswers routes each credential field to its E2E_* env var; anything unrouted takes the first option, else the 'e2e' sentinel"
+      "screen": "connect-sources",
+      "auto": "finish_connect with every source marked opened"
     },
     { "screen": "outro", "auto": "dismiss" }
   ]

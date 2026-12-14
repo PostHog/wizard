@@ -52,9 +52,8 @@ New codes follow the pattern `PHW_<GROUP>_<NAME>` (see `ERROR_CODE_PATTERN` in
 
 `WizardError(message, context, code)` carries the code alongside its telemetry
 context. Codes are also emitted through `emitWizardError()` where the abort
-funnel doesn't run: the `process.exit` sites in `bin.ts` and the CLI (the Node
-version preflight, arg validation and yargs failures), and the CLI's exit when a
-host rejects.
+funnel doesn't run: `bin.ts`'s Node version preflight, the CLI's early ends
+(arg validation and yargs failures), and the CLI's end when a host rejects.
 
 `errorDetail` is allowlisted (`reason`, `detected`, `platform`) at both egress
 boundaries — the `phw-error:` stderr line and the task-stream push — so fields
@@ -100,8 +99,10 @@ in may be in the part it missed.
 | ---------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------ |
 | `PHW_CLI_NODE_VERSION`                         | cli      | Node runtime below the supported range (preflight in `bin.ts`)                                                                                                                                               | no           |
 | `PHW_CLI_BAD_ARGS`                             | cli      | yargs strict-mode rejection (unknown command/option)                                                                                                                                                         | no           |
-| `PHW_CLI_FLAG_UNAVAILABLE`                     | cli      | dev-only flag (`--ci`, `--harness`, `--local-*`, …) in a published build                                                                                                                                     | no           |
+| `PHW_CLI_FLAG_UNAVAILABLE`                     | cli      | dev-only flag (`--ci`, `--sequence`, `--model`, `--local-*`, …) in a published build                                                                                                                         | no           |
 | `PHW_CLI_INTERACTIVE_REQUIRED`                 | cli      | command needs an interactive terminal and has no non-interactive fallback                                                                                                                                    | no           |
+| `PHW_CLI_AGENT_USE_HOG`                        | cli      | a coding agent started an interactive setup; agents set up PostHog with `hog setup`                                                                                                                          | no           |
+| `PHW_CLI_NEEDS_CLAUDE_CODE`                    | cli      | no longer emitted: command required Claude Code in a launcher build, before the MCP tutorial moved to Pi                                                                                                     | no           |
 | `PHW_ARGS_MISSING_API_KEY`                     | args     | non-interactive run without `--api-key`                                                                                                                                                                      | no           |
 | `PHW_ARGS_MISSING_INSTALL_DIR`                 | args     | non-interactive run without `--install-dir`                                                                                                                                                                  | no           |
 | `PHW_ARGS_MISSING_EMAIL`                       | args     | no longer emitted: `--signup` without `--email`, before account provisioning was removed                                                                                                                     | no           |
@@ -184,14 +185,13 @@ Two rules make the detect group safe for automated retry policy:
 
 ## Auth classification
 
-The Anthropic SDK harness classifies gateway 401s at the abort site with
+The Pi harness reports every gateway 401 as `PHW_AUTH_INVALID_OR_EXPIRED`.
 `classifyAuthFailure()`
-([`src/shared/errors/auth.ts`](../src/shared/errors/auth.ts)), in priority
-order: session expired → stored-login conflict → settings conflict → key-type →
-missing scope → region mismatch → invalid/expired. Inputs are best-effort from
-the run context; the classifier degrades to `PHW_AUTH_INVALID_OR_EXPIRED` when
-no distinguishing signal is available. The Pi harness reports every 401 as
-`PHW_AUTH_INVALID_OR_EXPIRED`.
+([`src/shared/errors/auth.ts`](../src/shared/errors/auth.ts)) defines the
+priority order for structured auth signals (session expired → stored-login
+conflict → settings conflict → key-type → missing scope → region mismatch →
+invalid/expired) and degrades to `PHW_AUTH_INVALID_OR_EXPIRED` when no
+distinguishing signal is available.
 
 ## Sandbox integration recipe
 

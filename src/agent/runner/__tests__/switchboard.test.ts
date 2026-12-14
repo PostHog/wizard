@@ -59,11 +59,6 @@ const ORCHESTRATOR_PI: ProgramBinding = {
   harness: Harness.pi,
   model: DEFAULT_AGENT_MODEL,
 };
-const ORCHESTRATOR_ANTHROPIC: ProgramBinding = {
-  sequence: Sequence.orchestrator,
-  harness: Harness.anthropic,
-  model: DEFAULT_AGENT_MODEL,
-};
 
 const BINDING_TRACE = {
   harness: 'binding',
@@ -103,21 +98,6 @@ describe('switchboard program bindings', () => {
       trace: BINDING_TRACE,
     },
     {
-      name: 'a binding may pick the Anthropic harness',
-      ctx: {
-        program: 'bound-program',
-        binding: ORCHESTRATOR_ANTHROPIC,
-        flags: {},
-      },
-      binding: {
-        sequence: Sequence.orchestrator,
-        harness: Harness.anthropic,
-        model: DEFAULT_AGENT_MODEL,
-        thinkingLevel: 'high',
-      },
-      trace: BINDING_TRACE,
-    },
-    {
       name: 'a program with no binding runs DEFAULT_BINDING on the built-in model and effort',
       ctx: { program: 'not-a-program', flags: {} },
       binding: DEFAULT_RESOLVED,
@@ -128,37 +108,6 @@ describe('switchboard program bindings', () => {
 
 describe('switchboard CLI precedence (dev builds)', () => {
   runBindingCases([
-    {
-      name: "cliHarness wins over the binding's harness",
-      ctx: {
-        program: 'bound-program',
-        binding: ORCHESTRATOR_ANTHROPIC,
-        flags: {},
-        cliHarness: Harness.pi,
-      },
-      binding: {
-        sequence: Sequence.orchestrator,
-        harness: Harness.pi,
-        model: DEFAULT_AGENT_MODEL,
-        thinkingLevel: 'high',
-      },
-      trace: { ...BINDING_TRACE, harness: 'cli' },
-    },
-    {
-      name: 'cliHarness + cliModel pin both axes',
-      ctx: {
-        program: 'posthog-integration',
-        flags: {},
-        cliHarness: Harness.pi,
-        cliModel: 'openai/gpt-5',
-      },
-      binding: {
-        ...DEFAULT_RESOLVED,
-        model: 'openai/gpt-5',
-        thinkingLevel: 'medium',
-      },
-      trace: { ...BUILTIN_TRACE, harness: 'cli', model: 'cli' },
-    },
     {
       name: 'cliModel alone leaves every other axis at its default',
       ctx: {
@@ -228,15 +177,6 @@ describe('switchboard composed clamp', () => {
         ORCHESTRATOR_PI,
         {
           ...DEFAULT_RESOLVED,
-          model: DEFAULT_AGENT_MODEL,
-          thinkingLevel: 'high',
-        },
-      ],
-      [
-        ORCHESTRATOR_ANTHROPIC,
-        {
-          ...DEFAULT_RESOLVED,
-          harness: Harness.anthropic,
           model: DEFAULT_AGENT_MODEL,
           thinkingLevel: 'high',
         },
@@ -420,14 +360,6 @@ describe('a project scan binding', () => {
       sequence: Sequence.linear,
       harness: Harness.pi,
       model: TRIAGE_MODELS[Harness.pi],
-    });
-  });
-
-  it('follows a --harness override', () => {
-    expect(scan({ cliHarness: Harness.anthropic })).toEqual({
-      sequence: Sequence.linear,
-      harness: Harness.anthropic,
-      model: TRIAGE_MODELS[Harness.anthropic],
     });
   });
 });

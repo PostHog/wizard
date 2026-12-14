@@ -1,4 +1,4 @@
-import { buildRunTags } from '@agent/agent-interface';
+import { buildRunTags } from '@agent/run-tags';
 import { CallType } from '@shared/constants';
 
 describe('buildRunTags', () => {

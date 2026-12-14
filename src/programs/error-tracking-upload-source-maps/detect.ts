@@ -7,6 +7,7 @@
 
 import type { AbortCase } from '@agent/types';
 import { ErrorCodes } from '@shared/errors';
+import { wizardCommand } from '@shared/launcher';
 
 /**
  * Skill variants published under the `error-tracking-upload-source-maps`
@@ -50,7 +51,7 @@ const DISPLAY_NAME: Record<SkillVariant, string> = {
 
 /**
  * Variants the wizard can wire up source-map upload for automatically. Go and
- * Rust upload native debug symbols (`posthog-cli symbol-sets upload`) instead
+ * Rust upload native debug symbols (`hog error-tracking upload`) instead
  * of source maps, but the wiring is the same shape.
  *
  * Invariant: every variant listed here must have a published
@@ -77,15 +78,21 @@ export const AUTOMATABLE_VARIANTS: readonly SkillVariant[] = [
 ];
 
 /**
- * Variants the wizard pre-installs a machine-global `posthog-cli` for — their
- * build shells out to it with no npx / local-dep fallback. Web JS variants stay
- * out. React Native counts as native here — its Xcode build phases and Gradle
- * tasks invoke the global CLI. Flutter counts too despite emitting plain
- * `.js.map` files: a Flutter project has no `package.json`, so there is no npx
- * or local dependency to fall back to when the post-build step invokes the CLI.
+ * Variants whose build runs hog, the PostHog command line, from the machine,
+ * with no npx / local-dep fallback. Web JS variants stay out. React Native
+ * counts as native here: its Xcode build phases and Gradle tasks run the
+ * machine's hog. Flutter counts too despite emitting plain `.js.map` files: a
+ * Flutter project has no `package.json`, so there is no npx or local
+ * dependency to fall back to when the post-build step runs hog.
  */
-export const VARIANTS_REQUIRING_POSTHOG_CLI: ReadonlySet<SkillVariant> =
-  new Set(['ios', 'android', 'react-native', 'flutter', 'go', 'rust']);
+export const VARIANTS_REQUIRING_HOG: ReadonlySet<SkillVariant> = new Set([
+  'ios',
+  'android',
+  'react-native',
+  'flutter',
+  'go',
+  'rust',
+]);
 
 /**
  * Automatable variants whose SDK the wizard's default flow cannot install —
@@ -131,7 +138,7 @@ export const SOURCE_MAPS_ABORT_CASES: AbortCase[] = [
     body:
       'The agent could not find a PostHog SDK in your project. ' +
       'Source map upload requires the SDK to already be installed so it can ' +
-      'report errors. Run `npx @posthog/wizard` first to install the SDK ' +
+      `report errors. Run \`${wizardCommand()}\` first to install the SDK ` +
       '(for Go and Rust, add posthog-go / posthog by hand first — the ' +
       'wizard cannot install the SDK for those stacks yet).',
     docsUrl: 'https://posthog.com/docs/error-tracking',

@@ -16,27 +16,29 @@ import type { Integration } from '@shared/constants';
 import type { ApiUser } from '@shared/api';
 import { v4 as uuidv4 } from 'uuid';
 import { IS_PRODUCTION_BUILD, RUN_SURFACE, TASK_ID, TASK_RUN_ID } from '@env';
+import {
+  codingAgentForAnalytics,
+  detectCodingAgent,
+} from '@shared/coding-agent';
 import { VERSION } from '@shared/version';
 import { WizardError } from '@shared/errors';
 import { logToFile } from './debug';
 import { applyCiFlagOverrides } from './ci-flag-overrides';
+import { telemetryOptedOut } from '@shared/telemetry-opt-out';
+import { commandWord, optionNames } from '@shared/command-line';
+import { ownsProcess } from '@shared/process-owner';
 
 /**
- * The invocation, reduced to flag-safe strings: the command word (first
- * positional, 'default' for the bare flow) and the sorted option NAMES.
- * Option values never leave the machine — they carry paths, emails, keys.
+ * The invocation, reduced to flag-safe strings: the command word ('default'
+ * for the bare flow) and the sorted option NAMES. Each is a name the Wizard
+ * declares, so option values, which carry paths, emails and keys, never leave
+ * the machine.
  */
-function invocationProperties(): { command: string; cli_flags: string } {
-  const args = process.argv.slice(2);
-  const command = args.find((a) => !a.startsWith('-')) ?? 'default';
-  const flags = [
-    ...new Set(
-      args
-        .filter((a) => a.startsWith('--'))
-        .map((a) => a.slice(2).split('=')[0]),
-    ),
-  ].sort();
-  return { command, cli_flags: flags.join(',') };
+export function invocationProperties(): { command: string; cli_flags: string } {
+  return {
+    command: commandWord() ?? 'default',
+    cli_flags: optionNames().join(','),
+  };
 }
 
 /** The session facts analytics reports on every capture. */
@@ -139,9 +141,12 @@ export class Analytics {
       host: ANALYTICS_HOST_URL,
       flushAt: 1,
       flushInterval: 0,
-      enableExceptionAutocapture: true,
+      // Only the Wizard's own process: under `run(args)`, the host's uncaught errors are not the Wizard's to report.
+      enableExceptionAutocapture: ownsProcess(),
       beforeSend: (event) => {
         if (!event) return event;
+        // Also drops what the SDK captures itself: exposures and autocaptured exceptions.
+        if (telemetryOptedOut()) return null;
         if (Object.keys(this.groups).length > 0) {
           const existingGroups =
             event.properties?.$groups &&
@@ -198,6 +203,9 @@ export class Analytics {
     this.tags.build = IS_PRODUCTION_BUILD ? 'prod' : 'dev';
 
     this.tags.run_surface = RUN_SURFACE;
+    this.tags.calling_agent = codingAgentForAnalytics(
+      detectCodingAgent().agent,
+    );
 
     // The build this run came from. Already sent as a flag-evaluation person
     // property; tagging it makes every event attributable to a release, so a
@@ -267,11 +275,14 @@ export class Analytics {
       .trim();
     if (name) props.name = name;
     this.personProperties = props;
-    this.client.identify({ distinctId, properties: { $set: props } });
-    this.client.alias({
-      distinctId,
-      alias: this.anonymousId,
-    });
+    // Under the opt-out, PostHog records no person.
+    if (!telemetryOptedOut()) {
+      this.client.identify({ distinctId, properties: { $set: props } });
+      this.client.alias({
+        distinctId,
+        alias: this.anonymousId,
+      });
+    }
     // The flag snapshot is per identity. Anything evaluated before login (the
     // intro screen reads the tools-menu flag) was anonymous — drop it so the
     // next read re-evaluates as this user.
@@ -312,6 +323,7 @@ export class Analytics {
   }
 
   captureException(error: Error, properties: Record<string, unknown> = {}) {
+    if (telemetryOptedOut()) return;
     const code =
       (error instanceof WizardError && error.code) ||
       (typeof properties.error_code === 'string' ? properties.error_code : '');
@@ -329,6 +341,7 @@ export class Analytics {
   }
 
   capture(eventName: string, properties?: Record<string, unknown>) {
+    if (telemetryOptedOut()) return;
     this.client.capture({
       distinctId: this.distinctId ?? this.anonymousId,
       event: eventName,
@@ -346,6 +359,7 @@ export class Analytics {
     groupKey: string,
     properties: Record<string, unknown>,
   ) {
+    if (telemetryOptedOut()) return;
     this.client.groupIdentify({ groupType, groupKey, properties });
   }
 
@@ -394,6 +408,24 @@ export class Analytics {
     }
     const out: Record<string, string> = {};
     const payloads: Record<string, unknown> = {};
+    // Opted out: no flag request, so every flag reads as its default.
+    if (!telemetryOptedOut()) {
+      await this.fetchWizardFlags(out, payloads);
+    }
+    // Outside the fetch guard on purpose: a malformed CI override must fail
+    // the run loudly, and a valid one applies even when the fetch failed —
+    // CI routing stays deterministic either way.
+    const merged = applyCiFlagOverrides(out, payloads);
+    this.activeFlags = merged.flags;
+    this.activeFlagPayloads = merged.payloads;
+    logToFile('[flags] evaluated', this.activeFlags);
+    return this.activeFlags;
+  }
+
+  private async fetchWizardFlags(
+    out: Record<string, string>,
+    payloads: Record<string, unknown>,
+  ): Promise<void> {
     try {
       const distinctId = this.distinctId ?? this.anonymousId;
       logToFile('[flags] evaluating as', {
@@ -419,14 +451,6 @@ export class Analytics {
         { step: 'get_all_flags' },
       );
     }
-    // Outside the fetch guard on purpose: a malformed CI override must fail
-    // the run loudly, and a valid one applies even when the fetch failed —
-    // CI routing stays deterministic either way.
-    const merged = applyCiFlagOverrides(out, payloads);
-    this.activeFlags = merged.flags;
-    this.activeFlagPayloads = merged.payloads;
-    logToFile('[flags] evaluated', this.activeFlags);
-    return this.activeFlags;
   }
 
   getCachedWizardFlags(): Readonly<Record<string, string>> | null {
@@ -453,6 +477,11 @@ export class Analytics {
       return;
     }
     this.terminalEventSent = true;
+
+    if (telemetryOptedOut()) {
+      await this.client.shutdown();
+      return;
+    }
 
     this.client.capture({
       distinctId: this.distinctId ?? this.anonymousId,
