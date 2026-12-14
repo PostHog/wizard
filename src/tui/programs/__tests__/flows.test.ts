@@ -57,6 +57,7 @@ describe('program flows', () => {
       'outro',
       'mcp',
       'email-provider-offer',
+      'hog-install',
     ]);
   });
 });

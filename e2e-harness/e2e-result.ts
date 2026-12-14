@@ -56,8 +56,19 @@ export interface E2eNoticeRecord {
   at: string;
 }
 
+export interface E2eConnectRecord {
+  id: string;
+  kinds: string[];
+  decision: 'done' | 'skipped' | null;
+  opened: string[];
+  at: string;
+}
+
 /** The session fields the recorder watches. */
-type ObservedSession = Pick<WizardSession, 'pendingQuestion' | 'taskNotice'>;
+type ObservedSession = Pick<
+  WizardSession,
+  'pendingQuestion' | 'taskNotice' | 'pendingConnect'
+>;
 
 /**
  * Log every ask batch and task notice a run passes through.
@@ -70,7 +81,9 @@ type ObservedSession = Pick<WizardSession, 'pendingQuestion' | 'taskNotice'>;
 export class E2eRunRecorder {
   readonly asks: E2eAskRecord[] = [];
   readonly notices: E2eNoticeRecord[] = [];
+  readonly connects: E2eConnectRecord[] = [];
   private lastAskId: string | null = null;
+  private lastConnectId: string | null = null;
   private lastNoticeTitle: string | null = null;
 
   constructor(
@@ -108,6 +121,18 @@ export class E2eRunRecorder {
       });
     }
     this.lastNoticeTitle = notice?.title ?? null;
+
+    const connect = session.pendingConnect;
+    if (connect && connect.id !== this.lastConnectId) {
+      this.connects.push({
+        id: connect.id,
+        kinds: connect.sources.map((source) => source.kind),
+        decision: null,
+        opened: [],
+        at: this.now(),
+      });
+    }
+    this.lastConnectId = connect?.id ?? null;
   }
 
   /** Fill in how a decision resolved the ask batch or notice it acted on. */
@@ -118,6 +143,13 @@ export class E2eRunRecorder {
       entry.answeredIds = [...report.answeredIds];
       entry.sentinelIds = [...report.sentinelIds];
       entry.refusedIds = [...report.refusedIds];
+      return;
+    }
+    if (report.kind === 'connect') {
+      const entry = this.connects.find((connect) => connect.id === report.id);
+      if (!entry) return;
+      entry.decision = report.decision;
+      entry.opened = [...report.opened];
       return;
     }
     const entry = [...this.notices]
@@ -279,6 +311,7 @@ export function buildE2eResult(args: {
     unansweredAsks: recorder.unansweredAsks,
     refusedAsks: recorder.refusedAsks,
     notices: recorder.notices,
+    connects: recorder.connects,
     tasks: tasks.map((t) => ({ label: t.label, status: t.status })),
     // Key absent = never recorded (linear run); present-but-empty = an
     // orchestrator run that drained no tasks. Graders must not conflate them.

@@ -10,7 +10,7 @@ import type { SessionStore } from '../../session-store';
 import type { TaskItem } from '@services/session/session-store';
 import { TaskStatus } from '@shared/task-status';
 import { RunPhase } from '@shared/run-state';
-import { type PendingQuestion } from '@agent/types';
+import { type PendingConnect, type PendingQuestion } from '@agent/types';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -26,6 +26,7 @@ interface MockStoreState {
   handoffText?: string | null;
   installDir?: string;
   pendingQuestion?: PendingQuestion | null;
+  pendingConnect?: PendingConnect | null;
   discoveryReport?: DiscoveryReport | null;
 }
 
@@ -50,6 +51,7 @@ function createMockStore(overrides: Partial<MockStoreState> = {}) {
         outroData: null,
         installDir: state.installDir,
         pendingQuestion: state.pendingQuestion ?? null,
+        pendingConnect: state.pendingConnect ?? null,
         discoveryReport: state.discoveryReport ?? null,
         frameworkContext,
       };
@@ -389,6 +391,35 @@ describe('TaskStreamPush', () => {
         sensitive: false,
         prompts: ['Which region is your project in?'],
       });
+    });
+
+    it('publishes pending_input while the connect-sources screen is open', async () => {
+      const store = createMockStore({
+        runPhase: RunPhase.Running,
+        pendingConnect: {
+          id: 'connect-1',
+          indexUrl: 'https://us.posthog.com/project/1/data-warehouse/sources',
+          sources: [
+            {
+              kind: 'Stripe',
+              authMethod: 'oauth',
+              connectUrl:
+                'https://us.posthog.com/project/1/data-warehouse/connect/Stripe',
+            },
+          ],
+        },
+      });
+      const { push, dest } = createPush(store);
+
+      await push.push();
+
+      const pendingInput = dest.calls[0][1].pending_input;
+      expect(pendingInput).toMatchObject({
+        id: 'connect-1',
+        question_count: 1,
+        sensitive: false,
+      });
+      expect(JSON.stringify(pendingInput)).not.toMatch(/https?:/);
     });
 
     it('omits pending_input when no wizard_ask is open', async () => {

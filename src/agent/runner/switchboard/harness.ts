@@ -1,24 +1,15 @@
 /**
- * Harness axis: registry, middleware, resolver. Mirrors `sequence.ts`.
+ * Harness axis: registry and resolver. Mirrors `sequence.ts`.
  */
 
-import { IS_PRODUCTION_BUILD } from '@env';
 import { Harness } from '@shared/constants';
 import { logToFile } from '@utils/debug';
-import { anthropicBackend } from '../harness/anthropic';
 import { piBackend } from '../harness/pi';
 import type { AgentHarness } from '../harness/types';
 import { resolveModelFor } from './model-resolution';
-import {
-  runChain,
-  type HarnessPick,
-  type Middleware,
-  type SwitchboardCtx,
-} from '.';
+import type { HarnessPick, SwitchboardCtx } from '.';
 
 export const HARNESS_OPTIONS: Partial<Record<Harness, AgentHarness>> = {
-  // Deprecated and unused for now; registered so `--harness anthropic` still resolves in dev builds.
-  [Harness.anthropic]: anthropicBackend,
   [Harness.pi]: piBackend,
 };
 
@@ -30,19 +21,16 @@ export function getHarness(name: Harness): AgentHarness {
   return harness;
 }
 
-/** `--harness` override. Dev/test only — the option is gated out of published builds. */
-const cliHarnessOverride: Middleware<Harness> = (ctx, next) => {
-  const harness = next();
-  if (!ctx.cliHarness) return harness;
-  if (ctx.trace) ctx.trace.harness = 'cli';
-  return ctx.cliHarness;
-};
-
-// Order = precedence: CLI > binding. The prod spread collapses to [],
-// dropping the CLI override from the chain.
-const HARNESS_MIDDLEWARE: Middleware<Harness>[] = [
-  ...(IS_PRODUCTION_BUILD ? [] : [cliHarnessOverride]),
-];
+/** Resolve only the harness axis (binding / role override). */
+function pickHarness(
+  ctx: Pick<SwitchboardCtx, 'binding' | 'trace'>,
+  role = 'default',
+): Harness {
+  if (ctx.trace) ctx.trace.harness = 'binding';
+  return (
+    ctx.binding.contextMillOverride?.[role]?.harness ?? ctx.binding.harness
+  );
+}
 
 /**
  * Resolve the harness for a role, then its model and effort (see
@@ -54,12 +42,7 @@ export function resolveHarness(
   ctx: SwitchboardCtx,
   role = 'default',
 ): HarnessPick {
-  const harness = runChain(HARNESS_MIDDLEWARE, ctx, () => {
-    if (ctx.trace) ctx.trace.harness = 'binding';
-    return (
-      ctx.binding.contextMillOverride?.[role]?.harness ?? ctx.binding.harness
-    );
-  });
+  const harness = pickHarness(ctx, role);
   const resolved = resolveModelFor(ctx, {
     task: role === 'default' ? undefined : role,
     harness,

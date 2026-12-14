@@ -19,6 +19,8 @@ import { listSkills } from '@tools';
 import { exitWith } from '@cli/runners';
 import { skillCommand } from '../commands/skill';
 import { parseCommand } from './helpers/parse-command.no-jest';
+import { drainedWrite } from './helpers/drained-write.no-jest';
+import { collectEnd } from '../runners/signals';
 
 function makeArgv(extra: Record<string, unknown> = {}): Arguments {
   return { _: [], $0: 'wizard', ...extra } as Arguments;
@@ -59,7 +61,7 @@ describe('skill command parsing (end-to-end yargs)', () => {
   test('`skill list` lists the catalog instead of running a skill', async () => {
     const argv = await parseCommand(skillCommand, 'skill list');
     expect(argv.skillName).toBe('list');
-    skillCommand.handler!(argv);
+    void skillCommand.handler!(argv);
     expect(exitWith).toHaveBeenCalledWith(listSkills);
     expect(runSkillMode).not.toHaveBeenCalled();
   });
@@ -93,7 +95,9 @@ describe('skill command handler', () => {
   });
 
   test('bridges the positional onto runSkillMode as the skill id', async () => {
-    skillCommand.handler!(makeArgv({ skillName: 'audit-events', ci: false }));
+    void skillCommand.handler!(
+      makeArgv({ skillName: 'audit-events', ci: false }),
+    );
     await flush();
     expect(runSkillMode).toHaveBeenCalledTimes(1);
     const passed = (runSkillMode as Mock).mock.calls[0][0];
@@ -101,7 +105,7 @@ describe('skill command handler', () => {
   });
 
   test('trims surrounding whitespace from the skill id', async () => {
-    skillCommand.handler!(makeArgv({ skillName: '  audit-events  ' }));
+    void skillCommand.handler!(makeArgv({ skillName: '  audit-events  ' }));
     await flush();
     const passed = (runSkillMode as Mock).mock.calls[0][0];
     expect(passed.skill).toBe('audit-events');
@@ -109,29 +113,26 @@ describe('skill command handler', () => {
 
   test('runs the skill anyway when the registry is unreachable', async () => {
     (fetchSkillMenu as Mock).mockResolvedValue(null);
-    skillCommand.handler!(makeArgv({ skillName: 'audit-events' }));
+    void skillCommand.handler!(makeArgv({ skillName: 'audit-events' }));
     await flush();
     expect(runSkillMode).toHaveBeenCalledTimes(1);
   });
 
   test('rejects an unknown skill id before running (no runSkillMode call)', async () => {
-    const exit = vi
-      .spyOn(process, 'exit')
-      .mockImplementation(() => undefined as never);
     const stderr = vi
       .spyOn(process.stderr, 'write')
-      .mockImplementation(() => true);
+      .mockImplementation(drainedWrite());
     vi.spyOn(analytics, 'wizardCapture').mockImplementation(() => undefined);
     vi.spyOn(analytics, 'flush').mockResolvedValue(undefined);
 
-    skillCommand.handler!(makeArgv({ skillName: 'does-not-exist' }));
-    await flush();
+    const code = await collectEnd(() =>
+      skillCommand.handler!(makeArgv({ skillName: 'does-not-exist' })),
+    );
 
+    expect(code).toBe(1);
     expect(runSkillMode).not.toHaveBeenCalled();
-    expect(exit).toHaveBeenCalledWith(1);
     expect(String((stderr.mock.calls[0] ?? [''])[0])).toMatch(/unknown skill/i);
 
-    exit.mockRestore();
     stderr.mockRestore();
   });
 });

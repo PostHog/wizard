@@ -22,9 +22,9 @@ To call it from code, use `runAgent`. The
 | The run types: config, input and result   | [`shared/types.ts`](runner/shared/types.ts)       |
 | Progress events and the answerer          | [`progress.ts`](progress.ts)                      |
 | Sequences, harnesses and route resolution | [`runner`](runner/README.md)                      |
-| The wizard tools both harnesses share     | [`tools`](tools)                                  |
+| The wizard tools                          | [`tools`](tools)                                  |
 | The benchmark pipeline                    | [`middleware`](middleware)                        |
-| YARA scans of tool calls (Pre/PostToolUse) and of installed skills | [`yara-hooks.ts`](yara-hooks.ts)                  |
+| YARA scans of tool calls, outputs, and installed skills | [`yara-hooks.ts`](yara-hooks.ts)                  |
 
 Import runtime values from `@agent` and types from `@agent/types`. `@agent`
 exports `runAgent`, `RunOutcome` (from `@shared/run-state`, so the hosts read it
@@ -40,7 +40,6 @@ nothing else; see
 
 ## Tools
 
-[`tools/mcp.ts`](tools/mcp.ts) lists the wizard tools, and
-[`tools/tools.ts`](tools/tools.ts) implements them. Pi registers the same tools
-in [`harness/pi/tools.ts`](runner/harness/pi/tools.ts), and reaches the PostHog
-MCP server through [`harness/pi/mcp.ts`](runner/harness/pi/mcp.ts).
+[`tools/tools.ts`](tools/tools.ts) implements the wizard tools. Pi registers
+them in [`harness/pi/tools.ts`](runner/harness/pi/tools.ts), and reaches the
+PostHog MCP server through [`harness/pi/mcp.ts`](runner/harness/pi/mcp.ts).

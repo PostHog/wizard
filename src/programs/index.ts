@@ -64,5 +64,6 @@ export function loadDecisionsService(): Promise<
 export { createSkillProgram } from './shared/skill-program';
 /** The audit ledger's checks as the session holds them, for a host's task stream. */
 export { getAuditChecks } from '@services/session';
+export { getDetectedWarehouseSources } from '@services/warehouse-sources';
 /** The scan a downloaded skill goes through, for the TUI's spellbook: the TUI cannot import the agent. */
 export { scanInstalledSkill } from '@agent';

@@ -5,8 +5,7 @@
  * NOT own bootstrap, prompt assembly, error routing, or the outro — those stay
  * in `linear.ts` so every runner shares them.
  *
- * `pi` (pi.dev) runs every program. `anthropic` (claude-agent-sdk) is
- * deprecated and unused for now. The harness is chosen by `resolveHarness` in
+ * `pi` (pi.dev) runs every program. The harness is chosen by `resolveHarness` in
  * the switchboard.
  *
  * Orchestrator mode (the task-queue pipeline) drives the harness
@@ -21,7 +20,8 @@
 
 import type { Harness } from '@shared/constants';
 import type { WizardAskBridge } from '../../wizard-ask-bridge';
-import type { AgentErrorType } from '../../agent-interface';
+import type { ConnectSourcesAnswerer } from '../../tools/connect-sources';
+import type { AgentErrorType } from '@agent/signals';
 import type { ProgressEmitter, SpinnerHandle } from '../../progress';
 import type { OrchestratorToolsContext } from '../sequence/orchestrator/queue-tools';
 import type { EffortLevel, ThinkingLevel } from '../switchboard/models';
@@ -61,6 +61,7 @@ export interface BackendRunInputs {
   spinner: SpinnerHandle;
   /** Interactive question bridge; undefined in CI/headless (ask disabled). */
   askBridge?: WizardAskBridge;
+  connectSources?: ConnectSourcesAnswerer;
   /** Benchmark middleware, when `--benchmark` is set. */
   middleware?: RunMiddleware;
   /** Gateway model id resolved from the (runner, model) pair. */
@@ -125,6 +126,7 @@ export interface TaskRunInputs {
    * cannot open an overlay while its neighbours run.
    */
   askBridge?: WizardAskBridge;
+  connectSources?: ConnectSourcesAnswerer;
   /** Queue-tools context threaded into the in-process wizard-tools MCP. */
   orchestrator: OrchestratorToolsContext;
   /** Spinner copy. Empty strings suppress the per-task line (queue panel shows progress). */

@@ -17,6 +17,7 @@ import { PromptLabel } from './PromptLabel.js';
 import { ConfirmButton } from './ConfirmButton.js';
 import { wordWrap } from './layout-helpers.js';
 import { useStdoutDimensions } from '@tui/hooks/useStdoutDimensions';
+import { useAwaitsAnswer } from '@tui/hooks/useAwaitsAnswer';
 import {
   useKeyBindings,
   KeyMatch,
@@ -221,6 +222,7 @@ export const PickerMenu = <T,>({
   onSelect,
 }: PickerMenuProps<T>) => {
   const canFilter = filterable ?? options.length >= FILTER_MIN_OPTIONS;
+  useAwaitsAnswer({ kind: 'question', msg: message });
   const [filter, setFilter] = useState('');
   const fuse = useMemo(
     () => (canFilter ? buildPickerIndex(options) : null),

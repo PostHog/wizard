@@ -14,9 +14,18 @@ vi.mock('@utils/analytics', () => ({
 vi.mock('@shared/skill-menu', () => ({
   fetchSkillMenu: () => Promise.resolve(menu),
 }));
+let installCalls: Array<{ skillId: string; skillsRoot?: string }> = [];
 vi.mock('@shared/skill-install', async (importActual) => ({
   ...(await importActual<typeof import('@shared/skill-install')>()),
-  installSkillById: () => Promise.resolve(installResult),
+  installSkillById: (
+    skillId: string,
+    _dir: string,
+    _url: string,
+    options?: { skillsRoot?: string },
+  ) => {
+    installCalls.push({ skillId, skillsRoot: options?.skillsRoot });
+    return Promise.resolve(installResult);
+  },
 }));
 vi.mock('../../../switchboard', async () => {
   const { VALID_MODELS } = await import('../../../switchboard/models');
@@ -60,6 +69,7 @@ const MENU = {
 };
 
 type Inputs = {
+  prompt: string;
   emit: (event: { kind: 'handoff'; text: string }) => void;
   analyticsProperties: { task_type: string; task_id?: string };
   orchestrator: { store: QueueStore };
@@ -68,12 +78,14 @@ type Inputs = {
 let menu: typeof MENU | null = MENU;
 let installResult: InstallSkillResult = { kind: 'ok', path: 'skills/x' };
 let prompts: Record<string, string> = flowNaming();
+let receivedPrompts: Record<string, string> = {};
 
 /** The fake harness: a planner queues install then report, and every task completes. */
 function harnessRun(raw: unknown) {
   const inputs = raw as Inputs;
   const { store } = inputs.orchestrator;
   const type = inputs.analyticsProperties.task_type;
+  receivedPrompts[type] = inputs.prompt;
   if (type === 'seed') {
     const install = store.enqueue({ type: 'install' });
     store.enqueue({ type: 'report', dependsOn: [install.id] });
@@ -92,15 +104,21 @@ describe('a skill the menu cannot supply', () => {
     menu = MENU;
     installResult = { kind: 'ok', path: 'skills/x' };
     prompts = flowNaming();
+    installCalls = [];
+    receivedPrompts = {};
     vi.mocked(analytics.wizardCapture).mockClear();
   });
 
   afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-  const run = (integration?: string) =>
+  const run = (
+    integration?: string,
+    optionalTaskSkills?: Readonly<Record<string, readonly string[]>>,
+  ) =>
     runOrchestrator({
       config: {
         programId: 'flow',
+        run: { optionalTaskSkills },
         wizardFlags: {},
         wizardFlagPayloads: {},
         switchboard: {
@@ -170,5 +188,38 @@ describe('a skill the menu cannot supply', () => {
     expect(result.outcome).toBe(RunOutcome.Failed);
     expect(result.failure?.message).toContain('failed to download');
     expect(result.failure?.message).not.toContain('@posthog/wizard@latest');
+  });
+
+  it('pre-installs optionalTaskSkills into the run cache and falls back cleanly on failure', async () => {
+    installResult = {
+      kind: 'ok',
+      path: '.posthog-wizard-cache/skills/ai-observability-openai-node',
+    };
+    const ok = await run(undefined, {
+      install: ['ai-observability-openai-node'],
+    });
+    expect(ok.outcome).toBe(RunOutcome.Success);
+    expect(installCalls).toEqual([
+      {
+        skillId: 'ai-observability-openai-node',
+        skillsRoot: '.posthog-wizard-cache/skills',
+      },
+    ]);
+    expect(receivedPrompts.install).toContain(
+      '`.posthog-wizard-cache/skills/ai-observability-openai-node/SKILL.md`',
+    );
+    expect(receivedPrompts.report).not.toContain(
+      'Your task instructions are at',
+    );
+
+    receivedPrompts = {};
+    installResult = { kind: 'download-failed', message: 'boom' };
+    const fallback = await run(undefined, {
+      install: ['ai-observability-openai-node'],
+    });
+    expect(fallback.outcome).toBe(RunOutcome.Success);
+    expect(receivedPrompts.install).not.toContain(
+      'Your task instructions are at',
+    );
   });
 });

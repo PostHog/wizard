@@ -1,7 +1,12 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { DEFAULT_BINDING, runAgent, RunOutcome } from '@agent';
+import {
+  DEFAULT_BINDING,
+  runAgent,
+  RunOutcome,
+  WIZARD_TOOL_NAMES,
+} from '@agent';
 import {
   Harness,
   Integration,
@@ -14,12 +19,6 @@ import type { AgentProgress, RunResult } from '@agent/types';
 import { ErrorCodes } from '@shared/errors';
 import { OutroKind } from '@shared/outro';
 import { RunPhase } from '@shared/run-state';
-import {
-  checkAllSettingsConflicts,
-  backupAndFixClaudeSettings,
-  restoreClaudeSettings,
-  type SettingsConflict,
-} from '@shared/claude-settings';
 import {
   evaluateWizardReadiness,
   WizardReadiness,
@@ -36,7 +35,8 @@ import {
   oauthCredentials,
   resetOAuthSession,
 } from '@shared/oauth-session';
-import { preinstallPostHogCliOnce } from '@programs/shared/posthog-cli-preinstall';
+import { warnWithoutHog } from '@programs/shared/hog-check';
+import { HOG_OFFER_CONTEXT_KEY, HogOfferAnswer } from '@shared/hog-install';
 import type { ResolvedProgramCredentials } from '../credentials';
 import type {
   ProgramInput,
@@ -122,14 +122,8 @@ vi.mock(import('@shared/health-checks/readiness'), async (importOriginal) => ({
   ...(await importOriginal()),
   evaluateWizardReadiness: vi.fn(),
 }));
-vi.mock(import('@programs/shared/posthog-cli-preinstall'), () => ({
-  preinstallPostHogCliOnce: vi.fn(),
-}));
-vi.mock(import('@shared/claude-settings'), async (importOriginal) => ({
-  ...(await importOriginal()),
-  checkAllSettingsConflicts: vi.fn(),
-  backupAndFixClaudeSettings: vi.fn(),
-  restoreClaudeSettings: vi.fn(),
+vi.mock(import('@programs/shared/hog-check'), () => ({
+  warnWithoutHog: vi.fn(),
 }));
 
 const run = {
@@ -225,13 +219,6 @@ const readiness = (decision: WizardReadiness): WizardReadinessResult => ({
   reasons: [],
 });
 
-const managedConflict: SettingsConflict = {
-  source: 'managed',
-  path: '/etc/claude/managed-settings.json',
-  keys: ['ANTHROPIC_BASE_URL'],
-  writable: false,
-};
-
 const agentConfig = (call = 0) => vi.mocked(runAgent).mock.calls[call][0];
 const agentInput = (call = 0) => vi.mocked(runAgent).mock.calls[call][1];
 
@@ -246,8 +233,6 @@ describe('runProgram', () => {
     vi.mocked(evaluateWizardReadiness).mockResolvedValue(
       readiness(WizardReadiness.Yes),
     );
-    vi.mocked(checkAllSettingsConflicts).mockReturnValue([]);
-    vi.mocked(backupAndFixClaudeSettings).mockReturnValue(true);
   });
 
   it("runs the registered program with the caller's config laid over it, routed by its binding, and records the run in the store", async () => {
@@ -256,7 +241,7 @@ describe('runProgram', () => {
     const interaction = { ask: vi.fn() };
     const resolved = {
       sequence: Sequence.linear,
-      harness: Harness.anthropic,
+      harness: Harness.pi,
       model: 'm',
     };
     vi.mocked(runAgent).mockImplementationOnce((_config, _input, options) => {
@@ -270,7 +255,7 @@ describe('runProgram', () => {
       });
       return Promise.resolve({ outcome: RunOutcome.Success, snapshot });
     });
-    const s = store({ harness: Harness.anthropic, sequence: Sequence.linear });
+    const s = store({ sequence: Sequence.linear });
     const seen: ProgramProgress[] = [];
     const outcome = await runProgram(
       'metrics',
@@ -303,7 +288,7 @@ describe('runProgram', () => {
       // The agent resolves the launch overrides and flags over the program's own binding.
       routing: {
         binding: metrics.binding,
-        overrides: { harness: Harness.anthropic, sequence: Sequence.linear },
+        overrides: { sequence: Sequence.linear },
       },
     });
     expect(config.excludedTaskTypes?.({})).toEqual(['logs']);
@@ -333,6 +318,45 @@ describe('runProgram', () => {
     });
     expect(s.statusMessages).toContain('Installing');
   });
+
+  it.each([
+    [
+      'declined',
+      {
+        frameworkContext: { [HOG_OFFER_CONTEXT_KEY]: HogOfferAnswer.Declined },
+      },
+    ],
+    [
+      'failed',
+      { frameworkContext: { [HOG_OFFER_CONTEXT_KEY]: HogOfferAnswer.Failed } },
+    ],
+    ['a CI run', { ci: true }],
+  ])(
+    'denies install_hog to the whole run, tasks included, after the install was %s, and keeps it otherwise',
+    async (_label, refusal) => {
+      vi.mocked(runAgent).mockResolvedValue({
+        outcome: RunOutcome.Success,
+        snapshot,
+      } as RunResult);
+      const allowedTools = ['Bash', WIZARD_TOOL_NAMES.installHog];
+      const config = { run, appliesTo: undefined, allowedTools };
+
+      await runProgram(
+        'metrics',
+        input({ store: store(refusal), credentials, config }),
+      );
+      await runProgram('metrics', input({ credentials, config }));
+
+      const [[afterRefusal], [offered]] = vi.mocked(runAgent).mock.calls;
+      expect(afterRefusal.disallowedTools).toContain(
+        WIZARD_TOOL_NAMES.installHog,
+      );
+      expect(offered.disallowedTools ?? []).not.toContain(
+        WIZARD_TOOL_NAMES.installHog,
+      );
+      expect(offered.allowedTools).toEqual(allowedTools);
+    },
+  );
 
   it('a composed run ends completed and leaves the outro to its caller', async () => {
     vi.mocked(runAgent).mockImplementationOnce((_config, _input, options) => {
@@ -407,6 +431,26 @@ describe('runProgram', () => {
       expect(agentConfig().posthogTools).toEqual(posthogTools);
     },
   );
+
+  it("adds this session's optional PostHog tools to the allowlist and hands the subagent tools to the agent", async () => {
+    await runProgram(
+      'metrics',
+      input({
+        config: {
+          run,
+          posthogTools: ['batch-export-get'],
+          optionalPosthogTools: () => ['batch-export-list'],
+          subagentPosthogTools: () => ['batch-export-list'],
+        },
+        credentials,
+      }),
+    );
+    expect(agentConfig().posthogTools).toEqual([
+      'batch-export-get',
+      'batch-export-list',
+    ]);
+    expect(agentConfig().subagentPosthogTools).toEqual(['batch-export-list']);
+  });
 
   it('routes a program that declares no binding with the default one', async () => {
     await runProgram('not-registered', input({ credentials }));
@@ -951,73 +995,6 @@ describe('runProgram', () => {
       );
       expect(result.outcome).toBe(RunOutcome.Success);
     });
-
-    it('fails closed on a settings conflict it cannot neutralize when there is no host to ask', async () => {
-      vi.mocked(checkAllSettingsConflicts).mockReturnValueOnce([
-        managedConflict,
-      ]);
-
-      const result = await runProgram('metrics', input({ credentials }));
-
-      expect(result).toMatchObject({
-        outcome: RunOutcome.Failed,
-        failure: {
-          code: ErrorCodes.SettingsUnfixableConflict,
-          message: expect.stringContaining('ANTHROPIC_BASE_URL'),
-        },
-      });
-      expect(runAgent).not.toHaveBeenCalled();
-    });
-
-    it('hands an unfixable conflict to the host with a fix it can apply, then runs and puts the settings back', async () => {
-      vi.mocked(checkAllSettingsConflicts).mockReturnValueOnce([
-        managedConflict,
-      ]);
-      const host = workflow((step) => {
-        if (step.kind === 'settings-conflict') step.fix();
-        return true;
-      });
-
-      const result = await runProgram('metrics', input({ credentials }), {
-        workflow: host,
-      });
-
-      expect(host.steps).toContainEqual(
-        expect.objectContaining({
-          kind: 'settings-conflict',
-          conflicts: [managedConflict],
-        }),
-      );
-      expect(backupAndFixClaudeSettings).toHaveBeenCalledWith('/project');
-      expect(result.outcome).toBe(RunOutcome.Success);
-      expect(restoreClaudeSettings).toHaveBeenCalledWith('/project');
-    });
-
-    it.each([
-      [true, RunOutcome.Success],
-      [false, RunOutcome.Failed],
-    ])(
-      'backs up a writable project settings conflict without asking (backed up: %s → %s)',
-      async (backedUp, outcome) => {
-        vi.mocked(checkAllSettingsConflicts).mockReturnValueOnce([
-          { ...managedConflict, source: 'project', writable: true },
-        ]);
-        vi.mocked(backupAndFixClaudeSettings).mockReturnValueOnce(backedUp);
-
-        const result = await runProgram('metrics', input({ credentials }));
-
-        expect(backupAndFixClaudeSettings).toHaveBeenCalledWith('/project');
-        expect(result.outcome).toBe(outcome);
-        if (backedUp) {
-          // The run neutralized them for itself; they're back once it settles.
-          expect(restoreClaudeSettings).toHaveBeenCalledWith('/project');
-        } else {
-          expect(result.failure?.code).toBe(
-            ErrorCodes.SettingsUnfixableConflict,
-          );
-        }
-      },
-    );
   });
 
   const closed = () => Promise.reject(new Error('caller closed'));
@@ -1218,7 +1195,7 @@ describe('runProgram', () => {
     expect(runAgent).not.toHaveBeenCalled();
   });
 
-  it('runs in order: readiness, agent started, settings, credentials, approval, flags, the run step, refresh, agent', async () => {
+  it('runs in order: readiness, agent started, credentials, approval, flags, the run step, refresh, agent', async () => {
     const order: string[] = [];
     const answer = <T>(name: string, value: T) =>
       vi.fn(() => {
@@ -1228,10 +1205,6 @@ describe('runProgram', () => {
     vi.mocked(evaluateWizardReadiness).mockImplementationOnce(
       answer('readiness', readiness(WizardReadiness.Yes)),
     );
-    vi.mocked(checkAllSettingsConflicts).mockImplementationOnce(() => {
-      order.push('settings');
-      return [];
-    });
     vi.mocked(analytics.wizardCapture).mockImplementationOnce((event) => {
       order.push(event);
     });
@@ -1254,6 +1227,7 @@ describe('runProgram', () => {
       'metrics',
       input({
         config: {
+          binding: { sequence: Sequence.linear, harness: Harness.pi },
           run: {
             ...run,
             integrationLabel: 'custom-label',
@@ -1279,7 +1253,6 @@ describe('runProgram', () => {
     expect(order).toEqual([
       'readiness',
       'agent started',
-      'settings',
       'credentials',
       'ai-approval',
       'flags',
@@ -1411,7 +1384,7 @@ describe('runProgram', () => {
     expect(s.statusMessages).toEqual(['Installing']);
   });
 
-  it("pre-installs error-tracking's posthog-cli for the project the host picks before its run step", async () => {
+  it("checks for error-tracking's hog in the project the host picks before its run step", async () => {
     // Detection found the framework of the project the run works in.
     const s = store({
       detectionComplete: true,
@@ -1424,8 +1397,9 @@ describe('runProgram', () => {
       { workflow: workflow() },
     );
 
-    expect(preinstallPostHogCliOnce).toHaveBeenCalledWith(
-      'error tracking posthog-cli preinstall failed',
+    expect(warnWithoutHog).toHaveBeenCalledWith(
+      expect.objectContaining({ installDir: '/project' }),
+      'error tracking hog missing',
       { integration: Integration.swift },
       expect.anything(),
     );

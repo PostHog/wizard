@@ -48,10 +48,15 @@ or an emulator on the user's machine. On an Expo app whose `android/` and
 `ios/` folders are generated, build the JavaScript bundle instead: `npx expo
 export --source-maps --platform <platform>`.
 
-When the upload is a separate `posthog-cli` command rather than part of the
+When the upload is a separate `hog` command rather than part of the
 build, or the build sits in a `make` target or a shell script, you cannot run
 those: run the build command itself, and say so. Never add a package script to
-get past a blocked command. Your shell gets a reduced
+get past a blocked command. When the upload runs hog, check the closest
+`posthog.json`, in the project directory or a parent folder up to the
+repository root. When there is none, or it names a different `host` or
+`projectId` than this run's, a build that uploads could send this project's
+files to another project: run no build that uploads, say so in your handoff,
+and leave the fix to the report. Your shell gets a reduced
 environment: `ANDROID_HOME` and other variables from the user's shell do not
 reach it. A build that cannot find an SDK (`SDK location not found`) failed
 because of this shell, not the project: do not retry it, and do not give the

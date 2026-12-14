@@ -23,13 +23,12 @@ Each domain has a dedicated boundary:
 - **Integration knowledge** → markdown skills in the
   [context-mill](https://github.com/PostHog/context-mill) repo
 - **Security policy** → YARA-X rules in the
-  [warlock](https://github.com/PostHog/warlock) sibling repo. The wizard wires
-  the scanner through SDK hooks and Pi tool events; see
+  [`@posthog/warlock`](https://www.npmjs.com/package/@posthog/warlock) package
+  (source in the internal `PostHog/warlock` repo). The wizard wires
+  the scanner through Pi tool events; see
   [security boundaries](.claude/skills/wizard-development/references/ARCHITECTURE.md#security-boundaries).
   Gateway admission and required safety prompts live in
-  [ai-gateway](https://github.com/PostHog/ai-gateway). To disable scanning in
-  the field without a release, see the kill-switch runbook:
-  `docs/runbooks/warlock-kill-switch.md`. ONLY USE THIS IF ABSOLUTELY NECESSARY.
+  [ai-gateway](https://github.com/PostHog/ai-gateway).
 - **Agent** → `src/agent/`. Layer source outside it imports it only through
   `@agent` (values) and `@agent/types` (types); see
   [src/agent/README.md](src/agent/README.md)
@@ -39,8 +38,10 @@ Each domain has a dedicated boundary:
   [src/shared/README.md](src/shared/README.md)
 - **Host** → `src/host/` (`@host/*`), how the hosts end a run: `startHostExit`,
   `wizardAbort` and `registerShutdown`. Every `wizardAbort` call passes the
-  presenter that shows its outro. A host resolves an exit code and only the CLI
-  calls `process.exit`. It imports env and shared only. Headless, the TUI, the
+  presenter that shows its outro. A host resolves an exit code and only the
+  CLI's exit seam calls `process.exit`, so a program that runs the Wizard in its
+  own process through `run(args)` in `main.ts` keeps that process. It imports
+  env and shared only. Headless, the TUI, the
   CLI and the e2e harness may import it. The agent and the programs may not; see
   [src/host/README.md](src/host/README.md)
 - **Services** → `src/services/`, part of the program layer: what programs
@@ -128,11 +129,9 @@ any structural change; then load the relevant procedural skill:
 
 ## Agent execution policy
 
-Default new work to **Pi**, and prefer the **orchestrator** sequence. Linear
-execution remains useful for very simple tasks and legacy support. The Anthropic
-Agent SDK harness is deprecated and unused: no program binds it and no run falls
-back to it. Its code is retained for a major Pi vulnerability or a gap in Pi's
-support for a new Anthropic model.
+Every program runs on **Pi**, and new work should prefer the **orchestrator**
+sequence. Linear execution remains useful for very simple tasks and legacy
+support.
 
 This is the contribution policy; existing programs' bindings vary, and
 `DEFAULT_BINDING` is Pi + linear. Set new bindings
@@ -185,8 +184,8 @@ confuse it with the top-level `wizard skill` command.
 
 ### Where the surface is defined (source of truth)
 
-- **Registration:** `runCli` in [`src/cli/index.ts`](src/cli/index.ts) — the
-  `.use()` chain wires each command, and [`main.ts`](main.ts) calls it once the
+- **Registration:** `COMMANDS` in [`src/cli/index.ts`](src/cli/index.ts)
+  lists each command; `runCli` wires them, and [`main.ts`](main.ts) calls it once the
   Node check in [`bin.ts`](bin.ts) passes. Each command has its own file or
   folder in `src/cli/commands/`.
 - **Command shape:**
@@ -298,6 +297,42 @@ it; see
 - Never write secrets to source code or hardcode API keys. Use the
   `wizard-tools` MCP server (`check_env_keys` / `set_env_values`) for `.env`
   file operations.
+- Only `bin.ts` and the CLI's exit seam (`src/cli/runners/signals.ts`) end
+  the process, because another program can run the Wizard inside its own
+  process through `run(args)` in `main.ts`. End a run with `endWith(code)`,
+  which throws so nothing after it runs, or by returning; lint rejects
+  `process.exit` anywhere else. A command handler
+  returns its async work (`return dispatchFamily(...)`) so the run waits for
+  it. A promise the handler drops lets the run resolve 0 before the work ends.
+- Text that tells a person to run the Wizard builds the command with
+  `wizardCommand()` from `@shared/launcher` (`wizardCommand({ latest: true })`
+  for `@latest`), never a literal `npx @posthog/wizard`. A program that runs
+  the Wizard passes its own command, such as `hog wizard`, and the text must
+  name it.
+- The hog archive holds one bundle, `wizard.js`. A file the Wizard reads from
+  disk at run time (a WASM file, scanner rules, a package loaded by path) is
+  missing from it unless `scripts/hog-archive/build.no-jest.mjs` copies it in.
+  Add each such file there and load it in `smoke-entry.no-jest.mjs`, which the
+  hog archive workflow runs on every platform. A bundled CommonJS file that
+  reads a file beside it through `__dirname` gets an entry in `siblingFiles`
+  there, since Bun inlines `__dirname` as the build machine's path; the build
+  fails while a bundle still holds that path. Bump `LAYOUT` in the build
+  script when the archive's files or entry change shape.
+- `src/shared/coding-agent.ts` is a copy of hog's agent detection
+  (`hog/src/core/agent.ts` in PostHog/posthog). Change the marker list or the
+  order of its checks in both places, so the Wizard and `hog setup` agree on
+  who is at the keyboard.
+- `HOG_SETUP_PRODUCTS` in `src/cli/runners/point-agent-to-hog.ts` lists the
+  Wizard commands `hog setup` covers. When hog adds or drops a product, or a
+  new Wizard program matches one, change the list so agents are sent to the
+  right place.
+- A PR that changes what the TUI shows includes real screenshots or a clip:
+  agg renders of a `pnpm wizard-ci-record` recording or captures of a real
+  terminal, at a real terminal's size (about 980x690 for 100x30), never
+  snapshots re-rendered by a script. Record without `--drive` when the screen
+  allows; a `--drive` run uses a throwaway project, and every frame is checked
+  for keys, emails, home paths and ids before upload; see
+  [record a clip](.claude/skills/exploring-the-wizard/SKILL.md#record-a-clip).
 - Feedback / issues: wizard@posthog.com or
   [GitHub Issues](https://github.com/posthog/wizard/issues).
 
@@ -313,7 +348,8 @@ it; see
   with no PostHog installed, plus an `mprocs`-driven local dev stack that runs
   context-mill + MCP + the wizard together with hot reload. Use this to develop
   and test wizard changes against real projects.
-- **[warlock](https://github.com/PostHog/warlock)** — the security scanner
+- **[warlock](https://www.npmjs.com/package/@posthog/warlock)** (internal repo
+  `PostHog/warlock`) — the security scanner
   engine for PostHog's agentic flows. Bundles YARA-X rules for prompt injection,
   exfiltration, destructive operations, supply chain attacks, hardcoded secrets,
   and PII. Engine-only: it returns matches with category/severity/action

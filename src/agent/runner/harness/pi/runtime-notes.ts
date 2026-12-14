@@ -88,7 +88,7 @@ const STATUS_TASK =
   '- Status updates are PLAIN TEXT you write in your reply, NOT a tool call. When you begin a new action, put a line starting with the literal marker [STATUS] and a short present-tense phrase in the SAME turn as a tool call. Never send a turn that is ONLY a [STATUS] line — a turn with no tool call ends the run.';
 
 const COMPLETE_TASK =
-  '- When you are done, call `complete_task` exactly once with your structured handoff, in the same turn as your closing words. Do not stop before calling it.';
+  '- Your last action is one `complete_task` call with your structured handoff. It ends your task and you get no turn after it, so write no closing message: the summary goes in the handoff. Write a marker such as `[DASHBOARD_URL]` in the text of a message that calls a tool, at the latest the `complete_task` message.';
 
 export interface RuntimeCaps {
   /** The task holds the `bash` tool. */

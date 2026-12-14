@@ -8,13 +8,15 @@ import { boundedGlob } from '@utils/bounded-fs';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
-  getPythonVersion,
+  getPinnedPythonVersion,
+  getPythonFloorWarning,
   getPythonVersionBucket,
   detectPackageManager,
   getPackageManagerName,
   PythonPackageManager,
 } from './utils';
 
+const MINIMUM_PYTHON_VERSION = '3.8.0';
 const EXTRA_IGNORE = ['**/env/**', '**/.env/**'];
 
 type PythonContext = {
@@ -38,9 +40,11 @@ export const PYTHON_AGENT_CONFIG: FrameworkConfig<PythonContext> = {
     usesPackageJson: false,
     getVersion: () => undefined,
     getVersionBucket: getPythonVersionBucket,
-    minimumVersion: '3.8.0',
+    minimumVersion: MINIMUM_PYTHON_VERSION,
     getInstalledVersion: (options: WizardRunOptions) =>
-      Promise.resolve(getPythonVersion(options)),
+      Promise.resolve(getPinnedPythonVersion(options)),
+    getVersionWarning: (options) =>
+      getPythonFloorWarning(options, MINIMUM_PYTHON_VERSION),
     detect: async (options) => {
       const { installDir } = options;
 

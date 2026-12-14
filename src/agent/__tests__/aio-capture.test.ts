@@ -15,46 +15,32 @@ const BASE_ARGS = {
   runTags: RUN_TAGS,
 };
 
-/** Realistic anthropic SDK assistant message. */
-function anthropicAssistant(
+/** Realistic pi message_end event. */
+function piMessageEnd(
   overrides: Partial<{
     id: string;
+    role: string;
     model: string;
     content: unknown[];
-    usage: Record<string, number>;
+    usage: Record<string, number> | undefined;
   }> = {},
 ): unknown {
   return {
-    type: 'assistant',
-    message: {
-      id: overrides.id ?? 'msg_01',
-      model: overrides.model ?? 'claude-sonnet-4-5',
-      content: overrides.content ?? [{ type: 'text', text: 'hi' }],
-      usage: overrides.usage ?? {
-        input_tokens: 100,
-        output_tokens: 20,
-        cache_read_input_tokens: 50,
-        cache_creation_input_tokens: 10,
-      },
-    },
-  };
-}
-
-/** Realistic pi message_end event. */
-function piMessageEnd(overrides: Partial<{ role: string }> = {}): unknown {
-  return {
     type: 'message_end',
     message: {
-      id: 'pi_01',
+      id: overrides.id ?? 'pi_01',
       role: overrides.role ?? 'assistant',
-      model: 'claude-sonnet-4-5',
-      content: [{ type: 'text', text: 'ok' }],
-      usage: {
-        input_tokens: 42,
-        output_tokens: 7,
-        cache_read_input_tokens: 0,
-        cache_creation_input_tokens: 0,
-      },
+      model: overrides.model ?? 'claude-sonnet-4-5',
+      content: overrides.content ?? [{ type: 'text', text: 'ok' }],
+      usage:
+        'usage' in overrides
+          ? overrides.usage
+          : {
+              input_tokens: 42,
+              output_tokens: 7,
+              cache_read_input_tokens: 10,
+              cache_creation_input_tokens: 5,
+            },
     },
   };
 }
@@ -86,7 +72,6 @@ describe('createAioCapture', () => {
   describe('no-op behavior', () => {
     it('does not POST when enabled is false', async () => {
       const capture = createAioCapture({ ...BASE_ARGS, enabled: false });
-      capture.captureFromAnthropicSDKMessage(anthropicAssistant());
       capture.captureFromPiMessageEndEvent(piMessageEnd());
       await flushMicrotasks();
       expect(fetchMock).not.toHaveBeenCalled();
@@ -94,23 +79,23 @@ describe('createAioCapture', () => {
 
     it('does not POST when projectApiKey is empty', async () => {
       const capture = createAioCapture({ ...BASE_ARGS, projectApiKey: '' });
-      capture.captureFromAnthropicSDKMessage(anthropicAssistant());
+      capture.captureFromPiMessageEndEvent(piMessageEnd());
       await flushMicrotasks();
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
     it('does not POST when apiHost is empty', async () => {
       const capture = createAioCapture({ ...BASE_ARGS, apiHost: '' });
-      capture.captureFromAnthropicSDKMessage(anthropicAssistant());
+      capture.captureFromPiMessageEndEvent(piMessageEnd());
       await flushMicrotasks();
       expect(fetchMock).not.toHaveBeenCalled();
     });
   });
 
-  describe('anthropic transform', () => {
-    it('POSTs a $ai_generation event with the right shape', async () => {
+  describe('pi transform', () => {
+    it('POSTs a $ai_generation for assistant message_end events with the right shape', async () => {
       const capture = createAioCapture(BASE_ARGS);
-      capture.captureFromAnthropicSDKMessage(anthropicAssistant());
+      capture.captureFromPiMessageEndEvent(piMessageEnd());
       await flushMicrotasks();
 
       expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -128,11 +113,11 @@ describe('createAioCapture', () => {
       expect(body.distinct_id).toMatch(/^wizard-cli-/);
       expect(body.properties.$ai_provider).toBe('anthropic');
       expect(body.properties.$ai_model).toBe('claude-sonnet-4-5');
-      expect(body.properties.$ai_input_tokens).toBe(100);
-      expect(body.properties.$ai_output_tokens).toBe(20);
-      expect(body.properties.$ai_cache_read_input_tokens).toBe(50);
-      expect(body.properties.$ai_cache_creation_input_tokens).toBe(10);
-      expect(body.properties.$ai_generation_id).toBe('msg_01');
+      expect(body.properties.$ai_input_tokens).toBe(42);
+      expect(body.properties.$ai_output_tokens).toBe(7);
+      expect(body.properties.$ai_cache_read_input_tokens).toBe(10);
+      expect(body.properties.$ai_cache_creation_input_tokens).toBe(5);
+      expect(body.properties.$ai_generation_id).toBe('pi_01');
       expect(body.properties.$ai_is_error).toBe(false);
       expect(body.properties.$ai_trace_id).toBe('run-abc');
       expect(body.properties.program_id).toBe('posthog-integration');
@@ -141,39 +126,13 @@ describe('createAioCapture', () => {
       expect(body.properties.skill_id).toBe('foo');
     });
 
-    it('skips non-assistant, non-terminal SDK messages', async () => {
-      const capture = createAioCapture(BASE_ARGS);
-      capture.captureFromAnthropicSDKMessage({ type: 'user' });
-      capture.captureFromAnthropicSDKMessage({ type: 'system' });
-      await flushMicrotasks();
-      expect(fetchMock).not.toHaveBeenCalled();
-    });
-
     it('tolerates missing usage — fills token fields with 0', async () => {
       const capture = createAioCapture(BASE_ARGS);
-      capture.captureFromAnthropicSDKMessage({
-        type: 'assistant',
-        message: { id: 'x', model: 'm', content: [] },
-      });
+      capture.captureFromPiMessageEndEvent(piMessageEnd({ usage: undefined }));
       await flushMicrotasks();
       const body = JSON.parse(fetchMock.mock.calls[0][1].body);
       expect(body.properties.$ai_input_tokens).toBe(0);
       expect(body.properties.$ai_output_tokens).toBe(0);
-    });
-  });
-
-  describe('pi transform', () => {
-    it('POSTs a $ai_generation for assistant message_end events', async () => {
-      const capture = createAioCapture(BASE_ARGS);
-      capture.captureFromPiMessageEndEvent(piMessageEnd());
-      await flushMicrotasks();
-
-      expect(fetchMock).toHaveBeenCalledTimes(1);
-      const body = JSON.parse(fetchMock.mock.calls[0][1].body);
-      expect(body.event).toBe('$ai_generation');
-      expect(body.properties.$ai_model).toBe('claude-sonnet-4-5');
-      expect(body.properties.$ai_input_tokens).toBe(42);
-      expect(body.properties.$ai_generation_id).toBe('pi_01');
     });
 
     it('skips message_end events for non-assistant roles', async () => {
@@ -202,7 +161,7 @@ describe('createAioCapture', () => {
   describe('conversation tracking', () => {
     it('$ai_input is empty when no initial prompt was set', async () => {
       const capture = createAioCapture(BASE_ARGS);
-      capture.captureFromAnthropicSDKMessage(anthropicAssistant());
+      capture.captureFromPiMessageEndEvent(piMessageEnd());
       await flushMicrotasks();
       const body = JSON.parse(fetchMock.mock.calls[0][1].body);
       expect(body.properties.$ai_input).toEqual([]);
@@ -211,7 +170,7 @@ describe('createAioCapture', () => {
     it('$ai_input carries the initial prompt on the first generation', async () => {
       const capture = createAioCapture(BASE_ARGS);
       capture.setInitialPrompt('integrate posthog into next-js app');
-      capture.captureFromAnthropicSDKMessage(anthropicAssistant());
+      capture.captureFromPiMessageEndEvent(piMessageEnd());
       await flushMicrotasks();
       const body = JSON.parse(fetchMock.mock.calls[0][1].body);
       expect(body.properties.$ai_input).toEqual([
@@ -224,30 +183,25 @@ describe('createAioCapture', () => {
       ]);
     });
 
-    it('accumulates anthropic user turns and prior assistant turns into $ai_input', async () => {
+    it('accumulates pi user message_end events and prior assistant turns into $ai_input', async () => {
       const capture = createAioCapture(BASE_ARGS);
       capture.setInitialPrompt('start');
-      // First assistant turn sees only the initial prompt.
-      capture.captureFromAnthropicSDKMessage(
-        anthropicAssistant({
-          id: 'msg_1',
+      capture.captureFromPiMessageEndEvent(
+        piMessageEnd({
+          id: 'pi_1',
           content: [{ type: 'tool_use', id: 'tu_1', name: 'read', input: {} }],
         }),
       );
-      // Tool result comes back as a user SDK message.
-      capture.captureFromAnthropicSDKMessage({
-        type: 'user',
+      capture.captureFromPiMessageEndEvent({
+        type: 'message_end',
         message: {
           role: 'user',
-          content: [
-            { type: 'tool_result', tool_use_id: 'tu_1', content: 'file body' },
-          ],
+          content: [{ type: 'text', text: 'tool returned foo' }],
         },
       });
-      // Second assistant turn — should see initial prompt + first assistant + tool_result.
-      capture.captureFromAnthropicSDKMessage(
-        anthropicAssistant({
-          id: 'msg_2',
+      capture.captureFromPiMessageEndEvent(
+        piMessageEnd({
+          id: 'pi_2',
           content: [{ type: 'text', text: 'done' }],
         }),
       );
@@ -266,35 +220,6 @@ describe('createAioCapture', () => {
         },
         {
           role: 'user',
-          content: [
-            { type: 'tool_result', tool_use_id: 'tu_1', content: 'file body' },
-          ],
-        },
-      ]);
-    });
-
-    it('accumulates pi user message_end events into $ai_input', async () => {
-      const capture = createAioCapture(BASE_ARGS);
-      capture.setInitialPrompt('start');
-      // Pi surfaces both roles on message_end.
-      capture.captureFromPiMessageEndEvent({
-        type: 'message_end',
-        message: {
-          role: 'user',
-          content: [{ type: 'text', text: 'tool returned foo' }],
-        },
-      });
-      capture.captureFromPiMessageEndEvent(piMessageEnd());
-      await flushMicrotasks();
-
-      const body = JSON.parse(fetchMock.mock.calls[0][1].body);
-      expect(body.properties.$ai_input).toEqual([
-        {
-          role: 'user',
-          content: [{ type: 'text', text: 'start' }],
-        },
-        {
-          role: 'user',
           content: [{ type: 'text', text: 'tool returned foo' }],
         },
       ]);
@@ -303,10 +228,9 @@ describe('createAioCapture', () => {
     it('setInitialPrompt resets conversation state', async () => {
       const capture = createAioCapture(BASE_ARGS);
       capture.setInitialPrompt('first run');
-      capture.captureFromAnthropicSDKMessage(anthropicAssistant({ id: 'a1' }));
-      // Second setInitialPrompt should wipe prior conversation.
+      capture.captureFromPiMessageEndEvent(piMessageEnd({ id: 'a1' }));
       capture.setInitialPrompt('second run');
-      capture.captureFromAnthropicSDKMessage(anthropicAssistant({ id: 'a2' }));
+      capture.captureFromPiMessageEndEvent(piMessageEnd({ id: 'a2' }));
       await flushMicrotasks();
 
       const second = JSON.parse(fetchMock.mock.calls[1][1].body);
@@ -320,23 +244,18 @@ describe('createAioCapture', () => {
   });
 
   describe('trace-end', () => {
-    it('emits $ai_trace when anthropic result message arrives', async () => {
+    it('emits $ai_trace with input/output state when finishPiRun is called', async () => {
       const capture = createAioCapture(BASE_ARGS);
       capture.setInitialPrompt('start');
-      capture.captureFromAnthropicSDKMessage(
-        anthropicAssistant({
-          id: 'msg_1',
+      capture.captureFromPiMessageEndEvent(
+        piMessageEnd({
+          id: 'pi_1',
           content: [{ type: 'text', text: 'hello' }],
         }),
       );
-      capture.captureFromAnthropicSDKMessage({
-        type: 'result',
-        subtype: 'success',
-        is_error: false,
-      });
+      capture.finishPiRun(false);
       await flushMicrotasks();
 
-      // First POST is the generation, second is the trace.
       expect(fetchMock).toHaveBeenCalledTimes(2);
       const traceBody = JSON.parse(fetchMock.mock.calls[1][1].body);
       expect(traceBody.event).toBe('$ai_trace');
@@ -344,8 +263,6 @@ describe('createAioCapture', () => {
       expect(traceBody.properties.$ai_span_name).toBe('posthog-integration');
       expect(traceBody.properties.$ai_is_error).toBe(false);
       expect(typeof traceBody.properties.$ai_latency).toBe('number');
-      // Trace-level Conversation view: initial prompt as input, last
-      // assistant content as output.
       expect(traceBody.properties.$ai_input_state).toEqual([
         {
           role: 'user',
@@ -359,41 +276,11 @@ describe('createAioCapture', () => {
 
     it('$ai_input_state is empty when no initial prompt was set', async () => {
       const capture = createAioCapture(BASE_ARGS);
-      capture.captureFromAnthropicSDKMessage({
-        type: 'result',
-        is_error: false,
-      });
+      capture.finishPiRun(false);
       await flushMicrotasks();
       const body = JSON.parse(fetchMock.mock.calls[0][1].body);
       expect(body.properties.$ai_input_state).toEqual([]);
       expect(body.properties.$ai_output_state).toEqual([]);
-    });
-
-    it('emits $ai_trace with is_error=true when result is_error is set', async () => {
-      const capture = createAioCapture(BASE_ARGS);
-      capture.captureFromAnthropicSDKMessage({
-        type: 'result',
-        is_error: true,
-      });
-      await flushMicrotasks();
-
-      const traceBody = JSON.parse(fetchMock.mock.calls[0][1].body);
-      expect(traceBody.event).toBe('$ai_trace');
-      expect(traceBody.properties.$ai_is_error).toBe(true);
-    });
-
-    it('emits $ai_trace when pi agent_end arrives (willRetry=false)', async () => {
-      const capture = createAioCapture(BASE_ARGS);
-      capture.captureFromPiMessageEndEvent({
-        type: 'agent_end',
-        willRetry: false,
-      });
-      capture.finishPiRun(false);
-      await flushMicrotasks();
-
-      const traceBody = JSON.parse(fetchMock.mock.calls[0][1].body);
-      expect(traceBody.event).toBe('$ai_trace');
-      expect(traceBody.properties.$ai_span_name).toBe('posthog-integration');
     });
 
     it('marks a failed Pi final turn and trace as errors', async () => {
@@ -433,20 +320,10 @@ describe('createAioCapture', () => {
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
-    it('emits $ai_trace at most once even across multiple terminals', async () => {
+    it('emits $ai_trace at most once even across multiple finish calls', async () => {
       const capture = createAioCapture(BASE_ARGS);
-      capture.captureFromAnthropicSDKMessage({
-        type: 'result',
-        is_error: false,
-      });
-      capture.captureFromAnthropicSDKMessage({
-        type: 'result',
-        is_error: false,
-      });
-      capture.captureFromPiMessageEndEvent({
-        type: 'agent_end',
-        willRetry: false,
-      });
+      capture.finishPiRun(false);
+      capture.finishPiRun(false);
       await flushMicrotasks();
       expect(fetchMock).toHaveBeenCalledTimes(1);
       const body = JSON.parse(fetchMock.mock.calls[0][1].body);
@@ -458,10 +335,7 @@ describe('createAioCapture', () => {
         ...BASE_ARGS,
         runTags: { run_id: 'run-abc', integration: 'nextjs', build: 'dev' },
       });
-      capture.captureFromAnthropicSDKMessage({
-        type: 'result',
-        is_error: false,
-      });
+      capture.finishPiRun(false);
       await flushMicrotasks();
       const body = JSON.parse(fetchMock.mock.calls[0][1].body);
       expect(body.properties.$ai_span_name).toBe('wizard-run');
@@ -472,12 +346,10 @@ describe('createAioCapture', () => {
     it('swallows POST rejections without throwing', async () => {
       fetchMock.mockImplementation(() => Promise.reject(new Error('boom')));
       const capture = createAioCapture(BASE_ARGS);
-      // Must not throw — synchronous return, promise rejects internally.
       expect(() =>
-        capture.captureFromAnthropicSDKMessage(anthropicAssistant()),
+        capture.captureFromPiMessageEndEvent(piMessageEnd()),
       ).not.toThrow();
       await flushMicrotasks();
-      // Fetch was still attempted.
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
@@ -487,7 +359,7 @@ describe('createAioCapture', () => {
       );
       const capture = createAioCapture(BASE_ARGS);
       expect(() =>
-        capture.captureFromAnthropicSDKMessage(anthropicAssistant()),
+        capture.captureFromPiMessageEndEvent(piMessageEnd()),
       ).not.toThrow();
       await flushMicrotasks();
       expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -495,12 +367,10 @@ describe('createAioCapture', () => {
 
     it('swallows malformed messages without throwing', async () => {
       const capture = createAioCapture(BASE_ARGS);
-      // No `message` field at all — the transform reads message?.content etc.
       expect(() =>
-        capture.captureFromAnthropicSDKMessage({ type: 'assistant' }),
+        capture.captureFromPiMessageEndEvent({ type: 'message_end' }),
       ).not.toThrow();
-      // null / undefined / non-object
-      expect(() => capture.captureFromAnthropicSDKMessage(null)).not.toThrow();
+      expect(() => capture.captureFromPiMessageEndEvent(null)).not.toThrow();
       expect(() =>
         capture.captureFromPiMessageEndEvent(undefined),
       ).not.toThrow();

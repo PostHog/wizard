@@ -27,7 +27,7 @@ import {
 } from '@programs';
 import type { CredentialsProvider, SessionArgs } from '@programs/types';
 import type { GatewayCredential } from '@shared/api';
-import type { Harness, Sequence } from '@shared/constants';
+import type { Sequence } from '@shared/constants';
 import { initLocalDev } from '@shared/local-dev';
 import { initContextMillVersion } from '@shared/context-mill-version';
 import { readCiGatewayCredential } from '@shared/ci-gateway';
@@ -69,7 +69,7 @@ function envFlag(name: string): boolean | undefined {
 
 // Run the app's build, returning success — stands in for the human the source-maps skill defers `npm run build` to. Opt in with SOURCE_MAPS_RUN_BUILD=1.
 function runAppBuild(root: string): boolean {
-  // Load the app's env file: the Next.js posthog plugin reads credentials from process.env at build time (unlike posthog-cli, which self-loads). The app's file wins over any POSTHOG_* the host inherited, else a stray host key shadows the fixture's upload key.
+  // Load the app's env file: the Next.js posthog plugin reads credentials from process.env at build time (unlike hog, which reads posthog.json and its own login). The app's file wins over any POSTHOG_* the host inherited, else a stray host key shadows the fixture's upload key.
   const env: NodeJS.ProcessEnv = { ...process.env, CI: 'true' };
   for (const name of ['.env.local', '.env']) {
     try {
@@ -154,7 +154,6 @@ async function main() {
     localPosthog: envFlag('POSTHOG_WIZARD_LOCAL_POSTHOG'),
     // Switchboard variation overrides (see e2e.json `variations`), threaded by
     // the snapshot driver as one run per variation. Empty ⇒ resolved default.
-    harness: (process.env.SNAP_HARNESS || undefined) as Harness | undefined,
     sequence: (process.env.SNAP_SEQUENCE || undefined) as Sequence | undefined,
     model: process.env.SNAP_MODEL || undefined,
     // Dumped, never pushed: an e2e run is synthetic, like `--ci`.

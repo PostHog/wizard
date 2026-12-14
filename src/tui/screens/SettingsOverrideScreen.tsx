@@ -39,7 +39,7 @@ export const SettingsOverrideScreen = ({
       feedback={feedback ? `${Icons.warning} ${feedback}` : null}
       footer={
         <ConfirmationInput
-          message="Back up to .wizard-backup and continue?"
+          message="Move the file aside for this run and continue?"
           confirmLabel="Backup & continue [Enter]"
           cancelLabel="Exit [Esc]"
           onConfirm={() => {

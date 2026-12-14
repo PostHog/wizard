@@ -82,7 +82,7 @@ describe('nativeCommandFactory', () => {
       }),
     });
     const cmd = nativeCommandFactory(config);
-    cmd.handler!(makeArgv({ foo: 'bar' }));
+    void cmd.handler!(makeArgv({ foo: 'bar' }));
 
     expect(mockRunWizardCI).not.toHaveBeenCalled();
     expect(mockRunWizard).toHaveBeenCalledTimes(1);
@@ -97,7 +97,7 @@ describe('nativeCommandFactory', () => {
   it('handler routes to runWizardCI when --ci is set', () => {
     const config = buildTestConfig();
     const cmd = nativeCommandFactory(config);
-    cmd.handler!(makeArgv({ ci: true }));
+    void cmd.handler!(makeArgv({ ci: true }));
 
     expect(mockRunWizard).not.toHaveBeenCalled();
     expect(mockRunWizardCI).toHaveBeenCalledTimes(1);

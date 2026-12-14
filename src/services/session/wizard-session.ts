@@ -8,11 +8,11 @@
  */
 
 import { POSTHOG_LOCAL_URL, resolveLocalDev } from '@shared/local-dev';
-import type { Harness, Integration, Sequence } from '@shared/constants';
+import type { Integration, Sequence } from '@shared/constants';
 import type { WizardReadinessResult } from '@shared/health-checks/readiness';
 import type { ApiProject, GatewayCredential } from '@shared/api';
 import type { CloudRegion } from '@utils/types';
-import type { PendingQuestion, TaskNotice } from '@agent/types';
+import type { PendingConnect, PendingQuestion, TaskNotice } from '@agent/types';
 import { RunPhase, DiscoveryConsent } from '@shared/run-state';
 import type { ProgramSession } from '@programs/program-contract';
 
@@ -73,6 +73,7 @@ export interface WizardSession extends ProgramSession {
   taskNotice: TaskNotice | null;
   /** Active wizard_ask request, set by the bridge when the agent calls the tool. */
   pendingQuestion: PendingQuestion | null;
+  pendingConnect: PendingConnect | null;
 }
 
 /** The launch values a host builds a session from. */
@@ -93,7 +94,6 @@ export type SessionArgs = {
   yaraReport?: boolean;
   projectId?: string;
   noTelemetry?: boolean;
-  harness?: Harness;
   sequence?: Sequence;
   model?: string;
   captureAio?: boolean;
@@ -120,7 +120,6 @@ export function buildSession(args: SessionArgs): WizardSession {
     projectId: parseProjectIdArg(args.projectId),
     noTelemetry: args.noTelemetry ?? false,
     captureAio: args.captureAio ?? false,
-    harness: args.harness,
     sequence: args.sequence,
     model: args.model,
     // No screen can ask in a scripted CI run, so granting keeps CI's
@@ -155,5 +154,6 @@ export function buildSession(args: SessionArgs): WizardSession {
     skillId: null,
     frameworkConfig: null,
     pendingQuestion: null,
+    pendingConnect: null,
   };
 }

@@ -73,7 +73,6 @@ describe('warehouse seed task', () => {
       {
         kind: 'Postgres',
         label: 'Postgres',
-        mode: 'in-cli',
         matchedSignal: 'pg in package.json',
       },
     ]);
@@ -147,16 +146,7 @@ describe('warehouse seed task sources', () => {
     matchedSignal: 'firebase in package.json',
   };
 
-  it('queues nothing when every detected source is deep-link', () => {
-    const tasks = seed(
-      session({
-        frameworkContext: { [DETECTED_WAREHOUSE_SOURCES_KEY]: [FIREBASE] },
-      }),
-    );
-    expect(tasks).toEqual([]);
-  });
-
-  it('offers only the in-cli sources, which keep the seed slots', () => {
+  it('offers deep-link sources too, in detection order', () => {
     const tasks = seed(
       session({
         frameworkContext: {
@@ -167,14 +157,9 @@ describe('warehouse seed task sources', () => {
     const inputs = tasks[0].inputs?.sources as DetectedSource[];
 
     expect(inputs.map((s) => s.kind)).toEqual([
+      'Firebase',
       'Source0',
       'Source1',
-      'Source2',
-    ]);
-    expect(tasks[0].notice?.items).toEqual([
-      'Source 0',
-      'Source 1',
-      'Source 2',
     ]);
     expect(tasks[0].notice?.body.join(' ')).toContain('2 more');
   });

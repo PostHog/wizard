@@ -173,18 +173,23 @@ exports[`flow traces per program > error-tracking (node) 1`] = `
       "program": "error-tracking",
     },
     {
-      "event": "screen run",
+      "event": "screen hog-install",
       "from": "auth",
       "program": "error-tracking",
     },
     {
       "event": "screen ai-opt-in",
-      "from": "run",
+      "from": "hog-install",
+      "program": "error-tracking",
+    },
+    {
+      "event": "screen hog-install",
+      "from": "ai-opt-in",
       "program": "error-tracking",
     },
     {
       "event": "screen run",
-      "from": "ai-opt-in",
+      "from": "hog-install",
       "program": "error-tracking",
     },
     {
@@ -204,6 +209,7 @@ exports[`flow traces per program > error-tracking (node) 1`] = `
     "health-check",
     "auth",
     "ai-opt-in",
+    "hog-install",
     "run",
     "outro",
     "exit",
@@ -221,18 +227,23 @@ exports[`flow traces per program > error-tracking-upload-source-maps (node) 1`] 
       "program": "error-tracking-upload-source-maps",
     },
     {
-      "event": "screen run",
+      "event": "screen hog-install",
       "from": "auth",
       "program": "error-tracking-upload-source-maps",
     },
     {
       "event": "screen ai-opt-in",
-      "from": "run",
+      "from": "hog-install",
+      "program": "error-tracking-upload-source-maps",
+    },
+    {
+      "event": "screen hog-install",
+      "from": "ai-opt-in",
       "program": "error-tracking-upload-source-maps",
     },
     {
       "event": "screen run",
-      "from": "ai-opt-in",
+      "from": "hog-install",
       "program": "error-tracking-upload-source-maps",
     },
     {
@@ -251,6 +262,7 @@ exports[`flow traces per program > error-tracking-upload-source-maps (node) 1`] 
     "source-maps-intro",
     "auth",
     "ai-opt-in",
+    "hog-install",
     "run",
     "source-maps-outro",
     "exit",

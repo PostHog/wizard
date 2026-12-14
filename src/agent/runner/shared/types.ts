@@ -18,6 +18,7 @@ import type { Harness, Integration, Sequence } from '@shared/constants';
 import type { ErrorCode } from '@shared/errors';
 import type { MatchKeys } from '@shared/skill-resolution';
 import type { LLMProvider } from '@posthog/warlock';
+import type { PostHogToolDenyRule } from '../../posthog-tool-policy';
 import type { AgentInteraction, ProgressEmitter } from '../../progress';
 import type { EffortLevel } from '../switchboard/models';
 import type { ProgramBinding, SwitchboardCtx } from '../switchboard';
@@ -55,6 +56,8 @@ export interface AgentRunDefinition {
   skillId?: string;
   /** When true, a failed pre-install logs and falls back to runtime discovery instead of aborting. */
   optionalSkill?: boolean;
+  /** Best-effort skill IDs to pre-install per orchestrator task type; misses fall back to runtime discovery. */
+  optionalTaskSkills?: Readonly<Record<string, readonly string[]>>;
   /** Additional program-specific prompt instructions. Appended after the default project prompt. */
   customPrompt?: (ctx: PromptContext) => string;
   prompt?: (ctx: PromptContext) => string; // replaces the assembled project prompt; linear
@@ -157,8 +160,8 @@ export interface ResolvedBinding {
 export interface AgentRouting {
   /** The program's binding; `DEFAULT_BINDING` when it declares none. */
   binding: ProgramBinding;
-  /** `--harness`, `--sequence` and `--model`; dev and test builds only. */
-  overrides?: { harness?: Harness; sequence?: Sequence; model?: string };
+  /** `--sequence` and `--model`; dev and test builds only. */
+  overrides?: { sequence?: Sequence; model?: string };
   /** Record the decision in analytics tags and the `switchboard resolved` event. Default true. */
   record?: boolean;
   /** A project scan: linear, on the triage model of the harness the routing resolves to. */
@@ -210,6 +213,11 @@ export interface ResolvedRunConfig {
   disallowedTools?: readonly string[];
   /** When set, the agent may `call` only these PostHog MCP tools. */
   posthogTools?: readonly string[];
+  /** PostHog MCP tools the agent may never `call`. Use it when the program has no `posthogTools` list. */
+  deniedPosthogTools?: PostHogToolDenyRule;
+  refuseTextAsks?: boolean;
+  /** PostHog MCP tools that a pi subagent may call through `call_posthog_tool`. Unset: subagents get no PostHog access. */
+  subagentPosthogTools?: readonly string[];
   /** Context-mill flow the orchestrator loads. Defaults to `programId`. */
   agentFlow?: string;
   /** Orchestrator tasks see the account owner from the run's env in their project context. */

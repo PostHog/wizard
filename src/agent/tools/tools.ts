@@ -13,6 +13,7 @@ import { readProjectFile, walkProjectFiles } from '@utils/bounded-fs';
 import {
   collectProjectEnvKeys,
   isTemplateEnvFileName,
+  parseEnvAssignments,
   parseEnvKeyNames,
   toPromptSafeRelativePath,
   type EnvKeyDefinition,
@@ -27,6 +28,8 @@ import {
 } from '@shared/audit-ledger';
 import { CANCELLED_SENTINEL } from '../wizard-ask-bridge';
 import type { SecretVault } from '@shared/secret-vault';
+import { HOG_SETUP_REFERENCE } from './hog-setup-reference';
+import { projectRoot } from '@shared/trusted-command';
 
 export const DEFAULT_ASK_MAX_QUESTIONS = 10;
 
@@ -107,28 +110,15 @@ export function resolveAskQuestionKinds<
   }));
 }
 
-/**
- * The `wizard_ask` `sensitive` field description, shared by both harness facades
- * (the zod schema in `./mcp` and the typebox mirror in `harness/pi/tools.ts`) so
- * the secret-handling guidance cannot drift between them — the same discipline
- * `HANDOFF_FIELDS` applies to the handoff schema.
- *
- * The load-bearing part is the last two sentences: a vaulted `{secretRef}` is
- * resolved only by wizard-tools that accept it, and the PostHog data-warehouse
- * tools reject it. Without that, a pi agent collecting a credential it must hand
- * to `external-data-sources-create` vaults it, gets a ref the create tool
- * rejects, and dead-ends into the browser fallback — the exact loss the wizard's
- * in-cli source setup is meant to avoid.
- */
+/** The `wizard_ask` `sensitive` field description, shared by both harness facades so the secret-handling guidance cannot drift. */
 export const WIZARD_ASK_SENSITIVE_DESCRIPTION =
   "Only valid for kind='text'. When true, the user's answer is stored in the " +
   "wizard's secret vault and returned to you as { secretRef: 'secret:...' } " +
-  'instead of the raw string. Use for API keys, tokens, and any other secret ' +
-  'the user types in. The secretRef is only resolved by wizard-tools that ' +
-  'accept it (e.g. set_env_values) — it is NOT resolved when passed to other ' +
-  'MCP tools (e.g. PostHog data-warehouse tools), which will reject it. For a ' +
-  'secret that must reach another tool, write it to the env with set_env_values ' +
-  "first, or use that tool's own credential-reference flow.";
+  'instead of the raw string. Always set it for an API key, token, password ' +
+  'or any other secret the user types in. The secretRef is resolved only by ' +
+  'wizard-tools that accept it (e.g. set_env_values). Never ask for a ' +
+  'credential a PostHog data warehouse source needs: the user enters it ' +
+  'on the PostHog connect page.';
 
 /**
  * The `wizard_ask` `subject` field description, shared by both harness facades
@@ -411,7 +401,7 @@ export const ENV_FILE_PATH_DESCRIPTION =
 
 /** Shared `check_env_keys` tool description — both facades declare the same contract. */
 export const CHECK_ENV_KEYS_DESCRIPTION =
-  'Check which environment variable keys the project already sets, and in which file. By default it scans the .env files in the project (including .env.local and nested ones such as apps/api/.env, but not ones inside dependency or hidden directories), so it agrees with the source detection the wizard reports. Returns, per key, { "status": "present" | "missing", "foundIn": [file paths] }. "present" means a real env file sets the key; a key found only in a committed template (.env.example, .env.sample, .env.template, .env.dist) is "missing", because a template documents a key rather than setting it — so "missing" with a non-empty "foundIn" means the project expects this key and you still need to collect it. A template listed in "foundIn" is NEVER a write target: it is committed to the repository, so writing a real credential there would publish it. Write to .env or .env.local instead. Key NAMES and file paths only — it never reads or reveals a value.';
+  'Check which environment variable keys the project already sets, and in which file. By default it scans the .env files in the project (including .env.local and nested ones such as apps/api/.env, but not ones inside dependency or hidden directories), so it agrees with the source detection the wizard reports. Returns, per key, { "status": "present" | "missing", "foundIn": [file paths] }. "present" means a real env file sets the key to a value. A key assigned no value (KEY=) is "missing", and so is a key found only in a committed template (.env.example, .env.sample, .env.template, .env.dist), because a template documents a key rather than setting it — so "missing" with a non-empty "foundIn" means the project expects this key and you still need to collect it. A template listed in "foundIn" is NEVER a write target: it is committed to the repository, so writing a real credential there would publish it. Write to .env or .env.local instead. Key NAMES and file paths only — it never reads or reveals a value.';
 
 /**
  * `filePath` on `check_env_keys` is optional — omitting it scans the whole
@@ -430,24 +420,117 @@ export function resolveEnvPath(
   // Canonicalize first: a trailing-slash or relative root fails the prefix check for every path.
   const root = path.resolve(workingDirectory);
   const resolved = path.resolve(root, filePath);
-  if (!resolved.startsWith(root + path.sep) && resolved !== root) {
-    throw new Error(
-      `Path traversal rejected: "${filePath}" resolves outside working directory "${root}"`,
-    );
-  }
+  if (!isInsideDirectory(root, resolved)) throw traversalError(filePath, root);
   return resolved;
 }
 
 /**
- * Ensure the given env file basename is covered by .gitignore in the working directory.
- * Creates .gitignore if it doesn't exist; appends the entry if missing.
+ * `resolveEnvPath` for a write: the file's real location, or undefined when a
+ * link takes it outside the project root (workingDirectory outside a repo).
  */
-export function ensureGitignoreCoverage(
+export function resolveEnvWritePath(
   workingDirectory: string,
+  filePath: string,
+): string | undefined {
+  return boundedRealPath(
+    workingDirectory,
+    resolveEnvPath(workingDirectory, filePath),
+  );
+}
+
+/** Real location of an absolute path, or undefined when it lies outside the project root. */
+function boundedRealPath(
+  workingDirectory: string,
+  absolutePath: string,
+): string | undefined {
+  const realWorkingDirectory = realpathOfLongestExisting(
+    path.resolve(workingDirectory),
+  );
+  const boundary = realpathOfLongestExisting(
+    projectRoot(workingDirectory) ?? realWorkingDirectory,
+  );
+  const real = realpathOfLongestExisting(absolutePath);
+  return isInsideDirectory(boundary, real) ? real : undefined;
+}
+
+/** Where `set_env_values` may write, or the agent-facing skip note when the file or its `.gitignore` links out of the project. */
+export type EnvWriteTarget =
+  | { ok: true; path: string; gitignorePath: string }
+  | { ok: false; message: string };
+
+/** Shared by both facades. The `.gitignore` is the one beside the real file. The skip note names keys only, never values. */
+export function resolveEnvWriteTarget(
+  workingDirectory: string,
+  filePath: string,
+  keys: string[],
+): EnvWriteTarget {
+  const envPath = resolveEnvWritePath(workingDirectory, filePath);
+  if (envPath === undefined) return skipEnvWrite(filePath, filePath, keys);
+  // A secret in a file the project doesn't ignore gets committed, so a linked-out .gitignore skips the write too.
+  const gitignorePath = boundedRealPath(
+    workingDirectory,
+    path.join(path.dirname(envPath), '.gitignore'),
+  );
+  if (gitignorePath === undefined) {
+    return skipEnvWrite('.gitignore', filePath, keys);
+  }
+  return { ok: true, path: envPath, gitignorePath };
+}
+
+function skipEnvWrite(
+  linkedOut: string,
+  filePath: string,
+  keys: string[],
+): EnvWriteTarget {
+  return {
+    ok: false,
+    message:
+      `Skipped: "${linkedOut}" is a link to a file outside the project, so the wizard did not write ${filePath}. ` +
+      `This is not an error, so carry on with the run. ` +
+      `Tell the user to add these env var names to ${filePath} by hand: ${keys.join(
+        ', ',
+      )}. ` +
+      `List it under the needs-attention block of your report.`,
+  };
+}
+
+function traversalError(filePath: string, root: string): Error {
+  return new Error(
+    `Path traversal rejected: "${filePath}" resolves outside working directory "${root}"`,
+  );
+}
+
+function isInsideDirectory(root: string, candidate: string): boolean {
+  return candidate === root || candidate.startsWith(root + path.sep);
+}
+
+/** realpath of the longest existing prefix plus the missing rest, following dangling links lexically. */
+function realpathOfLongestExisting(target: string, hops = 0): string {
+  const missing: string[] = [];
+  let head = target;
+  for (;;) {
+    try {
+      return path.join(fs.realpathSync(head), ...missing);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+    if (fs.lstatSync(head, { throwIfNoEntry: false })?.isSymbolicLink()) {
+      if (hops >= 40) throw new Error(`Too many links: ${target}`);
+      const linked = path.resolve(path.dirname(head), fs.readlinkSync(head));
+      return realpathOfLongestExisting(path.join(linked, ...missing), hops + 1);
+    }
+    const parent = path.dirname(head);
+    if (parent === head) return target;
+    missing.unshift(path.basename(head));
+    head = parent;
+  }
+}
+
+/** Ensure `gitignorePath` lists the env file's basename, creating the file when missing. */
+export function ensureGitignoreCoverage(
+  gitignorePath: string,
   envFileName: string,
 ): void {
-  const gitignorePath = path.join(workingDirectory, '.gitignore');
-
   if (fs.existsSync(gitignorePath)) {
     const content = fs.readFileSync(gitignorePath, 'utf8');
     // Check if the file (or a glob covering it) is already listed
@@ -480,8 +563,9 @@ export function parseEnvKeys(content: string): Set<string> {
 /** Whether a requested key is set, and which env files mention it. */
 export interface EnvKeyPresence {
   /**
-   * `present` only when a real env file sets the key. A key declared solely in
-   * a committed template is `missing` — documented, not set.
+   * `present` only when a real env file sets the key to a value. A key
+   * assigned no value (`KEY=`), or declared solely in a committed template, is
+   * `missing` — named, not set.
    */
   status: 'present' | 'missing';
   /**
@@ -509,8 +593,9 @@ export interface EnvKeyPresence {
  *    kept for callers that already pass a path.
  *
  * In both modes `status` answers "is this key set?", which is not the same as
- * "does some file mention it": a committed template declares keys without
- * setting them, so it never makes a key `present`. `foundIn` still lists it.
+ * "does some file mention it": a committed template or an empty `KEY=`
+ * declares a key without setting it, so it never makes the key `present`.
+ * `foundIn` still lists the file.
  *
  * SECURITY: returns key NAMES and file paths only. A `.env` value is never
  * read into the result and never logged.
@@ -543,7 +628,9 @@ export function checkEnvKeys(
       // already configured and stop it collecting one — the same failure as
       // the "missing" answer this tool was fixed to stop giving, inverted.
       // Nearly every project has a template, so this is the common case.
-      status: definitions.some((d) => !d.template) ? 'present' : 'missing',
+      status: definitions.some((d) => !d.template && !d.empty)
+        ? 'present'
+        : 'missing',
       foundIn: definitions.map((d) => d.file),
     };
   }
@@ -565,15 +652,14 @@ function readSingleEnvFile(
   const locations: EnvKeyLocations = new Map();
   if (content === null) return locations;
 
-  const definition: EnvKeyDefinition = {
-    file: toPromptSafeRelativePath(workingDirectory, resolved),
-    // The template rule holds however the file was reached, so `status` means
-    // one thing in both modes. `foundIn` still names the file, so an explicit
-    // check of a template is answered rather than silently empty.
-    template: isTemplateEnvFileName(path.basename(resolved)),
-  };
-  for (const key of parseEnvKeyNames(content)) {
-    if (!locations.has(key)) locations.set(key, [definition]);
+  const file = toPromptSafeRelativePath(workingDirectory, resolved);
+  // The template rule holds however the file was reached, so `status` means
+  // one thing in both modes. `foundIn` still names the file, so an explicit
+  // check of a template is answered rather than silently empty.
+  const template = isTemplateEnvFileName(path.basename(resolved));
+  for (const { name, empty } of parseEnvAssignments(content)) {
+    const definition: EnvKeyDefinition = { file, template, empty };
+    if (!locations.has(name)) locations.set(name, [definition]);
   }
   return locations;
 }
@@ -960,7 +1046,13 @@ export function appendAuditChecksToLedger(
   return { ok: true, added: additions.length };
 }
 
-export const SERVER_NAME = 'wizard-tools';
+/** The `hog_setup_reference` tool: the exact files the hog commandment asks for, read only when it applies. */
+export const HOG_SETUP_REFERENCE_TOOL = {
+  name: 'hog_setup_reference',
+  description:
+    "How to record the PostHog project for hog, the PostHog command line: the exact contents of posthog.json and of hog's section in AGENTS.md or CLAUDE.md. Call it only when the rule about recording the project for hog applies to your work.",
+  text: HOG_SETUP_REFERENCE,
+} as const;
 
 /** Tool names exposed by the wizard-tools server, keyed for selective use. */
 // SDK expects MCP tool names in allowedTools/disallowedTools to be the
@@ -968,21 +1060,35 @@ export const SERVER_NAME = 'wizard-tools';
 // MCP tool name, e.g. mcp__server__tool_name."). The colon form silently
 // fails to match, which made every program's `disallowedTools` entry a no-op.
 export const WIZARD_TOOL_NAMES = {
-  checkEnvKeys: `mcp__${SERVER_NAME}__check_env_keys`,
-  setEnvValues: `mcp__${SERVER_NAME}__set_env_values`,
-  detectPackageManager: `mcp__${SERVER_NAME}__detect_package_manager`,
-  loadSkillMenu: `mcp__${SERVER_NAME}__load_skill_menu`,
-  installSkill: `mcp__${SERVER_NAME}__install_skill`,
-  auditSeedChecks: `mcp__${SERVER_NAME}__audit_seed_checks`,
-  auditAddChecks: `mcp__${SERVER_NAME}__audit_add_checks`,
-  auditResolveChecks: `mcp__${SERVER_NAME}__audit_resolve_checks`,
-  wizardAsk: `mcp__${SERVER_NAME}__wizard_ask`,
-  publishHandoff: `mcp__${SERVER_NAME}__publish_handoff`,
-  publishProgramResult: `mcp__${SERVER_NAME}__publish_program_result`,
-  enqueueTask: `mcp__${SERVER_NAME}__enqueue_task`,
-  completeTask: `mcp__${SERVER_NAME}__complete_task`,
-  readHandoffs: `mcp__${SERVER_NAME}__read_handoffs`,
+  checkEnvKeys: 'mcp__wizard-tools__check_env_keys',
+  setEnvValues: 'mcp__wizard-tools__set_env_values',
+  detectPackageManager: 'mcp__wizard-tools__detect_package_manager',
+  loadSkillMenu: 'mcp__wizard-tools__load_skill_menu',
+  installSkill: 'mcp__wizard-tools__install_skill',
+  auditSeedChecks: 'mcp__wizard-tools__audit_seed_checks',
+  auditAddChecks: 'mcp__wizard-tools__audit_add_checks',
+  auditResolveChecks: 'mcp__wizard-tools__audit_resolve_checks',
+  wizardAsk: 'mcp__wizard-tools__wizard_ask',
+  connectSources: 'mcp__wizard-tools__connect_sources',
+  publishHandoff: 'mcp__wizard-tools__publish_handoff',
+  publishProgramResult: 'mcp__wizard-tools__publish_program_result',
+  installHog: 'mcp__wizard-tools__install_hog',
+  enqueueTask: 'mcp__wizard-tools__enqueue_task',
+  completeTask: 'mcp__wizard-tools__complete_task',
+  readHandoffs: 'mcp__wizard-tools__read_handoffs',
+  hogSetupReference: 'mcp__wizard-tools__hog_setup_reference',
 } as const;
+
+/** Whether a run's allow list names an opt-in wizard tool, by its MCP name or its bare one. */
+export function allowsWizardTool(
+  allowedTools: readonly string[] | undefined,
+  sdkName: string,
+  bareName: string,
+): boolean {
+  return (allowedTools ?? []).some(
+    (name) => name === sdkName || name === bareName,
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Test-only exports

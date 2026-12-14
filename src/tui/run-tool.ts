@@ -94,6 +94,7 @@ export async function runTuiTool(
       if (stopping || exit.ended) return;
       stopping = true;
       logToFile('[run-wizard] FATAL:', error);
+      tui.store.requestExit(1);
       runCleanups();
       try {
         tui.unmount();
