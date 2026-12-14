@@ -29,8 +29,11 @@ import {
   queueTools,
   renderToolInventory,
 } from '../../../agent-prompt-loader';
-import { AgentErrorType } from '../../../agent-interface';
-import { REMARK_INSTRUCTION, policyAbortReason } from '../../../signals';
+import {
+  AgentErrorType,
+  REMARK_INSTRUCTION,
+  policyAbortReason,
+} from '../../../signals';
 import { AgentOutputSignals } from '../../../output-signals';
 import {
   taskReported,
@@ -61,6 +64,7 @@ import {
   withMode,
 } from './index';
 import { createAioCapture } from '../../../aio-capture';
+import { machineHogPath } from '@shared/hog-install';
 import { wizardPiSettings } from './settings';
 
 /** wizard tool vocabulary → the pi tool definitions it unlocks. */
@@ -104,7 +108,7 @@ export function allowedOrchestratorTools(
 }
 
 /**
- * The wizard tools a task gets. Four are always on — their handlers are fenced
+ * The wizard tools a task gets. Five are always on: their handlers are fenced
  * and the coding tasks depend on them. The rest are opt-in per task through
  * its frontmatter: `wizard_ask` stops the run until a person answers, and the
  * skill-menu pair (`load_skill_menu`, `install_skill`) lets a task pull its
@@ -115,6 +119,8 @@ const ALWAYS_ON_WIZARD_TOOLS = [
   'set_env_values',
   'detect_package_manager',
   'publish_handoff',
+  // Read-only text the hog commandment points every task that changes PostHog to.
+  'hog_setup_reference',
 ];
 
 const OPT_IN_WIZARD_TOOLS = [
@@ -127,6 +133,8 @@ const OPT_IN_WIZARD_TOOLS = [
   'audit_resolve_checks',
   // The one task that writes the run's machine-readable result (spend audit).
   'publish_program_result',
+  // Installs hog on the machine, for a task that asked the person first.
+  'install_hog',
   'connect_sources',
 ];
 
@@ -328,6 +336,7 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
       triageProvider: boot.triageProvider,
       getWizardAskPending: () => askState.pending,
       workingDirectory: input.installDir,
+      hogPath: () => machineHogPath(input.installDir),
     });
     securityState = security.state;
     const { prewarmYaraScanner } = await import('../../../yara-hooks');
@@ -437,6 +446,11 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
       programId: boot.programId,
       handoffNotebook: boot.handoffNotebook,
       allowedTools,
+      // The task's and the run's deny lists, so a run-wide refusal holds in every task.
+      deniedTools: [
+        ...(disallowedTools ?? []),
+        ...(config.disallowedTools ?? []),
+      ],
       // Present only for a task allowed to ask; without it wizard_ask errors
       // instead of hanging on a prompt nobody will ever see.
       askBridge,

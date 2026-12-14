@@ -1,7 +1,12 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { DEFAULT_BINDING, runAgent, RunOutcome } from '@agent';
+import {
+  DEFAULT_BINDING,
+  runAgent,
+  RunOutcome,
+  WIZARD_TOOL_NAMES,
+} from '@agent';
 import {
   Harness,
   Integration,
@@ -36,7 +41,8 @@ import {
   oauthCredentials,
   resetOAuthSession,
 } from '@shared/oauth-session';
-import { preinstallPostHogCliOnce } from '@programs/shared/posthog-cli-preinstall';
+import { warnWithoutHog } from '@programs/shared/hog-check';
+import { HOG_OFFER_CONTEXT_KEY, HogOfferAnswer } from '@shared/hog-install';
 import type { ResolvedProgramCredentials } from '../credentials';
 import type {
   ProgramInput,
@@ -122,8 +128,8 @@ vi.mock(import('@shared/health-checks/readiness'), async (importOriginal) => ({
   ...(await importOriginal()),
   evaluateWizardReadiness: vi.fn(),
 }));
-vi.mock(import('@programs/shared/posthog-cli-preinstall'), () => ({
-  preinstallPostHogCliOnce: vi.fn(),
+vi.mock(import('@programs/shared/hog-check'), () => ({
+  warnWithoutHog: vi.fn(),
 }));
 vi.mock(import('@shared/claude-settings'), async (importOriginal) => ({
   ...(await importOriginal()),
@@ -346,6 +352,45 @@ describe('runProgram', () => {
     });
     expect(s.statusMessages).toContain('Installing');
   });
+
+  it.each([
+    [
+      'declined',
+      {
+        frameworkContext: { [HOG_OFFER_CONTEXT_KEY]: HogOfferAnswer.Declined },
+      },
+    ],
+    [
+      'failed',
+      { frameworkContext: { [HOG_OFFER_CONTEXT_KEY]: HogOfferAnswer.Failed } },
+    ],
+    ['a CI run', { ci: true }],
+  ])(
+    'denies install_hog to the whole run, tasks included, after the install was %s, and keeps it otherwise',
+    async (_label, refusal) => {
+      vi.mocked(runAgent).mockResolvedValue({
+        outcome: RunOutcome.Success,
+        snapshot,
+      } as RunResult);
+      const allowedTools = ['Bash', WIZARD_TOOL_NAMES.installHog];
+      const config = { run, appliesTo: undefined, allowedTools };
+
+      await runProgram(
+        'metrics',
+        input({ store: store(refusal), credentials, config }),
+      );
+      await runProgram('metrics', input({ credentials, config }));
+
+      const [[afterRefusal], [offered]] = vi.mocked(runAgent).mock.calls;
+      expect(afterRefusal.disallowedTools).toContain(
+        WIZARD_TOOL_NAMES.installHog,
+      );
+      expect(offered.disallowedTools ?? []).not.toContain(
+        WIZARD_TOOL_NAMES.installHog,
+      );
+      expect(offered.allowedTools).toEqual(allowedTools);
+    },
+  );
 
   it('a composed run ends completed and leaves the outro to its caller', async () => {
     vi.mocked(runAgent).mockImplementationOnce((_config, _input, options) => {
@@ -985,6 +1030,11 @@ describe('runProgram', () => {
       expect(result.outcome).toBe(RunOutcome.Success);
     });
 
+    const anthropicBinding = {
+      sequence: Sequence.linear,
+      harness: Harness.anthropic,
+    };
+
     it('fails closed on a settings conflict it cannot neutralize when there is no host to ask', async () => {
       vi.mocked(preflightClaudeSettings).mockReturnValueOnce(
         preflight({
@@ -993,7 +1043,13 @@ describe('runProgram', () => {
         }),
       );
 
-      const result = await runProgram('metrics', input({ credentials }));
+      const result = await runProgram(
+        'metrics',
+        input({
+          credentials,
+          config: { run, appliesTo: undefined, binding: anthropicBinding },
+        }),
+      );
 
       expect(result).toMatchObject({
         outcome: RunOutcome.Failed,
@@ -1021,7 +1077,10 @@ describe('runProgram', () => {
 
         const result = await runProgram(
           'metrics',
-          input({ credentials }),
+          input({
+            credentials,
+            config: { run, appliesTo: undefined, binding: anthropicBinding },
+          }),
           answer ? { workflow: workflow(answer) } : {},
         );
 
@@ -1045,9 +1104,14 @@ describe('runProgram', () => {
         return true;
       });
 
-      const result = await runProgram('metrics', input({ credentials }), {
-        workflow: host,
-      });
+      const result = await runProgram(
+        'metrics',
+        input({
+          credentials,
+          config: { run, appliesTo: undefined, binding: anthropicBinding },
+        }),
+        { workflow: host },
+      );
 
       expect(host.steps).toContainEqual(
         expect.objectContaining({
@@ -1075,7 +1139,13 @@ describe('runProgram', () => {
           }),
         );
 
-        const result = await runProgram('metrics', input({ credentials }));
+        const result = await runProgram(
+          'metrics',
+          input({
+            credentials,
+            config: { run, appliesTo: undefined, binding: anthropicBinding },
+          }),
+        );
 
         expect(preflightClaudeSettings).toHaveBeenCalledWith('/project');
         expect(result.outcome).toBe(outcome);
@@ -1089,6 +1159,74 @@ describe('runProgram', () => {
         }
       },
     );
+
+    it.each([
+      ['plain run', {}],
+      ['prepared step', { runSteps: { prep: { onRunPrep: vi.fn() } } }],
+    ])(
+      'skips Claude settings preflight for the default Pi binding (%s)',
+      async (_label, extraConfig) => {
+        vi.mocked(preflightClaudeSettings).mockReturnValue(
+          preflight({
+            conflicts: [managedConflict],
+            unfixable: [managedConflict],
+          }),
+        );
+
+        const result = await runProgram(
+          'metrics',
+          input({
+            credentials,
+            config: {
+              run,
+              appliesTo: undefined,
+              binding: undefined,
+              ...extraConfig,
+            },
+          }),
+          { workflow: workflow() },
+        );
+
+        expect(preflightClaudeSettings).not.toHaveBeenCalled();
+        expect(restoreClaudeSettings).not.toHaveBeenCalled();
+        expect(result.outcome).toBe(RunOutcome.Success);
+        expect(runAgent).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('runs Claude settings preflight when a Pi binding has an Anthropic contextMillOverride role', async () => {
+      vi.mocked(preflightClaudeSettings).mockReturnValueOnce(
+        preflight({
+          conflicts: [managedConflict],
+          unfixable: [managedConflict],
+        }),
+      );
+
+      const result = await runProgram(
+        'metrics',
+        input({
+          credentials,
+          config: {
+            run,
+            appliesTo: undefined,
+            binding: {
+              sequence: Sequence.orchestrator,
+              harness: Harness.pi,
+              contextMillOverride: {
+                seed: { harness: Harness.anthropic },
+              },
+            },
+          },
+        }),
+      );
+
+      expect(preflightClaudeSettings).toHaveBeenCalledExactlyOnceWith(
+        '/project',
+      );
+      expect(result.outcome).toBe(RunOutcome.Failed);
+      expect(result.failure?.code).toBe(ErrorCodes.SettingsUnfixableConflict);
+      expect(runAgent).not.toHaveBeenCalled();
+    });
   });
 
   const closed = () => Promise.reject(new Error('caller closed'));
@@ -1325,6 +1463,7 @@ describe('runProgram', () => {
       'metrics',
       input({
         config: {
+          binding: { sequence: Sequence.linear, harness: Harness.anthropic },
           run: {
             ...run,
             integrationLabel: 'custom-label',
@@ -1482,7 +1621,7 @@ describe('runProgram', () => {
     expect(s.statusMessages).toEqual(['Installing']);
   });
 
-  it("pre-installs error-tracking's posthog-cli for the project the host picks before its run step", async () => {
+  it("checks for error-tracking's hog in the project the host picks before its run step", async () => {
     // Detection found the framework of the project the run works in.
     const s = store({
       detectionComplete: true,
@@ -1495,8 +1634,9 @@ describe('runProgram', () => {
       { workflow: workflow() },
     );
 
-    expect(preinstallPostHogCliOnce).toHaveBeenCalledWith(
-      'error tracking posthog-cli preinstall failed',
+    expect(warnWithoutHog).toHaveBeenCalledWith(
+      expect.objectContaining({ installDir: '/project' }),
+      'error tracking hog missing',
       { integration: Integration.swift },
       expect.anything(),
     );

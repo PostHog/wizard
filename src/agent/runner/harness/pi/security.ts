@@ -22,7 +22,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import type { LLMProvider, ScanMatch } from '@posthog/warlock';
-import { wizardCanUseTool } from '../../../agent-interface';
+import { wizardCanUseTool } from '../../../tool-policy';
 import { POSTHOG_MCP_TOOL } from '../../../agent-prompt-loader';
 import {
   SUBAGENT_POSTHOG_TOOL,
@@ -53,6 +53,7 @@ import {
 import { isOnAppHost } from '@shared/host-resolution';
 import { logToFile } from '@utils/debug';
 import { analytics } from '@utils/analytics';
+import { mergeGrepExcludeGlob } from '@utils/env-scan';
 
 /** warlock ScanMatch → the report shape `recordExternalScan` expects. */
 function toReportViolation(m: ScanMatch) {
@@ -66,6 +67,13 @@ function toReportViolation(m: ScanMatch) {
 
 /** Runaway backstop: hard cap on tool calls per (sub)agent session. */
 export const MAX_TOOL_CALLS = 250;
+
+const DEFAULT_GREP_EXCLUDES: readonly string[] = [
+  '**/.[eE][nN][vV]*',
+  '**/.[cC][lL][aA][uU][dD][eE]/[sS][eE][tT][tT][iI][nN][gG][sS].[jJ][sS][oO][nN]',
+  '**/.[cC][lL][aA][uU][dD][eE]/[sS][eE][tT][tT][iI][nN][gG][sS].[lL][oO][cC][aA][lL].[jJ][sS][oO][nN]',
+  '**/.[cC][lL][aA][uU][dD][eE]/[sS][eE][tT][tT][iI][nN][gG][sS]',
+];
 
 /**
  * Passive telemetry for an unfixed upstream failure: gpt-5.x streaming with
@@ -127,7 +135,6 @@ export interface ToolGateContext {
   /** PostHog MCP tools the agent may never `call`. Use it when the program has no `posthogTools` list. */
   deniedPosthogTools?: PostHogToolDenyRule;
   refuseTextAsks?: boolean;
-  appHost?: string;
   /** True while a wizard_ask overlay is open (interactive); blocks Write/Edit. */
   getWizardAskPending?: () => boolean;
   /** Scan-triage classifier, resolved once in bootstrap. Absent → every flagged match is acted on. */
@@ -142,6 +149,10 @@ export interface ToolGateContext {
   repeatTracker?: RepeatBlockTracker;
   /** Project root; rm is only allowed for files resolving strictly inside it. */
   workingDirectory?: string;
+  /** The run's PostHog app: the only host an ask's link or `hog auth login --host` may name. */
+  appHost?: string;
+  /** The machine hog's absolute path, the only way bash may run hog. */
+  hogPath?: () => string | null;
 }
 
 export interface GateDecision {
@@ -560,6 +571,8 @@ export async function evaluateToolCall(
       disallowedTools: ctx.disallowedTools,
       wizardAskPending: ctx.getWizardAskPending?.() ?? false,
       workingDirectory: ctx.workingDirectory,
+      appHost: ctx.appHost,
+      hogPath: ctx.hogPath,
     });
     if (decision.behavior === 'deny') {
       return { block: true, reason: decision.message };
@@ -686,9 +699,14 @@ export function createSecurityExtension(ctx: SecurityExtensionOptions): {
         logToFile(`[pi-security] BLOCK ${event.toolName}: ${decision.reason}`);
         return { block: true, reason: decision.reason };
       }
-      // Keep .env files out of directory greps; a glob that selects one is refused above.
-      if (event.toolName === 'grep' && event.input && !event.input.glob)
-        event.input.glob = '!.env*';
+      // Keep .env and Claude settings files out of directory greps; positive globs that select one are refused above.
+      if (event.toolName === 'grep' && event.input) {
+        const glob =
+          typeof event.input.glob === 'string' ? event.input.glob : '';
+        if (!glob || glob.startsWith('!')) {
+          event.input.glob = mergeGrepExcludeGlob(glob, DEFAULT_GREP_EXCLUDES);
+        }
+      }
       return {};
     });
 

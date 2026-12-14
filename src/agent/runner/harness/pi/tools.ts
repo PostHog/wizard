@@ -51,6 +51,7 @@ import {
   WIZARD_ASK_SENSITIVE_DESCRIPTION,
   WIZARD_ASK_SUBJECT_DESCRIPTION,
   WIZARD_ASK_TOOL_DESCRIPTION,
+  HOG_SETUP_REFERENCE_TOOL,
 } from '../../../tools/tools';
 import { fetchSkillMenu } from '@shared/skill-menu';
 import type { LLMProvider } from '@posthog/warlock';
@@ -98,6 +99,12 @@ import {
   type AuditStatus,
 } from '@shared/audit-ledger';
 import { makeMutex } from '@utils/atomic-ledger';
+import {
+  INSTALL_HOG_TOOL_DESCRIPTION,
+  INSTALL_HOG_TOOL_NAME,
+  allowsInstallHog,
+  installHog,
+} from '../../../tools/install-hog';
 import { withMode } from './index';
 import {
   detectNodePackageManagers,
@@ -127,6 +134,8 @@ export interface PiToolsContext {
   connectSources?: ConnectSourcesAnswerer;
   /** Program or task allow list; opt-in tools such as `publish_program_result` register only when it names them. */
   allowedTools?: readonly string[];
+  /** Tools the run never registers, whatever an allow list says, such as `install_hog` after a person refused it. */
+  deniedTools?: readonly string[];
   /** Scan-triage classifier, resolved once in bootstrap. Absent → scans fail closed. */
   triageProvider?: LLMProvider;
   /** The run's match keys, which pick the framework's pack for a skill `install_skill` completes from it. */
@@ -454,6 +463,16 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
     },
   });
 
+  const hogSetupReference = defineTool({
+    name: HOG_SETUP_REFERENCE_TOOL.name,
+    label: 'Read the hog setup reference',
+    description: HOG_SETUP_REFERENCE_TOOL.description,
+    promptSnippet:
+      'hog_setup_reference(): the exact posthog.json and AGENTS.md contents, once your work changed PostHog in the project',
+    parameters: Type.Object({}),
+    execute: () => Promise.resolve(text(HOG_SETUP_REFERENCE_TOOL.text)),
+  });
+
   // Native mirror of the MCP `wizard_ask` tool: same name, schema, and
   // askBridge, so the shared prompt is unchanged.
   const wizardAsk = defineTool({
@@ -687,6 +706,7 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
     checkEnvKeys,
     setEnvValues,
     detectPm,
+    hogSetupReference,
     // Parallel: the mutex serializes the writes, so a subagent fan-out is safe.
     withMode(auditSeedChecks, 'parallel'),
     withMode(auditAddChecks, 'parallel'),
@@ -697,6 +717,24 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
   // Opt-in: only a program or task whose allow list names it writes the result file.
   if (allowsPublishProgramResult(ctx.allowedTools)) {
     tools.push(withMode(publishProgramResultTool, 'sequential'));
+  }
+  // Opt-in, and sequential: it changes the machine and this run's PATH.
+  if (allowsInstallHog(ctx.allowedTools, ctx.deniedTools)) {
+    // Native mirror of the MCP `install_hog` tool (shared description, so no drift).
+    const installHogTool = defineTool({
+      name: INSTALL_HOG_TOOL_NAME,
+      label: 'Install hog',
+      description: INSTALL_HOG_TOOL_DESCRIPTION,
+      promptSnippet:
+        'install_hog() - install the PostHog command line; the Wizard asks the person first',
+      parameters: Type.Object({}),
+      async execute() {
+        const result = await installHog(workingDirectory, askBridge);
+        logToFile(`[pi] install_hog: ${result.status}`);
+        return text(JSON.stringify(result, null, 2));
+      },
+    });
+    tools.push(withMode(installHogTool, 'sequential'));
   }
   if (allowsConnectSources(ctx.allowedTools)) {
     tools.push(withMode(connectSourcesTool, 'sequential'));

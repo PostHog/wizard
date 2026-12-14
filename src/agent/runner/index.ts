@@ -67,7 +67,7 @@ export type {
   AgentProgress,
   ProgressEmitter,
 } from '../progress';
-export { DEFAULT_BINDING } from './switchboard';
+export { DEFAULT_BINDING, usesAnthropicHarness } from './switchboard';
 export type { ProgramBinding } from './switchboard';
 export type { TaskOutcome } from './sequence/orchestrator/queue';
 

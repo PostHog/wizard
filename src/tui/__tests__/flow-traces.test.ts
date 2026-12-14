@@ -159,6 +159,9 @@ function advance(store: WizardStore, screen: string): boolean {
     case ScreenId.SlackConnect:
       store.setSlackStepDismissed();
       return true;
+    case ScreenId.HogInstall:
+      store.setHogInstallDone();
+      return true;
     case SelfDrivingScreenId.IntegrationCheck:
       store.setIntegrate(true);
       return true;

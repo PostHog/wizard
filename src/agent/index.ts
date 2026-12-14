@@ -14,12 +14,12 @@ import type { LLMProvider } from '@posthog/warlock';
  */
 export type * from './types';
 export { runAgent, RunOutcome } from './runner';
-export { AgentSignals } from './agent-interface';
+export { AgentSignals } from './signals';
 export { gatewayAuth, isTrustedGatewayUrl } from './gateway-session';
 export { WIZARD_TOOL_NAMES } from './tools';
 
 /** The binding a program gets when it declares none. */
-export { DEFAULT_BINDING } from './runner';
+export { DEFAULT_BINDING, usesAnthropicHarness } from './runner';
 /** Whether a model or effort set in code is one the wizard accepts, and the reader that finds them in a prompt. */
 export {
   isRegisteredModel,

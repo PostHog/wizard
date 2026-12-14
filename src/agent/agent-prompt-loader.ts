@@ -29,6 +29,7 @@ import {
 import { logToFile } from '@utils/debug';
 import { analytics } from '@utils/analytics';
 import { WIZARD_TOOL_NAMES } from './tools/tools';
+import { INSTALL_HOG_TOOL_NAME } from './tools/install-hog';
 import { runtimeEnv } from '@env';
 import { readPromptFrontmatter } from './prompt-frontmatter';
 
@@ -407,6 +408,7 @@ function expandToolName(name: string): string {
   if (name === ASK_TOOL) return WIZARD_TOOL_NAMES.wizardAsk;
   if (name === SKILL_MENU_TOOL) return WIZARD_TOOL_NAMES.loadSkillMenu;
   if (name === INSTALL_SKILL_TOOL) return WIZARD_TOOL_NAMES.installSkill;
+  if (name === INSTALL_HOG_TOOL_NAME) return WIZARD_TOOL_NAMES.installHog;
   if (name === POSTHOG_MCP_TOOL) return POSTHOG_MCP_SDK_TOOL;
   return ORCHESTRATOR_TOOLS.has(name)
     ? `${ORCHESTRATOR_TOOL_PREFIX}${name}`

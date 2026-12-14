@@ -4,6 +4,7 @@
 
 import { IS_PRODUCTION_BUILD } from '@env';
 import { Harness } from '@shared/constants';
+import { withoutClaudeCode } from '@shared/launcher';
 import { logToFile } from '@utils/debug';
 import { anthropicBackend } from '../harness/anthropic';
 import { piBackend } from '../harness/pi';
@@ -13,6 +14,7 @@ import {
   runChain,
   type HarnessPick,
   type Middleware,
+  type ProgramBinding,
   type SwitchboardCtx,
 } from '.';
 
@@ -53,6 +55,33 @@ const HARNESS_MIDDLEWARE: Middleware<Harness>[] = [
   ...(IS_PRODUCTION_BUILD ? [] : [cliHarnessOverride]),
 ];
 
+/** Resolve only the harness axis (pi-only > CLI > binding/role override). */
+function pickHarness(
+  ctx: Pick<SwitchboardCtx, 'binding' | 'piOnly' | 'cliHarness' | 'trace'>,
+  role = 'default',
+): Harness {
+  return runChain(HARNESS_MIDDLEWARE, ctx as SwitchboardCtx, () => {
+    if (ctx.trace) ctx.trace.harness = 'binding';
+    return (
+      ctx.binding.contextMillOverride?.[role]?.harness ?? ctx.binding.harness
+    );
+  });
+}
+
+/** Whether any role of `binding` resolves to the Anthropic harness. */
+export function usesAnthropicHarness(
+  binding: ProgramBinding,
+  overrides?: { harness?: Harness },
+  piOnly: boolean = withoutClaudeCode(),
+): boolean {
+  const roles = ['default', ...Object.keys(binding.contextMillOverride ?? {})];
+  return roles.some(
+    (role) =>
+      pickHarness({ binding, piOnly, cliHarness: overrides?.harness }, role) ===
+      Harness.anthropic,
+  );
+}
+
 /**
  * Resolve the harness for a role, then its model and effort (see
  * `model-resolution.ts`). Linear callers omit `role`; orchestrator callers
@@ -63,12 +92,7 @@ export function resolveHarness(
   ctx: SwitchboardCtx,
   role = 'default',
 ): HarnessPick {
-  const harness = runChain(HARNESS_MIDDLEWARE, ctx, () => {
-    if (ctx.trace) ctx.trace.harness = 'binding';
-    return (
-      ctx.binding.contextMillOverride?.[role]?.harness ?? ctx.binding.harness
-    );
-  });
+  const harness = pickHarness(ctx, role);
   const resolved = resolveModelFor(ctx, {
     task: role === 'default' ? undefined : role,
     harness,

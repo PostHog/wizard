@@ -13,7 +13,7 @@ import {
   GPT5_6_LUNA_MODEL,
   WIZARD_USER_AGENT,
 } from '@shared/constants';
-import { AgentErrorType } from '@agent/agent-interface';
+import { AgentErrorType } from '@agent/signals';
 import { HostResolution } from '@shared/host-resolution';
 import type { BackendRunInputs } from '../../types';
 import type {

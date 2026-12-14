@@ -49,12 +49,10 @@ export function withoutClaudeCode(): boolean {
 }
 
 /**
- * The command that opens the MCP tutorial, which runs on Claude Code. It keeps
- * the run's telemetry opt-out, which a new process would not otherwise see.
+ * The command that opens the MCP tutorial. It keeps the run's telemetry
+ * opt-out, which a new process would not otherwise see.
  */
 export function mcpTutorialCommandLine(noTelemetry: boolean): string {
-  const command = withoutClaudeCode()
-    ? 'npx @posthog/wizard@latest mcp tutorial'
-    : `${wizardCommand()} mcp tutorial`;
+  const command = `${wizardCommand()} mcp tutorial`;
   return noTelemetry ? `${command} --no-telemetry` : command;
 }

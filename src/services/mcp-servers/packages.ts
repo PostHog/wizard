@@ -126,7 +126,9 @@ export async function suggestMcpPackages(
       pkg.runnable &&
       ((pkg.mcpIdentity &&
         dependencies.some(
-          ([name]) => name === '@modelcontextprotocol/server',
+          ([name]) =>
+            name === '@modelcontextprotocol/server' ||
+            name === '@modelcontextprotocol/sdk',
         )) ||
         dependencies.some(
           ([name, version]) =>

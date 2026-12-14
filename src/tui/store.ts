@@ -36,6 +36,7 @@ import {
 import { type DiscoveredFeature } from '@shared/discovered-feature';
 import { McpOutcome, RunPhase } from '@shared/run-state';
 import type { SettingsConflict } from '@shared/claude-settings';
+import type { HogInstallOutcome, HogInstallPlan } from '@shared/hog-install';
 import { type WizardReadinessResult } from '@shared/health-checks/readiness';
 import {
   WizardRouter,
@@ -419,6 +420,14 @@ export class WizardStore implements TuiView {
 
   get emailSetup(): TuiState['emailSetup'] {
     return this.$tui.get().emailSetup;
+  }
+
+  get hogInstallDone(): TuiState['hogInstallDone'] {
+    return this.$tui.get().hogInstallDone;
+  }
+
+  get hogInstall(): TuiState['hogInstall'] {
+    return this.$tui.get().hogInstall;
   }
 
   get integrate(): TuiState['integrate'] {
@@ -1010,6 +1019,20 @@ export class WizardStore implements TuiView {
 
   setEmailSetup(setup: NonNullable<TuiState['emailSetup']>): void {
     this._write({ emailSetup: setup });
+  }
+
+  setHogInstallDone(): void {
+    this._write({ hogInstallDone: true });
+  }
+
+  startHogInstall(plan: HogInstallPlan): void {
+    this._write({ hogInstall: { plan, outcome: null } });
+  }
+
+  finishHogInstall(outcome: HogInstallOutcome): void {
+    const started = this.hogInstall;
+    if (!started) return;
+    this._write({ hogInstall: { ...started, outcome } });
   }
 
   setOutroData(data: OutroData): void {

@@ -8,7 +8,7 @@ import { wizardCommand } from '@shared/launcher';
 export const cliAddCommand: Command = {
   name: 'add',
   description:
-    "Install or update PostHog CLI and add steering instructions to your coding agent's global instructions file",
+    "Install hog, the PostHog command line, and point your coding agent's global instructions file at it",
   options: {
     agent: {
       describe: 'Agent to install the instructions for',
