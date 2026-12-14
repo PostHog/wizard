@@ -330,8 +330,39 @@ function closingQuoteIndex(text: string, quote: string, from: number): number {
 
 /** The names `parseEnvAssignments` returns; callers quote them into prompts. */
 const ENV_STYLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
-/** A line that starts an assignment of its own with a quoted value. */
-const OPENS_QUOTED_VALUE = /^(?:export\s+)?[\w.-]+\s*=\s*["'`]/;
+/** What dotenv lets follow a closing quote on its line. */
+const AFTER_CLOSING_QUOTE = /^\s*(?:#.*)?$/;
+/** An assignment whose line holds only its value's opening quote, such as `KEY="`. */
+const OPENS_EMPTY_QUOTED_VALUE =
+  /^(?:export\s+)?[\w.-]+\s*=\s*(["'`])\s*(?:#.*)?$/;
+
+/** The last line of a quoted value that opens on line `start` and does not close there; adds a quote no later line holds to `absent`. */
+function multiLineValueEnd(
+  lines: string[],
+  start: number,
+  quote: string,
+  absent: Set<string>,
+): number {
+  let end = start;
+  for (;;) {
+    let j = end + 1;
+    let at = -1;
+    for (; j < lines.length; j += 1) {
+      at = closingQuoteIndex(lines[j], quote, 0);
+      if (at !== -1) break;
+    }
+    if (j === lines.length) {
+      absent.add(quote);
+      return end;
+    }
+    if (!AFTER_CLOSING_QUOTE.test(lines[j].slice(at + 1))) return end;
+    end = j;
+    // A closing line such as `KEY="` could open the next value instead, so the value runs on through that one.
+    if (lines[j].trim().match(OPENS_EMPTY_QUOTED_VALUE)?.[1] !== quote) {
+      return end;
+    }
+  }
+}
 
 /** One assignment in a dotenv file: the key NAME, and whether the value is empty. */
 export interface EnvAssignment {
@@ -347,11 +378,12 @@ export interface EnvAssignment {
  * Handles the `export KEY=value` form, skips comments and blank lines, and
  * tolerates whitespace around the key. A quoted value can run over several
  * lines, as a private key does. None of those lines is a key, even one that
- * looks like `name=`, so no part of a value is ever returned as a name. A
- * quote that a later assignment's quoted value reaches before it closes is
- * taken as unclosed, so that assignment is read on its own. A dotted or
- * dashed name, such as `service.credential`, is read the same way but not
- * returned.
+ * looks like `name=`, so no part of a value is ever returned as a name. As
+ * dotenv reads it, a value that does not close on its own line runs to the
+ * next matching quote when nothing but blanks or a comment follows that
+ * quote, and is one line otherwise. A closing line that could also open a
+ * value, such as `KEY="`, runs on through that value too. A dotted or dashed
+ * name, such as `service.credential`, is read the same way but not returned.
  */
 export function parseEnvAssignments(content: string): EnvAssignment[] {
   const assignments: EnvAssignment[] = [];
@@ -375,15 +407,7 @@ export function parseEnvAssignments(content: string): EnvAssignment[] {
     if (quote !== '"' && quote !== "'" && quote !== '`') continue;
     if (closingQuoteIndex(value, quote, 1) !== -1 || absent.has(quote))
       continue;
-    // The value runs to the line that closes its quote. A line that opens a quoted value first, or no closing line, leaves it one line.
-    let end = -1;
-    let opened = false;
-    for (let j = i + 1; j < lines.length && end === -1 && !opened; j += 1) {
-      if (OPENS_QUOTED_VALUE.test(lines[j].trim())) opened = true;
-      else if (closingQuoteIndex(lines[j], quote, 0) !== -1) end = j;
-    }
-    if (end !== -1) i = end;
-    else if (!opened) absent.add(quote);
+    i = multiLineValueEnd(lines, i, quote, absent);
   }
   return assignments;
 }

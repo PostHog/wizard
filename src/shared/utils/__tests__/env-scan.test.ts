@@ -136,6 +136,32 @@ describe('parseEnvKeyNames', () => {
     expect(keys).toEqual(['PRIVATE_KEY', 'TITLE', 'NOTE', 'API_KEY']);
   });
 
+  it('reads a multi-line value through a line inside it that looks like a quoted assignment', () => {
+    const keys = parseEnvKeyNames(
+      [
+        "CONFIG='first line",
+        'MODE="production"',
+        'c2VjcmV0X2tleV9tYXRlcmlhbA==',
+        "last line'",
+        'API_KEY=abc',
+      ].join('\n'),
+    );
+    expect(keys).toEqual(['CONFIG', 'API_KEY']);
+  });
+
+  it('reads on through a value that opens on the line closing an unclosed quote', () => {
+    const keys = parseEnvKeyNames(
+      [
+        'service.credential="unclosed',
+        'PRIVATE_KEY="',
+        'QUJDRA==',
+        '"',
+        'API_KEY=abc',
+      ].join('\n'),
+    );
+    expect(keys).toEqual(['API_KEY']);
+  });
+
   it('reads a quote that never closes as one line, so the keys after it are kept', () => {
     expect(
       parseEnvKeyNames('TITLE="unfinished\nAPI_KEY=abc\nOTHER=1\n'),
