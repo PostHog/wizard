@@ -1,7 +1,7 @@
 /**
  * ModalOverlay — Reusable centered card for overlay screens.
  *
- * Shared layout for HealthCheckScreen, SettingsOverrideScreen, PortConflictScreen, etc.
+ * Shared layout for HealthCheckScreen, PortConflictScreen, etc.
  * Provides: centered card with border, title, body, optional feedback, divider, and actions.
  */
 

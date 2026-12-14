@@ -38,17 +38,7 @@ export async function run(
   setTelemetryOptOut(options.noTelemetry === true || runOptsOut(args));
   await prepareProcess();
 
-  const [{ recoverOrphanedSettingsBackups }, { runCli }] = await Promise.all([
-    import('@shared/claude-settings'),
-    import('@cli'),
-  ]);
-
-  // Heal any .claude/settings backup a previous interrupted run left orphaned,
-  // before anything else reads Claude settings — conflict detection, OAuth, and
-  // the agent all need to see the user's real settings file. The install dir is
-  // read directly from the arguments because yargs hasn't parsed yet.
-  recoverOrphanedSettingsBackups(resolveInstallDir(args));
-
+  const { runCli } = await import('@cli');
   return runCli(args, { noTelemetry: options.noTelemetry });
 }
 
@@ -104,12 +94,4 @@ function prepareProcess(): Promise<void> {
     routeAxiosThroughEnvProxy();
   })();
   return processPrepared;
-}
-
-function resolveInstallDir(args: readonly string[]): string {
-  const flagIndex = args.indexOf('--install-dir');
-  if (flagIndex !== -1 && args[flagIndex + 1]) return args[flagIndex + 1];
-  const inline = args.find((a) => a.startsWith('--install-dir='));
-  if (inline) return inline.slice('--install-dir='.length);
-  return process.env.POSTHOG_WIZARD_INSTALL_DIR ?? process.cwd();
 }

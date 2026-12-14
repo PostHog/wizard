@@ -3,12 +3,9 @@
  *
  * Distinct causes, most specific first:
  *  0. The OAuth grant is gone — a pre-run refresh already got `invalid_grant`
- *     from the token endpoint. The only branch backed by a server verdict
- *     rather than inference, so it wins; re-running is the whole fix.
- *  1. Claude Code settings.json / managed-settings overrides ANTHROPIC_*
- *     env vars — auth conflict. Tell the user to log out of Claude Code.
- *  2. The PostHog API key itself was rejected — bad prefix, missing scope,
- *     expired, or wrong region. Don't blame Claude Code in this case.
+ *     from the token endpoint. Re-running is the whole fix.
+ *  1. The PostHog API key itself was rejected — bad prefix, missing scope,
+ *     expired, or wrong region.
  */
 
 import { Box, Text } from 'ink';
@@ -31,10 +28,6 @@ export const AuthErrorScreen = ({ store }: AuthErrorScreenProps) => {
   useDismissOnAnyKey(() => store.requestExit(1));
 
   const detail = store.authErrorDetail;
-  const hasSettingsConflict = detail?.hasSettingsConflict ?? true;
-  const conflicts = detail?.conflicts ?? [];
-  const usingManagedLogin = detail?.usingManagedLogin ?? false;
-  const credentialPlaces = detail?.credentialPlaces ?? [];
   const sessionExpired = detail?.sessionExpired ?? false;
   const logFilePath = detail?.logFilePath;
 
@@ -66,69 +59,6 @@ export const AuthErrorScreen = ({ store }: AuthErrorScreenProps) => {
             <Text dimColor>
               Any files the agent already wrote are still in your project.
             </Text>
-          </Box>
-        </>
-      ) : usingManagedLogin ? (
-        <>
-          <Box flexDirection="column" marginTop={1}>
-            <Text>
-              Conflicting Anthropic credentials. The agent signed in with an
-              existing Claude login instead of the PostHog token the Wizard
-              provided, so the LLM Gateway rejected it (401).
-            </Text>
-          </Box>
-
-          {credentialPlaces.length > 0 && (
-            <Box flexDirection="column" marginTop={1} paddingLeft={2}>
-              <Text dimColor>Conflicting credentials may come from:</Text>
-              {credentialPlaces.map((place) => (
-                <Text key={place}>
-                  {'•'} {place}
-                </Text>
-              ))}
-            </Box>
-          )}
-
-          <Box marginTop={1}>
-            <Text dimColor>
-              Log out of Claude Code (clears the stored login), then re-run the
-              Wizard:
-            </Text>
-          </Box>
-
-          <Box flexDirection="column" marginTop={1} paddingLeft={2}>
-            <Text color="cyan">claude auth logout</Text>
-          </Box>
-        </>
-      ) : hasSettingsConflict ? (
-        <>
-          <Box flexDirection="column" marginTop={1}>
-            <Text>
-              The Wizard couldn't connect to the PostHog LLM Gateway. Claude
-              Code settings on this machine override the Wizard's credentials.
-            </Text>
-          </Box>
-
-          {conflicts.length > 0 && (
-            <Box flexDirection="column" marginTop={1} paddingLeft={2}>
-              {conflicts.map((conflict) => (
-                <Text key={conflict.path}>
-                  {'•'} <Text bold>{conflict.path}</Text> sets{' '}
-                  <Text color="yellow">{conflict.keys.join(', ')}</Text>
-                </Text>
-              ))}
-            </Box>
-          )}
-
-          <Box marginTop={1}>
-            <Text dimColor>
-              Remove those keys from the file(s) above, or log out of Claude
-              Code, then re-run the Wizard:
-            </Text>
-          </Box>
-
-          <Box flexDirection="column" marginTop={1} paddingLeft={2}>
-            <Text color="cyan">claude auth logout</Text>
           </Box>
         </>
       ) : (

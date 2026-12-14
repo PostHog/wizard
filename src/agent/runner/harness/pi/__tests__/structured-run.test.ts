@@ -3,7 +3,12 @@ import { runPiTask } from '../task';
 import { getActivePiSessions, STREAM_STALL_EVENT } from '../stream-stall';
 import { AgentSignals, REMARK_INSTRUCTION } from '@agent/signals';
 import { analytics } from '@utils/analytics';
-import { logToFile } from '@utils/debug';
+import { getLogFilePath, logToFile } from '@utils/debug';
+import {
+  markGrantRevoked,
+  resetAuthSessionState,
+} from '@shared/auth-session-state';
+import { ErrorCodes } from '@shared/errors';
 import { createSecurityExtension } from '../security';
 import { setupPostHogMcp } from '../mcp';
 import { createWizardPiTools } from '../tools';
@@ -55,6 +60,10 @@ const state = vi.hoisted(() => ({
   messageError: undefined as string | undefined,
   // Reject prompt() with a transport error before message_end.
   promptError: undefined as string | undefined,
+  // Terminal failure returned by withGatewayRemint().terminalFailure().
+  terminalFailure: undefined as
+    | { classification: AgentErrorType; message: string; status?: number }
+    | undefined,
   // The pi settings the harness created, and what the loader and the session got.
   settings: undefined as { options: unknown } | undefined,
   loaderSettings: undefined as unknown,
@@ -89,7 +98,7 @@ vi.mock('../gateway', () => ({
   }) => ({
     prompt: session.prompt,
     noteAssistantTurn: vi.fn(),
-    terminalFailure: () => undefined,
+    terminalFailure: () => state.terminalFailure,
   }),
 }));
 vi.mock('../security', async (importOriginal) => ({
@@ -378,6 +387,9 @@ beforeEach(() => {
   state.report = undefined;
   state.messageError = undefined;
   state.promptError = undefined;
+  state.terminalFailure = undefined;
+  resetAuthSessionState();
+  vi.mocked(getLogFilePath).mockReturnValue('/tmp/posthog-wizard.log');
   vi.mocked(analytics.wizardCapture).mockClear();
 });
 
@@ -1040,5 +1052,109 @@ describe('stream stall telemetry wiring', () => {
       }),
     );
     expect(getActivePiSessions()).toBe(0);
+  });
+});
+
+describe('401 auth failure classification and detail', () => {
+  const auth401 = {
+    classification: AgentErrorType.API_ERROR,
+    message: '401 unauthorized',
+    status: 401,
+  };
+
+  const taskInputs = () => ({
+    ...runInputs(vi.fn(), null),
+    orchestrator: {
+      currentTaskId: 'logs',
+      validTypes: ['logs'],
+      store: { get: () => ({ status: 'running' }) },
+    } as never,
+    spinnerMessage: '',
+    successMessage: '',
+    requestRemark: false,
+    allowedTools: ['Read'],
+    analyticsProperties: { task_type: 'logs', task_id: 'task-401' },
+  });
+
+  afterEach(() => {
+    resetAuthSessionState();
+  });
+
+  it('classifies piBackend.run 401 as AuthSessionExpired when grant is revoked', async () => {
+    markGrantRevoked();
+    state.terminalFailure = auth401;
+
+    const result = await piBackend.run(runInputs(vi.fn(), null));
+
+    expect(result).toEqual({
+      kind: 'decided_failure',
+      failure: {
+        code: ErrorCodes.AuthSessionExpired,
+        message: 'Authentication failed (401)',
+        authErrorDetail: {
+          sessionExpired: true,
+          logFilePath: '/tmp/posthog-wizard.log',
+        },
+        detail: { providerMessage: '401 unauthorized' },
+      },
+    });
+  });
+
+  it('classifies piBackend.run 401 as AuthInvalidOrExpired when grant is not revoked', async () => {
+    state.terminalFailure = auth401;
+
+    const result = await piBackend.run(runInputs(vi.fn(), null));
+
+    expect(result).toEqual({
+      kind: 'decided_failure',
+      failure: {
+        code: ErrorCodes.AuthInvalidOrExpired,
+        message: 'Authentication failed (401)',
+        authErrorDetail: {
+          sessionExpired: false,
+          logFilePath: '/tmp/posthog-wizard.log',
+        },
+        detail: { providerMessage: '401 unauthorized' },
+      },
+    });
+  });
+
+  it('classifies runPiTask 401 as AuthSessionExpired when grant is revoked', async () => {
+    markGrantRevoked();
+    state.terminalFailure = auth401;
+
+    const result = await runPiTask(taskInputs());
+
+    expect(result).toEqual({
+      kind: 'decided_failure',
+      failure: {
+        code: ErrorCodes.AuthSessionExpired,
+        message: 'Authentication failed (401)',
+        authErrorDetail: {
+          sessionExpired: true,
+          logFilePath: '/tmp/posthog-wizard.log',
+        },
+        detail: { providerMessage: '401 unauthorized' },
+      },
+    });
+  });
+
+  it('classifies runPiTask 401 as AuthInvalidOrExpired when grant is not revoked', async () => {
+    state.terminalFailure = auth401;
+
+    const result = await runPiTask(taskInputs());
+
+    expect(result).toEqual({
+      kind: 'decided_failure',
+      failure: {
+        code: ErrorCodes.AuthInvalidOrExpired,
+        message: 'Authentication failed (401)',
+        authErrorDetail: {
+          sessionExpired: false,
+          logFilePath: '/tmp/posthog-wizard.log',
+        },
+        detail: { providerMessage: '401 unauthorized' },
+      },
+    });
   });
 });

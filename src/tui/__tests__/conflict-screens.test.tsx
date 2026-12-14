@@ -1,15 +1,13 @@
 /**
- * The auth-error and managed-settings branches the frame snapshots do not
- * render, and ProgressList's skipped rows, with real Ink.
+ * The auth-error branches the frame snapshots do not render, and
+ * ProgressList's skipped rows, with real Ink.
  */
 import type { ReactElement } from 'react';
 import { vi, describe, it, expect, afterEach } from 'vitest';
 import { render, cleanup } from 'ink-testing-library';
 import { Box } from 'ink';
-import type { SettingsConflict } from '@shared/claude-settings';
-import { AuthErrorScreen } from '../screens/AuthErrorScreen';
-import { ManagedSettingsScreen } from '../screens/ManagedSettingsScreen';
-import { ProgressList } from '../primitives/ProgressList';
+import { AuthErrorScreen } from '@tui/screens/AuthErrorScreen';
+import { ProgressList } from '@tui/primitives/ProgressList';
 
 vi.mock(import('ink'), () =>
   vi.importActual<typeof import('ink')>('ink-actual'),
@@ -25,13 +23,6 @@ function fakeStore(state: Record<string, unknown>): never {
   } as never;
 }
 
-const userConflict: SettingsConflict = {
-  source: 'user',
-  path: '/home/dev/.claude/settings.json',
-  keys: ['apiKeyHelper'],
-  writable: false,
-};
-
 /** The frame `el` renders: every `expected` string in it, no `forbidden` one. */
 function expectFrame(
   el: ReactElement,
@@ -43,61 +34,29 @@ function expectFrame(
   expect(forbidden.filter((s) => frame.includes(s))).toEqual([]);
 }
 
-describe('conflict and auth screens name what to fix', () => {
+describe('auth error screen and progress list', () => {
   afterEach(() => cleanup());
 
-  it('AuthErrorScreen: a managed login names the conflicting credentials and places', () => {
+  it('AuthErrorScreen: expired session tells the user to re-run and log in', () => {
     expectFrame(
       <AuthErrorScreen
         store={fakeStore({
           authErrorDetail: {
-            hasSettingsConflict: false,
-            usingManagedLogin: true,
-            credentialPlaces: [
-              'A logged-in Claude session: /home/dev/.claude/.credentials.json',
-              'A logged-in Claude session: macOS keychain item "Claude Code-credentials"',
-            ],
+            sessionExpired: true,
             logFilePath: '/tmp/posthog-wizard.log',
           },
         })}
       />,
-      [
-        'Conflicting Anthropic credentials',
-        '/home/dev/.claude/.credentials.json',
-        'Claude Code-credentials',
-        'claude auth logout',
-      ],
-      // Must not fall through to the generic key-guidance copy.
-      ['Region mismatch'],
+      ['Your PostHog login expired', 'Re-run the wizard and log in again'],
+      ['Region mismatch', 'claude auth logout'],
     );
   });
 
-  it('AuthErrorScreen: no conflict falls back to key guidance', () => {
+  it('AuthErrorScreen: defaults to PostHog API key guidance even without detail', () => {
     expectFrame(
-      <AuthErrorScreen
-        store={fakeStore({
-          authErrorDetail: {
-            hasSettingsConflict: false,
-            conflicts: [],
-            logFilePath: '/tmp/posthog-wizard.log',
-          },
-        })}
-      />,
+      <AuthErrorScreen store={fakeStore({ authErrorDetail: null })} />,
       ['llm_gateway:read', 'Region mismatch'],
-    );
-  });
-
-  it('ManagedSettingsScreen: user settings get self-fix copy, not IT', () => {
-    expectFrame(
-      <ManagedSettingsScreen
-        store={fakeStore({ settingsConflicts: [userConflict] })}
-      />,
-      [
-        'Your global Claude Code settings',
-        userConflict.path,
-        'Remove these keys',
-      ],
-      ['IT administrator'],
+      ['Claude Code', 'claude auth logout'],
     );
   });
 
