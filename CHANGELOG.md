@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.5.1](https://github.com/PostHog/wizard/compare/v3.5.0...v3.5.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **discovery:** keep URLs and multi-line .env values out of parsed names ([#1674](https://github.com/PostHog/wizard/issues/1674)) ([16067e8](https://github.com/PostHog/wizard/commit/16067e873b300d1f7bec5b126f7429a32b06eaa9))
+
 ## [3.5.0](https://github.com/PostHog/wizard/compare/v3.4.1...v3.5.0) (2026-12-14)
 
 
