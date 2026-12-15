@@ -23,6 +23,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import type { ScanMatch } from '@posthog/warlock';
 import {
+  TRIAGE_CAP_MESSAGE,
   triageBudgetSpent,
   type TriageProvider,
 } from '../../../triage-classifier';
@@ -625,6 +626,7 @@ function isPostScanTool(toolName: string): boolean {
 
 /** Mutable state the backend reads after the run to classify the outcome. */
 export interface SecurityState {
+  /** True once a violation latched or the run's decision triage budget ran out. */
   criticalViolation: boolean;
   blockedCount: number;
   toolCalls: number;
@@ -652,20 +654,20 @@ export function createSecurityExtension(ctx: SecurityExtensionOptions): {
   subagentFactory: SubagentSecurityFactory;
   state: SecurityState;
 } {
-  const state: SecurityState = {
-    criticalViolation: false,
-    blockedCount: 0,
-    toolCalls: 0,
-  };
-
   // One triage provider per extension. Undefined (no gateway auth) means
   // triage is skipped and every flagged match is acted on — fail closed.
   const llmProvider = ctx.triageProvider;
-  // A spent decision budget ends the run like a critical match: nothing after it can be triaged.
-  const latchSpentBudget = (): void => {
-    if (!triageBudgetSpent(llmProvider) || state.criticalViolation) return;
-    state.criticalViolation = true;
-    logToFile('[pi-security] decision triage budget spent, ending the run');
+  let latched = false;
+  const state: SecurityState = {
+    // A spent decision budget ends the run like a critical match, wherever it ran out: nothing after it can be triaged.
+    get criticalViolation() {
+      return latched || triageBudgetSpent(llmProvider);
+    },
+    set criticalViolation(value: boolean) {
+      latched = value;
+    },
+    blockedCount: 0,
+    toolCalls: 0,
   };
 
   // One tracker per extension = per (sub)agent session, so an identical
@@ -683,7 +685,6 @@ export function createSecurityExtension(ctx: SecurityExtensionOptions): {
           reason: 'Run cancelled; no further tools may execute.',
         };
       }
-      latchSpentBudget();
       // A latched post-scan violation blocks everything that follows.
       if (state.criticalViolation) {
         return {
@@ -706,7 +707,6 @@ export function createSecurityExtension(ctx: SecurityExtensionOptions): {
       );
       // Latch first: a cancellation during this scan must not hide what it found.
       if (decision.block && decision.terminate) state.criticalViolation = true;
-      latchSpentBudget();
       if (gate.signal?.aborted) {
         return {
           block: true,
@@ -750,7 +750,13 @@ export function createSecurityExtension(ctx: SecurityExtensionOptions): {
           matches.map(toReportViolation),
           withheld ? 'blocked' : verdict?.action ?? 'warned',
         );
-        latchSpentBudget();
+        // The budget ran out in this scan: the run ends, and its flagged output never reaches the model.
+        if (matches.length > 0 && triageBudgetSpent(llmProvider)) {
+          logToFile(
+            `[pi-security] POST-SCAN WITHHELD ${event.toolName}: decision triage budget spent`,
+          );
+          return { content: [{ type: 'text', text: TRIAGE_CAP_MESSAGE }] };
+        }
         if (verdict?.terminal) {
           state.criticalViolation = true;
           logToFile(

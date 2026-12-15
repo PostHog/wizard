@@ -462,6 +462,17 @@ describe('yara-hooks', () => {
       expect(formatYaraAbortMessage()).not.toBe(TRIAGE_CAP_MESSAGE);
     });
 
+    it('forgets a spent budget once the run is reported, even with no scans counted', async () => {
+      mockScan.mockResolvedValueOnce(noMatch);
+      await scanAndTriage('clean', 'input', decisionTriage(true));
+      mockScan.mockResolvedValueOnce(matched(injection()));
+      await scanAndTriage('a', 'input', decisionTriage(true));
+
+      captureScanReport();
+
+      expect(formatYaraAbortMessage()).not.toBe(TRIAGE_CAP_MESSAGE);
+    });
+
     it('reports what every decision classifier asked, and whether a budget ran out', async () => {
       mockScan.mockResolvedValue(matched(injection()));
       await scanAndTriage('a', 'input', decisionTriage(false, 2));

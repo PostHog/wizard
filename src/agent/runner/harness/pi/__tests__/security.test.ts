@@ -7,7 +7,10 @@ import {
   TRIAGE_TOO_MUCH_TO_REVIEW,
   type ScanMatch,
 } from '@posthog/warlock';
-import type { DecisionTriage } from '../../../../triage-classifier';
+import {
+  TRIAGE_CAP_MESSAGE,
+  type DecisionTriage,
+} from '../../../../triage-classifier';
 import {
   evaluateToolCall,
   createSecurityExtension,
@@ -739,11 +742,14 @@ describe('pi-security: extension state machine (fail-closed + runaway + latch)',
         );
       });
 
-      await handlers.tool_result({
+      const replaced = await handlers.tool_result({
         toolName: 'read',
         content: [{ type: 'text', text: 'some file content' }],
       });
 
+      expect(replaced).toEqual({
+        content: [{ type: 'text', text: TRIAGE_CAP_MESSAGE }],
+      });
       expect(state.criticalViolation).toBe(true);
       expect(
         await handlers.tool_call({
@@ -754,6 +760,19 @@ describe('pi-security: extension state machine (fail-closed + runaway + latch)',
         block: true,
         reason: expect.stringContaining('security violation'),
       });
+    });
+
+    test('a budget spent outside the session still ends the run', () => {
+      const { triage, spend } = decisionTriage();
+      const { state } = createSecurityExtension({
+        workingDirectory: PROJECT,
+        triageProvider: triage,
+      });
+      expect(state.criticalViolation).toBe(false);
+
+      spend();
+
+      expect(state.criticalViolation).toBe(true);
     });
 
     test('read output too large to triage is withheld without ending the run', async () => {

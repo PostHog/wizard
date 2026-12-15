@@ -352,8 +352,10 @@ function logYaraMatch(
  * reason is omitted to avoid sending scanned content off the user's machine.
  */
 export function captureScanReport(): void {
-  if (scanCount === 0) return;
   const triages = [...decisionTriages];
+  // Cleared even with nothing to report, so a spent budget never reaches a later run's outro.
+  decisionTriages.clear();
+  if (scanCount === 0) return;
   const usage = triages.map((triage) => triage.usage());
   const sum = (count: (u: (typeof usage)[number]) => number): number =>
     usage.reduce((total, u) => total + count(u), 0);
@@ -384,7 +386,6 @@ export function captureScanReport(): void {
   // ship duplicate telemetry. Also protects future chained-program runs.
   scanCount = 0;
   scanViolations.length = 0;
-  decisionTriages.clear();
 }
 
 /**
