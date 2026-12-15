@@ -97,19 +97,30 @@ global handler fires. Express error middleware, Fastify `setErrorHandler`, Hono
 `onError`, Vue `app.config.errorHandler`, Angular `ErrorHandler`, SvelteKit
 `handleError`, a React error boundary, Next.js `global-error` — hook those,
 because the framework swallows the error and the global listener never hears
-of it. NestJS is one more layer up: its exception filters answer every request
+of it. `Bun.serve` is not one of them: posthog-node 6.9.0 and later
+captures what its handlers throw, with the request, so add no capture to its
+`error` hook. NestJS is one more layer up: its exception filters answer every request
 error before Express error middleware runs, so capture goes in a global filter
 (the app's existing `@Catch()` filter when it has one), not in
 `setupExpressErrorHandler`. A platform with no autocapture at all, such as Go,
 is the other case: there the capture boundary at the entry point is the
 mechanism, not a copy of one.
 
+A capture you add in a server's error hook knows nothing about the request on
+its own. Pass what the request carries: `distinctId` from the
+`X-POSTHOG-DISTINCT-ID` header and `$session_id` from `X-POSTHOG-SESSION-ID`
+(posthog-js sends both), and `$request_method` and `$request_path`. Without
+them the exception has no person and no session replay. A helper the SDK
+offers for this framework (`setupExpressErrorHandler`,
+`createReactRouterErrorHandler`) already does it.
+
 ## How you know you succeeded
 
 An error the app does not catch reaches PostHog from every runtime the app
 runs in, through the mechanism each SDK gives you rather than one you invented,
 and every PostHog library in the manifest is imported. No global error listener
-of your own sits beside the SDK's autocapture. The project builds as well as it
+of your own sits beside the SDK's autocapture, and a capture you added in a server
+error hook carries the request's person, session, method and path. The project builds as well as it
 did before your edits. You installed nothing but the server library your
 capture imports, and did not run tests, search outside the project, or read
 through the whole app or hand-wrap individual components or routes. Your handoff names the files you changed, the capture mechanism, and
