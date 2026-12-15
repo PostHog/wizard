@@ -21,7 +21,11 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import type { LLMProvider, ScanMatch } from '@posthog/warlock';
+import type { ScanMatch } from '@posthog/warlock';
+import {
+  triageBudgetSpent,
+  type TriageProvider,
+} from '../../../triage-classifier';
 import { wizardCanUseTool } from '@agent/tool-policy';
 import { POSTHOG_MCP_TOOL } from '../../../agent-prompt-loader';
 import {
@@ -38,6 +42,7 @@ import {
   recordExternalScan,
   repeatBlockReason,
   scanAndTriage,
+  splitUnreviewed,
   type RepeatBlockTracker,
 } from '../../../yara-hooks';
 import {
@@ -138,7 +143,7 @@ export interface ToolGateContext {
   /** True while a wizard_ask overlay is open (interactive); blocks Write/Edit. */
   getWizardAskPending?: () => boolean;
   /** Scan-triage classifier, resolved once in bootstrap. Absent → every flagged match is acted on. */
-  triageProvider?: LLMProvider;
+  triageProvider?: TriageProvider;
   /**
    * Per-run tracker of YARA-blocked payloads. When the agent retries content
    * that was already blocked, the block reason escalates ("change the code,
@@ -424,12 +429,12 @@ function blockMessage(m: ScanMatch): string {
 async function preExecutionYaraBlock(
   toolName: string,
   input: Record<string, unknown>,
-  llmProvider: LLMProvider | undefined,
+  llmProvider: TriageProvider | undefined,
   repeatTracker?: RepeatBlockTracker,
 ): Promise<string | undefined> {
   let content: string;
   let ctx: ScanContext;
-  let triage: LLMProvider | undefined;
+  let triage: TriageProvider | undefined;
   // Report labels for the scan report (phase/tool), matching the anthropic
   // hooks so pi and anthropic runs read the same in telemetry.
   let phase: string;
@@ -512,12 +517,14 @@ async function preExecutionYaraBlock(
   if (ctx === 'output' && isWizardDocumentationPath(piToolPath(input.path))) {
     matches = matches.filter((m) => m.metadata.category !== 'posthog_pii');
   }
-  // Any match blocks — except the tools that send text out, critical only.
+  const { narrowIt } = await splitUnreviewed(matches);
+  // Any match blocks — except the tools that send text out, critical only. Text nobody could review always blocks.
   const blocking =
-    toolName === 'publish_handoff' ||
-    toolName === 'publish_program_result' ||
-    toolName === SUBAGENT_POSTHOG_TOOL ||
-    sendsProjectText
+    !narrowIt &&
+    (toolName === 'publish_handoff' ||
+      toolName === 'publish_program_result' ||
+      toolName === SUBAGENT_POSTHOG_TOOL ||
+      sendsProjectText)
       ? publishBlockingMatch(matches)
       : matches[0] ?? null;
 
@@ -530,7 +537,11 @@ async function preExecutionYaraBlock(
   if (!blocking) return undefined;
 
   const attempt = repeatTracker?.attempt(toolName, content) ?? 1;
-  return repeatBlockReason(attempt, toolName, blockMessage(blocking));
+  return repeatBlockReason(
+    attempt,
+    toolName,
+    narrowIt ?? blockMessage(blocking),
+  );
 }
 
 /**
@@ -542,7 +553,7 @@ export async function evaluateToolCall(
   toolName: string,
   input: Record<string, unknown>,
   ctx: ToolGateContext = {},
-  llmProvider?: LLMProvider,
+  llmProvider?: TriageProvider,
 ): Promise<GateDecision> {
   try {
     if (ctx.readOnly && !READ_ONLY_PI_TOOLS.has(toolName)) {
@@ -650,6 +661,12 @@ export function createSecurityExtension(ctx: SecurityExtensionOptions): {
   // One triage provider per extension. Undefined (no gateway auth) means
   // triage is skipped and every flagged match is acted on — fail closed.
   const llmProvider = ctx.triageProvider;
+  // A spent decision budget ends the run like a critical match: nothing after it can be triaged.
+  const latchSpentBudget = (): void => {
+    if (!triageBudgetSpent(llmProvider) || state.criticalViolation) return;
+    state.criticalViolation = true;
+    logToFile('[pi-security] decision triage budget spent, ending the run');
+  };
 
   // One tracker per extension = per (sub)agent session, so an identical
   // payload retried after a block gets the escalating reason.
@@ -666,6 +683,7 @@ export function createSecurityExtension(ctx: SecurityExtensionOptions): {
           reason: 'Run cancelled; no further tools may execute.',
         };
       }
+      latchSpentBudget();
       // A latched post-scan violation blocks everything that follows.
       if (state.criticalViolation) {
         return {
@@ -688,6 +706,7 @@ export function createSecurityExtension(ctx: SecurityExtensionOptions): {
       );
       // Latch first: a cancellation during this scan must not hide what it found.
       if (decision.block && decision.terminate) state.criticalViolation = true;
+      latchSpentBudget();
       if (gate.signal?.aborted) {
         return {
           block: true,
@@ -720,26 +739,35 @@ export function createSecurityExtension(ctx: SecurityExtensionOptions): {
         // 'input'-context rules (prompt injection in read content), with
         // triage — same policy as the anthropic PostToolUse Read hook.
         const matches = await scanAndTriage(text, 'input', llmProvider);
-        const verdict = scanVerdict(matches);
+        const { reviewed, narrowIt } = await splitUnreviewed(matches);
+        const verdict = scanVerdict(reviewed);
+        // Output nobody could review is held back instead of ending the run.
+        const withheld = narrowIt !== undefined && !verdict?.terminal;
         // Count the scan even when clean, like the anthropic hooks do.
         recordExternalScan(
           'PostToolUse',
           event.toolName === 'read' ? 'Read' : 'Bash',
           matches.map(toReportViolation),
-          verdict?.action ?? 'warned',
+          withheld ? 'blocked' : verdict?.action ?? 'warned',
         );
-        if (!verdict) return {};
-        if (verdict.terminal) {
+        latchSpentBudget();
+        if (verdict?.terminal) {
           state.criticalViolation = true;
           logToFile(
             `[pi-security] POST-SCAN VIOLATION ${event.toolName}: ${verdict.match.rule}`,
           );
-        } else {
+        } else if (verdict) {
           logToFile(
             `[pi-security] POST-SCAN WARNING ${event.toolName}: ${
               verdict.match.rule
             } (severity: ${verdict.match.metadata.severity ?? 'unknown'})`,
           );
+        }
+        if (withheld) {
+          logToFile(
+            `[pi-security] POST-SCAN WITHHELD ${event.toolName}: too much flagged content to triage`,
+          );
+          return { content: [{ type: 'text', text: narrowIt }] };
         }
       } catch (err) {
         // Fail closed: a scanner error on output latches a violation.
@@ -761,6 +789,11 @@ export function createSecurityExtension(ctx: SecurityExtensionOptions): {
     state,
   };
 }
+
+/** What a `tool_result` handler returns: nothing, or text that replaces the tool's output. */
+type ToolResultReplacement = {
+  content?: Array<{ type: 'text'; text: string }>;
+};
 
 /**
  * Minimal structural type for pi's ExtensionAPI — just the `on` overloads we
@@ -784,6 +817,6 @@ export interface PiExtensionApiLike {
       toolName: string;
       content?: Array<{ type: string; text?: string }>;
       isError?: boolean;
-    }) => Record<string, never> | Promise<Record<string, never>>,
+    }) => ToolResultReplacement | Promise<ToolResultReplacement>,
   ): void;
 }

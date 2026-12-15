@@ -129,6 +129,10 @@ mechanism.
   extensions/context loading.
 - [triage-provider.ts](../../../../src/agent/triage-provider.ts) supplies
   gateway-backed classification for scanner findings.
+- [triage-classifier.ts](../../../../src/agent/triage-classifier.ts) answers
+  warlock's triage questions on the decision model when
+  `wizard-warlock-decision-triage` is `true`. When the run token's decision cap
+  refuses a call, the run ends with `TRIAGE_CAP_MESSAGE`.
 
 Scanner rules live in [`@posthog/warlock`](https://www.npmjs.com/package/@posthog/warlock)
 (source in the internal `PostHog/warlock` repo); Wizard owns

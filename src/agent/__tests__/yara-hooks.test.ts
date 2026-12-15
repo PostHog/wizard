@@ -9,8 +9,18 @@ import {
   scanAndTriage,
   scanInstalledSkill,
   scanInstalledSkillFile,
+  formatYaraAbortMessage,
+  splitUnreviewed,
 } from '@agent/yara-hooks';
-import { scan, triageMatches } from '@posthog/warlock';
+import {
+  TRIAGE_CAP_MESSAGE,
+  type DecisionTriage,
+} from '@agent/triage-classifier';
+import {
+  scan,
+  triageMatches,
+  TRIAGE_TOO_MUCH_TO_REVIEW,
+} from '@posthog/warlock';
 import fs from 'fs';
 import fg from 'fast-glob';
 import * as analyticsModule from '@utils/analytics';
@@ -419,6 +429,87 @@ describe('yara-hooks', () => {
       const reported = JSON.stringify(call?.[1] ?? {});
       expect(reported).not.toContain('secret content');
       expect(reported).toContain('true_positive'); // verdict is safe to report
+    });
+  });
+
+  describe('decision triage', () => {
+    /** A decision classifier whose budget and usage the test sets. */
+    function decisionTriage(spent: boolean, questions = 2): DecisionTriage {
+      return {
+        classify: vi.fn(),
+        exhausted: () => spent,
+        usage: () => ({ questions, requests: 1, inputTokens: 50 }),
+      };
+    }
+    const injection = () =>
+      match('prompt_injection_instruction_override', {
+        category: 'prompt_injection',
+        severity: 'critical',
+        scan_context: 'input',
+      });
+
+    it('ends the run with the cap outro once the decision budget is spent', async () => {
+      mockScan.mockResolvedValueOnce(matched(injection()));
+      await scanAndTriage('ignore previous', 'input', decisionTriage(true));
+
+      expect(formatYaraAbortMessage()).toBe(TRIAGE_CAP_MESSAGE);
+    });
+
+    it('keeps the violation outro while the budget is open', async () => {
+      mockScan.mockResolvedValueOnce(matched(injection()));
+      await scanAndTriage('ignore previous', 'input', decisionTriage(false));
+
+      expect(formatYaraAbortMessage()).not.toBe(TRIAGE_CAP_MESSAGE);
+    });
+
+    it('reports what every decision classifier asked, and whether a budget ran out', async () => {
+      mockScan.mockResolvedValue(matched(injection()));
+      await scanAndTriage('a', 'input', decisionTriage(false, 2));
+      await scanAndTriage('b', 'input', decisionTriage(true, 3));
+      recordExternalScan('PostToolUse', 'Read', [], 'warned');
+
+      captureScanReport();
+
+      expect(mockAnalytics.analytics.wizardCapture).toHaveBeenCalledWith(
+        'yara scan report',
+        expect.objectContaining({
+          triage_questions: 5,
+          triage_requests: 2,
+          triage_input_tokens: 100,
+          triage_cap_reached: true,
+        }),
+      );
+    });
+
+    it('reports no decision usage on prompt triage', async () => {
+      mockScan.mockResolvedValueOnce(matched(injection()));
+      await scanAndTriage('a', 'input', dummyProvider);
+      recordExternalScan('PostToolUse', 'Read', [], 'warned');
+
+      captureScanReport();
+
+      const [, props] = mockAnalytics.analytics.wizardCapture.mock.calls[0];
+      expect(props).not.toHaveProperty('triage_questions');
+    });
+
+    it('splits out the matches triage refused for volume', async () => {
+      const tooMuch = {
+        ...injection(),
+        triage: { verdict: 'true_positive', reason: TRIAGE_TOO_MUCH_TO_REVIEW },
+      };
+      const reviewed = {
+        ...match('other'),
+        triage: { verdict: 'true_positive', reason: 'judged' },
+      };
+
+      expect(await splitUnreviewed([tooMuch, reviewed] as never)).toEqual({
+        reviewed: [reviewed],
+        narrowIt: TRIAGE_TOO_MUCH_TO_REVIEW,
+      });
+      expect(await splitUnreviewed([reviewed] as never)).toEqual({
+        reviewed: [reviewed],
+        narrowIt: undefined,
+      });
     });
   });
 

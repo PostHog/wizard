@@ -54,7 +54,7 @@ import {
   HOG_SETUP_REFERENCE_TOOL,
 } from '../../../tools/tools';
 import { fetchSkillMenu } from '@shared/skill-menu';
-import type { LLMProvider } from '@posthog/warlock';
+import type { TriageProvider } from '../../../triage-classifier';
 import {
   scanInstalledSkill,
   scanInstalledSkillFile,
@@ -137,7 +137,7 @@ export interface PiToolsContext {
   /** Tools the run never registers, whatever an allow list says, such as `install_hog` after a person refused it. */
   deniedTools?: readonly string[];
   /** Scan-triage classifier, resolved once in bootstrap. Absent → scans fail closed. */
-  triageProvider?: LLMProvider;
+  triageProvider?: TriageProvider;
   /** The run's match keys, which pick the framework's pack for a skill `install_skill` completes from it. */
   matchKeys?: () => MatchKeys;
   /** Where `publish_handoff` reports. Absent → the handoff is written but reported nowhere. */

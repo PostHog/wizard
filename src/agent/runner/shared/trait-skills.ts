@@ -1,7 +1,7 @@
 /** Shared installer for non-framework trait skills (e.g. declared SDK majors) across sequences. */
 
 import * as path from 'path';
-import type { LLMProvider } from '@posthog/warlock';
+import type { TriageProvider } from '../../triage-classifier';
 import { downloadSkill } from '@shared/skill-install';
 import type { SkillEntry } from '@shared/skill-menu';
 import {
@@ -38,7 +38,7 @@ export async function installTraitSkills({
   entries: readonly SkillEntry[];
   matchKeys: MatchKeys;
   installDir: string;
-  triageProvider: LLMProvider | undefined;
+  triageProvider: TriageProvider | undefined;
   reportTelemetry?: boolean;
   signal?: AbortSignal;
 }): Promise<{ paths: string[]; aborted: boolean }> {

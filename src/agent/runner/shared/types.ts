@@ -17,7 +17,7 @@ import type { ApiProject, ApiUser } from '@shared/api';
 import type { Harness, Integration, Sequence } from '@shared/constants';
 import type { ErrorCode } from '@shared/errors';
 import type { MatchKeys } from '@shared/skill-resolution';
-import type { LLMProvider } from '@posthog/warlock';
+import type { TriageProvider } from '../../triage-classifier';
 import type { PostHogToolDenyRule } from '../../posthog-tool-policy';
 import type { AgentInteraction, ProgressEmitter } from '../../progress';
 import type { EffortLevel } from '../switchboard/models';
@@ -306,7 +306,7 @@ export interface BootstrapResult {
   /** Full project payload, for project-level prompt context (opt-ins). */
   project: ApiProject | null;
   /** Scan-triage classifier on this run's harness. Undefined → skill scans fail closed. */
-  triageProvider: LLMProvider | undefined;
+  triageProvider: TriageProvider | undefined;
   /** The run's match keys, read when a tool installs a skill completed from the framework's pack. */
   matchKeys: () => MatchKeys;
 }

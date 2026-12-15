@@ -51,6 +51,11 @@ export interface TriageOptions {
 
 export type LLMProvider = (prompt: string) => Promise<string>;
 
+export type TriageClassifier = RealWarlock.TriageClassifier;
+
+export const TRIAGE_TOO_MUCH_TO_REVIEW =
+  'Too much flagged content to triage in one request — narrow it (a smaller range or a more specific search) and try again.';
+
 export const CATEGORIES = [
   'prompt_injection',
   'exfiltration',
@@ -72,7 +77,7 @@ export const triageMatches = vi.fn(
   (
     _content: string,
     matches: ScanMatch[],
-    _provider: LLMProvider,
+    _provider: LLMProvider | TriageClassifier,
     _options?: TriageOptions,
   ): Promise<TriageMatch[]> =>
     Promise.resolve(
@@ -94,5 +99,5 @@ export const triageMatches = vi.fn(
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 const _conformance: Pick<
   typeof RealWarlock,
-  'scan' | 'triageMatches' | 'CATEGORIES'
-> = { scan, triageMatches, CATEGORIES };
+  'scan' | 'triageMatches' | 'CATEGORIES' | 'TRIAGE_TOO_MUCH_TO_REVIEW'
+> = { scan, triageMatches, CATEGORIES, TRIAGE_TOO_MUCH_TO_REVIEW };
