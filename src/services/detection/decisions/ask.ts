@@ -5,7 +5,7 @@ import {
   classifyQuestions,
   DECISIONS_MODEL,
   toDecisionAnswer,
-} from './classifier';
+} from '@shared/decisions';
 import type { DecisionState } from './input';
 import type {
   DecisionAnswer,

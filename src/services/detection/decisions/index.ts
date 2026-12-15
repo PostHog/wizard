@@ -21,7 +21,7 @@ export {
   DECISIONS_MODEL,
   previewRequests,
   toClassifierQuestion,
-} from './classifier';
+} from '@shared/decisions';
 export {
   renderDecisionInput,
   renderDecisionState,
