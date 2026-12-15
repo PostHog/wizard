@@ -1868,7 +1868,7 @@ describe('runProgram', () => {
         expect(s.session.runProject).toBe('.');
       });
 
-      it('says Decisions ranked the projects, and fails when it could not', async () => {
+      it('says Decisions ranked the projects, and builds the selection without it when it could not', async () => {
         const ranked = { ...everyProject, rankWith: ['decisions' as const] };
         vi.mocked(runDecisionsSource).mockImplementationOnce((_keys, ctx) => {
           if (ctx.sink) {
@@ -1888,20 +1888,20 @@ describe('runProgram', () => {
           'apps/web',
         );
 
-        // No gateway token, or the call failed: a selection built without the ranking would pass for the real one.
+        // The call failed, such as on a rate limit: the selection is the one the flag's off value builds.
         vi.mocked(runDecisionsSource).mockImplementationOnce((_keys, ctx) => {
           ctx.onRanked?.('unanswered');
           return Promise.resolve(null);
         });
 
-        const refused = await discovered({
+        const unranked = await discovered({
           config: ranked,
           discoveryOnly: true,
         });
 
-        expect(refused.outcome).toBe(RunOutcome.Failed);
-        expect(refused.failure?.code).toBe(ErrorCodes.DetectIncomplete);
-        expect(refused.discovery).toBeUndefined();
+        expect(unranked.outcome).toBe(RunOutcome.Success);
+        expect(unranked.discovery?.rankedBy).toBeNull();
+        expect(unranked.discovery?.projectSelection).not.toBeNull();
       });
 
       it('builds the selection without Decisions while its flag switches it off', async () => {

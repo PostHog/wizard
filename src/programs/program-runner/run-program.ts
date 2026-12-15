@@ -539,18 +539,17 @@ async function invokeProgram(
       const projectSelection = picksProject(config)
         ? buildProjectSelection(store.session, config, input.project)
         : null;
-      // The selection reads the ranking, so one built without it would pass for the real one.
-      if (projectSelection && usesDecisions && ranked !== 'ranked') {
+      // A refused gateway token refuses the run too, so it fails here. Any other miss keeps the other sources' selection, with `rankedBy` null.
+      if (projectSelection && usesDecisions && typeof ranked === 'object') {
         // A fixed message: the mint's own text stays out of exception telemetry.
-        if (typeof ranked === 'object') {
-          return fail(
-            "PostHog refused this run's gateway token, so Decisions could not rank the projects of this repo. The log has the mint's reason.",
-            ranked.mintRefused,
-          );
-        }
         return fail(
-          'Decisions could not rank the projects of this repo, so the project selection was not built. The log has the cause.',
-          ErrorCodes.DetectIncomplete,
+          "PostHog refused this run's gateway token, so Decisions could not rank the projects of this repo. The log has the mint's reason.",
+          ranked.mintRefused,
+        );
+      }
+      if (projectSelection && usesDecisions && ranked !== 'ranked') {
+        logToFile(
+          '[decisions] no ranking, so the selection is built without it',
         );
       }
       const why =
@@ -573,7 +572,8 @@ async function invokeProgram(
         diagnostics: progress.diagnostics(),
         discovery: {
           projectSelection,
-          rankedBy: projectSelection && usesDecisions ? 'decisions' : null,
+          rankedBy:
+            projectSelection && ranked === 'ranked' ? 'decisions' : null,
           nothingToSetUp: why && {
             reason: why.reason,
             message: nothingToSetUp(why).message,

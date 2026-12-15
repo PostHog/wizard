@@ -76,9 +76,14 @@ every line that holds a secret dropped first. It runs for a program whose
 - **Off switch.** `wizard-decisions-detection` set to `false` or `off` stops
   every Decisions request, and the other sources settle the traits and the
   project selection. Any other value, a failed flag read included, leaves it on.
+  A run that opts out of telemetry requests no flags, so it asks Decisions and
+  the switch does not reach it. Older releases read a missing flag as off, and
+  `compare` or `true` as asking without writing traits, so serve only `traits`
+  or `off`, and keep the flag.
 - **Outages.** Each request times out after 8 seconds. A server error or a rate
   limit is retried once, unless the server asks for a wait longer than 2
-  seconds.
+  seconds. A call that gets no answer leaves the traits and the project
+  selection to the other sources, as the off switch does.
 - **Transport.** `decisionsTransport(session, programId)` uses the run's
   pre-issued gateway key on a `--ci` run, once it has passed the trusted-origin
   check the agent run applies. Otherwise it takes the token `gatewayAuth` mints
