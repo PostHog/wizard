@@ -1,4 +1,8 @@
-import { createVersionBucket, versionSatisfiesRange } from '@utils/semver';
+import {
+  createVersionBucket,
+  declaredRange,
+  versionSatisfiesRange,
+} from '@utils/semver';
 
 describe('createVersionBucket', () => {
   describe('without minimum threshold', () => {
@@ -189,5 +193,12 @@ describe('versionSatisfiesRange', () => {
         expect(check(v)).toBe(false);
       }
     });
+  });
+});
+
+describe('declaredRange', () => {
+  it('reads nothing from version text longer than semver reads, without the slow rewrites', () => {
+    expect(declaredRange('==7.40.0')).toBe('7.40.0');
+    expect(declaredRange(`==${'1'.repeat(200_000)}`)).toBeUndefined();
   });
 });
