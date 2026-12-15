@@ -85,6 +85,30 @@ describe('createTriageClassifier', () => {
     expect(JSON.parse(String(init?.body)).model).toBe('openai/gpt-6-luna');
   });
 
+  it('tags its spend with the run trace properties, call type included', async () => {
+    const fetchImpl = gateway();
+    vi.stubGlobal('fetch', fetchImpl);
+    const triage = createTriageClassifier({
+      baseURL: 'https://gw.posthog.test',
+      authToken: 'tok',
+      teamId: 42,
+      wizardMetadata: { run_id: 'r1', call_type: 'yara-triage' },
+      wizardFlags: { 'wizard-warlock-decision-triage': 'true' },
+    });
+
+    await triage.classify(CONTEXT);
+
+    const [, init] = fetchImpl.mock.calls[0];
+    const properties = new Headers(init?.headers).get('X-PostHog-Properties');
+    expect(JSON.parse(properties ?? '{}')).toEqual({
+      ai_product: 'wizard',
+      team_id: 42,
+      run_id: 'r1',
+      call_type: 'yara-triage',
+      'wizard_flag_wizard-warlock-decision-triage': 'true',
+    });
+  });
+
   it('re-reads the auth resolver on every call', async () => {
     const fetchImpl = gateway();
     vi.stubGlobal('fetch', fetchImpl);

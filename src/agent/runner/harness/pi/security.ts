@@ -740,9 +740,10 @@ export function createSecurityExtension(ctx: SecurityExtensionOptions): {
         // triage — same policy as the anthropic PostToolUse Read hook.
         const matches = await scanAndTriage(text, 'input', llmProvider);
         const { reviewed, narrowIt } = await splitUnreviewed(matches);
-        const verdict = scanVerdict(reviewed);
-        // Output nobody could review is held back instead of ending the run.
-        const withheld = narrowIt !== undefined && !verdict?.terminal;
+        // A file nobody could review is held back instead of ending the run. Command output keeps the verdict on every match.
+        const isRead = event.toolName === 'read';
+        const verdict = scanVerdict(isRead ? reviewed : matches);
+        const withheld = isRead && narrowIt !== undefined && !verdict?.terminal;
         // Count the scan even when clean, like the anthropic hooks do.
         recordExternalScan(
           'PostToolUse',

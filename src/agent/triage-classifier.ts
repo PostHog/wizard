@@ -7,6 +7,7 @@
 import type { LLMProvider, TriageClassifier } from '@posthog/warlock';
 import { logToFile } from '@utils/debug';
 import type { TriageGatewayAuth } from './triage-provider';
+import { buildWizardPropertiesBlob } from './gateway-session';
 
 /** The outro when the run's decision budget ran out, so nothing more can be triaged. */
 export const TRIAGE_CAP_MESSAGE =
@@ -63,9 +64,7 @@ function nextBudget(budget: TriageBudget, capRefused: boolean): TriageBudget {
  * back as an error result, which warlock turns into true_positive.
  */
 export function createTriageClassifier(
-  auth:
-    | Pick<TriageGatewayAuth, 'baseURL' | 'authToken'>
-    | (() => Promise<Pick<TriageGatewayAuth, 'baseURL' | 'authToken'>>),
+  auth: TriageGatewayAuth | (() => Promise<TriageGatewayAuth>),
 ): DecisionTriage {
   const resolveAuth =
     typeof auth === 'function' ? auth : () => Promise.resolve(auth);
@@ -93,6 +92,14 @@ export function createTriageClassifier(
       const result = await classifyContext(context, {
         transport: {
           gateway: { url: current.baseURL, token: current.authToken },
+        },
+        // The same trace properties as prompt triage, so scan spend stays separable from Decisions detection.
+        headers: {
+          'X-PostHog-Properties': buildWizardPropertiesBlob(
+            current.wizardMetadata ?? {},
+            current.wizardFlags ?? {},
+            current.teamId,
+          ),
         },
         timeoutMs: TRIAGE_CLASSIFY_TIMEOUT_MS,
         maxRetries: 1,

@@ -123,6 +123,8 @@ export type ClassifyOptions = {
   maxRetryDelayMs?: number;
   fetch?: typeof fetch;
   onPayload?: (payload: unknown) => unknown;
+  /** Extra request headers, such as the gateway's trace properties. */
+  headers?: Record<string, string>;
 };
 
 /** One classifier call for catalog questions. Never throws: a failure comes back as `stopReason: 'error'`. */
@@ -163,6 +165,7 @@ export function classifyContext(
     maxRetryDelayMs: options.maxRetryDelayMs,
     fetch: options.fetch,
     onPayload: options.onPayload,
+    headers: options.headers,
   });
 }
 
