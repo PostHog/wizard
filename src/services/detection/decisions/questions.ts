@@ -1,11 +1,7 @@
 /**
- * Every question the wizard asks the Decisions API, and the fact each answer
- * gives the agents. Edit wording here. Programs pick theirs from `QUESTIONS`
- * by key in `ProgramConfig.decisions`; each key is the question's name.
- *
- * Facts reach agents only in primary mode, and only for a confident answer:
- * `likely` at or above 0.6, `unlikely` at or below 0.1, a choice at or above
- * 0.6 unless it is `other` or `none`.
+ * Every question the wizard asks the Decisions API. Edit wording here.
+ * Programs pick theirs from `QUESTIONS` by key in `ProgramConfig.decisions`;
+ * each key is the question's name.
  */
 
 import { choice, defineQuestions, predicate } from './builders';
@@ -45,7 +41,6 @@ export const QUESTIONS = defineQuestions({
       other: null,
     },
     purpose: 'Shape the event plan and starter dashboard.',
-    fact: 'Product category: {choice}. Shape the event plan around it.',
   }),
 
   // Asked by: error-tracking, replay-vision
@@ -53,20 +48,12 @@ export const QUESTIONS = defineQuestions({
     ask: 'There is a browser-rendered web frontend: pages or components that run in a browser.',
     purpose:
       'Decide whether browser-side setup applies: session replay, browser error capture.',
-    facts: {
-      unlikely:
-        'The project shows no browser frontend: browser-side setup such as session replay has nothing to run in.',
-    },
   }),
 
   // Asked by: error-tracking, posthog-integration
   server_runtime: predicate({
     ask: 'There is a server runtime that handles requests or jobs: an API, a web server, workers or serverless functions.',
     purpose: 'Decide whether server-side setup applies: server error capture.',
-    facts: {
-      likely:
-        'The project has a server runtime: capture server-side exceptions too, not just browser ones.',
-    },
   }),
 
   // Asked by: self-driving, replay-vision
@@ -84,16 +71,12 @@ export const QUESTIONS = defineQuestions({
     },
     purpose:
       'Scope the first scanners and insights to the flow that matters most.',
-    fact: "The product's central flow looks like {choice}: start with it.",
   }),
 
   // Asked by: self-driving
   user_login: predicate({
     ask: 'The app has a sign-in flow, so events can be tied to a signed-in user.',
     purpose: 'Decide whether to identify users at sign-in.',
-    facts: {
-      likely: 'The app has a sign-in flow: identify users when they sign in.',
-    },
   }),
 
   // ── Which tasks apply ────────────────────────────────────────────
@@ -102,34 +85,18 @@ export const QUESTIONS = defineQuestions({
   calls_llm_api: predicate({
     ask: 'App code calls an LLM API (OpenAI, Anthropic, Gemini, …), with or without an SDK.',
     purpose: 'Decide whether AI Observability applies.',
-    facts: {
-      likely:
-        'App code appears to call an LLM API: AI Observability likely applies.',
-      unlikely:
-        'App code shows no LLM API calls: AI Observability likely does not apply. Confirm before skipping it, and say why in the setup report.',
-    },
   }),
 
   // Asked by: posthog-integration
   structured_logging: predicate({
     ask: 'The project uses a structured logging library, such as winston, pino, structlog, loguru, monolog, zap, slog or tracing.',
     purpose: 'Decide whether Logs applies.',
-    facts: {
-      likely:
-        'The project uses a structured logging library: Logs likely applies.',
-      unlikely: 'The project shows no structured logging library.',
-    },
   }),
 
   // Asked by: posthog-integration
   otel_exporter: predicate({
     ask: 'The project uses OpenTelemetry or an OTLP exporter (@opentelemetry/*, opentelemetry-sdk, an otel collector config).',
     purpose: 'Decide whether Logs can use the OTLP path.',
-    facts: {
-      likely:
-        'The project already uses OpenTelemetry: prefer the OTLP path for Logs.',
-      unlikely: 'The project shows no OpenTelemetry setup.',
-    },
   }),
 
   // Asked by: posthog-integration
@@ -151,7 +118,6 @@ export const QUESTIONS = defineQuestions({
     },
     purpose:
       'Learn what the backend already uses for logs or traces, before setting up Logs.',
-    fact: 'The backend already sends logs or traces to {choice}: add PostHog Logs alongside it, and leave the existing setup in place.',
   }),
 
   // ── Source maps ──────────────────────────────────────────────────
@@ -160,10 +126,6 @@ export const QUESTIONS = defineQuestions({
   ships_minified_js: predicate({
     ask: 'The project ships bundled or minified JavaScript to browsers or devices, so its stack traces need source maps.',
     purpose: 'Decide whether source-map upload applies.',
-    facts: {
-      unlikely:
-        'The project shows no bundled or minified JavaScript: source maps may not be needed. Confirm before setting up uploads.',
-    },
   }),
 
   // Asked by: error-tracking-upload-source-maps
@@ -181,7 +143,6 @@ export const QUESTIONS = defineQuestions({
       other: null,
     },
     purpose: 'Confirm which source-map upload variant fits the build.',
-    fact: 'The shipped JavaScript is built with {choice}: upload source maps from that build.',
   }),
 
   // Asked by: error-tracking-upload-source-maps
@@ -197,7 +158,6 @@ export const QUESTIONS = defineQuestions({
       other: null,
     },
     purpose: 'Find the build step that source-map uploads hook into.',
-    fact: 'The project appears to deploy on {choice}: add the source-map upload to that build.',
   }),
 
   // ── Data warehouse and revenue ───────────────────────────────────
@@ -206,10 +166,6 @@ export const QUESTIONS = defineQuestions({
   owns_database: predicate({
     ask: 'The app keeps its own database, with ORM models, schema files or migrations (Prisma, Drizzle, TypeORM, SQLAlchemy, Django models, ActiveRecord, Ecto).',
     purpose: "Decide whether to suggest importing the app's own database.",
-    facts: {
-      likely:
-        'The app keeps its own database: suggest importing it, so product events can be joined with business data.',
-    },
   }),
 
   // Asked by: warehouse-destination
@@ -226,18 +182,12 @@ export const QUESTIONS = defineQuestions({
       other: null,
     },
     purpose: 'Decide which warehouse to offer as an export destination.',
-    fact: 'The team already runs {choice}: offer it as the export destination.',
   }),
 
   // Asked by: revenue-analytics
   billing_code: predicate({
     ask: 'The app runs billing or checkout code, such as subscriptions, charges or invoices.',
     purpose: 'Decide whether revenue analytics applies.',
-    facts: {
-      likely: 'The app runs billing code: revenue analytics applies.',
-      unlikely:
-        'The app shows no billing code: revenue analytics may not apply. Confirm before going further.',
-    },
   }),
 
   // ── MCP analytics ────────────────────────────────────────────────
@@ -246,12 +196,6 @@ export const QUESTIONS = defineQuestions({
   is_mcp_server: predicate({
     ask: 'This project implements an MCP (Model Context Protocol) server, with an MCP SDK or its own tool handlers.',
     purpose: 'Decide whether MCP analytics applies.',
-    facts: {
-      likely:
-        'The project implements an MCP server: instrument its tool handlers.',
-      unlikely:
-        'The project shows no MCP server: MCP analytics may not apply. Confirm before going further.',
-    },
   }),
 });
 

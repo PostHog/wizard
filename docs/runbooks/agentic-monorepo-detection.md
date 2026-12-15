@@ -26,6 +26,3 @@ The caller passes the targets to classify into.
 - Detector: `detectProjectsWithAgent` in `src/services/detection/agentic.ts`.
 - Caller: `detectSourceMapsProjects` in
   `src/programs/error-tracking-upload-source-maps/detect-agentic.ts`.
-- Decisions judges the same repo beside the scan. The comparison is logged as
-  `[decisions] projects ... mode=<compare|traits>` and sent as
-  `decisions project detection compared`.

@@ -25,8 +25,6 @@ import {
   DECISIONS_MAX_QUESTIONS_PER_CALL,
 } from '@services/detection/decisions/ask';
 import {
-  actionableAnswer,
-  questionFacts,
   DECISIONS_KEY,
   decisionsTransport,
   getDecisions,
@@ -43,12 +41,10 @@ import {
   DECISIONS_AGREE_PROBABILITY,
   routeIntegration,
 } from '@services/detection/decisions/framework';
-import { QUESTIONS } from '@services/detection/decisions/questions';
 import {
   describeMainApp,
-  compareProjectReports,
-  detectProjectsWithDecisions,
   judgeProjects,
+  judgeRepoProjects,
 } from '@services/detection/decisions/projects';
 import type {
   DecisionAnswer,
@@ -312,8 +308,8 @@ describe('runProgramDecisions', () => {
       installDir: project({
         'package.json': JSON.stringify({ dependencies: { next: '15' } }),
       }),
-      // The run's flag lets Decisions ask.
-      frameworkContext: { decisionsUse: 'traits' },
+      // The runner cleared the run to ask.
+      frameworkContext: { decisionsUse: true },
       credentials: { gateway: GATEWAY.gateway },
       discoveryConsent: DiscoveryConsent.Granted,
       noTelemetry: false,
@@ -342,35 +338,25 @@ describe('runProgramDecisions', () => {
     { ...predicate('market'), shared: true as const },
   ];
 
-  it('stores shadow answers that programs may not act on', async () => {
-    const sess = session();
-    await runDecisionSpecs(specs, ctx(sess, fakeGateway()));
-    expect(getDecisions(sess)?.mode).toBe('shadow');
-    expect(getDecisions(sess)?.answers.uses_x).toBeDefined();
-    expect(actionableAnswer(sess, 'uses_x')).toBeUndefined();
+  it('stores the answers and reports them once on the event', async () => {
+    const capture = vi
+      .spyOn(analytics, 'wizardCapture')
+      .mockImplementation(() => undefined);
+    try {
+      const sess = session();
+      await runDecisionSpecs(specs, ctx(sess, fakeGateway()));
+      expect(getDecisions(sess)?.answers.uses_x).toBeDefined();
+      const completed = capture.mock.calls.filter(
+        ([event]) => event === 'decisions detection completed',
+      );
+      expect(completed).toHaveLength(1);
+      expect(completed[0][1]).toMatchObject({ mode: 'traits' });
+    } finally {
+      capture.mockRestore();
+    }
   });
 
-  it.each(['compare', 'traits'] as const)(
-    'reports the run\u2019s real use of the answers, %s, on the event',
-    async (use) => {
-      const capture = vi
-        .spyOn(analytics, 'wizardCapture')
-        .mockImplementation(() => undefined);
-      try {
-        const sess = session({ frameworkContext: { decisionsUse: use } });
-        await runDecisionSpecs(specs, ctx(sess, fakeGateway()));
-        const completed = capture.mock.calls.filter(
-          ([event]) => event === 'decisions detection completed',
-        );
-        expect(completed).toHaveLength(1);
-        expect(completed[0][1]).toMatchObject({ mode: use });
-      } finally {
-        capture.mockRestore();
-      }
-    },
-  );
-
-  it('asks nothing and stores nothing while the flag leaves Decisions off', async () => {
+  it('asks nothing and stores nothing before the runner clears the run to ask', async () => {
     const fetchImpl = fakeGateway();
     const sess = session({ frameworkContext: {} });
     expect(await runDecisionSpecs(specs, ctx(sess, fetchImpl))).toBeNull();
@@ -572,7 +558,7 @@ describe('judgeProjects', () => {
     });
   });
 
-  it('returns null when the call fails, so the caller keeps its agent scan', async () => {
+  it('returns null when the call fails', async () => {
     const snapshot = walkRepo(project({ 'go.mod': 'module x' }));
     expect(
       await judgeProjects(snapshot, GATEWAY, {
@@ -580,24 +566,6 @@ describe('judgeProjects', () => {
         fetchImpl: fakeGateway({ status: () => 401 }),
       }),
     ).toBeNull();
-  });
-
-  it('compares reports by path and target', () => {
-    const agent = {
-      repoType: 'single' as const,
-      projects: [
-        {
-          path: '.',
-          framework: 'Next.js',
-          targetId: 'nextjs',
-          hasPostHog: false,
-        },
-      ],
-    };
-    expect(compareProjectReports(agent, agent)).toMatchObject({
-      projects_agree: true,
-      repo_type_agree: true,
-    });
   });
 });
 
@@ -720,7 +688,7 @@ describe('ranking projects as a trait source', () => {
   function ranking(installDir: string, context: Record<string, unknown> = {}) {
     const session = {
       installDir,
-      frameworkContext: { decisionsUse: 'traits', ...context },
+      frameworkContext: { decisionsUse: true, ...context },
       credentials: { gateway: GATEWAY.gateway },
       discoveryConsent: DiscoveryConsent.Granted,
       noTelemetry: false,
@@ -851,7 +819,7 @@ describe('ranking projects as a trait source', () => {
   it('asks the same question of the same walk once in a run', async () => {
     const dir = monorepo();
     const { session } = ranking(dir);
-    // One walk, as a run holds: the trait source and the agent scan's comparison both judge it.
+    // One walk, as a run holds, judged twice with the same question.
     const scan = walkRepo(dir);
     const gateway = fakeGateway({ choices: ANSWERS });
     vi.stubGlobal('fetch', gateway);
@@ -861,10 +829,10 @@ describe('ranking projects as a trait source', () => {
         programId: 'posthog-integration',
         recommend: true,
       };
-      const first = await detectProjectsWithDecisions(session, options, scan);
-      const second = await detectProjectsWithDecisions(session, options, scan);
-      expect(first).not.toBeNull();
-      expect(second).toBe(first);
+      const first = await judgeRepoProjects(session, options, scan);
+      const second = await judgeRepoProjects(session, options, scan);
+      expect(first.judged).not.toBeNull();
+      expect(second.judged).toBe(first.judged);
       expect(gateway).toHaveBeenCalledTimes(1);
     } finally {
       vi.unstubAllGlobals();
@@ -900,58 +868,6 @@ describe('judgeProjects with one folder', () => {
   });
 });
 
-describe('questionFacts', () => {
-  function answered(
-    mode: 'shadow' | 'primary',
-    answers: Record<string, DecisionAnswer>,
-  ): ProgramSession {
-    return {
-      frameworkContext: { [DECISIONS_KEY]: { mode, answers } },
-    } as unknown as ProgramSession;
-  }
-  const keys = [
-    'product_category',
-    'calls_llm_api',
-    'structured_logging',
-    'otel_exporter',
-  ] as const;
-
-  it('renders the declared facts for confident primary answers only', () => {
-    const session = answered('primary', {
-      product_category: {
-        kind: 'choice',
-        choice: 'ecommerce',
-        probability: 0.9,
-        probabilities: {},
-      },
-      calls_llm_api: { kind: 'predicate', probability: 0.95 },
-      structured_logging: { kind: 'predicate', probability: 0.05 },
-      otel_exporter: { kind: 'predicate', probability: 0.4 },
-    });
-    expect(questionFacts(session, keys)).toEqual([
-      'Product category: ecommerce. Shape the event plan around it.',
-      QUESTIONS.calls_llm_api.facts?.likely,
-      QUESTIONS.structured_logging.facts?.unlikely,
-    ]);
-  });
-
-  it('gives no facts in shadow mode or for an "other" choice', () => {
-    const answers: Record<string, DecisionAnswer> = {
-      product_category: {
-        kind: 'choice',
-        choice: 'other',
-        probability: 0.99,
-        probabilities: {},
-      },
-      calls_llm_api: { kind: 'predicate', probability: 0.95 },
-    };
-    expect(questionFacts(answered('shadow', answers), keys)).toEqual([]);
-    expect(
-      questionFacts(answered('primary', answers), ['product_category']),
-    ).toEqual([]);
-  });
-});
-
 describe('decisionsTransport', () => {
   const login = {
     accessToken: 'pha_oauth',
@@ -962,7 +878,7 @@ describe('decisionsTransport', () => {
     vi.mocked(gatewayAuth).mockReset();
   });
 
-  const ON = { frameworkContext: { decisionsUse: 'compare' } };
+  const ON = { frameworkContext: { decisionsUse: true } };
 
   it("uses the run's pre-issued key without minting", async () => {
     const session = {
@@ -973,8 +889,8 @@ describe('decisionsTransport', () => {
     expect(gatewayAuth).not.toHaveBeenCalled();
   });
 
-  it('gives no transport, and so sends nothing, while the flag leaves Decisions off', async () => {
-    for (const frameworkContext of [{}, { decisionsUse: 'off' }]) {
+  it('gives no transport, and so sends nothing, before the runner clears the run to ask', async () => {
+    for (const frameworkContext of [{}, { decisionsUse: false }]) {
       const session = {
         frameworkContext,
         credentials: { ...login, gateway: GATEWAY.gateway },

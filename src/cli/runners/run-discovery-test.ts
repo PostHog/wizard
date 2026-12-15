@@ -175,11 +175,7 @@ function sourceLines(decisions: DiscoveryTestReport['decisions']): string[] {
     `  ${pad('Sources')} ${
       decisions.answered > 0 ? 'static and decisions' : 'static only'
     }`,
-    `  ${pad('Decisions')} ${decisions.model}, ${
-      decisions.use === 'traits'
-        ? 'written as traits'
-        : 'compared only, not written as traits'
-    }: ${outcome}`,
+    `  ${pad('Decisions')} ${decisions.model}, written as traits: ${outcome}`,
     agentic,
   ];
 }
@@ -263,12 +259,14 @@ export function runDiscoveryTest(
     const { testDiscovery } = await import('@programs');
     // As the run would start: its real CI setting and the last `--project`.
     const project = [options.project].flat().at(-1) as string | undefined;
-    // A pre-issued gateway token lets the preview ask Decisions, with no PostHog login.
-    const gateway = runtimeEnv('WIZARD_CI_GATEWAY_TOKEN_FILE')
-      ? readCiGatewayCredential(
-          (options.region as CloudRegion | undefined) ?? 'us',
-        )
-      : undefined;
+    // Decisions sends a summary of the repo, so the preview asks it only when this run opts in, through a pre-issued gateway token.
+    const gateway =
+      options.testDiscoveryDecisions === true &&
+      runtimeEnv('WIZARD_CI_GATEWAY_TOKEN_FILE')
+        ? readCiGatewayCredential(
+            (options.region as CloudRegion | undefined) ?? 'us',
+          )
+        : undefined;
     const report = await testDiscovery(
       config,
       { ...tuiSessionArgs(options), ci: options.ci === true },

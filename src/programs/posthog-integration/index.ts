@@ -18,7 +18,6 @@ import { tryGetPackageJson, isUsingTypeScript } from '@utils/setup-utils';
 import { analytics } from '@utils/analytics';
 import { detectFramework } from '@services/detection';
 import { RUN_SURFACE } from '@env';
-import { judgeMissingIntegration } from './decisions';
 import { gatherFrameworkContext } from '@services/detection';
 import { noteDetectedFramework } from '@services/detection';
 import { getProject, sdkFeatureGaps } from '@services/project-discovery';
@@ -449,9 +448,7 @@ export const config: ProgramConfig = {
       session.installDir,
     );
 
-    const integration =
-      (await detectFramework(session.installDir)) ??
-      (await judgeMissingIntegration(session, runner));
+    const integration = await detectFramework(session.installDir);
     if (!integration) {
       abortNoFrameworkDetected();
     }

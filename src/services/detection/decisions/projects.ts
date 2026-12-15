@@ -72,24 +72,15 @@ export type ProjectJudging = {
   mintRefused?: ErrorCode;
 };
 
-/** Each walk's judgment by what was asked of it, so the trait source and the agent scan's comparison share one call. */
+/** Each walk's judgment by what was asked of it, so the same question of the same walk is asked once per run. */
 const JUDGED = new WeakMap<RepoFiles, Map<string, Promise<ProjectJudging>>>();
 
 /**
- * Classify the repo's candidate apps. Returns null when the call can't be made
- * or fails; the caller then keeps its agent scan. `scan` is the walk to judge,
- * the run directory's by default. The same question of the same walk is asked
- * once per run.
+ * Classify the repo's candidate apps. `judged` is null when the call can't be
+ * made or fails, with the refusal's code when the mint refused the run's
+ * gateway token. `scan` is the walk to judge, the run directory's by default.
+ * The same question of the same walk is asked once per run.
  */
-export async function detectProjectsWithDecisions(
-  session: ProgramSession,
-  options: JudgeProjectsOptions,
-  scan: RepoFiles = getRepoFiles(session),
-): Promise<JudgedProjects | null> {
-  return (await judgeRepoProjects(session, options, scan)).judged;
-}
-
-/** {@link detectProjectsWithDecisions}, and whether the mint refused the token, so nothing was asked. */
 export function judgeRepoProjects(
   session: ProgramSession,
   options: JudgeProjectsOptions,
@@ -133,7 +124,7 @@ async function withoutFlaggedPaths(dirs: readonly string[]): Promise<string[]> {
   return dirs.filter((dir, index) => lines[index] === dir);
 }
 
-/** {@link detectProjectsWithDecisions} for a scan and transport the caller holds. */
+/** {@link judgeRepoProjects} for a scan and transport the caller holds. */
 export async function judgeProjects(
   scan: RepoFiles,
   transport: DecisionsTransport,
@@ -253,27 +244,4 @@ export function describeMainApp(
     .map(([projectPath, odd]) => `${projectPath} ${odd.toFixed(2)}`);
   const rest = ranked.length - (picked ? 1 : 0) - others.length;
   return [head, ...others, ...(rest > 0 ? [`${rest} more`] : [])].join(' · ');
-}
-
-/** Flat comparison of two reports for the shadow log. */
-export function compareProjectReports(
-  agent: AgenticDetectionReport,
-  judged: AgenticDetectionReport,
-): Record<string, string | number | boolean | null> {
-  const key = (p: AgenticProject) => `${p.path}=${p.targetId ?? 'none'}`;
-  const agentKeys = new Set(agent.projects.map(key));
-  const judgedKeys = new Set(judged.projects.map(key));
-  const shared = [...agentKeys].filter((k) => judgedKeys.has(k)).length;
-  const recommended = (r: AgenticDetectionReport) =>
-    r.projects.find((p) => p.recommended)?.path ?? null;
-  return {
-    agent_projects: agent.projects.length,
-    decisions_projects: judged.projects.length,
-    matching_projects: shared,
-    projects_agree:
-      shared === agentKeys.size && agentKeys.size === judgedKeys.size,
-    agent_recommended: recommended(agent),
-    decisions_recommended: recommended(judged),
-    repo_type_agree: agent.repoType === judged.repoType,
-  };
 }
