@@ -55,7 +55,12 @@ This flow has no pre-installed skill — you install the right one yourself:
      scraping → \`metrics-kubernetes\`
    - Any other language → \`metrics-other\` (plain OTLP exporter)
    A full-stack app (e.g. Next.js) usually wants the server variant — metrics
-   measure service work, not user actions. Genuinely ambiguous →
+   measure service work, not user actions. For a Next.js app already using
+   \`@posthog/next\`, reuse \`@posthog/next\`'s built-in metrics support
+   (configured via \`createPostHog({ options: { metrics } })\`,
+   \`serverOptions: { metrics }\` on \`getServerPostHog()\` / \`createRegister()\` /
+   \`registerPostHog()\`, or \`clientOptions: { metrics }\`) instead of installing
+   standalone \`posthog-node\` or \`posthog-js\`. Genuinely ambiguous →
    \`wizard_ask\` with a multi-choice picker.
 
 3. Call \`install_skill\` with the picked variant id. Then follow that skill's

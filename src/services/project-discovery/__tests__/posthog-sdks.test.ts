@@ -107,7 +107,35 @@ describe('PostHog SDK versions', () => {
     expect(traits.posthogInstalled).toBe('yes');
     expect(traits.installedSdks).toContain('posthog');
     expect(traits.posthogSdks).toEqual(['npm:@posthog/next@1']);
-    expect(sdkFeatureGaps(session, ['errorTracking'])).toEqual([]);
+    expect(
+      sdkFeatureGaps(session, ['errorTracking']).map((g) => [
+        g.feature,
+        g.version,
+        g.minimum,
+        g.blocking,
+      ]),
+    ).toEqual([['errorTracking', '1.0.0', '1.2.0', false]]);
+
+    const pinnedOld = await discovered({
+      'package.json': JSON.stringify({
+        dependencies: { next: '^15.3.0', '@posthog/next': '1.1.0' },
+      }),
+    });
+    expect(
+      sdkFeatureGaps(pinnedOld, ['errorTracking']).map((g) => [
+        g.feature,
+        g.version,
+        g.minimum,
+        g.blocking,
+      ]),
+    ).toEqual([['errorTracking', '1.1.0', '1.2.0', true]]);
+
+    const current = await discovered({
+      'package.json': JSON.stringify({
+        dependencies: { next: '^15.3.0', '@posthog/next': '^1.2.0' },
+      }),
+    });
+    expect(sdkFeatureGaps(current, ['errorTracking'])).toEqual([]);
 
     expect(
       summarizePosthogSdks([

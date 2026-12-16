@@ -43,10 +43,12 @@ the call is there, the variable it names is nowhere, and the client is built
 from an empty string.
 
 So before you leave an existing init alone, call `check_env_keys` on that env
-file and look for the exact name the init reads (a bare `@posthog/next`
-`<PostHogProvider>` without a `projectToken` prop resolves
-`NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`, falling back to `NEXT_PUBLIC_POSTHOG_KEY`,
-implicitly). It returns names, never values.
+file and look for the exact name the init reads (a prop-less `@posthog/next`
+`<PostHogProvider>`, `<ClientPostHogProvider>`,
+`@posthog/next/instrumentation`'s `register`/`createRegister`/`registerPostHog`,
+`createPostHog`, or `@posthog/next/server`'s `getServerPostHog` without
+`projectToken` resolves `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`, falling back to
+`NEXT_PUBLIC_POSTHOG_KEY`, implicitly). It returns names, never values.
 
 - **Present** — the pair is complete. Leave it alone and say so.
 - **Absent** — the init is not wired yet, whoever wrote it. Write that variable
@@ -55,8 +57,9 @@ implicitly). It returns names, never values.
   have written; the code is the half that already exists.
 
 Either way the existing init stays where it is, even with a placeholder fallback
-(`?? "phc_placeholder"`): the init point your skill shows (Next.js
-`@posthog/next` `PostHogProvider`) is for an app with no init.
+(`?? "phc_placeholder"`): the init point your skill shows (such as Next.js
+`@posthog/next` `<PostHogProvider>` / `<ClientPostHogProvider>` and
+`@posthog/next/instrumentation`) is for an app with no init.
 
 An empty key is the quiet failure here. A client constructed from `''` throws
 nothing and logs nothing. The build is clean, the app starts, every capture call

@@ -21,16 +21,26 @@ First establish three facts from the repo:
 
 **1. Is PostHog already integrated?** Look for a PostHog SDK (`posthog-js`,
 `@posthog/next`, or a server SDK) in the dependency manifests, or a
-`posthog.init(...)` / framework provider / snippet in the source.
-Check the project state for existing events if the repo is ambiguous.
+`posthog.init(...)`, framework provider/helper (`<PostHogProvider>`,
+`<ClientPostHogProvider>`, `@posthog/next/instrumentation`'s
+`register`/`createRegister`/`registerPostHog`, `createPostHog`,
+`@posthog/next/server`'s `getServerPostHog`, `@posthog/next/otel`,
+`@posthog/next/pages/otel`), or
+snippet in the source. Check the project state for existing events if the repo
+is ambiguous.
 
 Integrated means the init runs, not that the package is listed. An init point is
 a pair: the call, and the key it is constructed from. A repo can carry the call
 while the key it names is defined nowhere — then the client is built from an
 empty string and captures nothing, however complete the manifest looks. So when
-an init reads its key from an environment variable, **queue `init`**: it checks
-that variable in the env file the project loads, which you can't read, writes
-the value when it's missing and leaves a complete pair alone. Neither a
+an init reads its key from an environment variable — including prop-less
+`@posthog/next` providers and helpers (`<PostHogProvider>`,
+`<ClientPostHogProvider>`, `register`/`createRegister`/`registerPostHog`,
+`createPostHog`, `getServerPostHog`), which resolve
+`NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` (falling back to
+`NEXT_PUBLIC_POSTHOG_KEY`) implicitly — **queue `init`**: it checks that
+variable in the env file the project loads, which you can't read, writes the
+value when it's missing and leaves a complete pair alone. Neither a
 committed template such as `.env.example`, which names the variable without a
 value, nor events in the project state, which can come from a deployed copy,
 show that the value is set in this checkout. Skip `init` only when the key is a

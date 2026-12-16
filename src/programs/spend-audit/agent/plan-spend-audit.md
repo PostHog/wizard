@@ -20,7 +20,9 @@ First settle two facts, mechanically:
 
 1. **Is this repository the one that sends the data?** Grep for the PostHog
    SDK (`posthog.init`, `new PostHog(`, `Posthog(`, `PostHogProvider`,
-   `createPostHog`, `posthog-js`, `posthog-node`, `@posthog/next`,
+   `ClientPostHogProvider`, `createPostHog`, `getServerPostHog`,
+   `getClientPostHog`, `registerPostHog`, `createRegister`,
+   `captureGlobalError`, `posthog-js`, `posthog-node`, `@posthog/next`,
    `posthog-python`, and the mobile SDK names) and for the
    project's public token from your project context. Code checks only make
    sense when the SDK is here. A repository without the SDK still gets the

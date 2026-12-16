@@ -19,10 +19,16 @@ never manual capture calls sprinkled across files.
 
 An app that runs code on a server as well as in the browser has two runtimes,
 and each needs its own capture. Cover every runtime the docs cover for this
-framework and the app actually uses: the server side takes the SDK's server
-library, where the framework hands you its errors (for Next.js,
-`onRequestError` in `instrumentation.ts`). A browser-only setup leaves every
-server error uncaptured. An Electron app has the same split: its main process
+framework and the app actually uses: when the app uses a unified framework SDK
+such as `@posthog/next`, that single package already covers both client and
+server error capture (`@posthog/next/instrumentation`'s `register`,
+`registerPostHog`, `onRequestError`, and `createOnRequestError`, plus
+`PostHogErrorBoundary` and `captureGlobalError`) — do not install standalone
+`posthog-node` or `posthog-js` alongside it. Otherwise the server side takes
+the SDK's server library, where the framework hands you its errors (for Next.js
+without `@posthog/next`, `onRequestError` in `instrumentation.ts`). A
+browser-only setup leaves every server error uncaptured. An Electron app has the
+same split: its main process
 runs Node, and its uncaught errors never reach the renderer's capture, so the
 main process takes the server library. A packaged app ships without the
 developer's `.env`, so a runtime `process.env` lookup in the main process is
@@ -40,8 +46,9 @@ and init tasks before you did it (see their handoffs); build on that, do not
 re-check it.
 
 Install nothing except the server library your server-side capture imports,
-when the manifest lacks it: add it with the project's package manager
-(`detect_package_manager`). When it answers `No lockfile found. Default to
+when the manifest lacks it (never install standalone `posthog-node` or
+`posthog-js` alongside `@posthog/next`): add it with the project's package
+manager (`detect_package_manager`). When it answers `No lockfile found. Default to
 npm`, look up the tree first: in a workspace package, use the manager whose
 lockfile sits at the workspace root above this directory, and npm only when no
 parent holds a lockfile. Do not run tests or start the app, and do not touch

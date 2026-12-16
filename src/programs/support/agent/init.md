@@ -12,11 +12,12 @@ dependsOn: []
 
 Make sure PostHog is initialized in the app's browser code (via
 `posthog.init(...)`, a framework provider such as `@posthog/next`'s
-`PostHogProvider`, or the snippet). An existing init counts only when the env
-variable it reads is defined (a bare `@posthog/next` `<PostHogProvider>`
-without a `projectToken` prop resolves `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`,
-falling back to `NEXT_PUBLIC_POSTHOG_KEY`, implicitly): check it with
-`check_env_keys`. When the init is complete, leave it alone and say so.
+`PostHogProvider` or `ClientPostHogProvider`, or the snippet). An existing init
+counts only when the env variable it reads is defined (a prop-less
+`@posthog/next` `<PostHogProvider>` or `<ClientPostHogProvider>` without a
+`projectToken` prop resolves `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`, falling back
+to `NEXT_PUBLIC_POSTHOG_KEY`, implicitly): check it with `check_env_keys`. When
+the init is complete, leave it alone and say so.
 Otherwise create or finish it following your skill, including the env wiring
 and `.env.example`. A template-script frontend gets the PostHog snippet in its
 base template.

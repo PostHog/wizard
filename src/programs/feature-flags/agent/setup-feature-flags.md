@@ -36,14 +36,20 @@ has only a frontend.
 PostHog SDK for that side in the dependency manifests (or, for template
 scripts, the PostHog snippet) and initialization in the source. A unified
 framework PostHog SDK (such as `@posthog/next`) satisfies both `backend` and
-`frontend` in the manifest, and initialization may be a framework provider or
-factory (`<PostHogProvider>`, `createPostHog()`) rather than
-`posthog.init(...)` or `new PostHog(...)`. An init counts only when the key it
-reads is defined in the repo's committed env template or build config (a bare
-`@posthog/next` `<PostHogProvider>` or `createPostHog()` without `projectToken`
-resolves `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`, falling back to
-`NEXT_PUBLIC_POSTHOG_KEY`, implicitly). When you cannot tell, treat it as
-missing: the init task re-checks and leaves a complete init alone.
+`frontend` in the manifest, and initialization may be a framework provider,
+instrumentation hook, or helper (`<PostHogProvider>`, `<ClientPostHogProvider>`,
+`@posthog/next/instrumentation`'s `register`/`createRegister`/`registerPostHog`,
+`createPostHog()`, `@posthog/next/server`'s `getServerPostHog()`,
+`@posthog/next/otel`, or `@posthog/next/pages/otel`) rather than
+`posthog.init(...)` or
+`new PostHog(...)`. An init counts only when the key it reads is defined in the
+repo's committed env template or build config (a prop-less `@posthog/next`
+`<PostHogProvider>`, `<ClientPostHogProvider>`,
+`register`/`createRegister`/`registerPostHog`, `createPostHog()`, or
+`getServerPostHog()` without `projectToken` resolves
+`NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`, falling back to `NEXT_PUBLIC_POSTHOG_KEY`,
+implicitly). When you cannot tell, treat it as missing: the init task re-checks
+and leaves a complete init alone.
 
 Then seed the graph. Give every task the same input: `sides`, the list of
 sides you found (`["backend", "frontend"]`, `["backend"]`, or
