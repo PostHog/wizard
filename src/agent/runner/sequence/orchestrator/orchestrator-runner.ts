@@ -10,7 +10,7 @@
  * context-mill. The runner stays product-ignorant: it is the queue, the
  * executor, and the loader.
  */
-import { failed } from '../../shared/errors';
+import { failed, triageCapFailure } from '../../shared/errors';
 import { RunOutcome } from '../../shared/types';
 import { randomUUID } from 'crypto';
 import {
@@ -36,7 +36,10 @@ import {
   scanInstalledSkill,
   scanInstalledSkillFile,
 } from '../../../yara-hooks';
-import type { TriageProvider } from '../../../triage-classifier';
+import {
+  triageBudgetSpent,
+  type TriageProvider,
+} from '../../../triage-classifier';
 import { fetchSkillMenu } from '@shared/skill-menu';
 import { FRAMEWORK_KEY, resolveSkill } from '@shared/skill-resolution';
 import { analytics } from '@utils/analytics';
@@ -956,6 +959,9 @@ async function executeOrchestrator(
       },
     );
     if (signal?.aborted) return cancelledRun();
+    if (triageBudgetSpent(boot.triageProvider)) {
+      return failed(triageCapFailure());
+    }
     if (ref.kind === 'ok') {
       referenceInstallPath = ref.path;
       const example = path.join(ref.path, 'references', 'EXAMPLE.md');
@@ -994,6 +1000,9 @@ async function executeOrchestrator(
       signal,
     });
     if (traitInstall.aborted) return cancelledRun();
+    if (triageBudgetSpent(boot.triageProvider)) {
+      return failed(triageCapFailure());
+    }
     sdkSkillPaths = traitInstall.paths;
   }
 
@@ -1475,6 +1484,13 @@ async function executeOrchestrator(
             ...picked,
             frameworkReferences,
           }).catch((error: unknown) => {
+            if (triageBudgetSpent(boot.triageProvider)) {
+              throw new RunTaskFatal(
+                triageCapFailure(),
+                RunOutcome.Failed,
+                task.type,
+              );
+            }
             throw new Error(
               `Skill "${variantId}" for task "${
                 task.type
@@ -1484,11 +1500,25 @@ async function executeOrchestrator(
             );
           });
           if (signal?.aborted) return;
+          if (triageBudgetSpent(boot.triageProvider)) {
+            throw new RunTaskFatal(
+              triageCapFailure(),
+              RunOutcome.Failed,
+              task.type,
+            );
+          }
           skillPaths.push(path.join(completed, 'SKILL.md'));
           continue;
         }
         const result = await installTaskSkill(variantId);
         if (signal?.aborted) return;
+        if (triageBudgetSpent(boot.triageProvider)) {
+          throw new RunTaskFatal(
+            triageCapFailure(),
+            RunOutcome.Failed,
+            task.type,
+          );
+        }
         if (result.kind === 'ok') {
           skillPaths.push(path.join(result.path, 'SKILL.md'));
         } else {
@@ -1510,6 +1540,13 @@ async function executeOrchestrator(
         if (signal?.aborted) return;
         const result = await installTaskSkill(skillId);
         if (signal?.aborted) return;
+        if (triageBudgetSpent(boot.triageProvider)) {
+          throw new RunTaskFatal(
+            triageCapFailure(),
+            RunOutcome.Failed,
+            task.type,
+          );
+        }
         if (result.kind === 'ok') {
           skillPaths.push(path.join(result.path, 'SKILL.md'));
         } else {
@@ -1685,7 +1722,12 @@ async function executeOrchestrator(
     const sink = running.find(
       (t) => t.type === fatal?.taskType && reportDeliveredIds.has(t.id),
     );
-    if (!hostCancelled() && sink && running.length === 1) {
+    if (
+      !hostCancelled() &&
+      sink &&
+      running.length === 1 &&
+      !triageBudgetSpent(boot.triageProvider)
+    ) {
       const verdict = drainVerdict(store.list(), reportDeliveredIds);
       if (verdict.requiredFailedTypes.length === 0 && verdict.blocked === 0) {
         store.fail(sink.id, {

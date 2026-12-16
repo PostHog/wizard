@@ -40,7 +40,7 @@ import {
 } from './shared/transcript-tail';
 import { getSequence } from './switchboard';
 import { resolveRunConfig } from './switchboard/resolve-run';
-import { flushScanReport } from '../yara-hooks';
+import { deferScanReport, flushScanReport } from '../yara-hooks';
 import type { TriageProvider } from '../triage-classifier';
 import { registerCleanup } from '@utils/cleanup';
 import { useRunGatewayCredential } from '../gateway-session';
@@ -113,8 +113,11 @@ export async function runAgent(
   let triageProvider: TriageProvider | undefined;
   const flushReport = (): void => {
     unregisterFlush?.();
-    // A deferred report keeps counting this run's scans toward the program run's.
-    if (runConfig.scanReport === 'defer') return;
+    // A deferred report keeps counting this run's scans and triage usage toward the program run's.
+    if (runConfig.scanReport === 'defer') {
+      deferScanReport(triageProvider);
+      return;
+    }
     try {
       const report = flushScanReport({
         yaraReport: input.flags.yaraReport,

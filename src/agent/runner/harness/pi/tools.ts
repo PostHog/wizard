@@ -54,7 +54,11 @@ import {
   HOG_SETUP_REFERENCE_TOOL,
 } from '../../../tools/tools';
 import { fetchSkillMenu } from '@shared/skill-menu';
-import type { TriageProvider } from '../../../triage-classifier';
+import {
+  TRIAGE_CAP_MESSAGE,
+  triageBudgetSpent,
+  type TriageProvider,
+} from '../../../triage-classifier';
 import {
   scanInstalledSkill,
   scanInstalledSkillFile,
@@ -218,6 +222,9 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
         scan: (dir) => scanInstalledSkill(dir, triageProvider),
         scanFile: (file) => scanInstalledSkillFile(file, triageProvider),
       });
+      if (triageBudgetSpent(triageProvider)) {
+        return text(TRIAGE_CAP_MESSAGE);
+      }
       if (result.kind === 'incomplete') {
         logToFile(`[pi] install_skill ${args.skillId}: ${result.reason}`);
         return text(incompleteSkillMessage(result.skillId, result.reason));

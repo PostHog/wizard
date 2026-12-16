@@ -23,6 +23,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import type { ScanMatch } from '@posthog/warlock';
 import {
+  isDecisionTriage,
   TRIAGE_CAP_MESSAGE,
   triageBudgetSpent,
   type TriageProvider,
@@ -515,10 +516,13 @@ async function preExecutionYaraBlock(
   if (ctx === 'output') observeTransportLeak(tool, content);
 
   let matches = await scanAndTriage(content, ctx, triage);
+  const capSpent = triageBudgetSpent(triage);
   if (ctx === 'output' && isWizardDocumentationPath(piToolPath(input.path))) {
     matches = matches.filter((m) => m.metadata.category !== 'posthog_pii');
   }
-  const { narrowIt } = await splitUnreviewed(matches);
+  const { narrowIt } = isDecisionTriage(triage)
+    ? await splitUnreviewed(matches)
+    : { narrowIt: undefined };
   // Any match blocks — except the tools that send text out, critical only. Text nobody could review always blocks.
   const blocking =
     !narrowIt &&
@@ -533,8 +537,9 @@ async function preExecutionYaraBlock(
     phase,
     tool,
     matches.map(toReportViolation),
-    blocking ? 'blocked' : 'warned',
+    capSpent || blocking ? 'blocked' : 'warned',
   );
+  if (capSpent) return TRIAGE_CAP_MESSAGE;
   if (!blocking) return undefined;
 
   const attempt = repeatTracker?.attempt(toolName, content) ?? 1;
@@ -621,7 +626,7 @@ export async function evaluateToolCall(
 
 /** pi result tool names whose OUTPUT gets scanned for 'input'-context rules. */
 function isPostScanTool(toolName: string): boolean {
-  return toolName === 'read' || toolName === 'bash';
+  return toolName === 'read' || toolName === 'grep' || toolName === 'bash';
 }
 
 /** Mutable state the backend reads after the run to classify the outcome. */
@@ -739,15 +744,25 @@ export function createSecurityExtension(ctx: SecurityExtensionOptions): {
         // 'input'-context rules (prompt injection in read content), with
         // triage — same policy as the anthropic PostToolUse Read hook.
         const matches = await scanAndTriage(text, 'input', llmProvider);
-        const { reviewed, narrowIt } = await splitUnreviewed(matches);
-        // A file nobody could review is held back instead of ending the run. Command output keeps the verdict on every match.
-        const isRead = event.toolName === 'read';
-        const verdict = scanVerdict(isRead ? reviewed : matches);
-        const withheld = isRead && narrowIt !== undefined && !verdict?.terminal;
+        const { reviewed, narrowIt } = isDecisionTriage(llmProvider)
+          ? await splitUnreviewed(matches)
+          : { reviewed: matches, narrowIt: undefined };
+        // Content nobody could review is held back instead of ending the run. Command output keeps the verdict on every match.
+        const canWithhold =
+          event.toolName === 'read' || event.toolName === 'grep';
+        const verdict = scanVerdict(canWithhold ? reviewed : matches);
+        const withheld =
+          canWithhold && narrowIt !== undefined && !verdict?.terminal;
+        const postTool =
+          event.toolName === 'read'
+            ? 'Read'
+            : event.toolName === 'grep'
+            ? 'Grep'
+            : 'Bash';
         // Count the scan even when clean, like the anthropic hooks do.
         recordExternalScan(
           'PostToolUse',
-          event.toolName === 'read' ? 'Read' : 'Bash',
+          postTool,
           matches.map(toReportViolation),
           withheld ? 'blocked' : verdict?.action ?? 'warned',
         );

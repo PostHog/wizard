@@ -33,6 +33,7 @@ export interface ScanMatch {
   metadata: RuleMetadata;
   /** Evidence spans lifted from the scanned content (added in warlock 0.2.x). */
   matchedStrings: string[];
+  matchedRanges?: Array<[number, number]>;
 }
 
 export type ScanResult =
@@ -42,7 +43,7 @@ export type ScanResult =
 export type TriageVerdict = 'true_positive' | 'false_positive';
 
 export interface TriageMatch extends ScanMatch {
-  triage: { verdict: TriageVerdict; reason: string };
+  triage: { verdict: TriageVerdict; reason: string; unreviewed?: boolean };
 }
 
 export interface TriageOptions {

@@ -18,6 +18,14 @@ export const failed = (failure: AgentFailure): SequenceResult => ({
   failure,
 });
 
+/** The terminal failure when the run's decision triage budget ran out. */
+export function triageCapFailure(): AgentFailure {
+  return {
+    code: AGENT_ERROR_CODE[AgentErrorType.YARA_VIOLATION],
+    message: TRIAGE_CAP_MESSAGE,
+  };
+}
+
 /** The failure a skill install error decides. The caller reports and exits. */
 export function installFailure(
   integrationLabel: string,
@@ -26,10 +34,7 @@ export function installFailure(
 ): AgentFailure {
   // A spent decision budget fails every scan closed, so the refusal is the budget's, not the skill's.
   if (triageBudgetSpent(triageProvider)) {
-    return {
-      code: AGENT_ERROR_CODE[AgentErrorType.YARA_VIOLATION],
-      message: TRIAGE_CAP_MESSAGE,
-    };
+    return triageCapFailure();
   }
   const code = skillErrorCode(result) ?? ErrorCodes.InternalUnhandled;
 

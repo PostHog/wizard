@@ -14,6 +14,26 @@ import {
   type WizardAskBridge,
 } from '@agent/wizard-ask-bridge';
 import { createWizardPiTools } from '../tools';
+import {
+  TRIAGE_CAP_MESSAGE,
+  type DecisionTriage,
+} from '../../../../triage-classifier';
+
+const installToolSkillMock = vi.hoisted(() => vi.fn());
+vi.mock(
+  '@agent/runner/sequence/orchestrator/repackaged-skills',
+  async (orig) => {
+    const actual = await orig<
+      typeof import('@agent/runner/sequence/orchestrator/repackaged-skills')
+    >();
+    installToolSkillMock.mockImplementation(actual.installToolSkill);
+    return {
+      ...actual,
+      installToolSkill: (...args: Parameters<typeof actual.installToolSkill>) =>
+        installToolSkillMock(...args),
+    };
+  },
+);
 import { evaluateToolCall } from '../security';
 import { allowedPiCodingTools, allowedOrchestratorTools } from '../task';
 import {
@@ -738,5 +758,31 @@ describe('audit ledger tools', () => {
       ['init-correct', 'pending'],
       ['live-data-source-maps', 'pending'],
     ]);
+  });
+
+  it('install_skill returns TRIAGE_CAP_MESSAGE when the triage budget runs out during scan', async () => {
+    const workingDirectory = mkdtempSync(join(tmpdir(), 'pi-install-cap-'));
+    let spent = false;
+    const triage: DecisionTriage = {
+      classify: vi.fn(),
+      exhausted: () => spent,
+      usage: () => ({ questions: 0, requests: 0, inputTokens: 0 }),
+    };
+    installToolSkillMock.mockImplementationOnce(() => {
+      spent = true;
+      return Promise.resolve({ kind: 'ok', path: '.claude/skills/foo' });
+    });
+    const tools = createWizardPiTools({
+      workingDirectory,
+      skillsBaseUrl: 'http://localhost:0',
+      triageProvider: triage,
+    });
+    const installSkill = tools.find((t) => t.name === 'install_skill');
+    if (!installSkill) throw new Error('install_skill not registered');
+    const out = await (installSkill.execute as ExecuteLoosely)('1', {
+      skillId: 'foo',
+    });
+    expect(textOf(out)).toBe(TRIAGE_CAP_MESSAGE);
+    expect(installToolSkillMock).toHaveBeenCalled();
   });
 });

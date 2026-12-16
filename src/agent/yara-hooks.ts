@@ -19,6 +19,7 @@ import {
   isDecisionTriage,
   TRIAGE_CAP_MESSAGE,
   triageBudgetSpent,
+  type DecisionTriage,
   type TriageProvider,
 } from './triage-classifier';
 import { logToFile } from '@utils/debug';
@@ -105,6 +106,7 @@ interface ScanReportEntry {
 
 let scanCount = 0;
 const scanViolations: ScanReportEntry[] = [];
+const deferredDecisionTriages = new Set<DecisionTriage>();
 
 function recordScan(): void {
   scanCount++;
@@ -142,6 +144,14 @@ function recordMatch(
 export function resetScanReport(): void {
   scanCount = 0;
   scanViolations.length = 0;
+  deferredDecisionTriages.clear();
+}
+
+/** Register a deferred child run's decision triage so the outer scan report sums its usage. */
+export function deferScanReport(triageProvider?: TriageProvider): void {
+  if (isDecisionTriage(triageProvider)) {
+    deferredDecisionTriages.add(triageProvider);
+  }
 }
 
 /**
@@ -352,17 +362,29 @@ function logYaraMatch(
  */
 export function captureScanReport(triageProvider?: TriageProvider): void {
   if (scanCount === 0) return;
-  const triage = isDecisionTriage(triageProvider) ? triageProvider : undefined;
+  const triages = new Set(deferredDecisionTriages);
+  if (isDecisionTriage(triageProvider)) triages.add(triageProvider);
+  let triageQuestions = 0;
+  let triageRequests = 0;
+  let triageInputTokens = 0;
+  let triageCapReached = false;
+  for (const t of triages) {
+    const u = t.usage();
+    triageQuestions += u.questions;
+    triageRequests += u.requests;
+    triageInputTokens += u.inputTokens;
+    if (t.exhausted()) triageCapReached = true;
+  }
   analytics.wizardCapture('yara scan report', {
     total_scans: scanCount,
     violation_count: scanViolations.length,
     clean_count: scanCount - scanViolations.length,
     // Decision triage only: what the run asked the decision model, and whether its budget ran out.
-    ...(triage && {
-      triage_questions: triage.usage().questions,
-      triage_requests: triage.usage().requests,
-      triage_input_tokens: triage.usage().inputTokens,
-      triage_cap_reached: triage.exhausted(),
+    ...(triages.size > 0 && {
+      triage_questions: triageQuestions,
+      triage_requests: triageRequests,
+      triage_input_tokens: triageInputTokens,
+      triage_cap_reached: triageCapReached,
     }),
     violations: scanViolations.map((v) => ({
       rule: v.rule,
@@ -380,6 +402,7 @@ export function captureScanReport(triageProvider?: TriageProvider): void {
   // ship duplicate telemetry. Also protects future chained-program runs.
   scanCount = 0;
   scanViolations.length = 0;
+  deferredDecisionTriages.clear();
 }
 
 /**
@@ -674,12 +697,42 @@ export async function redactSecretLines(
   return { text: lines.join('\n'), redactedLines };
 }
 
-/** The overlap between chunks can surface the same rule twice; count it once. */
-function dedupeByRule(matches: ScanMatch[]): ScanMatch[] {
+const MAX_DECISION_TRIAGE_HITS = 256;
+
+function isUnreviewedMatch(m: ScanMatch, tooMuchReason?: string): boolean {
+  const triage = (m as TriageMatch).triage;
+  return (
+    triage?.unreviewed === true ||
+    (tooMuchReason !== undefined && triage?.reason === tooMuchReason)
+  );
+}
+
+function distinctHitCount(flagged: FlaggedChunk[]): number {
+  let total = 0;
+  for (const { matches } of flagged) {
+    for (const m of matches) {
+      total +=
+        m.matchedRanges && m.matchedRanges.length > 0
+          ? new Set(m.matchedRanges.map(([s, e]) => `${s}:${e}`)).size
+          : Math.max(1, m.matchedStrings?.length ?? 0);
+    }
+  }
+  return total;
+}
+
+/** Keep confirmed threats and unreviewed volume bailouts of the same rule distinct across chunks. */
+function dedupeByRule(
+  matches: ScanMatch[],
+  tooMuchReason?: string,
+): ScanMatch[] {
   const seen = new Set<string>();
   return matches.filter((m) => {
-    if (seen.has(m.rule)) return false;
-    seen.add(m.rule);
+    const bucket = isUnreviewedMatch(m, tooMuchReason)
+      ? 'unreviewed'
+      : 'reviewed';
+    const key = `${m.rule}\0${bucket}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
     return true;
   });
 }
@@ -694,12 +747,34 @@ async function triageFlagged(
   ctx: ScanContext,
   llmProvider: TriageProvider | undefined,
 ): Promise<ScanMatch[]> {
+  if (flagged.length === 0) return [];
+  const warlock = await getWarlock();
+  if (
+    isDecisionTriage(llmProvider) &&
+    distinctHitCount(flagged) > MAX_DECISION_TRIAGE_HITS
+  ) {
+    return dedupeByRule(
+      flagged.flatMap(({ matches }) =>
+        matches.map(
+          (m): TriageMatch => ({
+            ...m,
+            triage: {
+              verdict: 'true_positive',
+              reason: warlock.TRIAGE_TOO_MUCH_TO_REVIEW,
+              unreviewed: true,
+            },
+          }),
+        ),
+      ),
+      warlock.TRIAGE_TOO_MUCH_TO_REVIEW,
+    );
+  }
   const triaged = await Promise.all(
     flagged.map(({ chunk, matches }) =>
       triageFilter(chunk, matches, ctx, llmProvider),
     ),
   );
-  return dedupeByRule(triaged.flat());
+  return dedupeByRule(triaged.flat(), warlock.TRIAGE_TOO_MUCH_TO_REVIEW);
 }
 
 /**
@@ -712,7 +787,7 @@ export async function splitUnreviewed(
   if (matches.length === 0) return { reviewed: matches, narrowIt: undefined };
   const { TRIAGE_TOO_MUCH_TO_REVIEW } = await getWarlock();
   const reviewed = matches.filter(
-    (m) => (m as TriageMatch).triage?.reason !== TRIAGE_TOO_MUCH_TO_REVIEW,
+    (m) => !isUnreviewedMatch(m, TRIAGE_TOO_MUCH_TO_REVIEW),
   );
   return {
     reviewed,
@@ -765,7 +840,7 @@ export async function scanInstalledSkill(
 ): Promise<string | null> {
   recordScan();
   const matches = await scanSkillFiles(absoluteSkillDir, '.', llmProvider);
-  return installScanVerdict(matches, absoluteSkillDir);
+  return installScanVerdict(matches, absoluteSkillDir, llmProvider);
 }
 
 /** Scan one file of an installed skill, on `scanInstalledSkill`'s verdict; throws when the file cannot be read, so an unread file never passes. */
@@ -775,15 +850,27 @@ export async function scanInstalledSkillFile(
 ): Promise<string | null> {
   recordScan();
   const matches = await scanTextFiles([absoluteFile], llmProvider, 'throw');
-  return installScanVerdict(matches, absoluteFile);
+  return installScanVerdict(matches, absoluteFile, llmProvider);
 }
 
 /** The reason an installed skill is refused, or null to keep it: terminal on a critical match only, as every scan surface is. */
 function installScanVerdict(
   matches: ScanMatch[],
   scanned: string,
+  llmProvider?: TriageProvider,
 ): string | null {
   const verdict = scanVerdict(matches);
+  if (triageBudgetSpent(llmProvider)) {
+    if (verdict) {
+      recordMatch(
+        'skill-install',
+        'installSkillById',
+        verdict.match,
+        'aborted',
+      );
+    }
+    return TRIAGE_CAP_MESSAGE;
+  }
   if (!verdict) return null;
   recordMatch(
     'skill-install',

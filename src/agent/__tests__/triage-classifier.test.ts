@@ -196,4 +196,61 @@ describe('createTriageClassifier', () => {
     );
     expect(triageBudgetSpent(undefined)).toBe(false);
   });
+
+  it('bounds concurrent /v1/systemone calls per classifier to at most 2 and skips queued calls after a 402 cap refusal', async () => {
+    let active = 0;
+    let peak = 0;
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((r) => {
+      releaseFirst = r;
+    });
+    let calls = 0;
+    const fetchImpl = vi.fn(
+      async (
+        _url: string | URL | Request,
+        init?: Parameters<typeof fetch>[1],
+      ) => {
+        calls++;
+        const n = calls;
+        active++;
+        peak = Math.max(peak, active);
+        if (n === 1) await firstGate;
+        else await new Promise((r) => setTimeout(r, 15));
+        active--;
+        if (n === 1) {
+          return new Response(CAP_REFUSAL.body, { status: 402 });
+        }
+        const body = JSON.parse(String(init?.body)) as {
+          questions: Record<string, unknown>;
+        };
+        return Response.json({
+          model: 'openai/gpt-6-luna',
+          answers: Object.fromEntries(
+            Object.keys(body.questions).map((id) => [
+              id,
+              { type: 'noul', noul: 0.7 },
+            ]),
+          ),
+          usage: { input_tokens: 10 },
+        });
+      },
+    );
+    vi.stubGlobal('fetch', fetchImpl);
+    const triage = createTriageClassifier({
+      baseURL: 'https://gw.posthog.test',
+      authToken: 'tok',
+    });
+
+    const pending = Promise.all(
+      Array.from({ length: 6 }, () => triage.classify(CONTEXT)),
+    );
+    await new Promise((r) => setTimeout(r, 10));
+    releaseFirst();
+    const results = await pending;
+
+    expect(peak).toBeLessThanOrEqual(2);
+    expect(triage.exhausted()).toBe(true);
+    expect(calls).toBeLessThan(6);
+    expect(results[5].stopReason).toBe('error');
+  });
 });

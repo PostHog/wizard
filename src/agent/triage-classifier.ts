@@ -64,7 +64,12 @@ export type TriageProvider = LLMProvider | DecisionTriage;
 export function isDecisionTriage(
   provider: TriageProvider | undefined,
 ): provider is DecisionTriage {
-  return provider !== undefined && typeof provider !== 'function';
+  return (
+    typeof provider === 'object' &&
+    provider !== null &&
+    typeof provider.exhausted === 'function' &&
+    typeof provider.usage === 'function'
+  );
 }
 
 /** True once the run's decision budget is spent, so nothing more can be triaged. */
@@ -81,10 +86,37 @@ function nextBudget(budget: TriageBudget, capRefused: boolean): TriageBudget {
   return budget === 'exhausted' || capRefused ? 'exhausted' : 'open';
 }
 
+const MAX_CONCURRENT_CLASSIFY = 2;
+
+const EXHAUSTED_RESULT = {
+  stopReason: 'error',
+  errorMessage: 'decision budget spent',
+  answers: {},
+} as const;
+
+function createSlotQueue(limit: number): {
+  acquire(): Promise<void>;
+  release(): void;
+} {
+  let active = 0;
+  const waiters: Array<() => void> = [];
+  return {
+    acquire: () =>
+      active < limit
+        ? ((active += 1), Promise.resolve())
+        : new Promise<void>((resolve) => waiters.push(resolve)),
+    release: () => {
+      const next = waiters.shift();
+      if (next) next();
+      else active = Math.max(0, active - 1);
+    },
+  };
+}
+
 /**
  * The decision classifier for a run. A resolver is re-read on every call, so a
- * run that re-mints mid-way asks with the current bearer. A failed call comes
- * back as an error result, which warlock turns into true_positive.
+ * run that re-mints mid-way asks with the current bearer. Bounds concurrent
+ * gateway calls across the run so admission holds settle before more stack.
  */
 export function createTriageClassifier(
   auth: TriageGatewayAuth | (() => Promise<TriageGatewayAuth>),
@@ -92,6 +124,8 @@ export function createTriageClassifier(
   const resolveAuth =
     typeof auth === 'function' ? auth : () => Promise.resolve(auth);
   let budget: TriageBudget = 'open';
+  const isExhausted = (): boolean => budget === 'exhausted';
+  const slots = createSlotQueue(MAX_CONCURRENT_CLASSIFY);
   const usage: DecisionTriageUsage = {
     questions: 0,
     requests: 0,
@@ -100,52 +134,56 @@ export function createTriageClassifier(
 
   return {
     async classify(context) {
-      if (budget === 'exhausted') {
-        return {
-          stopReason: 'error',
-          errorMessage: 'decision budget spent',
-          answers: {},
-        };
+      if (isExhausted()) {
+        return { ...EXHAUSTED_RESULT };
       }
-      // Lazy, like the prompt provider's pi-ai import: this module is in every command's static graph.
-      const { classifyContext } = await import('@shared/decisions');
-      const current = await resolveAuth();
-      usage.requests += 1;
-      usage.questions += Object.keys(context.questions).length;
-      let capRefused = false;
-      const result = await classifyContext(context, {
-        // Reads the cap refusal off the response itself, before pi-ai turns it into a message.
-        fetch: async (input, init) => {
-          const response = await fetch(input, init);
-          if (await isDecisionCapRefusal(response)) capRefused = true;
-          return response;
-        },
-        transport: {
-          gateway: { url: current.baseURL, token: current.authToken },
-        },
-        // The same trace properties as prompt triage, so scan spend stays separable from Decisions detection.
-        headers: {
-          'X-PostHog-Properties': buildWizardPropertiesBlob(
-            current.wizardMetadata ?? {},
-            current.wizardFlags ?? {},
-            current.teamId,
-          ),
-        },
-        timeoutMs: TRIAGE_CLASSIFY_TIMEOUT_MS,
-        maxRetries: 1,
-        maxRetryDelayMs: TRIAGE_CLASSIFY_MAX_RETRY_DELAY_MS,
-      });
-      usage.inputTokens += result.usage?.input ?? 0;
-      if (result.stopReason !== 'stop') {
-        const failure = result.errorMessage ?? result.stopReason;
-        budget = nextBudget(budget, capRefused);
-        logToFile(
-          `[YARA] triage classifier call failed: ${failure} — every flagged match in it will be acted on`,
-        );
+      await slots.acquire();
+      try {
+        if (isExhausted()) {
+          return { ...EXHAUSTED_RESULT };
+        }
+        // Lazy, like the prompt provider's pi-ai import: this module is in every command's static graph.
+        const { classifyContext } = await import('@shared/decisions');
+        const current = await resolveAuth();
+        usage.requests += 1;
+        usage.questions += Object.keys(context.questions).length;
+        let capRefused = false;
+        const result = await classifyContext(context, {
+          // Reads the cap refusal off the response itself, before pi-ai turns it into a message.
+          fetch: async (input, init) => {
+            const response = await fetch(input, init);
+            if (await isDecisionCapRefusal(response)) capRefused = true;
+            return response;
+          },
+          transport: {
+            gateway: { url: current.baseURL, token: current.authToken },
+          },
+          // The same trace properties as prompt triage, so scan spend stays separable from Decisions detection.
+          headers: {
+            'X-PostHog-Properties': buildWizardPropertiesBlob(
+              current.wizardMetadata ?? {},
+              current.wizardFlags ?? {},
+              current.teamId,
+            ),
+          },
+          timeoutMs: TRIAGE_CLASSIFY_TIMEOUT_MS,
+          maxRetries: 1,
+          maxRetryDelayMs: TRIAGE_CLASSIFY_MAX_RETRY_DELAY_MS,
+        });
+        usage.inputTokens += result.usage?.input ?? 0;
+        if (result.stopReason !== 'stop') {
+          const failure = result.errorMessage ?? result.stopReason;
+          budget = nextBudget(budget, capRefused);
+          logToFile(
+            `[YARA] triage classifier call failed: ${failure} — every flagged match in it will be acted on`,
+          );
+        }
+        return result;
+      } finally {
+        slots.release();
       }
-      return result;
     },
-    exhausted: () => budget === 'exhausted',
+    exhausted: isExhausted,
     usage: () => ({ ...usage }),
   };
 }

@@ -14,7 +14,9 @@ import {
   Harness,
   Sequence,
   DEFAULT_AGENT_MODEL,
+  WIZARD_WARLOCK_DECISION_TRIAGE_FLAG_KEY,
 } from '@shared/constants';
+import { isDecisionTriage, TRIAGE_CAP_MESSAGE } from '@agent/triage-classifier';
 import { HostResolution } from '@shared/host-resolution';
 import { OutroKind } from '@shared/outro';
 import { type AskAnswers, type PendingQuestion } from '@agent/types';
@@ -1198,6 +1200,83 @@ describe('runAgent standalone', () => {
         level: 'info',
         message: summary,
       });
+    },
+  );
+
+  it('wires a DecisionTriage provider into prepareRun and flushScanReport when wizard-warlock-decision-triage is true', async () => {
+    await runAgent(
+      config({
+        wizardFlags: { [WIZARD_WARLOCK_DECISION_TRIAGE_FLAG_KEY]: 'true' },
+      }),
+      input(),
+    );
+
+    const lastCall = vi.mocked(flushScanReport).mock.calls.at(-1)?.[0];
+    expect(isDecisionTriage(lastCall?.triageProvider)).toBe(true);
+  });
+
+  it.each([Sequence.linear, Sequence.orchestrator])(
+    'surfaces TRIAGE_CAP_MESSAGE when %s exits with YARA_VIOLATION after spending decision budget',
+    async (sequence) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue(
+          new Response(
+            JSON.stringify({
+              status: 402,
+              code: 'token_decision_cap_exceeded',
+              message: 'cap',
+            }),
+            { status: 402 },
+          ),
+        ),
+      );
+      harnessState.run = async (inputs) => {
+        if (isDecisionTriage(inputs.boot.triageProvider)) {
+          await inputs.boot.triageProvider.classify({
+            state: { content: 'x' },
+            questions: {},
+          });
+        }
+        return {
+          kind: 'failure',
+          classification: AgentErrorType.YARA_VIOLATION,
+          message: 'yara abort',
+        };
+      };
+      harnessState.task = async (inputs) => {
+        if (isDecisionTriage(inputs.boot.triageProvider)) {
+          await inputs.boot.triageProvider.classify({
+            state: { content: 'x' },
+            questions: {},
+          });
+        }
+        return {
+          kind: 'failure',
+          classification: AgentErrorType.YARA_VIOLATION,
+          message: 'yara abort',
+        };
+      };
+      try {
+        const result = await runAgent(
+          config({
+            wizardFlags: { [WIZARD_WARLOCK_DECISION_TRIAGE_FLAG_KEY]: 'true' },
+            routing: {
+              binding: {
+                harness: Harness.pi,
+                sequence,
+                model: DEFAULT_AGENT_MODEL,
+              },
+            },
+          }),
+          input(),
+        );
+
+        expect(result.outcome).toBe('failed');
+        expect(result.failure?.message).toBe(TRIAGE_CAP_MESSAGE);
+      } finally {
+        vi.unstubAllGlobals();
+      }
     },
   );
 });
