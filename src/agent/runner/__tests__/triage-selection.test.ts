@@ -6,8 +6,17 @@ import {
 } from '@shared/constants';
 import { triageProviderFor } from '@agent/runner/shared/bootstrap';
 import { isDecisionTriage } from '@agent/triage-classifier';
+import {
+  captureScanReport,
+  recordExternalScan,
+  resetScanReport,
+} from '@agent/yara-hooks';
+import { analytics } from '@utils/analytics';
 
 vi.mock('@utils/debug');
+vi.mock('@utils/analytics', () => ({
+  analytics: { wizardCapture: vi.fn(), captureException: vi.fn() },
+}));
 
 const auth = () =>
   Promise.resolve({ baseURL: 'https://gw.posthog.test', authToken: 'tok' });
@@ -30,4 +39,26 @@ describe('triageProviderFor', () => {
     const provider = triageProviderFor(flags, auth, Harness.pi);
     expect(typeof provider).toBe('function');
   });
+
+  it.each([
+    ['on', 'true', true],
+    ['off', 'false', false],
+  ])(
+    'reports the triage path in the scan report with the flag %s',
+    (_name, flag, decision) => {
+      resetScanReport();
+      vi.mocked(analytics.wizardCapture).mockClear();
+      triageProviderFor(
+        { [WIZARD_WARLOCK_DECISION_TRIAGE_FLAG_KEY]: flag },
+        auth,
+        Harness.pi,
+      );
+      recordExternalScan('PostToolUse', 'Read', [], 'warned');
+
+      captureScanReport();
+
+      const [, props] = vi.mocked(analytics.wizardCapture).mock.calls[0];
+      expect('triage_questions' in (props ?? {})).toBe(decision);
+    },
+  );
 });

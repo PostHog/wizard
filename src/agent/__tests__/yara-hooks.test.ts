@@ -10,6 +10,7 @@ import {
   scanInstalledSkill,
   scanInstalledSkillFile,
   formatYaraAbortMessage,
+  trackTriageProvider,
   splitUnreviewed,
 } from '@agent/yara-hooks';
 import {
@@ -448,29 +449,55 @@ describe('yara-hooks', () => {
         scan_context: 'input',
       });
 
-    it('ends the run with the cap outro once the decision budget is spent', async () => {
+    it('ends the run with the cap outro once its decision budget is spent', async () => {
+      const triage = decisionTriage(true);
       mockScan.mockResolvedValueOnce(matched(injection()));
-      await scanAndTriage('ignore previous', 'input', decisionTriage(true));
+      await scanAndTriage('ignore previous', 'input', triage);
 
-      expect(formatYaraAbortMessage()).toBe(TRIAGE_CAP_MESSAGE);
+      expect(formatYaraAbortMessage(triage)).toBe(TRIAGE_CAP_MESSAGE);
     });
 
     it('keeps the violation outro while the budget is open', async () => {
+      const triage = decisionTriage(false);
       mockScan.mockResolvedValueOnce(matched(injection()));
-      await scanAndTriage('ignore previous', 'input', decisionTriage(false));
+      await scanAndTriage('ignore previous', 'input', triage);
 
-      expect(formatYaraAbortMessage()).not.toBe(TRIAGE_CAP_MESSAGE);
+      expect(formatYaraAbortMessage(triage)).not.toBe(TRIAGE_CAP_MESSAGE);
     });
 
-    it('forgets a spent budget once the run is reported, even with no scans counted', async () => {
-      mockScan.mockResolvedValueOnce(noMatch);
-      await scanAndTriage('clean', 'input', decisionTriage(true));
-      mockScan.mockResolvedValueOnce(matched(injection()));
-      await scanAndTriage('a', 'input', decisionTriage(true));
+    it("keeps a deferred child's spent budget out of the parent's outro", async () => {
+      mockScan.mockResolvedValue(matched(injection()));
+      await scanAndTriage('child', 'input', decisionTriage(true));
+      const parent = decisionTriage(false);
+      await scanAndTriage('parent', 'input', parent);
+
+      expect(formatYaraAbortMessage(parent)).not.toBe(TRIAGE_CAP_MESSAGE);
+    });
+
+    it('reports a tracked decision triage on a run with no matches', () => {
+      trackTriageProvider(decisionTriage(false, 0));
+      recordExternalScan('PostToolUse', 'Read', [], 'warned');
 
       captureScanReport();
 
-      expect(formatYaraAbortMessage()).not.toBe(TRIAGE_CAP_MESSAGE);
+      expect(mockAnalytics.analytics.wizardCapture).toHaveBeenCalledWith(
+        'yara scan report',
+        expect.objectContaining({
+          triage_questions: 0,
+          triage_cap_reached: false,
+        }),
+      );
+    });
+
+    it('forgets tracked triages once the run is reported', () => {
+      trackTriageProvider(decisionTriage(false));
+      captureScanReport();
+      recordExternalScan('PostToolUse', 'Read', [], 'warned');
+
+      captureScanReport();
+
+      const [, props] = mockAnalytics.analytics.wizardCapture.mock.calls[0];
+      expect(props).not.toHaveProperty('triage_questions');
     });
 
     it('reports what every decision classifier asked, and whether a budget ran out', async () => {
@@ -493,6 +520,7 @@ describe('yara-hooks', () => {
     });
 
     it('reports no decision usage on prompt triage', async () => {
+      trackTriageProvider(dummyProvider);
       mockScan.mockResolvedValueOnce(matched(injection()));
       await scanAndTriage('a', 'input', dummyProvider);
       recordExternalScan('PostToolUse', 'Read', [], 'warned');

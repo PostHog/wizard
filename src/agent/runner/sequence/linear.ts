@@ -286,7 +286,7 @@ async function executeLinear(
   if (classification === AgentErrorType.YARA_VIOLATION) {
     return failed({
       code: AGENT_ERROR_CODE[AgentErrorType.YARA_VIOLATION],
-      message: formatYaraAbortMessage(),
+      message: formatYaraAbortMessage(boot.triageProvider),
       error: agentResult.kind === 'failure' ? agentResult.error : undefined,
     });
   }

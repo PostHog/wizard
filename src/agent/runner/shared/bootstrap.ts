@@ -17,6 +17,7 @@ import {
   type TriageProvider,
 } from '../../triage-classifier';
 import { gatewayAuth } from '../../gateway-session';
+import { trackTriageProvider } from '../../yara-hooks';
 import { currentAccessToken } from '@shared/oauth-session';
 import { logToFile } from '@utils/debug';
 import {
@@ -52,9 +53,12 @@ export function triageProviderFor(
   auth: () => Promise<TriageGatewayAuth>,
   harness: Harness,
 ): TriageProvider {
-  return wizardFlags[WIZARD_WARLOCK_DECISION_TRIAGE_FLAG_KEY] === 'true'
-    ? createTriageClassifier(auth)
-    : createTriageLLMProvider(auth, harness);
+  const provider =
+    wizardFlags[WIZARD_WARLOCK_DECISION_TRIAGE_FLAG_KEY] === 'true'
+      ? createTriageClassifier(auth)
+      : createTriageLLMProvider(auth, harness);
+  trackTriageProvider(provider);
+  return provider;
 }
 
 // ── Prepare ───────────────────────────────────────────────────────────

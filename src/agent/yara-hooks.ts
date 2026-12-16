@@ -18,6 +18,7 @@ import type { ScanMatch, TriageMatch, Category } from '@posthog/warlock';
 import {
   isDecisionTriage,
   TRIAGE_CAP_MESSAGE,
+  triageBudgetSpent,
   type DecisionTriage,
   type TriageProvider,
 } from './triage-classifier';
@@ -138,6 +139,11 @@ function recordMatch(
     triageVerdict: triage?.verdict,
     triageReason: triage?.reason,
   });
+}
+
+/** Count a run's decision triage in the scan report from the start, so a run with no matches still reports it. */
+export function trackTriageProvider(provider: TriageProvider): void {
+  if (isDecisionTriage(provider)) decisionTriages.add(provider);
 }
 
 /** Reset counters (for testing) */
@@ -278,9 +284,11 @@ function lastTerminatingViolation(): ScanReportEntry | null {
  * when no specific violation was recorded (e.g. the scanner itself errored and
  * failed closed before a match was logged).
  */
-export function formatYaraAbortMessage(): string {
-  // A spent decision budget ends the run before a match does, so it has its own copy.
-  if ([...decisionTriages].some((triage) => triage.exhausted())) {
+export function formatYaraAbortMessage(
+  triageProvider?: TriageProvider,
+): string {
+  // A spent budget ends the run before a match does; only the stopped run's own budget counts.
+  if (triageBudgetSpent(triageProvider)) {
     return TRIAGE_CAP_MESSAGE;
   }
   const v = lastTerminatingViolation();

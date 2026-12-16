@@ -36,6 +36,7 @@ import {
   scanInstalledSkill,
   scanInstalledSkillFile,
 } from '../../../yara-hooks';
+import type { TriageProvider } from '../../../triage-classifier';
 import { fetchSkillMenu } from '@shared/skill-menu';
 import { FRAMEWORK_KEY, resolveSkill } from '@shared/skill-resolution';
 import { analytics } from '@utils/analytics';
@@ -222,6 +223,7 @@ const outranksDeadline = (result: AgentResult): boolean =>
 /** How an agent result ends the run, or undefined when it doesn't. */
 export function terminalResult(
   result: AgentResult,
+  triageProvider?: TriageProvider,
 ): { outcome: RunOutcome.Failed; failure: AgentFailure } | undefined {
   switch (result.kind) {
     case 'success':
@@ -246,7 +248,7 @@ export function terminalResult(
           // A security stop says so, as the linear sequence does.
           message:
             result.classification === AgentErrorType.YARA_VIOLATION
-              ? formatYaraAbortMessage()
+              ? formatYaraAbortMessage(triageProvider)
               : result.message ?? 'Agent failed',
           error: result.error,
         },
@@ -1272,7 +1274,7 @@ async function executeOrchestrator(
       analyticsProperties: { task_type: 'seed', harness: seedPick.harness },
     });
     if (signal?.aborted) return cancelledRun();
-    const seedTerminal = terminalResult(seedResult);
+    const seedTerminal = terminalResult(seedResult, boot.triageProvider);
     if (seedTerminal) return seedTerminal;
   } else {
     try {
@@ -1624,7 +1626,7 @@ async function executeOrchestrator(
         );
       }
       if (signal?.aborted) return;
-      const terminal = terminalResult(taskResult);
+      const terminal = terminalResult(taskResult, boot.triageProvider);
       if (terminal)
         throw new RunTaskFatal(terminal.failure, terminal.outcome, task.type);
     } finally {
