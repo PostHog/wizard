@@ -11,9 +11,9 @@ import { buildWizardPropertiesBlob } from './gateway-session';
 
 /** The outro when the run's decision budget ran out, so nothing more can be triaged. */
 export const TRIAGE_CAP_MESSAGE =
-  "We've triaged several times more potentially dangerous content, like copy or skills in this repo, than a normal run. " +
-  "We're stopping because the wizard might do something dangerous here. " +
-  'Proceed with caution in this repo with your own agent.';
+  'This repo has more to review than the wizard can safely handle in one run, so we stopped here. ' +
+  'To finish setting up PostHog, use your own coding agent with the hog CLI. ' +
+  'Run `hog setup` and follow its instructions.';
 
 /** The gateway's 402 code once a run token's decision spend passes its cap. */
 const DECISION_CAP_CODE = 'token_decision_cap_exceeded';
