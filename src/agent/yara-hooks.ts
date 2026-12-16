@@ -19,7 +19,6 @@ import {
   isDecisionTriage,
   TRIAGE_CAP_MESSAGE,
   triageBudgetSpent,
-  type DecisionTriage,
   type TriageProvider,
 } from './triage-classifier';
 import { logToFile } from '@utils/debug';
@@ -106,8 +105,6 @@ interface ScanReportEntry {
 
 let scanCount = 0;
 const scanViolations: ScanReportEntry[] = [];
-// Every decision classifier that triaged since the last report, deferred child runs included.
-const decisionTriages = new Set<DecisionTriage>();
 
 function recordScan(): void {
   scanCount++;
@@ -141,16 +138,10 @@ function recordMatch(
   });
 }
 
-/** Count a run's decision triage in the scan report from the start, so a run with no matches still reports it. */
-export function trackTriageProvider(provider: TriageProvider): void {
-  if (isDecisionTriage(provider)) decisionTriages.add(provider);
-}
-
 /** Reset counters (for testing) */
 export function resetScanReport(): void {
   scanCount = 0;
   scanViolations.length = 0;
-  decisionTriages.clear();
 }
 
 /**
@@ -359,24 +350,19 @@ function logYaraMatch(
  * NEVER shown to the user. No-op if nothing was scanned. The free-text triage
  * reason is omitted to avoid sending scanned content off the user's machine.
  */
-export function captureScanReport(): void {
-  const triages = [...decisionTriages];
-  // Cleared even with nothing to report, so a spent budget never reaches a later run's outro.
-  decisionTriages.clear();
+export function captureScanReport(triageProvider?: TriageProvider): void {
   if (scanCount === 0) return;
-  const usage = triages.map((triage) => triage.usage());
-  const sum = (count: (u: (typeof usage)[number]) => number): number =>
-    usage.reduce((total, u) => total + count(u), 0);
+  const triage = isDecisionTriage(triageProvider) ? triageProvider : undefined;
   analytics.wizardCapture('yara scan report', {
     total_scans: scanCount,
     violation_count: scanViolations.length,
     clean_count: scanCount - scanViolations.length,
     // Decision triage only: what the run asked the decision model, and whether its budget ran out.
-    ...(triages.length > 0 && {
-      triage_questions: sum((u) => u.questions),
-      triage_requests: sum((u) => u.requests),
-      triage_input_tokens: sum((u) => u.inputTokens),
-      triage_cap_reached: triages.some((triage) => triage.exhausted()),
+    ...(triage && {
+      triage_questions: triage.usage().questions,
+      triage_requests: triage.usage().requests,
+      triage_input_tokens: triage.usage().inputTokens,
+      triage_cap_reached: triage.exhausted(),
     }),
     violations: scanViolations.map((v) => ({
       rule: v.rule,
@@ -413,6 +399,8 @@ export function captureScanReport(): void {
  */
 export function flushScanReport(options: {
   yaraReport: boolean;
+  /** The run's triage provider, whose decision usage the report carries. */
+  triageProvider?: TriageProvider;
 }): string | undefined {
   let line: string | undefined;
   if (options.yaraReport) {
@@ -422,7 +410,7 @@ export function flushScanReport(options: {
       line = `YARA scan report: ${reportPath}${summary ?? ''}`;
     }
   }
-  captureScanReport();
+  captureScanReport(options.triageProvider);
   return line;
 }
 
@@ -564,7 +552,6 @@ async function triageFilter(
     );
     return matches;
   }
-  if (isDecisionTriage(llmProvider)) decisionTriages.add(llmProvider);
   try {
     const warlock = await getWarlock();
     const triaged = await warlock.triageMatches(content, matches, llmProvider);

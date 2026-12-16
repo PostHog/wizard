@@ -50,15 +50,17 @@ function gateway(failure?: { status: number; body: string }) {
   );
 }
 
-const CAP_REFUSAL = {
-  status: 402,
-  body: JSON.stringify({
-    error: {
-      code: 'token_decision_cap_exceeded',
-      message: 'scoped token decision cap exceeded',
-    },
-  }),
-};
+/** The gateway's own error envelope, as `/v1/systemone` sends it. */
+const refusal = (
+  status: number,
+  code: string,
+  message = 'admission rejected',
+) => ({
+  status,
+  body: JSON.stringify({ status, code, message, request_id: 'req_1' }),
+});
+
+const CAP_REFUSAL = refusal(402, 'token_decision_cap_exceeded');
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -165,9 +167,14 @@ describe('createTriageClassifier', () => {
   });
 
   it.each([
+    ['the run cap', refusal(402, 'token_cap_exceeded')],
     [
-      'the run cap',
-      { status: 402, body: '{"error":{"code":"token_cap_exceeded"}}' },
+      'another refusal that names the decision cap only in its text',
+      refusal(402, 'token_cap_exceeded', 'token_decision_cap_exceeded'),
+    ],
+    [
+      'the decision cap code on a status other than 402',
+      refusal(400, 'token_decision_cap_exceeded'),
     ],
     ['a server error', { status: 500, body: 'boom' }],
   ])('keeps the budget open on %s', async (_name, failure) => {

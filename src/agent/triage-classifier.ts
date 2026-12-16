@@ -17,6 +17,29 @@ export const TRIAGE_CAP_MESSAGE =
 
 /** The gateway's 402 code once a run token's decision spend passes its cap. */
 const DECISION_CAP_CODE = 'token_decision_cap_exceeded';
+
+/** The `code` of a gateway error body, or undefined when the body isn't one. */
+async function gatewayErrorCode(
+  response: Response,
+): Promise<string | undefined> {
+  try {
+    const body: unknown = await response.json();
+    if (typeof body !== 'object' || body === null || !('code' in body)) {
+      return undefined;
+    }
+    return typeof body.code === 'string' ? body.code : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** True when the gateway refused the call because the token's decision cap is spent. */
+async function isDecisionCapRefusal(response: Response): Promise<boolean> {
+  return (
+    response.status === 402 &&
+    (await gatewayErrorCode(response.clone())) === DECISION_CAP_CODE
+  );
+}
 /** Per-attempt timeout; a transient failure is retried once, as Decisions detection does. */
 const TRIAGE_CLASSIFY_TIMEOUT_MS = 8_000;
 const TRIAGE_CLASSIFY_MAX_RETRY_DELAY_MS = 2_000;
@@ -80,7 +103,7 @@ export function createTriageClassifier(
       if (budget === 'exhausted') {
         return {
           stopReason: 'error',
-          errorMessage: DECISION_CAP_CODE,
+          errorMessage: 'decision budget spent',
           answers: {},
         };
       }
@@ -89,7 +112,14 @@ export function createTriageClassifier(
       const current = await resolveAuth();
       usage.requests += 1;
       usage.questions += Object.keys(context.questions).length;
+      let capRefused = false;
       const result = await classifyContext(context, {
+        // Reads the cap refusal off the response itself, before pi-ai turns it into a message.
+        fetch: async (input, init) => {
+          const response = await fetch(input, init);
+          if (await isDecisionCapRefusal(response)) capRefused = true;
+          return response;
+        },
         transport: {
           gateway: { url: current.baseURL, token: current.authToken },
         },
@@ -108,7 +138,7 @@ export function createTriageClassifier(
       usage.inputTokens += result.usage?.input ?? 0;
       if (result.stopReason !== 'stop') {
         const failure = result.errorMessage ?? result.stopReason;
-        budget = nextBudget(budget, failure.includes(DECISION_CAP_CODE));
+        budget = nextBudget(budget, capRefused);
         logToFile(
           `[YARA] triage classifier call failed: ${failure} — every flagged match in it will be acted on`,
         );

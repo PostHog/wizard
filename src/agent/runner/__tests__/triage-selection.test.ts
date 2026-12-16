@@ -7,7 +7,7 @@ import {
 import { triageProviderFor } from '@agent/runner/shared/bootstrap';
 import { isDecisionTriage } from '@agent/triage-classifier';
 import {
-  captureScanReport,
+  flushScanReport,
   recordExternalScan,
   resetScanReport,
 } from '@agent/yara-hooks';
@@ -48,14 +48,14 @@ describe('triageProviderFor', () => {
     (_name, flag, decision) => {
       resetScanReport();
       vi.mocked(analytics.wizardCapture).mockClear();
-      triageProviderFor(
+      const triageProvider = triageProviderFor(
         { [WIZARD_WARLOCK_DECISION_TRIAGE_FLAG_KEY]: flag },
         auth,
         Harness.pi,
       );
       recordExternalScan('PostToolUse', 'Read', [], 'warned');
 
-      captureScanReport();
+      flushScanReport({ yaraReport: false, triageProvider });
 
       const [, props] = vi.mocked(analytics.wizardCapture).mock.calls[0];
       expect('triage_questions' in (props ?? {})).toBe(decision);

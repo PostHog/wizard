@@ -10,7 +10,6 @@ import {
   scanInstalledSkill,
   scanInstalledSkillFile,
   formatYaraAbortMessage,
-  trackTriageProvider,
   splitUnreviewed,
 } from '@agent/yara-hooks';
 import {
@@ -474,58 +473,26 @@ describe('yara-hooks', () => {
       expect(formatYaraAbortMessage(parent)).not.toBe(TRIAGE_CAP_MESSAGE);
     });
 
-    it('reports a tracked decision triage on a run with no matches', () => {
-      trackTriageProvider(decisionTriage(false, 0));
+    it("reports the run's decision usage even with no matches", () => {
       recordExternalScan('PostToolUse', 'Read', [], 'warned');
 
-      captureScanReport();
+      captureScanReport(decisionTriage(true, 3));
 
       expect(mockAnalytics.analytics.wizardCapture).toHaveBeenCalledWith(
         'yara scan report',
         expect.objectContaining({
-          triage_questions: 0,
-          triage_cap_reached: false,
-        }),
-      );
-    });
-
-    it('forgets tracked triages once the run is reported', () => {
-      trackTriageProvider(decisionTriage(false));
-      captureScanReport();
-      recordExternalScan('PostToolUse', 'Read', [], 'warned');
-
-      captureScanReport();
-
-      const [, props] = mockAnalytics.analytics.wizardCapture.mock.calls[0];
-      expect(props).not.toHaveProperty('triage_questions');
-    });
-
-    it('reports what every decision classifier asked, and whether a budget ran out', async () => {
-      mockScan.mockResolvedValue(matched(injection()));
-      await scanAndTriage('a', 'input', decisionTriage(false, 2));
-      await scanAndTriage('b', 'input', decisionTriage(true, 3));
-      recordExternalScan('PostToolUse', 'Read', [], 'warned');
-
-      captureScanReport();
-
-      expect(mockAnalytics.analytics.wizardCapture).toHaveBeenCalledWith(
-        'yara scan report',
-        expect.objectContaining({
-          triage_questions: 5,
-          triage_requests: 2,
-          triage_input_tokens: 100,
+          triage_questions: 3,
+          triage_requests: 1,
+          triage_input_tokens: 50,
           triage_cap_reached: true,
         }),
       );
     });
 
-    it('reports no decision usage on prompt triage', async () => {
-      trackTriageProvider(dummyProvider);
-      mockScan.mockResolvedValueOnce(matched(injection()));
-      await scanAndTriage('a', 'input', dummyProvider);
+    it('reports no decision usage on prompt triage', () => {
       recordExternalScan('PostToolUse', 'Read', [], 'warned');
 
-      captureScanReport();
+      captureScanReport(dummyProvider);
 
       const [, props] = mockAnalytics.analytics.wizardCapture.mock.calls[0];
       expect(props).not.toHaveProperty('triage_questions');

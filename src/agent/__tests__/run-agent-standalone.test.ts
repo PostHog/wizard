@@ -1170,7 +1170,7 @@ describe('runAgent standalone', () => {
     ],
   ])(
     'sends the scan summary to onProgress when the run %s',
-    async (_ending, arrange, outcome) => {
+    async (ending, arrange, outcome) => {
       const summary =
         'YARA scan report: /tmp/yara.json\n— YARA Scanner Summary —';
       vi.mocked(flushScanReport).mockReturnValueOnce(summary);
@@ -1187,7 +1187,12 @@ describe('runAgent standalone', () => {
       });
 
       expect(result.outcome).toBe(outcome);
-      expect(flushScanReport).toHaveBeenCalledWith({ yaraReport: true });
+      // A prepared run's report carries its own triage provider's usage.
+      const prepared = ending !== 'is cancelled before it starts';
+      expect(flushScanReport).toHaveBeenCalledWith({
+        yaraReport: true,
+        triageProvider: prepared ? expect.anything() : undefined,
+      });
       expect(events).toContainEqual({
         kind: 'log',
         level: 'info',
