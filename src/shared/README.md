@@ -50,9 +50,10 @@ Modules callers reach most:
   skill into a project; `InstallSkillResult`, `isSkillInstallCommand`. Each
   install extracts and scans in a fresh sibling staging folder and replaces
   the target folder only after the scan passes, refusing an existing unmarked
-  folder unless `ownsSkillsRoot` is set. An entry whose id is not one plain
-  name is refused before a folder is made. `WIZARD_MARKER` is the file every
-  installed skill folder carries.
+  folder unless `ownsSkillsRoot` is set. A target that stays locked is kept
+  when this process installed it from the same URL. An entry whose id is not
+  one plain name is refused before a folder is made. `WIZARD_MARKER` is the
+  file every installed skill folder carries.
 - `@shared/ask-policy`: `shouldDisableAsk(flags)` and `LONGER_ASK_TIMEOUT_MS`,
   when `wizard_ask` may reach a human and how long an errand question waits.
 - `@shared/secret-vault`: the session-scoped vault the tools resolve secret references through.

@@ -179,6 +179,9 @@ async function moveDir(
 /** The file the wizard drops in every skill folder it installs. */
 export const WIZARD_MARKER = '.posthog-wizard';
 
+/** Each skill folder this process installed, with the URL it came from. */
+const installedThisRun = new Map<string, string>();
+
 /** Scans an extracted skill directory; a returned reason means it is poisoned. Injected because @shared cannot import @agent. */
 export type SkillScanner = (skillDir: string) => Promise<string | null>;
 
@@ -334,7 +337,21 @@ export async function downloadSkill(
         `.${skillEntry.id}.bak-${process.pid}-${Date.now()}`,
       );
       // Never copy the installed folder: deleting a locked one would leave a partial skill.
-      await renameWithRetry(skillDir, backupDir);
+      try {
+        await renameWithRetry(skillDir, backupDir);
+      } catch (err) {
+        const sameSkill =
+          installedThisRun.get(skillDir) === skillEntry.downloadUrl;
+        if (!isLocked(err) || !sameSkill) throw err;
+        // A later task installs the skill an earlier one did, and Windows refuses to move a folder while a file in it is open. This run's scanned copy stays.
+        logToFile(`downloadSkill: ${skillDir} stays locked, keeping it`);
+        try {
+          fs.rmSync(stagingDir, { recursive: true, force: true });
+        } catch {
+          // The skill is in place; a locked staging folder only leaves a hidden folder.
+        }
+        return { success: true };
+      }
       try {
         await moveDir(stagingDir, skillDir);
         stagingDir = undefined;
@@ -359,6 +376,7 @@ export async function downloadSkill(
       stagingDir = undefined;
     }
 
+    installedThisRun.set(skillDir, skillEntry.downloadUrl);
     logToFile(
       `downloadSkill: installed ${skillEntry.id} from ${skillEntry.downloadUrl} (${fileCount} files)`,
     );
