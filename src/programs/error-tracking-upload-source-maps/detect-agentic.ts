@@ -82,6 +82,8 @@ const VARIANT_PRECEDENCE: readonly SkillVariant[] = [
   // subdirectory, which classifies as its own project).
   'go',
   'rust',
+  // A JVM server: a Gradle or Maven project that `android` didn't claim.
+  'java',
   'web',
 ];
 

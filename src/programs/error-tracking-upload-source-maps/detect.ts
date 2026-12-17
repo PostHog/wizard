@@ -29,7 +29,8 @@ export type SkillVariant =
   | 'webpack'
   | 'rollup'
   | 'go'
-  | 'rust';
+  | 'rust'
+  | 'java';
 
 const DISPLAY_NAME: Record<SkillVariant, string> = {
   web: 'Web (JavaScript)',
@@ -47,12 +48,14 @@ const DISPLAY_NAME: Record<SkillVariant, string> = {
   rollup: 'Rollup',
   go: 'Go',
   rust: 'Rust',
+  java: 'Java',
 };
 
 /**
  * Variants the wizard can wire up source-map upload for automatically. Go and
  * Rust upload native debug symbols (`hog error-tracking upload`) instead
- * of source maps, but the wiring is the same shape.
+ * of source maps, and Java uploads its sources through the PostHog Gradle or
+ * Maven plugin, but the wiring is the same shape.
  *
  * Invariant: every variant listed here must have a published
  * `error-tracking-upload-source-maps-<variant>` skill in context-mill —
@@ -66,6 +69,7 @@ export const AUTOMATABLE_VARIANTS: readonly SkillVariant[] = [
   'flutter',
   'go',
   'rust',
+  'java',
   'web',
   'nextjs',
   'node',
@@ -92,6 +96,7 @@ export const VARIANTS_REQUIRING_HOG: ReadonlySet<SkillVariant> = new Set([
   'flutter',
   'go',
   'rust',
+  'java',
 ]);
 
 /**

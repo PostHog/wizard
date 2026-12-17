@@ -16,7 +16,7 @@ and follow its **"Write credentials to the env file"** step for the variable
 names and the env file to pick.
 
 When the uploader your skill wires runs hog, the PostHog command line (the
-native variants: iOS, Android, React Native, Flutter, Go, Rust), ask for no key
+native variants: iOS, Android, React Native, Flutter, Go, Rust, Java), ask for no key
 and write nothing: hog uses the person's login from `hog auth login` on their
 machine and `hog ci setup` in CI. Report this task `not needed` and name
 `hog auth login` in your handoff.
