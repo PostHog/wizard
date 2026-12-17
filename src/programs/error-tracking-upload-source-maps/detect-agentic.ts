@@ -58,7 +58,7 @@ export type DetectionReport = {
  * Android and iOS: their repos carry `android/` and `ios/` folders with real
  * Gradle and Xcode manifests inside them, and must not be misclassified as
  * plain native apps. JS ordering:
- * opinionated frameworks → bundlers → bare React → Node → generic web.
+ * opinionated frameworks → bundlers → bare React → Bun → Node → generic web.
  */
 const VARIANT_PRECEDENCE: readonly SkillVariant[] = [
   'react-native',
@@ -72,6 +72,7 @@ const VARIANT_PRECEDENCE: readonly SkillVariant[] = [
   'webpack',
   'rollup',
   'react',
+  'bun',
   'node',
   // Native binaries: only chosen when no JS target matches the project, but
   // ahead of the generic web fallback so a go.mod / Cargo.toml project
@@ -106,6 +107,7 @@ const JS_RERANK_VARIANTS: readonly SkillVariant[] = [
   'webpack',
   'rollup',
   'react',
+  'bun',
   'node',
   'web',
 ];
