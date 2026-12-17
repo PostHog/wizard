@@ -170,6 +170,13 @@ function ancestorsUpToRepoRoot(installDir: string): string[] {
   return ancestors;
 }
 
+/** Whether a directory above installDir, up to its repository root, holds a Node lockfile. */
+export function hasWorkspaceLockfile(installDir: string): boolean {
+  return ancestorsUpToRepoRoot(installDir).some((dir) =>
+    packageManagers.some((pm) => pm.detect({ installDir: dir })),
+  );
+}
+
 /**
  * Without a lockfile in installDir: what a pnpm-built node_modules, then a
  * workspace root's lockfile, say. npm crashes on a pnpm-built node_modules.

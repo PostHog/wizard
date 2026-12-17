@@ -127,20 +127,29 @@ describe('detectFramework (end-to-end over real project dirs)', () => {
     );
   });
 
-  test('a Vite React app resolves to javascript_web, not javascript_node', async () => {
-    const opts = project({
-      'package.json': JSON.stringify({
-        dependencies: { react: '^19', 'react-dom': '^19' },
-        devDependencies: { vite: '^6' },
-      }),
-      'package-lock.json': '{}',
-      'vite.config.ts': 'export default {}',
-      'index.html': '<html></html>',
-    });
-    await expect(detectFramework(opts.installDir)).resolves.toBe(
-      Integration.javascript_web,
-    );
-  });
+  test.each([
+    ['its own lockfile', { 'apps/web/package-lock.json': '{}' }],
+    [
+      'a workspace root lockfile',
+      { '.git/HEAD': 'ref: refs/heads/main', 'pnpm-lock.yaml': '' },
+    ],
+  ])(
+    'a Vite React app with %s resolves to javascript_web, not javascript_node',
+    async (_label, lockfiles) => {
+      const opts = project({
+        'apps/web/package.json': JSON.stringify({
+          dependencies: { react: '^19', 'react-dom': '^19' },
+          devDependencies: { vite: '^6' },
+        }),
+        'apps/web/vite.config.ts': 'export default {}',
+        'apps/web/index.html': '<html></html>',
+        ...lockfiles,
+      });
+      await expect(
+        detectFramework(path.join(opts.installDir, 'apps/web')),
+      ).resolves.toBe(Integration.javascript_web);
+    },
+  );
 
   test('a plain browser app (lockfile + index.html, no bundler) resolves to javascript_web', async () => {
     const opts = project({
