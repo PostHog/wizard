@@ -720,7 +720,7 @@ describe('downloadSkill and a locked rename', () => {
     expect(fs.existsSync(path.join(skillsDir, 'dummy', 'SKILL.md'))).toBe(true);
   });
 
-  it('keeps an earlier install intact when its folder stays locked', async () => {
+  it('keeps the copy this run installed when its folder stays locked', async () => {
     expect(await downloadSkill(entry, installDir, options)).toEqual({
       success: true,
     });
@@ -741,15 +741,27 @@ describe('downloadSkill and a locked rename', () => {
       realRm(target, opts);
     });
 
-    const result = await downloadSkill(entry, installDir, options);
+    expect(await downloadSkill(entry, installDir, options)).toEqual({
+      success: true,
+    });
 
-    expect(result).toMatchObject({ success: false });
-    expect(result.error).toMatch(/EPERM/);
     expect(fs.readdirSync(skillsDir)).toEqual(['dummy']);
     expect(fs.readFileSync(path.join(skillDir, 'SKILL.md'), 'utf8')).toBe(
       '# skill',
     );
     expect(fs.existsSync(path.join(skillDir, '.posthog-wizard'))).toBe(true);
+  }, 10_000);
+
+  it('fails when the locked folder is one an earlier run installed', async () => {
+    const skillDir = path.join(installDir, '.claude', 'skills', 'dummy');
+    fs.mkdirSync(skillDir, { recursive: true });
+    fs.writeFileSync(path.join(skillDir, '.posthog-wizard'), '');
+    lockRename(6);
+
+    const result = await downloadSkill(entry, installDir, options);
+
+    expect(result.error).toMatch(/EPERM/);
+    expect(fs.readdirSync(skillDir)).toEqual(['.posthog-wizard']);
   }, 10_000);
 });
 
