@@ -5,6 +5,7 @@ import { Integration } from '@shared/constants';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { hasDeclaredDependency } from '@utils/package-json';
+import { hasWorkspaceLockfile } from '@utils/package-manager';
 import { tryGetPackageJson } from '@utils/setup-utils';
 import {
   FRAMEWORK_PACKAGES,
@@ -58,17 +59,19 @@ export const JAVASCRIPT_WEB_AGENT_CONFIG: FrameworkConfig<JavaScriptContext> = {
       const bundler = detectBundler(options);
       const hasBundler = !!bundler;
 
-      const hasLockfile = [
-        'package-lock.json',
-        'yarn.lock',
-        'pnpm-lock.yaml',
-        'bun.lockb',
-        'bun.lock',
-        'deno.lock',
-      ].some((lockfile) => fs.existsSync(path.join(installDir, lockfile)));
+      const hasLockfile =
+        [
+          'package-lock.json',
+          'yarn.lock',
+          'pnpm-lock.yaml',
+          'bun.lockb',
+          'bun.lock',
+          'deno.lock',
+        ].some((lockfile) => fs.existsSync(path.join(installDir, lockfile))) ||
+        hasWorkspaceLockfile(installDir);
 
       // We only treat this as JS Web if there's BOTH:
-      // - a lockfile, and
+      // - a lockfile here or at the workspace root, and
       // - at least one frontend signal (index.html or bundler)
       if (hasLockfile && (hasIndexHtmlFlag || hasBundler)) {
         return true;
