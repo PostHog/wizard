@@ -190,6 +190,21 @@ describe('createTriageClassifier', () => {
     expect(triage.exhausted()).toBe(false);
   });
 
+  it('returns an error result without throwing or spending budget when auth resolution rejects', async () => {
+    const fetchImpl = gateway();
+    vi.stubGlobal('fetch', fetchImpl);
+    const triage = createTriageClassifier(() =>
+      Promise.reject(new Error('auth refresh failed')),
+    );
+
+    const failed = await triage.classify(CONTEXT);
+
+    expect(failed.stopReason).toBe('error');
+    expect(failed.errorMessage).toContain('auth refresh failed');
+    expect(triage.exhausted()).toBe(false);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
   it('never counts a prompt provider as a spent budget', () => {
     expect(triageBudgetSpent(() => Promise.resolve('true_positive'))).toBe(
       false,

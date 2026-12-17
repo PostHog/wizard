@@ -57,6 +57,10 @@ import {
   runErrorType,
   setupSignalFailure,
 } from './completion';
+import {
+  triageBudgetSpent,
+  type TriageProvider,
+} from '../../../triage-classifier';
 import { bindPiCancellation } from './cancellation';
 import { loggedToolArgs } from './logged-tool-args';
 import { structuredOutputExtension } from './structured-output';
@@ -381,7 +385,7 @@ export const piBackend: AgentHarness = {
     // `source` tells a gateway policy refusal apart from a program's [ABORT].
     const captureAborted = (
       failureMode: AgentErrorType,
-      source?: 'gateway_policy',
+      source?: 'gateway_policy' | 'decision_cap',
     ) =>
       analytics.wizardCapture('agent aborted', {
         failure_mode: failureMode,
@@ -424,13 +428,24 @@ export const piBackend: AgentHarness = {
     };
     // Read by the catch path; undefined until setup creates the extension.
     let securityState: SecurityState | undefined;
+    let runTriageProvider: TriageProvider | undefined;
     // A latched violation outranks the timer on both the success and catch paths.
     const yaraViolationResult = (): AgentResult => {
-      spinner.stop('Security violation detected');
-      logToFile(
-        `[pi] terminated: YARA violation (blocked ${securityState?.blockedCount} call(s))`,
+      const capSpent = triageBudgetSpent(runTriageProvider);
+      spinner.stop(
+        capSpent
+          ? 'Wizard review budget reached'
+          : 'Security violation detected',
       );
-      captureAborted(AgentErrorType.YARA_VIOLATION);
+      logToFile(
+        capSpent
+          ? '[pi] terminated: decision triage cap reached'
+          : `[pi] terminated: YARA violation (blocked ${securityState?.blockedCount} call(s))`,
+      );
+      captureAborted(
+        AgentErrorType.YARA_VIOLATION,
+        capSpent ? 'decision_cap' : undefined,
+      );
       return {
         kind: 'failure',
         classification: AgentErrorType.YARA_VIOLATION,
@@ -517,6 +532,7 @@ export const piBackend: AgentHarness = {
         hogPath: () => machineHogPath(input.installDir),
       });
       securityState = security.state;
+      runTriageProvider = boot.triageProvider;
 
       // Pay warlock's WASM-init + rule-compile cost now, off the tool-call
       // path, so the first scanned call doesn't eat cold-start latency.
@@ -848,6 +864,7 @@ export const piBackend: AgentHarness = {
             // A subagent's refusal comes back as its tool result, not as parent text.
             if (event.toolName === 'dispatch_agent')
               policyAbort(extractText(event.result));
+            if (security.state.criticalViolation) cancellation?.abort();
             break;
           }
           case 'agent_end': {
@@ -936,6 +953,8 @@ export const piBackend: AgentHarness = {
       }
 
       if (inputs.signal?.aborted) {
+        await cancellation?.settle();
+        if (security.state.criticalViolation) return yaraViolationResult();
         return {
           kind: 'abort',
           classification: AgentErrorType.ABORT,
@@ -1064,6 +1083,8 @@ export const piBackend: AgentHarness = {
       }
     } catch (err) {
       if (inputs.signal?.aborted) {
+        await cancellation?.settle();
+        if (securityState?.criticalViolation) return yaraViolationResult();
         return {
           kind: 'abort',
           classification: AgentErrorType.ABORT,

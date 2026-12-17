@@ -710,12 +710,16 @@ function isUnreviewedMatch(m: ScanMatch, tooMuchReason?: string): boolean {
 function distinctHitCount(flagged: FlaggedChunk[]): number {
   let total = 0;
   for (const { matches } of flagged) {
+    const spans = new Set<string>();
+    let unpositioned = 0;
     for (const m of matches) {
-      total +=
-        m.matchedRanges && m.matchedRanges.length > 0
-          ? new Set(m.matchedRanges.map(([s, e]) => `${s}:${e}`)).size
-          : Math.max(1, m.matchedStrings?.length ?? 0);
+      if (m.matchedRanges && m.matchedRanges.length > 0) {
+        for (const [s, e] of m.matchedRanges) spans.add(`${s}:${e}`);
+      } else {
+        unpositioned += Math.max(1, m.matchedStrings?.length ?? 0);
+      }
     }
+    total += spans.size + unpositioned;
   }
   return total;
 }

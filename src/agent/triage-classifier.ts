@@ -142,43 +142,55 @@ export function createTriageClassifier(
         if (isExhausted()) {
           return { ...EXHAUSTED_RESULT };
         }
-        // Lazy, like the prompt provider's pi-ai import: this module is in every command's static graph.
-        const { classifyContext } = await import('@shared/decisions');
-        const current = await resolveAuth();
-        usage.requests += 1;
-        usage.questions += Object.keys(context.questions).length;
-        let capRefused = false;
-        const result = await classifyContext(context, {
-          // Reads the cap refusal off the response itself, before pi-ai turns it into a message.
-          fetch: async (input, init) => {
-            const response = await fetch(input, init);
-            if (await isDecisionCapRefusal(response)) capRefused = true;
-            return response;
-          },
-          transport: {
-            gateway: { url: current.baseURL, token: current.authToken },
-          },
-          // The same trace properties as prompt triage, so scan spend stays separable from Decisions detection.
-          headers: {
-            'X-PostHog-Properties': buildWizardPropertiesBlob(
-              current.wizardMetadata ?? {},
-              current.wizardFlags ?? {},
-              current.teamId,
-            ),
-          },
-          timeoutMs: TRIAGE_CLASSIFY_TIMEOUT_MS,
-          maxRetries: 1,
-          maxRetryDelayMs: TRIAGE_CLASSIFY_MAX_RETRY_DELAY_MS,
-        });
-        usage.inputTokens += result.usage?.input ?? 0;
-        if (result.stopReason !== 'stop') {
-          const failure = result.errorMessage ?? result.stopReason;
-          budget = nextBudget(budget, capRefused);
+        try {
+          // Lazy, like the prompt provider's pi-ai import: this module is in every command's static graph.
+          const { classifyContext } = await import('@shared/decisions');
+          const current = await resolveAuth();
+          usage.requests += 1;
+          usage.questions += Object.keys(context.questions).length;
+          let capRefused = false;
+          const result = await classifyContext(context, {
+            // Reads the cap refusal off the response itself, before pi-ai turns it into a message.
+            fetch: async (input, init) => {
+              const response = await fetch(input, init);
+              if (await isDecisionCapRefusal(response)) capRefused = true;
+              return response;
+            },
+            transport: {
+              gateway: { url: current.baseURL, token: current.authToken },
+            },
+            // The same trace properties as prompt triage, so scan spend stays separable from Decisions detection.
+            headers: {
+              'X-PostHog-Properties': buildWizardPropertiesBlob(
+                current.wizardMetadata ?? {},
+                current.wizardFlags ?? {},
+                current.teamId,
+              ),
+            },
+            timeoutMs: TRIAGE_CLASSIFY_TIMEOUT_MS,
+            maxRetries: 1,
+            maxRetryDelayMs: TRIAGE_CLASSIFY_MAX_RETRY_DELAY_MS,
+          });
+          usage.inputTokens += result.usage?.input ?? 0;
+          if (result.stopReason !== 'stop') {
+            const failure = result.errorMessage ?? result.stopReason;
+            budget = nextBudget(budget, capRefused);
+            logToFile(
+              `[YARA] triage classifier call failed: ${failure} — every flagged match in it will be acted on`,
+            );
+          }
+          return result;
+        } catch (err) {
+          const errorMessage = err instanceof Error ? err.message : String(err);
           logToFile(
-            `[YARA] triage classifier call failed: ${failure} — every flagged match in it will be acted on`,
+            `[YARA] triage classifier call failed: ${errorMessage} — every flagged match in it will be acted on`,
           );
+          return {
+            stopReason: 'error',
+            errorMessage,
+            answers: {},
+          };
         }
-        return result;
       } finally {
         slots.release();
       }

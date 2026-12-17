@@ -520,34 +520,33 @@ async function preExecutionYaraBlock(
   if (ctx === 'output' && isWizardDocumentationPath(piToolPath(input.path))) {
     matches = matches.filter((m) => m.metadata.category !== 'posthog_pii');
   }
-  const { narrowIt } = isDecisionTriage(triage)
+  const { reviewed, narrowIt } = isDecisionTriage(triage)
     ? await splitUnreviewed(matches)
-    : { narrowIt: undefined };
-  // Any match blocks — except the tools that send text out, critical only. Text nobody could review always blocks.
-  const blocking =
-    !narrowIt &&
-    (toolName === 'publish_handoff' ||
-      toolName === 'publish_program_result' ||
-      toolName === SUBAGENT_POSTHOG_TOOL ||
-      sendsProjectText)
-      ? publishBlockingMatch(matches)
-      : matches[0] ?? null;
+    : { reviewed: matches, narrowIt: undefined };
+  const isOutbound =
+    toolName === 'publish_handoff' ||
+    toolName === 'publish_program_result' ||
+    toolName === SUBAGENT_POSTHOG_TOOL ||
+    sendsProjectText;
+  // Confirmed threats win over volume prompts; outbound calls block on critical or unreviewed text.
+  const reviewedBlocking = isOutbound
+    ? publishBlockingMatch(reviewed)
+    : reviewed[0] ?? null;
+  const baseReason = reviewedBlocking
+    ? blockMessage(reviewedBlocking)
+    : narrowIt;
 
   recordExternalScan(
     phase,
     tool,
     matches.map(toReportViolation),
-    capSpent || blocking ? 'blocked' : 'warned',
+    capSpent || baseReason ? 'blocked' : 'warned',
   );
   if (capSpent) return TRIAGE_CAP_MESSAGE;
-  if (!blocking) return undefined;
+  if (!baseReason) return undefined;
 
   const attempt = repeatTracker?.attempt(toolName, content) ?? 1;
-  return repeatBlockReason(
-    attempt,
-    toolName,
-    narrowIt ?? blockMessage(blocking),
-  );
+  return repeatBlockReason(attempt, toolName, baseReason);
 }
 
 /**
@@ -694,7 +693,9 @@ export function createSecurityExtension(ctx: SecurityExtensionOptions): {
       if (state.criticalViolation) {
         return {
           block: true,
-          reason: 'Run terminated by a security violation.',
+          reason: triageBudgetSpent(llmProvider)
+            ? TRIAGE_CAP_MESSAGE
+            : 'Run terminated by a security violation.',
         };
       }
       state.toolCalls += 1;

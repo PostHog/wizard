@@ -467,7 +467,9 @@ describe('yara-hooks', () => {
 
     it("keeps a deferred child's spent budget out of the parent's outro", async () => {
       mockScan.mockResolvedValue(matched(injection()));
-      await scanAndTriage('child', 'input', decisionTriage(true));
+      const child = decisionTriage(true);
+      await scanAndTriage('child', 'input', child);
+      deferScanReport(child);
       const parent = decisionTriage(false);
       await scanAndTriage('parent', 'input', parent);
 
@@ -572,23 +574,36 @@ describe('yara-hooks', () => {
       expect(splitSecond.narrowIt).toBe(TRIAGE_TOO_MUCH_TO_REVIEW);
     });
 
-    it('short-circuits multi-chunk decision triage over 256 total hits with zero triageMatches calls', async () => {
+    it('short-circuits at 257 distinct chunk spans and counts shared cross-rule spans once', async () => {
       const triage = decisionTriage(false);
       const longText = 'x'.repeat(120_000);
-      const ranges150 = Array.from(
+      const sharedRanges = Array.from(
         { length: 150 },
         (_, i): [number, number] => [i * 10, i * 10 + 4],
       );
-      const denseMatch = {
-        ...injection(),
-        matchedRanges: ranges150,
-      };
-      mockScan.mockResolvedValue(matched(denseMatch));
+      const ruleA = { ...injection(), matchedRanges: sharedRanges };
+      const ruleB = { ...match('second_rule'), matchedRanges: sharedRanges };
+      mockScan.mockResolvedValueOnce({
+        matched: true,
+        matches: [ruleA, ruleB],
+      } as never);
+      mockTriage.mockResolvedValueOnce([
+        {
+          ...ruleA,
+          triage: { verdict: 'false_positive', reason: 'benign' },
+        },
+      ]);
 
-      const out = await scanAndTriage(longText, 'input', triage);
+      // Two rules sharing the same 150 spans inside chunk 0 stay under 256 (300 total -> 150 distinct).
+      const underCap = await scanAndTriage('short', 'input', triage);
+      expect(mockTriage).toHaveBeenCalledTimes(1);
+      expect(underCap).toEqual([]);
 
+      mockTriage.mockClear();
+      mockScan.mockResolvedValue(matched(ruleA));
+      const overCap = await scanAndTriage(longText, 'input', triage);
       expect(mockTriage).not.toHaveBeenCalled();
-      const split = await splitUnreviewed(out);
+      const split = await splitUnreviewed(overCap);
       expect(split.reviewed).toEqual([]);
       expect(split.narrowIt).toBe(TRIAGE_TOO_MUCH_TO_REVIEW);
     });

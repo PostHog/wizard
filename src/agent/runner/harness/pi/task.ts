@@ -50,6 +50,7 @@ import {
 } from './gateway';
 import { createStreamStallWatcher } from './stream-stall';
 import { runErrorType, setupSignalFailure } from './completion';
+import { triageBudgetSpent } from '../../../triage-classifier';
 import { bindPiCancellation } from './cancellation';
 import { loggedToolArgs } from './logged-tool-args';
 import type { SecurityState } from './security';
@@ -245,7 +246,7 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
   // `source` tells a gateway policy refusal apart from a program's [ABORT].
   const captureAborted = (
     failureMode: AgentErrorType,
-    source?: 'gateway_policy',
+    source?: 'gateway_policy' | 'decision_cap',
   ) =>
     analytics.wizardCapture('agent aborted', {
       failure_mode: failureMode,
@@ -263,11 +264,19 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
   let abortReason: string | undefined;
   let remarkTurn = false;
   const securityStop = (blockedCount: number): AgentResult => {
-    spinner.stop('Security violation detected');
-    logToFile(
-      `[pi-task] terminated: YARA violation (blocked ${blockedCount} call(s))`,
+    const capSpent = triageBudgetSpent(inputs.boot.triageProvider);
+    spinner.stop(
+      capSpent ? 'Wizard review budget reached' : 'Security violation detected',
     );
-    captureAborted(AgentErrorType.YARA_VIOLATION);
+    logToFile(
+      capSpent
+        ? '[pi-task] terminated: decision triage cap reached'
+        : `[pi-task] terminated: YARA violation (blocked ${blockedCount} call(s))`,
+    );
+    captureAborted(
+      AgentErrorType.YARA_VIOLATION,
+      capSpent ? 'decision_cap' : undefined,
+    );
     return { kind: 'failure', classification: AgentErrorType.YARA_VIOLATION };
   };
   try {
@@ -579,6 +588,7 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
             is_error: event.isError,
             timed_out: isBashTimeout(event.toolName, detail),
           });
+          if (security.state.criticalViolation) cancellation?.abort();
           break;
         }
         case 'auto_retry_start': {
@@ -747,6 +757,9 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
         classification: AgentErrorType.ABORT,
         message: 'Agent run cancelled',
       };
+    }
+    if (securityState?.criticalViolation) {
+      return securityStop(securityState.blockedCount);
     }
     const message = err instanceof Error ? err.message : String(err);
     logToFile(`[pi-task] run error: ${message}`);
