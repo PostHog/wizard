@@ -6,12 +6,16 @@ import {
   configureOAuthSession,
   resetOAuthSession,
 } from '@shared/oauth-session';
+import { analytics } from '@utils/analytics';
 import {
   connectSources,
   createConnectSourcesAnswerer,
 } from '../connect-sources';
 
 vi.mock('axios');
+vi.mock('@utils/analytics', () => ({
+  analytics: { wizardCapture: vi.fn() },
+}));
 
 const mockedAxios = axios as Mocked<typeof axios>;
 
@@ -186,5 +190,57 @@ describe('connectSources', () => {
       { kind: 'Postgres', opened: false, connected: false },
     ]);
     expect(outcome.connectedChecked).toBe(true);
+    expect(analytics.wizardCapture).toHaveBeenCalledWith(
+      'connect sources answered',
+      {
+        outcome: 'done',
+        timed_out: false,
+        source_count: 2,
+        opened_count: 0,
+        connected_count: 1,
+        connected_checked: true,
+        failed_count: 0,
+      },
+    );
+  });
+
+  it('records a screen nobody answered as a timed-out skip', async () => {
+    vi.useFakeTimers();
+    mockedAxios.get.mockImplementation((url, config) => {
+      if (url.endsWith('/external_data_sources/')) {
+        return Promise.resolve({ data: { results: [] } });
+      }
+      const kind = (config as { params: { source_type: string } }).params
+        .source_type;
+      return Promise.resolve(
+        connectLinkFor(
+          kind,
+          `${appHost}/project/42/data-warehouse/connect/${kind}`,
+        ),
+      );
+    });
+    const interaction: AgentInteraction = {
+      connectSources: (_request, { signal }) =>
+        new Promise((resolve) => {
+          signal.addEventListener('abort', () =>
+            resolve({ outcome: 'skipped', opened: [] }),
+          );
+        }),
+    };
+    const answerer = createConnectSourcesAnswerer(interaction, {
+      timeoutMs: 60_000,
+    });
+
+    const outcomePromise = connectSources(['Postgres'], { answerer });
+    await vi.advanceTimersByTimeAsync(60_000);
+    const outcome = await outcomePromise;
+    vi.useRealTimers();
+
+    expect(outcome.outcome).toBe('skipped');
+    expect(outcome).not.toHaveProperty('timedOut');
+    expect(analytics.wizardCapture).toHaveBeenCalledWith(
+      'connect sources answered',
+      expect.objectContaining({ outcome: 'skipped', timed_out: true }),
+    );
   });
 });

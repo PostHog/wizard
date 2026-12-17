@@ -68,6 +68,8 @@ export type PendingConnect = {
 export type ConnectResult = {
   outcome: 'done' | 'skipped';
   opened: string[];
+  /** Set when nobody answered before the screen's timeout. */
+  timedOut?: boolean;
 };
 
 /** Map of question id → answer (string for single/text, string[] for multi). */
