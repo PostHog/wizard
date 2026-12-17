@@ -35,8 +35,14 @@ vi.mock('../../../switchboard', async () => {
   };
 });
 import type { InstallSkillResult } from '@shared/skill-install';
+import { ErrorCodes } from '@shared/errors';
 import { analytics } from '@utils/analytics';
 import { RunOutcome } from '../../../shared/types';
+import {
+  TRIAGE_CAP_MESSAGE,
+  type DecisionTriage,
+  type TriageProvider,
+} from '@agent/triage-classifier';
 import { runOrchestrator } from '../orchestrator-runner';
 import type { SequenceContext } from '../../../shared/types';
 import type { QueueStore } from '../queue';
@@ -114,6 +120,7 @@ describe('a skill the menu cannot supply', () => {
   const run = (
     integration?: string,
     optionalTaskSkills?: Readonly<Record<string, readonly string[]>>,
+    triageProvider?: TriageProvider,
   ) =>
     runOrchestrator({
       config: {
@@ -133,6 +140,7 @@ describe('a skill the menu cannot supply', () => {
       boot: {
         skillsBaseUrl: 'https://skills.test',
         wizardFlags: {},
+        triageProvider,
         credentials: {
           projectId: 1,
           projectApiKey: 'phc_test',
@@ -221,5 +229,24 @@ describe('a skill the menu cannot supply', () => {
     expect(receivedPrompts.install).not.toContain(
       'Your task instructions are at',
     );
+  });
+
+  it('aborts with TRIAGE_CAP_MESSAGE when reference or task skill installs exhaust the decision budget', async () => {
+    const spent: DecisionTriage = {
+      classify: vi.fn(),
+      exhausted: () => true,
+      usage: () => ({ questions: 0, requests: 0, inputTokens: 0 }),
+    };
+
+    const refCap = await run('nextjs', undefined, spent);
+    expect(refCap.outcome).toBe(RunOutcome.Failed);
+    expect(refCap.failure?.code).toBe(ErrorCodes.AgentDecisionCap);
+    expect(refCap.failure?.message).toBe(TRIAGE_CAP_MESSAGE);
+
+    prompts = flowNaming('kept-skill');
+    const taskCap = await run(undefined, undefined, spent);
+    expect(taskCap.outcome).toBe(RunOutcome.Failed);
+    expect(taskCap.failure?.code).toBe(ErrorCodes.AgentDecisionCap);
+    expect(taskCap.failure?.message).toBe(TRIAGE_CAP_MESSAGE);
   });
 });

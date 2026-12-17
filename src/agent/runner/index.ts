@@ -40,7 +40,8 @@ import {
 } from './shared/transcript-tail';
 import { getSequence } from './switchboard';
 import { resolveRunConfig } from './switchboard/resolve-run';
-import { flushScanReport } from '../yara-hooks';
+import { deferScanReport, flushScanReport } from '../yara-hooks';
+import type { TriageProvider } from '@agent/triage-classifier';
 import { registerCleanup } from '@utils/cleanup';
 import { useRunGatewayCredential } from '../gateway-session';
 
@@ -108,12 +109,20 @@ export async function runAgent(
     };
   };
   let unregisterFlush: (() => void) | undefined;
+  // Set once the run is prepared, so the report carries this run's triage usage.
+  let triageProvider: TriageProvider | undefined;
   const flushReport = (): void => {
     unregisterFlush?.();
-    // A deferred report keeps counting this run's scans toward the program run's.
-    if (runConfig.scanReport === 'defer') return;
+    // A deferred report keeps counting this run's scans and triage usage toward the program run's.
+    if (runConfig.scanReport === 'defer') {
+      deferScanReport(triageProvider);
+      return;
+    }
     try {
-      const report = flushScanReport({ yaraReport: input.flags.yaraReport });
+      const report = flushScanReport({
+        yaraReport: input.flags.yaraReport,
+        triageProvider,
+      });
       if (report)
         collector?.emit({ kind: 'log', level: 'info', message: report });
     } catch {
@@ -150,6 +159,7 @@ export async function runAgent(
     const config = resolveRunConfig(runConfig);
     emit({ kind: 'binding', binding: config.binding });
     const boot = await prepareRun(config, input);
+    triageProvider = boot.triageProvider;
     if (config.binding.sequence === Sequence.orchestrator) {
       log('Task-queue orchestrator enabled.');
     }

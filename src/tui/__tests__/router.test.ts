@@ -94,16 +94,19 @@ describe('WizardRouter', () => {
     expect(router.resolve(view)).toBe(ScreenId.Outro);
   });
 
-  it('shows a security stop on its own outro, never the busy handoff', () => {
-    const router = new WizardRouter(Program.PostHogIntegration);
-    const view = failedRunView();
-    view.session.outroData = {
-      kind: OutroKind.Error,
-      message: 'Security check stopped the setup.',
-      errorCode: ErrorCodes.AgentYaraViolation,
-    };
-    expect(router.resolve(view)).not.toBe(ScreenId.MintFailure);
-  });
+  it.each([ErrorCodes.AgentYaraViolation, ErrorCodes.AgentDecisionCap])(
+    'shows a security or decision-cap stop (%s) on its own outro, never the busy handoff',
+    (errorCode) => {
+      const router = new WizardRouter(Program.PostHogIntegration);
+      const view = failedRunView();
+      view.session.outroData = {
+        kind: OutroKind.Error,
+        message: 'Security check stopped the setup.',
+        errorCode,
+      };
+      expect(router.resolve(view)).not.toBe(ScreenId.MintFailure);
+    },
+  );
 
   it.each([ErrorCodes.AgentAbort, ErrorCodes.DetectUnsupportedPlatform])(
     "shows an agent's [ABORT] (%s) on its own outro, never the busy handoff",

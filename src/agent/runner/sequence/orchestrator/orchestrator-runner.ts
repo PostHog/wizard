@@ -36,6 +36,12 @@ import {
   scanInstalledSkill,
   scanInstalledSkillFile,
 } from '../../../yara-hooks';
+import {
+  TRIAGE_CAP_MESSAGE,
+  triageBudgetSpent,
+  triageCapFailure,
+  type TriageProvider,
+} from '@agent/triage-classifier';
 import { fetchSkillMenu } from '@shared/skill-menu';
 import { FRAMEWORK_KEY, resolveSkill } from '@shared/skill-resolution';
 import { analytics } from '@utils/analytics';
@@ -217,11 +223,13 @@ function requireTaskHarness(pick: HarnessPick): AgentHarness & {
 const outranksDeadline = (result: AgentResult): boolean =>
   result.kind === 'decided_failure' ||
   (result.kind === 'failure' &&
-    result.classification === AgentErrorType.YARA_VIOLATION);
+    (result.classification === AgentErrorType.YARA_VIOLATION ||
+      result.classification === AgentErrorType.DECISION_CAP));
 
 /** How an agent result ends the run, or undefined when it doesn't. */
 export function terminalResult(
   result: AgentResult,
+  triageProvider?: TriageProvider,
 ): { outcome: RunOutcome.Failed; failure: AgentFailure } | undefined {
   switch (result.kind) {
     case 'success':
@@ -243,10 +251,12 @@ export function terminalResult(
         outcome: RunOutcome.Failed,
         failure: {
           code: AGENT_ERROR_CODE[result.classification],
-          // A security stop says so, as the linear sequence does.
+          // A security stop says so, as the linear sequence does; confirmed violations always outrank cap.
           message:
-            result.classification === AgentErrorType.YARA_VIOLATION
-              ? formatYaraAbortMessage()
+            result.classification === AgentErrorType.DECISION_CAP
+              ? TRIAGE_CAP_MESSAGE
+              : result.classification === AgentErrorType.YARA_VIOLATION
+              ? formatYaraAbortMessage(triageProvider)
               : result.message ?? 'Agent failed',
           error: result.error,
         },
@@ -954,6 +964,15 @@ async function executeOrchestrator(
       },
     );
     if (signal?.aborted) return cancelledRun();
+    if (
+      !(
+        ref.kind === 'download-failed' &&
+        ref.message.startsWith('Poisoned skill detected:')
+      )
+    ) {
+      const refCap = triageCapFailure(boot.triageProvider);
+      if (refCap) return failed(refCap);
+    }
     if (ref.kind === 'ok') {
       referenceInstallPath = ref.path;
       const example = path.join(ref.path, 'references', 'EXAMPLE.md');
@@ -992,6 +1011,8 @@ async function executeOrchestrator(
       signal,
     });
     if (traitInstall.aborted) return cancelledRun();
+    const traitCap = triageCapFailure(boot.triageProvider);
+    if (traitCap) return failed(traitCap);
     sdkSkillPaths = traitInstall.paths;
   }
 
@@ -1272,7 +1293,7 @@ async function executeOrchestrator(
       analyticsProperties: { task_type: 'seed', harness: seedPick.harness },
     });
     if (signal?.aborted) return cancelledRun();
-    const seedTerminal = terminalResult(seedResult);
+    const seedTerminal = terminalResult(seedResult, boot.triageProvider);
     if (seedTerminal) return seedTerminal;
   } else {
     try {
@@ -1447,11 +1468,32 @@ async function executeOrchestrator(
       // auto-load them and they must never land in the project (or a CI PR).
       // The prompt points the agent at them instead.
       const skillPaths: string[] = [];
-      const installTaskSkill = (variantId: string) =>
-        installSkillById(variantId, input.installDir, boot.skillsBaseUrl, {
-          skillsRoot: taskSkillsRoot,
-          scan: (dir) => scanInstalledSkill(dir, boot.triageProvider),
-        });
+      const throwIfCap = (result?: {
+        kind: string;
+        message?: string;
+      }): void => {
+        if (
+          result?.kind === 'download-failed' &&
+          result.message?.startsWith('Poisoned skill detected:')
+        ) {
+          return;
+        }
+        const cap = !signal?.aborted && triageCapFailure(boot.triageProvider);
+        if (cap) throw new RunTaskFatal(cap, RunOutcome.Failed, task.type);
+      };
+      const installTaskSkill = async (variantId: string) => {
+        const result = await installSkillById(
+          variantId,
+          input.installDir,
+          boot.skillsBaseUrl,
+          {
+            skillsRoot: taskSkillsRoot,
+            scan: (dir) => scanInstalledSkill(dir, boot.triageProvider),
+          },
+        );
+        throwIfCap(result);
+        return result;
+      };
       for (const skillId of resolved.skills) {
         if (signal?.aborted) return;
         // A prompt names a skill by menu id or by family; a family resolves
@@ -1473,6 +1515,7 @@ async function executeOrchestrator(
             ...picked,
             frameworkReferences,
           }).catch((error: unknown) => {
+            throwIfCap();
             throw new Error(
               `Skill "${variantId}" for task "${
                 task.type
@@ -1482,6 +1525,7 @@ async function executeOrchestrator(
             );
           });
           if (signal?.aborted) return;
+          throwIfCap();
           skillPaths.push(path.join(completed, 'SKILL.md'));
           continue;
         }
@@ -1624,7 +1668,7 @@ async function executeOrchestrator(
         );
       }
       if (signal?.aborted) return;
-      const terminal = terminalResult(taskResult);
+      const terminal = terminalResult(taskResult, boot.triageProvider);
       if (terminal)
         throw new RunTaskFatal(terminal.failure, terminal.outcome, task.type);
     } finally {
@@ -1683,7 +1727,12 @@ async function executeOrchestrator(
     const sink = running.find(
       (t) => t.type === fatal?.taskType && reportDeliveredIds.has(t.id),
     );
-    if (!hostCancelled() && sink && running.length === 1) {
+    if (
+      !hostCancelled() &&
+      sink &&
+      running.length === 1 &&
+      !triageBudgetSpent(boot.triageProvider)
+    ) {
       const verdict = drainVerdict(store.list(), reportDeliveredIds);
       if (verdict.requiredFailedTypes.length === 0 && verdict.blocked === 0) {
         store.fail(sink.id, {

@@ -14,12 +14,15 @@ import fs from 'fs';
 import path from 'path';
 import { createHash } from 'crypto';
 import fg from 'fast-glob';
-import type {
-  ScanMatch,
-  TriageMatch,
-  LLMProvider,
-  Category,
-} from '@posthog/warlock';
+import type { ScanMatch, TriageMatch, Category } from '@posthog/warlock';
+import {
+  DECISION_BUDGET_SPENT_REASON,
+  isDecisionTriage,
+  TRIAGE_CAP_MESSAGE,
+  triageBudgetSpent,
+  type DecisionTriage,
+  type TriageProvider,
+} from './triage-classifier';
 import { logToFile } from '@utils/debug';
 import { readFileHead } from '@utils/bounded-fs';
 import { analytics } from '@utils/analytics';
@@ -104,6 +107,7 @@ interface ScanReportEntry {
 
 let scanCount = 0;
 const scanViolations: ScanReportEntry[] = [];
+const deferredDecisionTriages = new Set<DecisionTriage>();
 
 function recordScan(): void {
   scanCount++;
@@ -141,6 +145,14 @@ function recordMatch(
 export function resetScanReport(): void {
   scanCount = 0;
   scanViolations.length = 0;
+  deferredDecisionTriages.clear();
+}
+
+/** Register a deferred child run's decision triage so the outer scan report sums its usage. */
+export function deferScanReport(triageProvider?: TriageProvider): void {
+  if (isDecisionTriage(triageProvider)) {
+    deferredDecisionTriages.add(triageProvider);
+  }
 }
 
 /**
@@ -274,8 +286,14 @@ function lastTerminatingViolation(): ScanReportEntry | null {
  * when no specific violation was recorded (e.g. the scanner itself errored and
  * failed closed before a match was logged).
  */
-export function formatYaraAbortMessage(): string {
+export function formatYaraAbortMessage(
+  triageProvider?: TriageProvider,
+): string {
   const v = lastTerminatingViolation();
+  // A confirmed violation always outranks a spent decision budget.
+  if (!v && triageBudgetSpent(triageProvider)) {
+    return TRIAGE_CAP_MESSAGE;
+  }
   const what =
     (v && CATEGORY_DESCRIPTIONS[v.category as Category]) ??
     'did something our security scanner flagged';
@@ -343,12 +361,32 @@ function logYaraMatch(
  * NEVER shown to the user. No-op if nothing was scanned. The free-text triage
  * reason is omitted to avoid sending scanned content off the user's machine.
  */
-export function captureScanReport(): void {
+export function captureScanReport(triageProvider?: TriageProvider): void {
   if (scanCount === 0) return;
+  const triages = new Set(deferredDecisionTriages);
+  if (isDecisionTriage(triageProvider)) triages.add(triageProvider);
+  let triageQuestions = 0;
+  let triageRequests = 0;
+  let triageInputTokens = 0;
+  let triageCapReached = false;
+  for (const t of triages) {
+    const u = t.usage();
+    triageQuestions += u.questions;
+    triageRequests += u.requests;
+    triageInputTokens += u.inputTokens;
+    if (t.exhausted()) triageCapReached = true;
+  }
   analytics.wizardCapture('yara scan report', {
     total_scans: scanCount,
     violation_count: scanViolations.length,
     clean_count: scanCount - scanViolations.length,
+    // Decision triage only: what the run asked the decision model, and whether its budget ran out.
+    ...(triages.size > 0 && {
+      triage_questions: triageQuestions,
+      triage_requests: triageRequests,
+      triage_input_tokens: triageInputTokens,
+      triage_cap_reached: triageCapReached,
+    }),
     violations: scanViolations.map((v) => ({
       rule: v.rule,
       severity: v.severity,
@@ -365,6 +403,7 @@ export function captureScanReport(): void {
   // ship duplicate telemetry. Also protects future chained-program runs.
   scanCount = 0;
   scanViolations.length = 0;
+  deferredDecisionTriages.clear();
 }
 
 /**
@@ -384,6 +423,7 @@ export function captureScanReport(): void {
  */
 export function flushScanReport(options: {
   yaraReport: boolean;
+  triageProvider?: TriageProvider;
 }): string | undefined {
   let line: string | undefined;
   if (options.yaraReport) {
@@ -393,7 +433,7 @@ export function flushScanReport(options: {
       line = `YARA scan report: ${reportPath}${summary ?? ''}`;
     }
   }
-  captureScanReport();
+  captureScanReport(options.triageProvider);
   return line;
 }
 
@@ -526,7 +566,7 @@ async function triageFilter(
   content: string,
   matches: ScanMatch[],
   ctx: ScanContext,
-  llmProvider: LLMProvider | undefined,
+  llmProvider: TriageProvider | undefined,
 ): Promise<ScanMatch[]> {
   if (matches.length === 0) return [];
   if (!llmProvider) {
@@ -535,10 +575,28 @@ async function triageFilter(
     );
     return matches;
   }
+  if (triageBudgetSpent(llmProvider)) {
+    return matches.map(
+      (m): TriageMatch => ({
+        ...m,
+        triage: {
+          verdict: 'true_positive',
+          reason: DECISION_BUDGET_SPENT_REASON,
+          unreviewed: true,
+        },
+      }),
+    );
+  }
   try {
     const warlock = await getWarlock();
     const triaged = await warlock.triageMatches(content, matches, llmProvider);
-    const kept = triaged.filter((m) => m.triage.verdict === 'true_positive');
+    const kept = triaged
+      .filter((m) => m.triage.verdict === 'true_positive')
+      .map((m) =>
+        m.triage.reason.includes(DECISION_BUDGET_SPENT_REASON)
+          ? { ...m, triage: { ...m.triage, unreviewed: true } }
+          : m,
+      );
     for (const m of triaged) {
       if (m.triage.verdict === 'true_positive') continue;
       logToFile(
@@ -657,12 +715,34 @@ export async function redactSecretLines(
   return { text: lines.join('\n'), redactedLines };
 }
 
-/** The overlap between chunks can surface the same rule twice; count it once. */
+function isUnreviewed(match: ScanMatch): boolean {
+  return (match as TriageMatch).triage?.unreviewed === true;
+}
+
+function distinctHitCount(flagged: FlaggedChunk[]): number {
+  let total = 0;
+  for (const { matches } of flagged) {
+    const spans = new Set<string>();
+    let unpositioned = 0;
+    for (const m of matches) {
+      if (m.matchedRanges && m.matchedRanges.length > 0) {
+        for (const [s, e] of m.matchedRanges) spans.add(`${s}:${e}`);
+      } else {
+        unpositioned += Math.max(1, m.matchedStrings?.length ?? 0);
+      }
+    }
+    total += spans.size + unpositioned;
+  }
+  return total;
+}
+
+/** Keep confirmed threats and unreviewed volume bailouts of the same rule distinct across chunks. */
 function dedupeByRule(matches: ScanMatch[]): ScanMatch[] {
   const seen = new Set<string>();
   return matches.filter((m) => {
-    if (seen.has(m.rule)) return false;
-    seen.add(m.rule);
+    const key = `${m.rule}\0${isUnreviewed(m) ? 'unreviewed' : 'reviewed'}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
     return true;
   });
 }
@@ -675,14 +755,48 @@ function dedupeByRule(matches: ScanMatch[]): ScanMatch[] {
 async function triageFlagged(
   flagged: FlaggedChunk[],
   ctx: ScanContext,
-  llmProvider: LLMProvider | undefined,
+  llmProvider: TriageProvider | undefined,
 ): Promise<ScanMatch[]> {
+  if (flagged.length === 0) return [];
+  if (isDecisionTriage(llmProvider)) {
+    const { MAX_DISTINCT_HITS, TRIAGE_TOO_MUCH_TO_REVIEW } = await getWarlock();
+    if (distinctHitCount(flagged) > MAX_DISTINCT_HITS) {
+      return dedupeByRule(
+        flagged.flatMap(({ matches }) =>
+          matches.map(
+            (m): TriageMatch => ({
+              ...m,
+              triage: {
+                verdict: 'true_positive',
+                reason: TRIAGE_TOO_MUCH_TO_REVIEW,
+                unreviewed: true,
+              },
+            }),
+          ),
+        ),
+      );
+    }
+  }
   const triaged = await Promise.all(
     flagged.map(({ chunk, matches }) =>
       triageFilter(chunk, matches, ctx, llmProvider),
     ),
   );
   return dedupeByRule(triaged.flat());
+}
+
+/** Separate volume-refused matches (`narrowIt`) from matches triage actually judged. */
+export function splitUnreviewed(matches: ScanMatch[]): {
+  reviewed: ScanMatch[];
+  narrowIt: string | undefined;
+} {
+  const reviewed: ScanMatch[] = [];
+  let narrowIt: string | undefined;
+  for (const m of matches) {
+    if (isUnreviewed(m)) narrowIt ??= (m as TriageMatch).triage.reason;
+    else reviewed.push(m);
+  }
+  return { reviewed, narrowIt };
 }
 
 /**
@@ -693,7 +807,7 @@ async function triageFlagged(
 export async function scanAndTriage(
   content: string,
   ctx: ScanContext,
-  llmProvider: LLMProvider | undefined,
+  llmProvider: TriageProvider | undefined,
 ): Promise<ScanMatch[]> {
   const flagged = await scanForContext(content, ctx);
   return triageFlagged(flagged, ctx, llmProvider);
@@ -725,29 +839,61 @@ export async function isFlaggedInput(content: string): Promise<boolean> {
  */
 export async function scanInstalledSkill(
   absoluteSkillDir: string,
-  llmProvider: LLMProvider | undefined,
+  llmProvider: TriageProvider | undefined,
 ): Promise<string | null> {
   recordScan();
   const matches = await scanSkillFiles(absoluteSkillDir, '.', llmProvider);
-  return installScanVerdict(matches, absoluteSkillDir);
+  return installScanVerdict(matches, absoluteSkillDir, llmProvider);
 }
 
 /** Scan one file of an installed skill, on `scanInstalledSkill`'s verdict; throws when the file cannot be read, so an unread file never passes. */
 export async function scanInstalledSkillFile(
   absoluteFile: string,
-  llmProvider: LLMProvider | undefined,
+  llmProvider: TriageProvider | undefined,
 ): Promise<string | null> {
   recordScan();
   const matches = await scanTextFiles([absoluteFile], llmProvider, 'throw');
-  return installScanVerdict(matches, absoluteFile);
+  return installScanVerdict(matches, absoluteFile, llmProvider);
 }
 
 /** The reason an installed skill is refused, or null to keep it: terminal on a critical match only, as every scan surface is. */
 function installScanVerdict(
   matches: ScanMatch[],
   scanned: string,
+  llmProvider?: TriageProvider,
 ): string | null {
-  const verdict = scanVerdict(matches);
+  const { reviewed, narrowIt } = splitUnreviewed(matches);
+  const verdict = scanVerdict(reviewed);
+  if (verdict?.terminal) {
+    recordMatch(
+      'skill-install',
+      'installSkillById',
+      verdict.match,
+      verdict.action,
+    );
+    return `Poisoned skill detected: ${verdict.match.rule} (${
+      verdict.match.metadata.severity ?? 'unknown'
+    }) in ${scanned}`;
+  }
+  if (triageBudgetSpent(llmProvider)) {
+    if (matches[0]) {
+      recordMatch('skill-install', 'installSkillById', matches[0], 'aborted');
+    }
+    return TRIAGE_CAP_MESSAGE;
+  }
+  if (narrowIt) {
+    const unreviewedVerdict = scanVerdict(matches);
+    if (unreviewedVerdict) {
+      recordMatch(
+        'skill-install',
+        'installSkillById',
+        unreviewedVerdict.match,
+        unreviewedVerdict.terminal ? 'blocked' : unreviewedVerdict.action,
+      );
+    }
+    if (!unreviewedVerdict?.terminal) return null;
+    return `Too much flagged content to triage skill in ${scanned}: ${narrowIt}`;
+  }
   if (!verdict) return null;
   recordMatch(
     'skill-install',
@@ -755,17 +901,12 @@ function installScanVerdict(
     verdict.match,
     verdict.action,
   );
-  if (!verdict.terminal) {
-    logToFile(
-      `[YARA] ${verdict.match.rule} (${
-        verdict.match.metadata.severity ?? 'unknown'
-      }) in ${scanned} — non-terminal, keeping the skill`,
-    );
-    return null;
-  }
-  return `Poisoned skill detected: ${verdict.match.rule} (${
-    verdict.match.metadata.severity ?? 'unknown'
-  }) in ${scanned}`;
+  logToFile(
+    `[YARA] ${verdict.match.rule} (${
+      verdict.match.metadata.severity ?? 'unknown'
+    }) in ${scanned} — non-terminal, keeping the skill`,
+  );
+  return null;
 }
 
 /**
@@ -777,7 +918,7 @@ function installScanVerdict(
 async function scanSkillFiles(
   cwd: string,
   skillDir: string,
-  llmProvider: LLMProvider | undefined,
+  llmProvider: TriageProvider | undefined,
 ): Promise<ScanMatch[]> {
   const absoluteDir = path.resolve(cwd, skillDir);
 
@@ -805,7 +946,7 @@ async function scanSkillFiles(
 /** Scan the given files for prompt injection and triage what they flag; an unreadable file is skipped, or thrown on when the caller cannot do without it. */
 async function scanTextFiles(
   files: string[],
-  llmProvider: LLMProvider | undefined,
+  llmProvider: TriageProvider | undefined,
   unreadable: 'skip' | 'throw',
 ): Promise<ScanMatch[]> {
   // Pass 1 (sequential): read and scan ONE file at a time through the

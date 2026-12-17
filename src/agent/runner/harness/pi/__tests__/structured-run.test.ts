@@ -10,6 +10,7 @@ import {
 } from '@shared/auth-session-state';
 import { ErrorCodes } from '@shared/errors';
 import { createSecurityExtension } from '../security';
+import type { DecisionTriage } from '@agent/triage-classifier';
 import { setupPostHogMcp } from '../mcp';
 import { createWizardPiTools } from '../tools';
 import {
@@ -660,6 +661,81 @@ describe.each(['linear', 'task'] as const)('%s setup signals', (mode) => {
       kind: 'failure',
       classification: AgentErrorType.YARA_VIOLATION,
     });
+  });
+
+  it('aborts a hung session on tool_execution_end once security latches, classifying decision_cap separately and letting violation win', async () => {
+    const capSecurity = {
+      stop: undefined as 'violation' | 'decision_cap' | undefined,
+      criticalViolation: false,
+      blockedCount: 1,
+    };
+    vi.mocked(createSecurityExtension).mockReturnValueOnce({
+      factory: () => undefined,
+      state: capSecurity,
+    } as unknown as ReturnType<typeof createSecurityExtension>);
+    state.hang = true;
+    state.hangThrows = true;
+    state.toolResult = 'scanned';
+    state.onPrompt = () => {
+      capSecurity.stop = 'decision_cap';
+      capSecurity.criticalViolation = true;
+    };
+    const spentTriage: DecisionTriage = {
+      classify: vi.fn(),
+      exhausted: () => true,
+      usage: () => ({ questions: 1, requests: 1, inputTokens: 10 }),
+    };
+    const capInputs = runInputs(vi.fn(), null);
+    capInputs.boot.triageProvider = spentTriage;
+
+    await expect(run(capInputs)).resolves.toEqual({
+      kind: 'failure',
+      classification: AgentErrorType.DECISION_CAP,
+    });
+    expect(capInputs.spinner.stop).toHaveBeenCalledWith(
+      'Wizard review budget reached',
+    );
+    expect(analytics.wizardCapture).toHaveBeenCalledWith(
+      'agent aborted',
+      expect.objectContaining({
+        failure_mode: AgentErrorType.DECISION_CAP,
+        source: 'decision_cap',
+      }),
+    );
+
+    vi.mocked(analytics.wizardCapture).mockClear();
+    const violationSecurity = {
+      stop: undefined as 'violation' | 'decision_cap' | undefined,
+      criticalViolation: false,
+      blockedCount: 1,
+    };
+    vi.mocked(createSecurityExtension).mockReturnValueOnce({
+      factory: () => undefined,
+      state: violationSecurity,
+    } as unknown as ReturnType<typeof createSecurityExtension>);
+    state.onPrompt = () => {
+      violationSecurity.stop = 'violation';
+      violationSecurity.criticalViolation = true;
+    };
+    const mixedInputs = runInputs(vi.fn(), null);
+    mixedInputs.boot.triageProvider = spentTriage;
+
+    await expect(run(mixedInputs)).resolves.toEqual({
+      kind: 'failure',
+      classification: AgentErrorType.YARA_VIOLATION,
+    });
+    expect(mixedInputs.spinner.stop).toHaveBeenCalledWith(
+      'Security violation detected',
+    );
+    expect(analytics.wizardCapture).toHaveBeenCalledWith(
+      'agent aborted',
+      expect.objectContaining({
+        failure_mode: AgentErrorType.YARA_VIOLATION,
+      }),
+    );
+    expect(
+      vi.mocked(analytics.wizardCapture).mock.calls.at(-1)?.[1],
+    ).not.toHaveProperty('source', 'decision_cap');
   });
 
   it('does not treat tool-result text as an agent-declared setup failure', async () => {

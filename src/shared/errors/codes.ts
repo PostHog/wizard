@@ -53,6 +53,7 @@ export const ErrorCodes = {
   AgentRateLimit: 'PHW_AGENT_RATE_LIMIT',
   AgentApiError: 'PHW_AGENT_API_ERROR',
   AgentYaraViolation: 'PHW_AGENT_YARA_VIOLATION',
+  AgentDecisionCap: 'PHW_AGENT_DECISION_CAP',
   AgentNoProgress: 'PHW_AGENT_NO_PROGRESS',
   AgentInvalidStructuredOutput: 'PHW_AGENT_INVALID_STRUCTURED_OUTPUT',
   AgentIncompleteTasks: 'PHW_AGENT_INCOMPLETE_TASKS',

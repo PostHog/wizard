@@ -1,6 +1,7 @@
 import {
   createRepeatBlockTracker,
   formatScanReport,
+  formatYaraAbortMessage,
   repeatBlockReason,
   writeScanReport,
   captureScanReport,
@@ -9,8 +10,18 @@ import {
   scanAndTriage,
   scanInstalledSkill,
   scanInstalledSkillFile,
+  splitUnreviewed,
+  deferScanReport,
 } from '@agent/yara-hooks';
-import { scan, triageMatches } from '@posthog/warlock';
+import {
+  TRIAGE_CAP_MESSAGE,
+  type DecisionTriage,
+} from '@agent/triage-classifier';
+import {
+  scan,
+  triageMatches,
+  TRIAGE_TOO_MUCH_TO_REVIEW,
+} from '@posthog/warlock';
 import fs from 'fs';
 import fg from 'fast-glob';
 import * as analyticsModule from '@utils/analytics';
@@ -42,6 +53,7 @@ interface FakeMatch {
     description?: string;
     scan_context?: string;
   };
+  matchedRanges?: Array<[number, number]>;
 }
 
 /** Build a warlock-shaped ScanMatch with sensible defaults. */
@@ -419,6 +431,218 @@ describe('yara-hooks', () => {
       const reported = JSON.stringify(call?.[1] ?? {});
       expect(reported).not.toContain('secret content');
       expect(reported).toContain('true_positive'); // verdict is safe to report
+    });
+  });
+
+  describe('decision triage', () => {
+    const decisionTriage = (spent: boolean, questions = 2): DecisionTriage => ({
+      classify: vi.fn(),
+      exhausted: () => spent,
+      usage: () => ({ questions, requests: 1, inputTokens: 50 }),
+    });
+    const injection = () =>
+      match('prompt_injection_instruction_override', {
+        category: 'prompt_injection',
+        severity: 'critical',
+        scan_context: 'input',
+      });
+    const asVolumeRefused = () => [
+      {
+        ...injection(),
+        triage: {
+          verdict: 'true_positive' as const,
+          reason: TRIAGE_TOO_MUCH_TO_REVIEW,
+          unreviewed: true,
+        },
+      },
+    ];
+    const asConfirmed = () => [
+      {
+        ...injection(),
+        triage: { verdict: 'true_positive' as const, reason: 'confirmed' },
+      },
+    ];
+
+    it('merges deferred child and parent decision triage usage in the scan report and omits it on prompt triage', () => {
+      recordExternalScan('PostToolUse', 'Read', [], 'warned');
+      captureScanReport(dummyProvider);
+      expect(
+        mockAnalytics.analytics.wizardCapture.mock.calls[0][1],
+      ).not.toHaveProperty('triage_questions');
+
+      mockAnalytics.analytics.wizardCapture.mockClear();
+      deferScanReport(decisionTriage(true, 4));
+      recordExternalScan('PostToolUse', 'Read', [], 'warned');
+      captureScanReport(decisionTriage(false, 2));
+
+      expect(mockAnalytics.analytics.wizardCapture).toHaveBeenCalledWith(
+        'yara scan report',
+        expect.objectContaining({
+          triage_questions: 6,
+          triage_requests: 2,
+          triage_input_tokens: 100,
+          triage_cap_reached: true,
+        }),
+      );
+    });
+
+    it('preserves both confirmed critical and volume-refused chunk matches across >100 KB chunks regardless of order', async () => {
+      const triage = decisionTriage(false);
+      const longText = 'x'.repeat(120_000);
+      mockScan.mockResolvedValue(matched(injection()));
+
+      for (const [first, second] of [
+        [asVolumeRefused(), asConfirmed()],
+        [asConfirmed(), asVolumeRefused()],
+      ]) {
+        mockTriage.mockResolvedValueOnce(first).mockResolvedValueOnce(second);
+        const split = splitUnreviewed(
+          await scanAndTriage(longText, 'input', triage),
+        );
+        expect(split.reviewed).toHaveLength(1);
+        expect(split.narrowIt).toBe(TRIAGE_TOO_MUCH_TO_REVIEW);
+      }
+    });
+
+    it('triages 256 distinct chunk spans, short-circuits at 257, and counts shared cross-rule spans once', async () => {
+      const triage = decisionTriage(false);
+      const ranges = (count: number) =>
+        Array.from({ length: count }, (_, i): [number, number] => [
+          i * 10,
+          i * 10 + 4,
+        ]);
+      const ruleA = (count: number) => ({
+        ...injection(),
+        matchedRanges: ranges(count),
+      });
+      const ruleB = (count: number) => ({
+        ...match('second_rule'),
+        matchedRanges: ranges(count),
+      });
+
+      mockScan
+        .mockResolvedValueOnce({
+          matched: true,
+          matches: [ruleA(128), ruleB(128)],
+        } as never)
+        .mockResolvedValueOnce(matched(ruleA(128)));
+      mockTriage.mockResolvedValue([
+        {
+          ...ruleA(128),
+          triage: { verdict: 'false_positive', reason: 'benign' },
+        },
+      ]);
+
+      expect(await scanAndTriage('x'.repeat(120_000), 'input', triage)).toEqual(
+        [],
+      );
+      expect(mockTriage).toHaveBeenCalledTimes(2);
+
+      mockTriage.mockClear();
+      mockScan
+        .mockResolvedValueOnce(matched(ruleA(128)))
+        .mockResolvedValueOnce(matched(ruleA(129)));
+      const split = splitUnreviewed(
+        await scanAndTriage('x'.repeat(120_000), 'input', triage),
+      );
+      expect(mockTriage).not.toHaveBeenCalled();
+      expect(split).toEqual({
+        reviewed: [],
+        narrowIt: TRIAGE_TOO_MUCH_TO_REVIEW,
+      });
+    });
+
+    it('refuses an over-cap skill (>256 hits) as too much to triage rather than poisoned, and lets confirmed poison outrank spent budget', async () => {
+      const triage = decisionTriage(false);
+      const hundredRanges = Array.from(
+        { length: 100 },
+        (_, i): [number, number] => [i * 10, i * 10 + 4],
+      );
+      mockFs.existsSync.mockReturnValue(true);
+      mockFg.mockResolvedValue(['/skill/a.md', '/skill/b.md', '/skill/c.md']);
+      mockFs.statSync.mockReturnValue({ size: 20 } as never);
+      mockFs.readFileSync.mockReturnValue('flagged text' as never);
+      mockScan.mockResolvedValue(
+        matched({ ...injection(), matchedRanges: hundredRanges }),
+      );
+
+      const unreviewedReason = await scanInstalledSkill('/skill', triage);
+      expect(mockTriage).not.toHaveBeenCalled();
+      expect(unreviewedReason).toContain('Too much flagged content to triage');
+      expect(unreviewedReason).not.toContain('Poisoned skill detected');
+
+      const spent = decisionTriage(true);
+      mockFg.mockResolvedValue(['/skill/a.md', '/skill/b.md']);
+      mockScan
+        .mockResolvedValueOnce(matched(injection()))
+        .mockResolvedValueOnce(matched(injection()));
+      // Even when budget is spent, a confirmed reviewed critical match reports as poisoned, and formatYaraAbortMessage keeps the violation screen.
+      const mixedReason = await (async () => {
+        let budgetOut = false;
+        const partialTriage: DecisionTriage = {
+          classify: vi.fn(),
+          exhausted: () => budgetOut,
+          usage: () => ({ questions: 2, requests: 1, inputTokens: 20 }),
+        };
+        mockTriage
+          .mockResolvedValueOnce(asConfirmed())
+          .mockImplementationOnce((_c: string, ms: FakeMatch[]) => {
+            budgetOut = true;
+            return Promise.resolve(
+              ms.map((m) => ({
+                ...m,
+                triage: {
+                  verdict: 'true_positive',
+                  reason: 'Triage classifier failed (decision budget spent)',
+                },
+              })),
+            );
+          });
+        const reason = await scanInstalledSkill('/skill', partialTriage);
+        expect(formatYaraAbortMessage(partialTriage)).toContain(
+          'Security check stopped the setup.',
+        );
+        return reason;
+      })();
+      expect(mixedReason).toContain('Poisoned skill detected:');
+      expect(spent.exhausted()).toBe(true);
+    });
+
+    it('blocks installed skill with TRIAGE_CAP_MESSAGE when a non-critical match spends the budget', async () => {
+      let spent = false;
+      const triage: DecisionTriage = {
+        classify: vi.fn(),
+        exhausted: () => spent,
+        usage: () => ({ questions: 0, requests: 0, inputTokens: 0 }),
+      };
+      mockFs.existsSync.mockReturnValue(true);
+      mockFg.mockResolvedValue(['/skill/SKILL.md']);
+      mockFs.statSync.mockReturnValue({ size: 20 } as never);
+      mockFs.readFileSync.mockReturnValue('high pii content' as never);
+      mockScan.mockResolvedValueOnce(
+        matched(
+          match('supply_chain_npm_install_global', {
+            severity: 'high',
+            scan_context: 'input',
+          }),
+        ),
+      );
+      mockTriage.mockImplementationOnce((_c: string, ms: FakeMatch[]) => {
+        spent = true;
+        return Promise.resolve(
+          ms.map((m) => ({
+            ...m,
+            triage: {
+              verdict: 'true_positive',
+              reason: 'Triage classifier failed (decision budget spent)',
+            },
+          })),
+        );
+      });
+
+      expect(await scanInstalledSkill('/skill', triage)).toBe(
+        TRIAGE_CAP_MESSAGE,
+      );
     });
   });
 

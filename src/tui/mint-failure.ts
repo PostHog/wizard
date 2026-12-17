@@ -136,6 +136,7 @@ const FAILURE_ROUTES: Record<ErrorCode, FailureRoute> = {
   [ErrorCodes.AgentRateLimit]: 'capacity',
   [ErrorCodes.AgentApiError]: 'run',
   [ErrorCodes.AgentYaraViolation]: 'outro',
+  [ErrorCodes.AgentDecisionCap]: 'outro',
   [ErrorCodes.AgentNoProgress]: 'run',
   [ErrorCodes.AgentInvalidStructuredOutput]: 'run',
   [ErrorCodes.AgentIncompleteTasks]: 'run',

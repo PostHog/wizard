@@ -9,12 +9,15 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { zipSync } from 'fflate';
 import {
   CallType,
   Harness,
   Sequence,
   DEFAULT_AGENT_MODEL,
+  WIZARD_WARLOCK_DECISION_TRIAGE_FLAG_KEY,
 } from '@shared/constants';
+import { isDecisionTriage, TRIAGE_CAP_MESSAGE } from '@agent/triage-classifier';
 import { HostResolution } from '@shared/host-resolution';
 import { OutroKind } from '@shared/outro';
 import { type AskAnswers, type PendingQuestion } from '@agent/types';
@@ -34,10 +37,14 @@ import type {
 
 vi.mock('@utils/debug');
 vi.mock('@utils/terminal-bell');
-vi.mock('@agent/yara-hooks', async (original) => ({
-  ...(await original<typeof import('@agent/yara-hooks')>()),
-  flushScanReport: vi.fn(),
-}));
+vi.mock('@agent/yara-hooks', async (original) => {
+  const actual = await original<typeof import('@agent/yara-hooks')>();
+  return {
+    ...actual,
+    flushScanReport: vi.fn(),
+    scanInstalledSkill: vi.fn(actual.scanInstalledSkill),
+  };
+});
 vi.mock('@utils/analytics', () => ({
   analytics: {
     build: 'test',
@@ -183,7 +190,8 @@ import { runAgent, RunOutcome } from '@agent/runner';
 import type { RunAgentOptions, RunConfig, RunInput } from '@agent/runner';
 import { analytics } from '@utils/analytics';
 import { initLogFile } from '@utils/debug';
-import { flushScanReport } from '@agent/yara-hooks';
+import { flushScanReport, scanInstalledSkill } from '@agent/yara-hooks';
+import { fetchSkillMenu } from '@shared/skill-menu';
 import { useRunGatewayCredential } from '@agent/gateway-session';
 import { QUEUE_DIR_NAME } from '../runner/sequence/orchestrator/queue';
 
@@ -1170,7 +1178,7 @@ describe('runAgent standalone', () => {
     ],
   ])(
     'sends the scan summary to onProgress when the run %s',
-    async (_ending, arrange, outcome) => {
+    async (ending, arrange, outcome) => {
       const summary =
         'YARA scan report: /tmp/yara.json\n— YARA Scanner Summary —';
       vi.mocked(flushScanReport).mockReturnValueOnce(summary);
@@ -1187,7 +1195,12 @@ describe('runAgent standalone', () => {
       });
 
       expect(result.outcome).toBe(outcome);
-      expect(flushScanReport).toHaveBeenCalledWith({ yaraReport: true });
+      // A prepared run's report carries its own triage provider's usage.
+      const prepared = ending !== 'is cancelled before it starts';
+      expect(flushScanReport).toHaveBeenCalledWith({
+        yaraReport: true,
+        triageProvider: prepared ? expect.any(Function) : undefined,
+      });
       expect(events).toContainEqual({
         kind: 'log',
         level: 'info',
@@ -1195,4 +1208,167 @@ describe('runAgent standalone', () => {
       });
     },
   );
+
+  it.each([Sequence.linear, Sequence.orchestrator])(
+    'maps DECISION_CAP to AgentDecisionCap and lets YARA_VIOLATION outrank spent budget in %s',
+    async (sequence) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue(
+          new Response(
+            JSON.stringify({
+              status: 402,
+              code: 'token_decision_cap_exceeded',
+              message: 'cap',
+            }),
+            { status: 402 },
+          ),
+        ),
+      );
+      const makeSpendWith =
+        (
+          classification:
+            | AgentErrorType.DECISION_CAP
+            | AgentErrorType.YARA_VIOLATION,
+        ): typeof harnessState.run =>
+        async (inputs) => {
+          if (isDecisionTriage(inputs.boot.triageProvider)) {
+            await inputs.boot.triageProvider.classify({
+              state: { content: 'x' },
+              questions: {},
+            });
+          }
+          return { kind: 'failure', classification };
+        };
+      try {
+        harnessState.run = makeSpendWith(AgentErrorType.DECISION_CAP);
+        harnessState.task = makeSpendWith(AgentErrorType.DECISION_CAP);
+        const capStop = await runAgent(
+          config({
+            wizardFlags: { [WIZARD_WARLOCK_DECISION_TRIAGE_FLAG_KEY]: 'true' },
+            routing: {
+              binding: {
+                harness: Harness.pi,
+                sequence,
+                model: DEFAULT_AGENT_MODEL,
+              },
+            },
+          }),
+          input(),
+        );
+        expect(capStop.outcome).toBe('failed');
+        expect(capStop.failure?.code).toBe(ErrorCodes.AgentDecisionCap);
+        expect(capStop.failure?.message).toBe(TRIAGE_CAP_MESSAGE);
+        const flushed = vi.mocked(flushScanReport).mock.calls.at(-1)?.[0];
+        expect(isDecisionTriage(flushed?.triageProvider)).toBe(true);
+
+        harnessState.run = makeSpendWith(AgentErrorType.YARA_VIOLATION);
+        harnessState.task = makeSpendWith(AgentErrorType.YARA_VIOLATION);
+        const violationStop = await runAgent(
+          config({
+            wizardFlags: { [WIZARD_WARLOCK_DECISION_TRIAGE_FLAG_KEY]: 'true' },
+            routing: {
+              binding: {
+                harness: Harness.pi,
+                sequence,
+                model: DEFAULT_AGENT_MODEL,
+              },
+            },
+          }),
+          input(),
+        );
+        expect(violationStop.outcome).toBe('failed');
+        expect(violationStop.failure?.code).toBe(ErrorCodes.AgentYaraViolation);
+        expect(violationStop.failure?.message).toContain(
+          'Security check stopped the setup.',
+        );
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
+  it('aborts linear pre-agent primary and trait skill installs with AgentDecisionCap when budget spends', async () => {
+    const skillZip = zipSync({
+      'SKILL.md': new TextEncoder().encode('# Test skill\n'),
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((target: string | URL | Request) => {
+        const url = typeof target === 'string' ? target : target.toString();
+        if (url.includes('/v1/systemone')) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                status: 402,
+                code: 'token_decision_cap_exceeded',
+              }),
+              { status: 402 },
+            ),
+          );
+        }
+        return Promise.resolve(new Response(skillZip, { status: 200 }));
+      }),
+    );
+    vi.mocked(fetchSkillMenu).mockResolvedValue({
+      categories: {
+        skills: [
+          {
+            id: 'primary-skill',
+            name: 'primary-skill',
+            family: 'primary-skill',
+            downloadUrl: 'https://skills.test/primary-skill.zip',
+          },
+        ],
+        'sdk/posthog-node': [
+          {
+            id: 'sdk-posthog-node-v5',
+            name: 'sdk-posthog-node-v5',
+            family: 'sdk-posthog-node',
+            downloadUrl: 'https://skills.test/sdk-posthog-node-v5.zip',
+            tags: ['posthogSdks:posthog-node@5'],
+          },
+        ],
+      },
+    });
+    vi.mocked(scanInstalledSkill).mockImplementation(async (_dir, provider) => {
+      if (isDecisionTriage(provider)) {
+        await provider.classify({ state: { content: 'x' }, questions: {} });
+      }
+      return TRIAGE_CAP_MESSAGE;
+    });
+    const neverRuns = vi.fn();
+    harnessState.run = neverRuns;
+    try {
+      const primary = await runAgent(
+        config({
+          wizardFlags: { [WIZARD_WARLOCK_DECISION_TRIAGE_FLAG_KEY]: 'true' },
+          run: {
+            ...config().run,
+            skillId: 'primary-skill',
+          },
+        }),
+        input(),
+      );
+      expect(primary.outcome).toBe('failed');
+      expect(primary.failure?.code).toBe(ErrorCodes.AgentDecisionCap);
+      expect(primary.failure?.message).toBe(TRIAGE_CAP_MESSAGE);
+
+      const trait = await runAgent(
+        config({
+          wizardFlags: { [WIZARD_WARLOCK_DECISION_TRIAGE_FLAG_KEY]: 'true' },
+          matchKeys: () => ({ posthogSdks: ['posthog-node@5'] }),
+        }),
+        input(),
+      );
+      expect(trait.outcome).toBe('failed');
+      expect(trait.failure?.code).toBe(ErrorCodes.AgentDecisionCap);
+      expect(trait.failure?.message).toBe(TRIAGE_CAP_MESSAGE);
+      expect(neverRuns).not.toHaveBeenCalled();
+    } finally {
+      vi.mocked(fetchSkillMenu).mockResolvedValue({ categories: {} });
+      vi.mocked(scanInstalledSkill).mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
 });

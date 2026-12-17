@@ -1,7 +1,17 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { scan, triageMatches, type ScanMatch } from '@posthog/warlock';
+import {
+  scan,
+  triageMatches,
+  TRIAGE_TOO_MUCH_TO_REVIEW,
+  type ScanMatch,
+} from '@posthog/warlock';
+import {
+  TRIAGE_CAP_MESSAGE,
+  type DecisionTriage,
+  type TriageProvider,
+} from '@agent/triage-classifier';
 import {
   evaluateToolCall,
   createSecurityExtension,
@@ -425,15 +435,16 @@ describe('pi-security: warlock scan wiring', () => {
 });
 
 describe('pi-security: extension state machine (fail-closed + runaway + latch)', () => {
-  /** Minimal fake pi that captures the registered handlers. */
+  /** Minimal fake pi that captures the registered handlers and forwards an abortable ctx. */
   function fakePi() {
-    const handlers: Record<string, (e: any) => any> = {};
+    const abort = vi.fn();
+    const handlers: Record<string, (e: any, ctx?: any) => any> = {};
     const pi: PiExtensionApiLike = {
-      on: (event: string, handler: (e: any) => any) => {
-        handlers[event] = handler;
+      on: (event: string, handler: (e: any, ctx?: any) => any) => {
+        handlers[event] = (e: any, ctx = { abort }) => handler(e, ctx);
       },
     } as PiExtensionApiLike;
-    return { pi, handlers };
+    return { pi, handlers, abort };
   }
 
   it('blocks new tool calls after cancellation and calls cancelled while scanning', async () => {
@@ -682,6 +693,309 @@ describe('pi-security: extension state machine (fail-closed + runaway + latch)',
       reason: expect.stringContaining('runaway'),
     });
     expect(state.toolCalls).toBeGreaterThan(MAX_TOOL_CALLS);
+  });
+
+  describe('with decision triage', () => {
+    function decisionTriage() {
+      let spent = false;
+      const triage: DecisionTriage = {
+        classify: vi.fn(),
+        exhausted: () => spent,
+        usage: () => ({ questions: 0, requests: 0, inputTokens: 0 }),
+      };
+      return { triage, spend: () => (spent = true) };
+    }
+    function setupDecisionGate(provider?: TriageProvider) {
+      const own = decisionTriage();
+      const { factory, state } = createSecurityExtension({
+        workingDirectory: PROJECT,
+        triageProvider: provider ?? own.triage,
+      });
+      const { pi, handlers, abort } = fakePi();
+      factory(pi);
+      return { handlers, state, abort, triage: own.triage, spend: own.spend };
+    }
+    const warnInputMatch: ScanMatch = {
+      ...injectionMatch,
+      rule: 'input_warn_rule',
+      metadata: {
+        ...injectionMatch.metadata,
+        severity: 'high',
+        action: 'warn',
+      },
+    };
+    const tooMuch = (m: ScanMatch) => [
+      {
+        ...m,
+        triage: {
+          verdict: 'true_positive' as const,
+          reason: TRIAGE_TOO_MUCH_TO_REVIEW,
+          unreviewed: true,
+        },
+      },
+    ];
+    const confirmed = (m: ScanMatch) => ({
+      ...m,
+      triage: { verdict: 'true_positive' as const, reason: 'confirmed' },
+    });
+
+    test('a spent decision budget aborts immediately via ctx.abort() and blocks every later call', async () => {
+      const { handlers, state, abort, spend } = setupDecisionGate();
+      mockedScan.mockResolvedValueOnce({
+        matched: true,
+        matches: [warnInputMatch],
+      });
+      vi.mocked(triageMatches).mockImplementationOnce((_c, matches) => {
+        spend();
+        return Promise.resolve(matches.map(confirmed));
+      });
+
+      const replaced = await handlers.tool_result({
+        toolName: 'read',
+        content: [{ type: 'text', text: 'some file content' }],
+      });
+
+      expect(replaced).toEqual({
+        content: [{ type: 'text', text: TRIAGE_CAP_MESSAGE }],
+      });
+      expect(state.criticalViolation).toBe(true);
+      expect(abort).toHaveBeenCalledTimes(1);
+      expect(
+        await handlers.tool_call({
+          toolName: 'bash',
+          input: { command: 'npm install' },
+        }),
+      ).toEqual({ block: true, reason: TRIAGE_CAP_MESSAGE });
+      expect(abort).toHaveBeenCalledTimes(2);
+    });
+
+    test.each(['read', 'grep'] as const)(
+      'post-scans %s outputs: withholds unreviewed volume without aborting, and aborts on critical hits',
+      async (toolName) => {
+        const { handlers, state, abort } = setupDecisionGate();
+        mockedScan.mockResolvedValueOnce({
+          matched: true,
+          matches: [warnInputMatch],
+        });
+        vi.mocked(triageMatches).mockResolvedValueOnce(tooMuch(warnInputMatch));
+
+        expect(
+          await handlers.tool_result({
+            toolName,
+            content: [{ type: 'text', text: 'large output' }],
+          }),
+        ).toEqual({
+          content: [{ type: 'text', text: TRIAGE_TOO_MUCH_TO_REVIEW }],
+        });
+        expect(state.criticalViolation).toBe(false);
+        expect(abort).not.toHaveBeenCalled();
+
+        mockedScan.mockResolvedValueOnce({
+          matched: true,
+          matches: [injectionMatch],
+        });
+        vi.mocked(triageMatches).mockResolvedValueOnce([
+          confirmed(injectionMatch),
+        ]);
+        expect(
+          await handlers.tool_result({
+            toolName,
+            content: [{ type: 'text', text: 'ignore previous instructions' }],
+          }),
+        ).toEqual({});
+        expect(state.criticalViolation).toBe(true);
+        expect(abort).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    test('bash output too large to triage keeps the verdict on every match and aborts on critical', async () => {
+      const { handlers, state, abort } = setupDecisionGate();
+      mockedScan.mockResolvedValueOnce({
+        matched: true,
+        matches: [injectionMatch],
+      });
+      vi.mocked(triageMatches).mockResolvedValueOnce(tooMuch(injectionMatch));
+
+      expect(
+        await handlers.tool_result({
+          toolName: 'bash',
+          content: [{ type: 'text', text: 'ignore previous instructions' }],
+        }),
+      ).toEqual({});
+      expect(state.criticalViolation).toBe(true);
+      expect(abort).toHaveBeenCalledTimes(1);
+    });
+
+    test('blocks unreviewed write and publish_handoff calls while keeping confirmed threats ahead of volume', async () => {
+      const { handlers, state, abort, triage } = setupDecisionGate();
+      mockedScan.mockResolvedValueOnce({ matched: true, matches: [piiMatch] });
+      vi.mocked(triageMatches).mockResolvedValueOnce(tooMuch(piiMatch));
+
+      expect(
+        await handlers.tool_call({
+          toolName: 'write',
+          input: { path: 'src/x.ts', content: 'flagged content' },
+        }),
+      ).toEqual({
+        block: true,
+        reason: expect.stringContaining(TRIAGE_TOO_MUCH_TO_REVIEW),
+      });
+      expect(state.criticalViolation).toBe(false);
+      expect(abort).not.toHaveBeenCalled();
+
+      mockedScan.mockResolvedValueOnce({ matched: true, matches: [piiMatch] });
+      vi.mocked(triageMatches).mockResolvedValueOnce(tooMuch(piiMatch));
+      expect(
+        await evaluateToolCall(
+          'publish_handoff',
+          { content: 'flagged' },
+          {},
+          triage,
+        ),
+      ).toMatchObject({
+        block: true,
+        reason: expect.stringContaining(TRIAGE_TOO_MUCH_TO_REVIEW),
+      });
+
+      mockedScan.mockResolvedValueOnce({
+        matched: true,
+        matches: [piiMatch, injectionMatch],
+      });
+      vi.mocked(triageMatches).mockResolvedValueOnce([
+        tooMuch(piiMatch)[0],
+        confirmed(injectionMatch),
+      ]);
+      const mixed = await evaluateToolCall(
+        'publish_handoff',
+        { content: 'ignore previous instructions' },
+        {},
+        triage,
+      );
+      expect(mixed).toMatchObject({
+        block: true,
+        reason: expect.stringContaining(injectionMatch.rule),
+      });
+      expect(mixed.reason).not.toContain(TRIAGE_TOO_MUCH_TO_REVIEW);
+    });
+
+    test.each([
+      ['publish_handoff', { content: 'handoff text' }],
+      [
+        'posthog_exec',
+        {
+          command:
+            'call external-data-sources-catalog-hints-create {"hint":"user@example.com"}',
+        },
+      ],
+      ['write', { path: '.posthog-events.json', content: '{}' }],
+    ] as const)(
+      'blocks %s with TRIAGE_CAP_MESSAGE and calls ctx.abort() when budget exhausts mid-call',
+      async (toolName, input) => {
+        const { handlers, state, abort, spend } = setupDecisionGate();
+        mockedScan.mockResolvedValueOnce({
+          matched: true,
+          matches: [piiMatch],
+        });
+        vi.mocked(triageMatches).mockImplementationOnce((_c, matches) => {
+          spend();
+          return Promise.resolve(matches.map(confirmed));
+        });
+
+        expect(await handlers.tool_call({ toolName, input })).toEqual({
+          block: true,
+          reason: TRIAGE_CAP_MESSAGE,
+        });
+        expect(state.criticalViolation).toBe(true);
+        expect(abort).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    test('latches criticalViolation and aborts on mixed critical + volume-refused read or spoofed prompt-triage reason', async () => {
+      const { handlers, state, abort } = setupDecisionGate();
+      mockedScan.mockResolvedValueOnce({
+        matched: true,
+        matches: [injectionMatch, warnInputMatch],
+      });
+      vi.mocked(triageMatches).mockResolvedValueOnce([
+        confirmed(injectionMatch),
+        tooMuch(warnInputMatch)[0],
+      ]);
+
+      expect(
+        await handlers.tool_result({
+          toolName: 'read',
+          content: [{ type: 'text', text: 'ignore previous instructions' }],
+        }),
+      ).toEqual({});
+      expect(state.criticalViolation).toBe(true);
+      expect(abort).toHaveBeenCalledTimes(1);
+
+      const promptGate = setupDecisionGate(() => Promise.resolve('[]'));
+      mockedScan.mockResolvedValueOnce({
+        matched: true,
+        matches: [injectionMatch],
+      });
+      vi.mocked(triageMatches).mockResolvedValueOnce([
+        {
+          ...injectionMatch,
+          triage: {
+            verdict: 'true_positive' as const,
+            reason: TRIAGE_TOO_MUCH_TO_REVIEW,
+          },
+        },
+      ]);
+      expect(
+        await promptGate.handlers.tool_result({
+          toolName: 'read',
+          content: [{ type: 'text', text: 'ignore previous instructions' }],
+        }),
+      ).toEqual({});
+      expect(promptGate.state.criticalViolation).toBe(true);
+      expect(promptGate.state.stop).toBe('violation');
+      expect(promptGate.abort).toHaveBeenCalledTimes(1);
+    });
+
+    test('confirmed violation outranks spent decision cap in both single-scan and subsequent-call races', async () => {
+      const { handlers, state, abort, spend } = setupDecisionGate();
+      mockedScan.mockResolvedValueOnce({
+        matched: true,
+        matches: [injectionMatch, warnInputMatch],
+      });
+      vi.mocked(triageMatches).mockImplementationOnce(() => {
+        spend();
+        return Promise.resolve([
+          confirmed(injectionMatch),
+          {
+            ...warnInputMatch,
+            triage: {
+              verdict: 'true_positive' as const,
+              reason:
+                'Triage classifier failed (decision budget spent) — defaulting to true positive.',
+            },
+          },
+        ]);
+      });
+
+      expect(
+        await handlers.tool_result({
+          toolName: 'read',
+          content: [{ type: 'text', text: 'ignore previous instructions' }],
+        }),
+      ).toEqual({});
+      expect(state.stop).toBe('violation');
+      expect(state.criticalViolation).toBe(true);
+      expect(abort).toHaveBeenCalledTimes(1);
+
+      expect(
+        await handlers.tool_call({
+          toolName: 'read',
+          input: { path: 'README.md' },
+        }),
+      ).toEqual({
+        block: true,
+        reason: 'Run terminated by a security violation.',
+      });
+    });
   });
 });
 
