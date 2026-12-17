@@ -205,19 +205,20 @@ describe('createTriageClassifier', () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
-  it('never counts a prompt provider as a spent budget', () => {
-    expect(triageBudgetSpent(() => Promise.resolve('true_positive'))).toBe(
-      false,
-    );
-    expect(triageBudgetSpent(undefined)).toBe(false);
-  });
-
   it('bounds concurrent /v1/systemone calls per classifier to at most 2 and skips queued calls after a 402 cap refusal', async () => {
     let active = 0;
     let peak = 0;
+    let releaseBoth!: () => void;
+    const bothActive = new Promise<void>((r) => {
+      releaseBoth = r;
+    });
     let releaseFirst!: () => void;
     const firstGate = new Promise<void>((r) => {
       releaseFirst = r;
+    });
+    let releaseSecond!: () => void;
+    const secondGate = new Promise<void>((r) => {
+      releaseSecond = r;
     });
     let calls = 0;
     const fetchImpl = vi.fn(
@@ -229,8 +230,9 @@ describe('createTriageClassifier', () => {
         const n = calls;
         active++;
         peak = Math.max(peak, active);
+        if (active === 2) releaseBoth();
         if (n === 1) await firstGate;
-        else await new Promise((r) => setTimeout(r, 15));
+        if (n === 2) await secondGate;
         active--;
         if (n === 1) {
           return new Response(CAP_REFUSAL.body, { status: 402 });
@@ -256,16 +258,16 @@ describe('createTriageClassifier', () => {
       authToken: 'tok',
     });
 
-    const pending = Promise.all(
-      Array.from({ length: 6 }, () => triage.classify(CONTEXT)),
-    );
-    await new Promise((r) => setTimeout(r, 10));
+    const pending = Array.from({ length: 6 }, () => triage.classify(CONTEXT));
+    await bothActive;
     releaseFirst();
-    const results = await pending;
+    await pending[0];
+    releaseSecond();
+    const results = await Promise.all(pending);
 
-    expect(peak).toBeLessThanOrEqual(2);
+    expect(peak).toBe(2);
     expect(triage.exhausted()).toBe(true);
-    expect(calls).toBeLessThan(6);
+    expect(calls).toBe(2);
     expect(results[5].stopReason).toBe('error');
   });
 });

@@ -72,11 +72,7 @@ Modules callers reach most:
 - `@shared/ci-gateway`: `readCiGatewayCredential(region)`, the gateway token a
   dev or test `--ci` run reads from `WIZARD_CI_GATEWAY_TOKEN_FILE`, then clears
   from the environment.
-- `@shared/decisions`: `classifyQuestions(state, specs, options)` and
-  `classifyContext(context, options)`, one call to the gateway's decision
-  model (`/v1/systemone`) on the run token. A failure comes back as
-  `stopReason: 'error'` and never throws. Decisions detection and the agent's
-  scan triage both call it.
+- `@shared/decisions`: `classifyContext(context, options)`, one call to the gateway's decision model (`/v1/systemone`) on the run token. A failure comes back as `stopReason: 'error'` and never throws. Decisions detection and the agent's scan triage both call it.
 - `@shared/console-log`: `consoleLog`, the glyph printer console commands and
   headless's log lines print through, its `ConsoleLog` shape, and
   `printAbortOutro`, the abort presenter for a run that prints.

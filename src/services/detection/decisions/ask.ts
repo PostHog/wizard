@@ -1,11 +1,8 @@
 /** One Decisions request for a set of declared questions, with the state redacted first. */
 
 import { redactSecretLines } from '@agent';
-import {
-  classifyQuestions,
-  DECISIONS_MODEL,
-  toDecisionAnswer,
-} from '@shared/decisions';
+import { DECISIONS_MODEL } from '@shared/decisions';
+import { classifyQuestions, toDecisionAnswer } from './classifier';
 import type { DecisionState } from './input';
 import type {
   DecisionAnswer,

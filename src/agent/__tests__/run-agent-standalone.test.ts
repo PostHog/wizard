@@ -1193,7 +1193,7 @@ describe('runAgent standalone', () => {
       const prepared = ending !== 'is cancelled before it starts';
       expect(flushScanReport).toHaveBeenCalledWith({
         yaraReport: true,
-        triageProvider: prepared ? expect.anything() : undefined,
+        triageProvider: prepared ? expect.any(Function) : undefined,
       });
       expect(events).toContainEqual({
         kind: 'log',
@@ -1202,18 +1202,6 @@ describe('runAgent standalone', () => {
       });
     },
   );
-
-  it('wires a DecisionTriage provider into prepareRun and flushScanReport when wizard-warlock-decision-triage is true', async () => {
-    await runAgent(
-      config({
-        wizardFlags: { [WIZARD_WARLOCK_DECISION_TRIAGE_FLAG_KEY]: 'true' },
-      }),
-      input(),
-    );
-
-    const lastCall = vi.mocked(flushScanReport).mock.calls.at(-1)?.[0];
-    expect(isDecisionTriage(lastCall?.triageProvider)).toBe(true);
-  });
 
   it.each([Sequence.linear, Sequence.orchestrator])(
     'surfaces TRIAGE_CAP_MESSAGE when %s exits with YARA_VIOLATION after spending decision budget',
@@ -1274,6 +1262,8 @@ describe('runAgent standalone', () => {
 
         expect(result.outcome).toBe('failed');
         expect(result.failure?.message).toBe(TRIAGE_CAP_MESSAGE);
+        const flushed = vi.mocked(flushScanReport).mock.calls.at(-1)?.[0];
+        expect(isDecisionTriage(flushed?.triageProvider)).toBe(true);
       } finally {
         vi.unstubAllGlobals();
       }

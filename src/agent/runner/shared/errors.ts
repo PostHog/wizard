@@ -6,11 +6,7 @@ import type { InstallSkillResult } from '@shared/skill-install';
 import { ErrorCodes, skillErrorCode } from '@shared/errors';
 import { AgentErrorType } from '@agent/signals';
 import { AGENT_ERROR_CODE } from '../../error-map';
-import {
-  TRIAGE_CAP_MESSAGE,
-  triageBudgetSpent,
-  type TriageProvider,
-} from '../../triage-classifier';
+import { TRIAGE_CAP_MESSAGE } from '../../triage-classifier';
 import { RunOutcome, type AgentFailure, type SequenceResult } from './types';
 
 export const failed = (failure: AgentFailure): SequenceResult => ({
@@ -30,12 +26,7 @@ export function triageCapFailure(): AgentFailure {
 export function installFailure(
   integrationLabel: string,
   result: Exclude<InstallSkillResult, { kind: 'ok' }>,
-  triageProvider?: TriageProvider,
 ): AgentFailure {
-  // A spent decision budget fails every scan closed, so the refusal is the budget's, not the skill's.
-  if (triageBudgetSpent(triageProvider)) {
-    return triageCapFailure();
-  }
   const code = skillErrorCode(result) ?? ErrorCodes.InternalUnhandled;
 
   const message = (() => {

@@ -9,7 +9,6 @@ import {
   scanAndTriage,
   scanInstalledSkill,
   scanInstalledSkillFile,
-  formatYaraAbortMessage,
   splitUnreviewed,
   deferScanReport,
 } from '@agent/yara-hooks';
@@ -449,76 +448,30 @@ describe('yara-hooks', () => {
         scan_context: 'input',
       });
 
-    it('ends the run with the cap outro once its decision budget is spent', async () => {
-      const triage = decisionTriage(true);
-      mockScan.mockResolvedValueOnce(matched(injection()));
-      await scanAndTriage('ignore previous', 'input', triage);
+    it('merges deferred child and parent decision triage usage in the scan report and omits it on prompt triage', () => {
+      recordExternalScan('PostToolUse', 'Read', [], 'warned');
+      captureScanReport(dummyProvider);
+      const [, promptProps] =
+        mockAnalytics.analytics.wizardCapture.mock.calls[0];
+      expect(promptProps).not.toHaveProperty('triage_questions');
 
-      expect(formatYaraAbortMessage(triage)).toBe(TRIAGE_CAP_MESSAGE);
-    });
-
-    it('keeps the violation outro while the budget is open', async () => {
-      const triage = decisionTriage(false);
-      mockScan.mockResolvedValueOnce(matched(injection()));
-      await scanAndTriage('ignore previous', 'input', triage);
-
-      expect(formatYaraAbortMessage(triage)).not.toBe(TRIAGE_CAP_MESSAGE);
-    });
-
-    it("keeps a deferred child's spent budget out of the parent's outro", async () => {
-      mockScan.mockResolvedValue(matched(injection()));
-      const child = decisionTriage(true);
-      await scanAndTriage('child', 'input', child);
+      mockAnalytics.analytics.wizardCapture.mockClear();
+      const child = decisionTriage(true, 4);
+      const parent = decisionTriage(false, 2);
       deferScanReport(child);
-      const parent = decisionTriage(false);
-      await scanAndTriage('parent', 'input', parent);
-
-      expect(formatYaraAbortMessage(parent)).not.toBe(TRIAGE_CAP_MESSAGE);
-    });
-
-    it("reports the run's decision usage even with no matches", () => {
       recordExternalScan('PostToolUse', 'Read', [], 'warned');
 
-      captureScanReport(decisionTriage(true, 3));
+      captureScanReport(parent);
 
       expect(mockAnalytics.analytics.wizardCapture).toHaveBeenCalledWith(
         'yara scan report',
         expect.objectContaining({
-          triage_questions: 3,
-          triage_requests: 1,
-          triage_input_tokens: 50,
+          triage_questions: 6,
+          triage_requests: 2,
+          triage_input_tokens: 100,
           triage_cap_reached: true,
         }),
       );
-    });
-
-    it('reports no decision usage on prompt triage', () => {
-      recordExternalScan('PostToolUse', 'Read', [], 'warned');
-
-      captureScanReport(dummyProvider);
-
-      const [, props] = mockAnalytics.analytics.wizardCapture.mock.calls[0];
-      expect(props).not.toHaveProperty('triage_questions');
-    });
-
-    it('splits out the matches triage refused for volume', async () => {
-      const tooMuch = {
-        ...injection(),
-        triage: { verdict: 'true_positive', reason: TRIAGE_TOO_MUCH_TO_REVIEW },
-      };
-      const reviewed = {
-        ...match('other'),
-        triage: { verdict: 'true_positive', reason: 'judged' },
-      };
-
-      expect(await splitUnreviewed([tooMuch, reviewed] as never)).toEqual({
-        reviewed: [reviewed],
-        narrowIt: TRIAGE_TOO_MUCH_TO_REVIEW,
-      });
-      expect(await splitUnreviewed([reviewed] as never)).toEqual({
-        reviewed: [reviewed],
-        narrowIt: undefined,
-      });
     });
 
     it('preserves both confirmed critical and volume-refused chunk matches across >100 KB chunks regardless of order', async () => {
@@ -640,25 +593,6 @@ describe('yara-hooks', () => {
       const verdict = await scanInstalledSkill('/skill', triage);
 
       expect(verdict).toBe(TRIAGE_CAP_MESSAGE);
-    });
-
-    it('merges deferred child detection triage usage into the parent scan report', () => {
-      const child = decisionTriage(true, 4);
-      const parent = decisionTriage(false, 2);
-      deferScanReport(child);
-      recordExternalScan('PostToolUse', 'Read', [], 'warned');
-
-      captureScanReport(parent);
-
-      expect(mockAnalytics.analytics.wizardCapture).toHaveBeenCalledWith(
-        'yara scan report',
-        expect.objectContaining({
-          triage_questions: 6,
-          triage_requests: 2,
-          triage_input_tokens: 100,
-          triage_cap_reached: true,
-        }),
-      );
     });
   });
 

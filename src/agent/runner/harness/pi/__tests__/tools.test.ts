@@ -20,6 +20,7 @@ import {
 } from '../../../../triage-classifier';
 
 const installToolSkillMock = vi.hoisted(() => vi.fn());
+const scanInstalledSkillMock = vi.hoisted(() => vi.fn());
 vi.mock(
   '@agent/runner/sequence/orchestrator/repackaged-skills',
   async (orig) => {
@@ -34,6 +35,16 @@ vi.mock(
     };
   },
 );
+vi.mock('@agent/yara-hooks', async (orig) => {
+  const actual = await orig<typeof import('@agent/yara-hooks')>();
+  scanInstalledSkillMock.mockImplementation(actual.scanInstalledSkill);
+  return {
+    ...actual,
+    scanInstalledSkill: (
+      ...args: Parameters<typeof actual.scanInstalledSkill>
+    ) => scanInstalledSkillMock(...args),
+  };
+});
 import { evaluateToolCall } from '../security';
 import { allowedPiCodingTools, allowedOrchestratorTools } from '../task';
 import {
@@ -768,9 +779,13 @@ describe('audit ledger tools', () => {
       exhausted: () => spent,
       usage: () => ({ questions: 0, requests: 0, inputTokens: 0 }),
     };
-    installToolSkillMock.mockImplementationOnce(() => {
-      spent = true;
-      return Promise.resolve({ kind: 'ok', path: '.claude/skills/foo' });
+    scanInstalledSkillMock.mockImplementationOnce((_dir, provider) => {
+      if (provider === triage) spent = true;
+      return Promise.resolve(null);
+    });
+    installToolSkillMock.mockImplementationOnce(async (_skillId, opts) => {
+      await opts.scan(opts.installDir);
+      return { kind: 'ok', path: '.claude/skills/foo' };
     });
     const tools = createWizardPiTools({
       workingDirectory,
@@ -783,6 +798,9 @@ describe('audit ledger tools', () => {
       skillId: 'foo',
     });
     expect(textOf(out)).toBe(TRIAGE_CAP_MESSAGE);
-    expect(installToolSkillMock).toHaveBeenCalled();
+    expect(scanInstalledSkillMock).toHaveBeenCalledWith(
+      workingDirectory,
+      triage,
+    );
   });
 });

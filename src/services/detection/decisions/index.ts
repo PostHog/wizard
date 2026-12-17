@@ -17,11 +17,8 @@ export {
   summarizeAnswers,
 } from './service';
 export { askDecisions, chunk, DECISIONS_MAX_QUESTIONS_PER_CALL } from './ask';
-export {
-  DECISIONS_MODEL,
-  previewRequests,
-  toClassifierQuestion,
-} from '@shared/decisions';
+export { DECISIONS_MODEL } from '@shared/decisions';
+export { previewRequests, toClassifierQuestion } from './classifier';
 export {
   renderDecisionInput,
   renderDecisionState,

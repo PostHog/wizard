@@ -92,13 +92,7 @@ async function executeLinear(
     }
     if (installResult.kind !== 'ok') {
       if (!run.optionalSkill) {
-        return failed(
-          installFailure(
-            run.integrationLabel,
-            installResult,
-            boot.triageProvider,
-          ),
-        );
+        return failed(installFailure(run.integrationLabel, installResult));
       }
       logToFile(
         `[agent-runner] optional skill ${run.skillId} install failed (${installResult.kind}); falling back to runtime discovery`,
