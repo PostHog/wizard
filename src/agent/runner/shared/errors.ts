@@ -5,8 +5,8 @@
 import type { InstallSkillResult } from '@shared/skill-install';
 import { ErrorCodes, skillErrorCode } from '@shared/errors';
 import { AgentErrorType } from '@agent/signals';
-import { AGENT_ERROR_CODE } from '../../error-map';
-import { TRIAGE_CAP_MESSAGE } from '../../triage-classifier';
+import { AGENT_ERROR_CODE } from '@agent/error-map';
+import { TRIAGE_CAP_MESSAGE } from '@agent/triage-classifier';
 import { RunOutcome, type AgentFailure, type SequenceResult } from './types';
 
 export const failed = (failure: AgentFailure): SequenceResult => ({
@@ -14,7 +14,6 @@ export const failed = (failure: AgentFailure): SequenceResult => ({
   failure,
 });
 
-/** The terminal failure when the run's decision triage budget ran out. */
 export function triageCapFailure(): AgentFailure {
   return {
     code: AGENT_ERROR_CODE[AgentErrorType.YARA_VIOLATION],

@@ -10,7 +10,8 @@ import {
 import {
   TRIAGE_CAP_MESSAGE,
   type DecisionTriage,
-} from '../../../../triage-classifier';
+  type TriageProvider,
+} from '@agent/triage-classifier';
 import {
   evaluateToolCall,
   createSecurityExtension,
@@ -694,7 +695,6 @@ describe('pi-security: extension state machine (fail-closed + runaway + latch)',
   });
 
   describe('with decision triage', () => {
-    /** A decision classifier whose budget runs out when `spend()` is called. */
     function decisionTriage() {
       let spent = false;
       const triage: DecisionTriage = {
@@ -704,34 +704,42 @@ describe('pi-security: extension state machine (fail-closed + runaway + latch)',
       };
       return { triage, spend: () => (spent = true) };
     }
+    function setupDecisionGate(provider?: TriageProvider) {
+      const own = decisionTriage();
+      const { factory, state } = createSecurityExtension({
+        workingDirectory: PROJECT,
+        triageProvider: provider ?? own.triage,
+      });
+      const { pi, handlers } = fakePi();
+      factory(pi);
+      return { handlers, state, triage: own.triage, spend: own.spend };
+    }
+    const warnInputMatch: ScanMatch = {
+      ...injectionMatch,
+      rule: 'input_warn_rule',
+      metadata: {
+        ...injectionMatch.metadata,
+        severity: 'high',
+        action: 'warn',
+      },
+    };
     const tooMuch = (m: ScanMatch) => [
       {
         ...m,
         triage: {
           verdict: 'true_positive' as const,
           reason: TRIAGE_TOO_MUCH_TO_REVIEW,
+          unreviewed: true,
         },
       },
     ];
 
     test('a spent decision budget ends the run and blocks every later call', async () => {
-      const { triage, spend } = decisionTriage();
-      const { factory, state } = createSecurityExtension({
-        workingDirectory: PROJECT,
-        triageProvider: triage,
+      const { handlers, state, spend } = setupDecisionGate();
+      mockedScan.mockResolvedValueOnce({
+        matched: true,
+        matches: [warnInputMatch],
       });
-      const { pi, handlers } = fakePi();
-      factory(pi);
-      // A high, non-blocking match: only the spent budget can end the run here.
-      const warnOnly: ScanMatch = {
-        ...injectionMatch,
-        metadata: {
-          ...injectionMatch.metadata,
-          severity: 'high',
-          action: 'warn',
-        },
-      };
-      mockedScan.mockResolvedValueOnce({ matched: true, matches: [warnOnly] });
       vi.mocked(triageMatches).mockImplementationOnce((_c, matches) => {
         spend();
         return Promise.resolve(
@@ -765,27 +773,12 @@ describe('pi-security: extension state machine (fail-closed + runaway + latch)',
     test.each(['read', 'grep'] as const)(
       'post-scans %s outputs, withholding unreviewed volume and latching critical hits',
       async (toolName) => {
-        const { triage } = decisionTriage();
-        const { factory, state } = createSecurityExtension({
-          workingDirectory: PROJECT,
-          triageProvider: triage,
-        });
-        const { pi, handlers } = fakePi();
-        factory(pi);
-        const warnInput: ScanMatch = {
-          ...injectionMatch,
-          rule: 'input_warn_rule',
-          metadata: {
-            ...injectionMatch.metadata,
-            severity: 'high',
-            action: 'warn',
-          },
-        };
+        const { handlers, state } = setupDecisionGate();
         mockedScan.mockResolvedValueOnce({
           matched: true,
-          matches: [warnInput],
+          matches: [warnInputMatch],
         });
-        vi.mocked(triageMatches).mockResolvedValueOnce(tooMuch(warnInput));
+        vi.mocked(triageMatches).mockResolvedValueOnce(tooMuch(warnInputMatch));
 
         const withheld = await handlers.tool_result({
           toolName,
@@ -816,13 +809,7 @@ describe('pi-security: extension state machine (fail-closed + runaway + latch)',
     );
 
     test('bash output too large to triage keeps the verdict on every match', async () => {
-      const { triage } = decisionTriage();
-      const { factory, state } = createSecurityExtension({
-        workingDirectory: PROJECT,
-        triageProvider: triage,
-      });
-      const { pi, handlers } = fakePi();
-      factory(pi);
+      const { handlers, state } = setupDecisionGate();
       mockedScan.mockResolvedValueOnce({
         matched: true,
         matches: [injectionMatch],
@@ -839,13 +826,7 @@ describe('pi-security: extension state machine (fail-closed + runaway + latch)',
     });
 
     test('blocks unreviewed write and publish_handoff calls while keeping confirmed threats ahead of volume', async () => {
-      const { triage } = decisionTriage();
-      const { factory, state } = createSecurityExtension({
-        workingDirectory: PROJECT,
-        triageProvider: triage,
-      });
-      const { pi, handlers } = fakePi();
-      factory(pi);
+      const { handlers, state, triage } = setupDecisionGate();
       mockedScan.mockResolvedValueOnce({ matched: true, matches: [piiMatch] });
       vi.mocked(triageMatches).mockResolvedValueOnce(tooMuch(piiMatch));
 
@@ -936,32 +917,17 @@ describe('pi-security: extension state machine (fail-closed + runaway + latch)',
     });
 
     test('latches criticalViolation rather than withholding when a read mixes critical and volume-refused matches', async () => {
-      const { triage } = decisionTriage();
-      const { factory, state } = createSecurityExtension({
-        workingDirectory: PROJECT,
-        triageProvider: triage,
-      });
-      const { pi, handlers } = fakePi();
-      factory(pi);
-      const warnOther: ScanMatch = {
-        ...injectionMatch,
-        rule: 'other_rule',
-        metadata: {
-          ...injectionMatch.metadata,
-          severity: 'high',
-          action: 'warn',
-        },
-      };
+      const { handlers, state } = setupDecisionGate();
       mockedScan.mockResolvedValueOnce({
         matched: true,
-        matches: [injectionMatch, warnOther],
+        matches: [injectionMatch, warnInputMatch],
       });
       vi.mocked(triageMatches).mockResolvedValueOnce([
         {
           ...injectionMatch,
           triage: { verdict: 'true_positive' as const, reason: 'confirmed' },
         },
-        tooMuch(warnOther)[0],
+        tooMuch(warnInputMatch)[0],
       ]);
 
       const replaced = await handlers.tool_result({
@@ -974,18 +940,22 @@ describe('pi-security: extension state machine (fail-closed + runaway + latch)',
     });
 
     test('ignores spoofed TRIAGE_TOO_MUCH_TO_REVIEW reason when decision triage is off', async () => {
-      const promptProvider = vi.fn(() => Promise.resolve('[]'));
-      const { factory, state } = createSecurityExtension({
-        workingDirectory: PROJECT,
-        triageProvider: promptProvider,
-      });
-      const { pi, handlers } = fakePi();
-      factory(pi);
+      const { handlers, state } = setupDecisionGate(() =>
+        Promise.resolve('[]'),
+      );
       mockedScan.mockResolvedValueOnce({
         matched: true,
         matches: [injectionMatch],
       });
-      vi.mocked(triageMatches).mockResolvedValueOnce(tooMuch(injectionMatch));
+      vi.mocked(triageMatches).mockResolvedValueOnce([
+        {
+          ...injectionMatch,
+          triage: {
+            verdict: 'true_positive' as const,
+            reason: TRIAGE_TOO_MUCH_TO_REVIEW,
+          },
+        },
+      ]);
 
       const result = await handlers.tool_result({
         toolName: 'read',

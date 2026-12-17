@@ -1219,7 +1219,7 @@ describe('runAgent standalone', () => {
           ),
         ),
       );
-      harnessState.run = async (inputs) => {
+      const spendAndFail: typeof harnessState.run = async (inputs) => {
         if (isDecisionTriage(inputs.boot.triageProvider)) {
           await inputs.boot.triageProvider.classify({
             state: { content: 'x' },
@@ -1232,19 +1232,8 @@ describe('runAgent standalone', () => {
           message: 'yara abort',
         };
       };
-      harnessState.task = async (inputs) => {
-        if (isDecisionTriage(inputs.boot.triageProvider)) {
-          await inputs.boot.triageProvider.classify({
-            state: { content: 'x' },
-            questions: {},
-          });
-        }
-        return {
-          kind: 'failure',
-          classification: AgentErrorType.YARA_VIOLATION,
-          message: 'yara abort',
-        };
-      };
+      harnessState.run = spendAndFail;
+      harnessState.task = spendAndFail;
       try {
         const result = await runAgent(
           config({

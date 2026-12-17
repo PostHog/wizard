@@ -22,7 +22,25 @@ const CONTEXT: TriageClassifierContext = {
   },
 };
 
-/** The gateway's `/v1/systemone`: every question answered at 0.7, or the given status and body. */
+function okResponse(
+  init?: Parameters<typeof fetch>[1],
+  inputTokens = 120,
+): Response {
+  const body = JSON.parse(String(init?.body)) as {
+    questions: Record<string, unknown>;
+  };
+  return Response.json({
+    model: 'openai/gpt-6-luna',
+    answers: Object.fromEntries(
+      Object.keys(body.questions).map((id) => [
+        id,
+        { type: 'noul', noul: 0.7 },
+      ]),
+    ),
+    usage: { input_tokens: inputTokens },
+  });
+}
+
 function gateway(failure?: { status: number; body: string }) {
   return vi.fn(
     (_url: string | URL | Request, init?: Parameters<typeof fetch>[1]) => {
@@ -31,26 +49,11 @@ function gateway(failure?: { status: number; body: string }) {
           new Response(failure.body, { status: failure.status }),
         );
       }
-      const body = JSON.parse(String(init?.body)) as {
-        questions: Record<string, unknown>;
-      };
-      return Promise.resolve(
-        Response.json({
-          model: 'openai/gpt-6-luna',
-          answers: Object.fromEntries(
-            Object.keys(body.questions).map((id) => [
-              id,
-              { type: 'noul', noul: 0.7 },
-            ]),
-          ),
-          usage: { input_tokens: 120 },
-        }),
-      );
+      return Promise.resolve(okResponse(init));
     },
   );
 }
 
-/** The gateway's own error envelope, as `/v1/systemone` sends it. */
 const refusal = (
   status: number,
   code: string,
@@ -237,19 +240,7 @@ describe('createTriageClassifier', () => {
         if (n === 1) {
           return new Response(CAP_REFUSAL.body, { status: 402 });
         }
-        const body = JSON.parse(String(init?.body)) as {
-          questions: Record<string, unknown>;
-        };
-        return Response.json({
-          model: 'openai/gpt-6-luna',
-          answers: Object.fromEntries(
-            Object.keys(body.questions).map((id) => [
-              id,
-              { type: 'noul', noul: 0.7 },
-            ]),
-          ),
-          usage: { input_tokens: 10 },
-        });
+        return okResponse(init, 10);
       },
     );
     vi.stubGlobal('fetch', fetchImpl);

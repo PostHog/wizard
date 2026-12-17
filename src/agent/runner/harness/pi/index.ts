@@ -55,12 +55,9 @@ import type { SecurityState } from './security';
 import {
   completionFailure,
   runErrorType,
+  securityStopResult,
   setupSignalFailure,
 } from './completion';
-import {
-  triageBudgetSpent,
-  type TriageProvider,
-} from '../../../triage-classifier';
 import { bindPiCancellation } from './cancellation';
 import { loggedToolArgs } from './logged-tool-args';
 import { structuredOutputExtension } from './structured-output';
@@ -428,29 +425,15 @@ export const piBackend: AgentHarness = {
     };
     // Read by the catch path; undefined until setup creates the extension.
     let securityState: SecurityState | undefined;
-    let runTriageProvider: TriageProvider | undefined;
     // A latched violation outranks the timer on both the success and catch paths.
-    const yaraViolationResult = (): AgentResult => {
-      const capSpent = triageBudgetSpent(runTriageProvider);
-      spinner.stop(
-        capSpent
-          ? 'Wizard review budget reached'
-          : 'Security violation detected',
-      );
-      logToFile(
-        capSpent
-          ? '[pi] terminated: decision triage cap reached'
-          : `[pi] terminated: YARA violation (blocked ${securityState?.blockedCount} call(s))`,
-      );
-      captureAborted(
-        AgentErrorType.YARA_VIOLATION,
-        capSpent ? 'decision_cap' : undefined,
-      );
-      return {
-        kind: 'failure',
-        classification: AgentErrorType.YARA_VIOLATION,
-      };
-    };
+    const yaraViolationResult = (): AgentResult =>
+      securityStopResult({
+        tag: 'pi',
+        triageProvider: boot.triageProvider,
+        blockedCount: securityState?.blockedCount,
+        spinner,
+        captureAborted,
+      });
     try {
       const {
         createAgentSession,
@@ -532,7 +515,6 @@ export const piBackend: AgentHarness = {
         hogPath: () => machineHogPath(input.installDir),
       });
       securityState = security.state;
-      runTriageProvider = boot.triageProvider;
 
       // Pay warlock's WASM-init + rule-compile cost now, off the tool-call
       // path, so the first scanned call doesn't eat cold-start latency.

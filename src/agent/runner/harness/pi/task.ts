@@ -49,8 +49,11 @@ import {
   createGatewayRuntime,
 } from './gateway';
 import { createStreamStallWatcher } from './stream-stall';
-import { runErrorType, setupSignalFailure } from './completion';
-import { triageBudgetSpent } from '../../../triage-classifier';
+import {
+  runErrorType,
+  securityStopResult,
+  setupSignalFailure,
+} from './completion';
 import { bindPiCancellation } from './cancellation';
 import { loggedToolArgs } from './logged-tool-args';
 import type { SecurityState } from './security';
@@ -263,22 +266,14 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
   let securityState: SecurityState | undefined;
   let abortReason: string | undefined;
   let remarkTurn = false;
-  const securityStop = (blockedCount: number): AgentResult => {
-    const capSpent = triageBudgetSpent(inputs.boot.triageProvider);
-    spinner.stop(
-      capSpent ? 'Wizard review budget reached' : 'Security violation detected',
-    );
-    logToFile(
-      capSpent
-        ? '[pi-task] terminated: decision triage cap reached'
-        : `[pi-task] terminated: YARA violation (blocked ${blockedCount} call(s))`,
-    );
-    captureAborted(
-      AgentErrorType.YARA_VIOLATION,
-      capSpent ? 'decision_cap' : undefined,
-    );
-    return { kind: 'failure', classification: AgentErrorType.YARA_VIOLATION };
-  };
+  const securityStop = (blockedCount: number): AgentResult =>
+    securityStopResult({
+      tag: 'pi-task',
+      triageProvider: inputs.boot.triageProvider,
+      blockedCount,
+      spinner,
+      captureAborted,
+    });
   try {
     const sdk = await import('@earendil-works/pi-coding-agent');
     const {

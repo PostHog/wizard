@@ -433,7 +433,6 @@ describe('yara-hooks', () => {
   });
 
   describe('decision triage', () => {
-    /** A decision classifier whose budget and usage the test sets. */
     function decisionTriage(spent: boolean, questions = 2): DecisionTriage {
       return {
         classify: vi.fn(),
@@ -498,7 +497,7 @@ describe('yara-hooks', () => {
         ]);
 
       const firstOrder = await scanAndTriage(longText, 'input', triage);
-      const splitFirst = await splitUnreviewed(firstOrder);
+      const splitFirst = splitUnreviewed(firstOrder);
       expect(splitFirst.reviewed).toHaveLength(1);
       expect(splitFirst.narrowIt).toBe(TRIAGE_TOO_MUCH_TO_REVIEW);
 
@@ -522,7 +521,7 @@ describe('yara-hooks', () => {
         ]);
 
       const secondOrder = await scanAndTriage(longText, 'input', triage);
-      const splitSecond = await splitUnreviewed(secondOrder);
+      const splitSecond = splitUnreviewed(secondOrder);
       expect(splitSecond.reviewed).toHaveLength(1);
       expect(splitSecond.narrowIt).toBe(TRIAGE_TOO_MUCH_TO_REVIEW);
     });
@@ -556,7 +555,7 @@ describe('yara-hooks', () => {
       mockScan.mockResolvedValue(matched(ruleA));
       const overCap = await scanAndTriage(longText, 'input', triage);
       expect(mockTriage).not.toHaveBeenCalled();
-      const split = await splitUnreviewed(overCap);
+      const split = splitUnreviewed(overCap);
       expect(split.reviewed).toEqual([]);
       expect(split.narrowIt).toBe(TRIAGE_TOO_MUCH_TO_REVIEW);
     });

@@ -18,7 +18,7 @@ import { ErrorCodes } from '@shared/errors';
 import { AGENT_ERROR_CODE } from '../../error-map';
 import { analytics } from '@utils/analytics';
 import { formatYaraAbortMessage, scanInstalledSkill } from '../../yara-hooks';
-import { triageBudgetSpent } from '../../triage-classifier';
+import { triageBudgetSpent } from '@agent/triage-classifier';
 import { installSkillById } from '@shared/skill-install';
 import { fetchSkillMenu } from '@shared/skill-menu';
 import { assemblePrompt, type PromptContext } from '../../agent-prompt';

@@ -39,7 +39,7 @@ import {
 import {
   triageBudgetSpent,
   type TriageProvider,
-} from '../../../triage-classifier';
+} from '@agent/triage-classifier';
 import { fetchSkillMenu } from '@shared/skill-menu';
 import { FRAMEWORK_KEY, resolveSkill } from '@shared/skill-resolution';
 import { analytics } from '@utils/analytics';
@@ -1458,11 +1458,28 @@ async function executeOrchestrator(
       // auto-load them and they must never land in the project (or a CI PR).
       // The prompt points the agent at them instead.
       const skillPaths: string[] = [];
-      const installTaskSkill = (variantId: string) =>
-        installSkillById(variantId, input.installDir, boot.skillsBaseUrl, {
-          skillsRoot: taskSkillsRoot,
-          scan: (dir) => scanInstalledSkill(dir, boot.triageProvider),
-        });
+      const throwIfBudgetSpent = (): void => {
+        if (!signal?.aborted && triageBudgetSpent(boot.triageProvider)) {
+          throw new RunTaskFatal(
+            triageCapFailure(),
+            RunOutcome.Failed,
+            task.type,
+          );
+        }
+      };
+      const installTaskSkill = async (variantId: string) => {
+        const result = await installSkillById(
+          variantId,
+          input.installDir,
+          boot.skillsBaseUrl,
+          {
+            skillsRoot: taskSkillsRoot,
+            scan: (dir) => scanInstalledSkill(dir, boot.triageProvider),
+          },
+        );
+        throwIfBudgetSpent();
+        return result;
+      };
       for (const skillId of resolved.skills) {
         if (signal?.aborted) return;
         // A prompt names a skill by menu id or by family; a family resolves
@@ -1484,13 +1501,7 @@ async function executeOrchestrator(
             ...picked,
             frameworkReferences,
           }).catch((error: unknown) => {
-            if (triageBudgetSpent(boot.triageProvider)) {
-              throw new RunTaskFatal(
-                triageCapFailure(),
-                RunOutcome.Failed,
-                task.type,
-              );
-            }
+            throwIfBudgetSpent();
             throw new Error(
               `Skill "${variantId}" for task "${
                 task.type
@@ -1500,25 +1511,12 @@ async function executeOrchestrator(
             );
           });
           if (signal?.aborted) return;
-          if (triageBudgetSpent(boot.triageProvider)) {
-            throw new RunTaskFatal(
-              triageCapFailure(),
-              RunOutcome.Failed,
-              task.type,
-            );
-          }
+          throwIfBudgetSpent();
           skillPaths.push(path.join(completed, 'SKILL.md'));
           continue;
         }
         const result = await installTaskSkill(variantId);
         if (signal?.aborted) return;
-        if (triageBudgetSpent(boot.triageProvider)) {
-          throw new RunTaskFatal(
-            triageCapFailure(),
-            RunOutcome.Failed,
-            task.type,
-          );
-        }
         if (result.kind === 'ok') {
           skillPaths.push(path.join(result.path, 'SKILL.md'));
         } else {
@@ -1540,13 +1538,6 @@ async function executeOrchestrator(
         if (signal?.aborted) return;
         const result = await installTaskSkill(skillId);
         if (signal?.aborted) return;
-        if (triageBudgetSpent(boot.triageProvider)) {
-          throw new RunTaskFatal(
-            triageCapFailure(),
-            RunOutcome.Failed,
-            task.type,
-          );
-        }
         if (result.kind === 'ok') {
           skillPaths.push(path.join(result.path, 'SKILL.md'));
         } else {

@@ -55,7 +55,6 @@ export type ClassifyOptions = {
   maxRetryDelayMs?: number;
   fetch?: typeof fetch;
   onPayload?: (payload: unknown) => unknown;
-  /** Extra request headers, such as the gateway's trace properties. */
   headers?: Record<string, string>;
 };
 

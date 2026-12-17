@@ -58,7 +58,7 @@ import {
   TRIAGE_CAP_MESSAGE,
   triageBudgetSpent,
   type TriageProvider,
-} from '../../../triage-classifier';
+} from '@agent/triage-classifier';
 import {
   scanInstalledSkill,
   scanInstalledSkillFile,

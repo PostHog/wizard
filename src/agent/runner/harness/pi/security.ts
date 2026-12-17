@@ -23,11 +23,10 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import type { ScanMatch } from '@posthog/warlock';
 import {
-  isDecisionTriage,
   TRIAGE_CAP_MESSAGE,
   triageBudgetSpent,
   type TriageProvider,
-} from '../../../triage-classifier';
+} from '@agent/triage-classifier';
 import { wizardCanUseTool } from '@agent/tool-policy';
 import { POSTHOG_MCP_TOOL } from '../../../agent-prompt-loader';
 import {
@@ -520,21 +519,16 @@ async function preExecutionYaraBlock(
   if (ctx === 'output' && isWizardDocumentationPath(piToolPath(input.path))) {
     matches = matches.filter((m) => m.metadata.category !== 'posthog_pii');
   }
-  const { reviewed, narrowIt } = isDecisionTriage(triage)
-    ? await splitUnreviewed(matches)
-    : { reviewed: matches, narrowIt: undefined };
-  const isOutbound =
+  const { reviewed, narrowIt } = splitUnreviewed(matches);
+  // Confirmed threats win over volume prompts; outbound calls block on critical or unreviewed text.
+  const blocking =
     toolName === 'publish_handoff' ||
     toolName === 'publish_program_result' ||
     toolName === SUBAGENT_POSTHOG_TOOL ||
-    sendsProjectText;
-  // Confirmed threats win over volume prompts; outbound calls block on critical or unreviewed text.
-  const reviewedBlocking = isOutbound
-    ? publishBlockingMatch(reviewed)
-    : reviewed[0] ?? null;
-  const baseReason = reviewedBlocking
-    ? blockMessage(reviewedBlocking)
-    : narrowIt;
+    sendsProjectText
+      ? publishBlockingMatch(reviewed)
+      : reviewed[0] ?? null;
+  const baseReason = blocking ? blockMessage(blocking) : narrowIt;
 
   recordExternalScan(
     phase,
@@ -623,10 +617,11 @@ export async function evaluateToolCall(
   }
 }
 
-/** pi result tool names whose OUTPUT gets scanned for 'input'-context rules. */
-function isPostScanTool(toolName: string): boolean {
-  return toolName === 'read' || toolName === 'grep' || toolName === 'bash';
-}
+const POST_SCAN_TOOLS: Record<string, string> = {
+  read: 'Read',
+  grep: 'Grep',
+  bash: 'Bash',
+};
 
 /** Mutable state the backend reads after the run to classify the outcome. */
 export interface SecurityState {
@@ -736,7 +731,8 @@ export function createSecurityExtension(ctx: SecurityExtensionOptions): {
     });
 
     pi.on('tool_result', async (event) => {
-      if (!isPostScanTool(event.toolName)) return {};
+      const postTool = POST_SCAN_TOOLS[event.toolName];
+      if (!postTool) return {};
       const text = (event.content ?? [])
         .map((c) => (c && c.type === 'text' ? c.text : ''))
         .join('\n');
@@ -745,21 +741,12 @@ export function createSecurityExtension(ctx: SecurityExtensionOptions): {
         // 'input'-context rules (prompt injection in read content), with
         // triage — same policy as the anthropic PostToolUse Read hook.
         const matches = await scanAndTriage(text, 'input', llmProvider);
-        const { reviewed, narrowIt } = isDecisionTriage(llmProvider)
-          ? await splitUnreviewed(matches)
-          : { reviewed: matches, narrowIt: undefined };
+        const { reviewed, narrowIt } = splitUnreviewed(matches);
         // Content nobody could review is held back instead of ending the run. Command output keeps the verdict on every match.
-        const canWithhold =
-          event.toolName === 'read' || event.toolName === 'grep';
+        const canWithhold = event.toolName !== 'bash';
         const verdict = scanVerdict(canWithhold ? reviewed : matches);
         const withheld =
           canWithhold && narrowIt !== undefined && !verdict?.terminal;
-        const postTool =
-          event.toolName === 'read'
-            ? 'Read'
-            : event.toolName === 'grep'
-            ? 'Grep'
-            : 'Bash';
         // Count the scan even when clean, like the anthropic hooks do.
         recordExternalScan(
           'PostToolUse',
@@ -813,11 +800,6 @@ export function createSecurityExtension(ctx: SecurityExtensionOptions): {
   };
 }
 
-/** What a `tool_result` handler returns: nothing, or text that replaces the tool's output. */
-type ToolResultReplacement = {
-  content?: Array<{ type: 'text'; text: string }>;
-};
-
 /**
  * Minimal structural type for pi's ExtensionAPI — just the `on` overloads we
  * use. Kept local so this module has no value import from the pi SDK (so the
@@ -840,6 +822,8 @@ export interface PiExtensionApiLike {
       toolName: string;
       content?: Array<{ type: string; text?: string }>;
       isError?: boolean;
-    }) => ToolResultReplacement | Promise<ToolResultReplacement>,
+    }) =>
+      | { content?: Array<{ type: 'text'; text: string }> }
+      | Promise<{ content?: Array<{ type: 'text'; text: string }> }>,
   ): void;
 }

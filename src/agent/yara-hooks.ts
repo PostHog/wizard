@@ -422,7 +422,6 @@ export function captureScanReport(triageProvider?: TriageProvider): void {
  */
 export function flushScanReport(options: {
   yaraReport: boolean;
-  /** The run's triage provider, whose decision usage the report carries. */
   triageProvider?: TriageProvider;
 }): string | undefined {
   let line: string | undefined;
@@ -699,12 +698,8 @@ export async function redactSecretLines(
 
 const MAX_DECISION_TRIAGE_HITS = 256;
 
-function isUnreviewedMatch(m: ScanMatch, tooMuchReason?: string): boolean {
-  const triage = (m as TriageMatch).triage;
-  return (
-    triage?.unreviewed === true ||
-    (tooMuchReason !== undefined && triage?.reason === tooMuchReason)
-  );
+function isUnreviewed(match: ScanMatch): boolean {
+  return (match as TriageMatch).triage?.unreviewed === true;
 }
 
 function distinctHitCount(flagged: FlaggedChunk[]): number {
@@ -725,16 +720,10 @@ function distinctHitCount(flagged: FlaggedChunk[]): number {
 }
 
 /** Keep confirmed threats and unreviewed volume bailouts of the same rule distinct across chunks. */
-function dedupeByRule(
-  matches: ScanMatch[],
-  tooMuchReason?: string,
-): ScanMatch[] {
+function dedupeByRule(matches: ScanMatch[]): ScanMatch[] {
   const seen = new Set<string>();
   return matches.filter((m) => {
-    const bucket = isUnreviewedMatch(m, tooMuchReason)
-      ? 'unreviewed'
-      : 'reviewed';
-    const key = `${m.rule}\0${bucket}`;
+    const key = `${m.rule}\0${isUnreviewed(m) ? 'unreviewed' : 'reviewed'}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -752,11 +741,11 @@ async function triageFlagged(
   llmProvider: TriageProvider | undefined,
 ): Promise<ScanMatch[]> {
   if (flagged.length === 0) return [];
-  const warlock = await getWarlock();
   if (
     isDecisionTriage(llmProvider) &&
     distinctHitCount(flagged) > MAX_DECISION_TRIAGE_HITS
   ) {
+    const { TRIAGE_TOO_MUCH_TO_REVIEW } = await getWarlock();
     return dedupeByRule(
       flagged.flatMap(({ matches }) =>
         matches.map(
@@ -764,13 +753,12 @@ async function triageFlagged(
             ...m,
             triage: {
               verdict: 'true_positive',
-              reason: warlock.TRIAGE_TOO_MUCH_TO_REVIEW,
+              reason: TRIAGE_TOO_MUCH_TO_REVIEW,
               unreviewed: true,
             },
           }),
         ),
       ),
-      warlock.TRIAGE_TOO_MUCH_TO_REVIEW,
     );
   }
   const triaged = await Promise.all(
@@ -778,26 +766,21 @@ async function triageFlagged(
       triageFilter(chunk, matches, ctx, llmProvider),
     ),
   );
-  return dedupeByRule(triaged.flat(), warlock.TRIAGE_TOO_MUCH_TO_REVIEW);
+  return dedupeByRule(triaged.flat());
 }
 
-/**
- * Splits out the matches triage refused for volume. `narrowIt` is warlock's
- * text asking for a narrower request, set when there is at least one.
- */
-export async function splitUnreviewed(
-  matches: ScanMatch[],
-): Promise<{ reviewed: ScanMatch[]; narrowIt: string | undefined }> {
-  if (matches.length === 0) return { reviewed: matches, narrowIt: undefined };
-  const { TRIAGE_TOO_MUCH_TO_REVIEW } = await getWarlock();
-  const reviewed = matches.filter(
-    (m) => !isUnreviewedMatch(m, TRIAGE_TOO_MUCH_TO_REVIEW),
-  );
-  return {
-    reviewed,
-    narrowIt:
-      reviewed.length < matches.length ? TRIAGE_TOO_MUCH_TO_REVIEW : undefined,
-  };
+/** Separate volume-refused matches (`narrowIt`) from matches triage actually judged. */
+export function splitUnreviewed(matches: ScanMatch[]): {
+  reviewed: ScanMatch[];
+  narrowIt: string | undefined;
+} {
+  const reviewed: ScanMatch[] = [];
+  let narrowIt: string | undefined;
+  for (const m of matches) {
+    if (isUnreviewed(m)) narrowIt ??= (m as TriageMatch).triage.reason;
+    else reviewed.push(m);
+  }
+  return { reviewed, narrowIt };
 }
 
 /**

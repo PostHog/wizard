@@ -1,5 +1,11 @@
+import { logToFile } from '@utils/debug';
+import {
+  triageBudgetSpent,
+  type TriageProvider,
+} from '@agent/triage-classifier';
 import { AgentErrorType } from '../../../signals';
 import type { AgentOutputSignals } from '../../../output-signals';
+import type { AgentResult } from '../types';
 
 /** Fatal setup signals use the same precedence as the legacy harness. */
 export function setupSignalFailure(
@@ -39,4 +45,31 @@ export function runErrorType(
     return AgentErrorType.RATE_LIMIT;
   }
   return AgentErrorType.API_ERROR;
+}
+
+/** Terminal result for a security stop or exhausted decision budget. */
+export function securityStopResult(args: {
+  tag: 'pi' | 'pi-task';
+  triageProvider: TriageProvider | undefined;
+  blockedCount: number | undefined;
+  spinner: { stop(message: string): void };
+  captureAborted: (
+    failureMode: AgentErrorType,
+    source?: 'gateway_policy' | 'decision_cap',
+  ) => void;
+}): AgentResult {
+  const capSpent = triageBudgetSpent(args.triageProvider);
+  args.spinner.stop(
+    capSpent ? 'Wizard review budget reached' : 'Security violation detected',
+  );
+  logToFile(
+    capSpent
+      ? `[${args.tag}] terminated: decision triage cap reached`
+      : `[${args.tag}] terminated: YARA violation (blocked ${args.blockedCount} call(s))`,
+  );
+  args.captureAborted(
+    AgentErrorType.YARA_VIOLATION,
+    capSpent ? 'decision_cap' : undefined,
+  );
+  return { kind: 'failure', classification: AgentErrorType.YARA_VIOLATION };
 }

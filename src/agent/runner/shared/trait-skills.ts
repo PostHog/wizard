@@ -4,7 +4,7 @@ import * as path from 'path';
 import {
   triageBudgetSpent,
   type TriageProvider,
-} from '../../triage-classifier';
+} from '@agent/triage-classifier';
 import { downloadSkill } from '@shared/skill-install';
 import type { SkillEntry } from '@shared/skill-menu';
 import {

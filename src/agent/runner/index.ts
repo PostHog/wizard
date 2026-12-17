@@ -41,7 +41,7 @@ import {
 import { getSequence } from './switchboard';
 import { resolveRunConfig } from './switchboard/resolve-run';
 import { deferScanReport, flushScanReport } from '../yara-hooks';
-import type { TriageProvider } from '../triage-classifier';
+import type { TriageProvider } from '@agent/triage-classifier';
 import { registerCleanup } from '@utils/cleanup';
 import { useRunGatewayCredential } from '../gateway-session';
 

@@ -15,7 +15,7 @@ import {
 import {
   createTriageClassifier,
   type TriageProvider,
-} from '../../triage-classifier';
+} from '@agent/triage-classifier';
 import { gatewayAuth } from '../../gateway-session';
 import { currentAccessToken } from '@shared/oauth-session';
 import { logToFile } from '@utils/debug';

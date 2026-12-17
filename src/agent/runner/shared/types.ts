@@ -17,7 +17,7 @@ import type { ApiProject, ApiUser } from '@shared/api';
 import type { Harness, Integration, Sequence } from '@shared/constants';
 import type { ErrorCode } from '@shared/errors';
 import type { MatchKeys } from '@shared/skill-resolution';
-import type { TriageProvider } from '../../triage-classifier';
+import type { TriageProvider } from '@agent/triage-classifier';
 import type { PostHogToolDenyRule } from '../../posthog-tool-policy';
 import type { AgentInteraction, ProgressEmitter } from '../../progress';
 import type { EffortLevel } from '../switchboard/models';
