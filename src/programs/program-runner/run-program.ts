@@ -15,11 +15,7 @@ import type {
   RunInput,
   RunResult,
 } from '@agent/types';
-import {
-  getSkillsBaseUrl,
-  WIZARD_VERSIONED_SDK_SKILLS_FLAG_KEY,
-  type Integration,
-} from '@shared/constants';
+import { getSkillsBaseUrl, type Integration } from '@shared/constants';
 import { listSkillFolders, removeRunSkills } from '@shared/skill-install';
 import { classifyRunFailure, ErrorCodes, type ErrorCode } from '@shared/errors';
 import {
@@ -55,7 +51,6 @@ import {
   type PickedBy,
   type ProjectPick,
   type ProjectSelection,
-  VERSIONED_SDK_SKILLS_ENABLED_KEY,
   whyNothingToSetUp,
 } from '@services/project-discovery';
 import { findProgramConfig, getProgramConfig } from './program-registry';
@@ -502,13 +497,8 @@ async function invokeProgram(
       !decisionsSwitchedOff(flags.flags);
     // Every Decisions request reads this, so a run that doesn't use Decisions makes none.
     store.setFrameworkContext(DECISIONS_USE_KEY, usesDecisions);
-    const versionedSdkSkills =
-      flags.flags[WIZARD_VERSIONED_SDK_SKILLS_FLAG_KEY] === 'true';
-    store.setFrameworkContext(
-      VERSIONED_SDK_SKILLS_ENABLED_KEY,
-      versionedSdkSkills,
-    );
-    if (versionedSdkSkills) settleProjects(store.readyContext());
+    // A host may change the run project's detection after it settled, such as a framework a person picks.
+    settleProjects(store.readyContext());
     /** How the Decisions ranking ended; undefined until it is asked. */
     let ranked: RankOutcome | undefined;
     /** One Decisions call about the project the run works in now. */

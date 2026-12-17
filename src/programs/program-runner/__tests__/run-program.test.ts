@@ -7,12 +7,7 @@ import {
   RunOutcome,
   WIZARD_TOOL_NAMES,
 } from '@agent';
-import {
-  Harness,
-  Integration,
-  Sequence,
-  WIZARD_VERSIONED_SDK_SKILLS_FLAG_KEY,
-} from '@shared/constants';
+import { Harness, Integration, Sequence } from '@shared/constants';
 import { HostResolution } from '@shared/host-resolution';
 import type { ApiUser } from '@shared/api';
 import type { AgentProgress, RunResult } from '@agent/types';
@@ -59,7 +54,7 @@ import {
   getTraits,
   runDiscovery,
   setTrait,
-  VERSIONED_SDK_SKILLS_ENABLED_KEY,
+  settleProjects,
 } from '@services/project-discovery';
 import { scopeToProject } from '../detect-program';
 import { AUDIT_CHECKS_KEY } from '@programs/audit';
@@ -517,7 +512,6 @@ describe('runProgram', () => {
         input({
           store: store({ installDir: dir }),
           config: { run, sdkFeature: 'errorTracking' },
-          wizardFlags: { [WIZARD_VERSIONED_SDK_SKILLS_FLAG_KEY]: 'true' },
         }),
         { credentials: login() },
       );
@@ -2344,6 +2338,26 @@ describe('runProgram', () => {
       expect(agentInput().installDir).toBe(path.join(repo, 'apps/web'));
     });
 
+    it('keeps in the discovery a framework the host set after detection settled', async () => {
+      const s = pairStore();
+      await runDiscovery({ id: 'metrics' }, s.readyContext());
+      settleProjects(s.readyContext());
+      s.setDetectionComplete();
+      // A person picks the framework on the TUI's intro screen.
+      s.setFrameworkConfig(
+        Integration.nextjs,
+        FRAMEWORK_REGISTRY[Integration.nextjs],
+      );
+
+      await runProgram('metrics', input({ store: s }), {
+        credentials: login(),
+      });
+
+      expect(getDiscovery(s.session)?.detected['.']?.framework).toBe(
+        Integration.nextjs,
+      );
+    });
+
     it('runs a composed step in the project the run works in, on its own copy of the session', async () => {
       const s = pairStore();
       const prepped: string[] = [];
@@ -2378,50 +2392,27 @@ describe('runProgram', () => {
       expect(s.session.frameworkContext.prepped).toBeUndefined();
     });
 
-    it('propagates wizard-versioned-sdk-skills into traits, matchKeys, and scopeToProject only when true', async () => {
+    it('matches skills on the PostHog SDK major a project declares, with no flags set', async () => {
       fs.writeFileSync(
         path.join(repo, 'apps/api/package.json'),
-        JSON.stringify({ dependencies: { 'posthog-node': '^5.4.0' } }),
+        JSON.stringify({ dependencies: { 'posthog-node': '^4.3.0' } }),
       );
-      vi.mocked(analytics.getCachedWizardFlags).mockReturnValue({
-        [WIZARD_VERSIONED_SDK_SKILLS_FLAG_KEY]: 'true',
+
+      const s = new SessionStore(
+        buildSession({ installDir: path.join(repo, 'apps/api') }),
+      );
+      await runProgram('metrics', input({ store: s }), {
+        credentials: login(),
       });
-
-      const offStore = new SessionStore(
-        buildSession({ installDir: path.join(repo, 'apps/api') }),
-      );
-      await runProgram(
-        'metrics',
-        input({
-          store: offStore,
-          wizardFlags: { [WIZARD_VERSIONED_SDK_SKILLS_FLAG_KEY]: 'false' },
-        }),
-        { credentials: login() },
-      );
-      expect(agentConfig(0).matchKeys?.()).not.toHaveProperty('posthogSdks');
-
-      vi.mocked(runAgent).mockClear();
-      const onStore = new SessionStore(
-        buildSession({ installDir: path.join(repo, 'apps/api') }),
-      );
-      await runProgram(
-        'metrics',
-        input({
-          store: onStore,
-          wizardFlags: { [WIZARD_VERSIONED_SDK_SKILLS_FLAG_KEY]: 'true' },
-        }),
-        { credentials: login() },
-      );
       expect(agentConfig(0).matchKeys?.()).toMatchObject({
-        posthogSdks: ['npm:posthog-node@5'],
+        posthogSdks: ['npm:posthog-node@4'],
       });
 
       const scopedStore = pairStore();
       await runDiscovery({ id: 'metrics' }, scopedStore.readyContext());
-      scopedStore.setFrameworkContext(VERSIONED_SDK_SKILLS_ENABLED_KEY, true);
       scopeToProject(scopedStore, 'apps/api');
       expect(getTraits(scopedStore.session, 'apps/api').posthogSdks).toEqual([
-        'npm:posthog-node@5',
+        'npm:posthog-node@4',
       ]);
     });
 
@@ -2439,7 +2430,6 @@ describe('runProgram', () => {
           store: s,
           project: 'apps/api',
           config: { run, sdkFeature: 'errorTracking' },
-          wizardFlags: { [WIZARD_VERSIONED_SDK_SKILLS_FLAG_KEY]: 'true' },
         }),
         { credentials: login(), workflow: workflow() },
       );
