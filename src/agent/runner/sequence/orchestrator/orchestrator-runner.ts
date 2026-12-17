@@ -37,6 +37,7 @@ import {
   scanInstalledSkillFile,
 } from '../../../yara-hooks';
 import {
+  TRIAGE_CAP_MESSAGE,
   triageBudgetSpent,
   triageCapFailure,
   type TriageProvider,
@@ -222,7 +223,8 @@ function requireTaskHarness(pick: HarnessPick): AgentHarness & {
 const outranksDeadline = (result: AgentResult): boolean =>
   result.kind === 'decided_failure' ||
   (result.kind === 'failure' &&
-    result.classification === AgentErrorType.YARA_VIOLATION);
+    (result.classification === AgentErrorType.YARA_VIOLATION ||
+      result.classification === AgentErrorType.DECISION_CAP));
 
 /** How an agent result ends the run, or undefined when it doesn't. */
 export function terminalResult(
@@ -249,9 +251,11 @@ export function terminalResult(
         outcome: RunOutcome.Failed,
         failure: {
           code: AGENT_ERROR_CODE[result.classification],
-          // A security stop says so, as the linear sequence does.
+          // A security stop says so, as the linear sequence does; confirmed violations always outrank cap.
           message:
-            result.classification === AgentErrorType.YARA_VIOLATION
+            result.classification === AgentErrorType.DECISION_CAP
+              ? TRIAGE_CAP_MESSAGE
+              : result.classification === AgentErrorType.YARA_VIOLATION
               ? formatYaraAbortMessage(triageProvider)
               : result.message ?? 'Agent failed',
           error: result.error,
@@ -960,8 +964,15 @@ async function executeOrchestrator(
       },
     );
     if (signal?.aborted) return cancelledRun();
-    const refCap = triageCapFailure(boot.triageProvider);
-    if (refCap) return failed(refCap);
+    if (
+      !(
+        ref.kind === 'download-failed' &&
+        ref.message.startsWith('Poisoned skill detected:')
+      )
+    ) {
+      const refCap = triageCapFailure(boot.triageProvider);
+      if (refCap) return failed(refCap);
+    }
     if (ref.kind === 'ok') {
       referenceInstallPath = ref.path;
       const example = path.join(ref.path, 'references', 'EXAMPLE.md');
@@ -1457,7 +1468,16 @@ async function executeOrchestrator(
       // auto-load them and they must never land in the project (or a CI PR).
       // The prompt points the agent at them instead.
       const skillPaths: string[] = [];
-      const throwIfCap = (): void => {
+      const throwIfCap = (result?: {
+        kind: string;
+        message?: string;
+      }): void => {
+        if (
+          result?.kind === 'download-failed' &&
+          result.message?.startsWith('Poisoned skill detected:')
+        ) {
+          return;
+        }
         const cap = !signal?.aborted && triageCapFailure(boot.triageProvider);
         if (cap) throw new RunTaskFatal(cap, RunOutcome.Failed, task.type);
       };
@@ -1471,7 +1491,7 @@ async function executeOrchestrator(
             scan: (dir) => scanInstalledSkill(dir, boot.triageProvider),
           },
         );
-        throwIfCap();
+        throwIfCap(result);
         return result;
       };
       for (const skillId of resolved.skills) {

@@ -222,7 +222,12 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
         scan: (dir) => scanInstalledSkill(dir, triageProvider),
         scanFile: (file) => scanInstalledSkillFile(file, triageProvider),
       });
-      if (triageBudgetSpent(triageProvider)) {
+      const confirmedPoison =
+        (result.kind === 'download-failed' &&
+          result.message.startsWith('Poisoned skill detected:')) ||
+        (result.kind === 'incomplete' &&
+          result.reason.includes('Poisoned skill detected:'));
+      if (!confirmedPoison && triageBudgetSpent(triageProvider)) {
         return text(TRIAGE_CAP_MESSAGE);
       }
       if (result.kind === 'incomplete') {

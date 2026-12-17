@@ -7,6 +7,7 @@ import type { SkillEntry } from '@shared/skill-menu';
 
 let yaraScanResult: string | null = null;
 let yaraRejectOnlySdk = false;
+let onSdkScan: (() => void) | undefined;
 const seenProviders: unknown[] = [];
 
 vi.mock('@utils/analytics', () => ({
@@ -24,6 +25,7 @@ vi.mock('@agent/yara-hooks', async (importActual) => ({
   ...(await importActual<typeof import('@agent/yara-hooks')>()),
   scanInstalledSkill: (dir: string, triageProvider?: unknown) => {
     seenProviders.push(triageProvider);
+    if (dir.includes('sdk-posthog-node-v5')) onSdkScan?.();
     if (yaraRejectOnlySdk && !dir.includes('sdk-posthog-node-v5')) {
       return Promise.resolve(null);
     }
@@ -38,6 +40,11 @@ vi.mock('../../../switchboard', async () => {
   };
 });
 
+import { ErrorCodes } from '@shared/errors';
+import {
+  TRIAGE_CAP_MESSAGE,
+  type DecisionTriage,
+} from '@agent/triage-classifier';
 import { analytics } from '@utils/analytics';
 import { RunOutcome, type SequenceContext } from '../../../shared/types';
 import { installTraitSkills } from '../../../shared/trait-skills';
@@ -63,8 +70,10 @@ type TaskInputs = {
 };
 
 let seenTaskPrompt = '';
+let harnessCalls = 0;
 
 function harnessRun(raw: unknown) {
+  harnessCalls += 1;
   const inputs = raw as TaskInputs;
   const { store } = inputs.orchestrator;
   const type = inputs.analyticsProperties.task_type;
@@ -234,6 +243,42 @@ describe('installTraitSkills', () => {
     });
     expect(aborted).toEqual({ paths: [], aborted: true });
   });
+
+  it('stops installing remaining trait skills immediately once decision budget spends', async () => {
+    const entries = [
+      ...mockMenuAndZip(),
+      entry('sdk-posthog-ruby-v3', {
+        family: 'sdk-posthog-ruby',
+        tags: ['posthogSdks:rubygems:posthog-ruby@3'],
+      }),
+    ];
+    let spent = false;
+    const triage: DecisionTriage = {
+      classify: vi.fn(),
+      exhausted: () => spent,
+      usage: () => ({ questions: 0, requests: 0, inputTokens: 0 }),
+    };
+    yaraScanResult = TRIAGE_CAP_MESSAGE;
+    const origPush = seenProviders.push.bind(seenProviders);
+    seenProviders.push = (...items: unknown[]) => {
+      spent = true;
+      return origPush(...items);
+    };
+    try {
+      const result = await installTraitSkills({
+        entries,
+        matchKeys: {
+          posthogSdks: ['posthog-node@5', 'rubygems:posthog-ruby@3'],
+        },
+        installDir: dir,
+        triageProvider: triage,
+      });
+      expect(result).toEqual({ paths: [], aborted: false });
+      expect(seenProviders).toHaveLength(1);
+    } finally {
+      seenProviders.push = origPush;
+    }
+  });
 });
 
 describe('runOrchestrator with trait SDK skills', () => {
@@ -284,8 +329,10 @@ describe('runOrchestrator with trait SDK skills', () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-trait-skills-'));
     yaraScanResult = null;
     yaraRejectOnlySdk = false;
+    onSdkScan = undefined;
     seenProviders.length = 0;
     seenTaskPrompt = '';
+    harnessCalls = 0;
     vi.mocked(analytics.wizardCapture).mockClear();
     vi.mocked(analytics.setTag).mockClear();
   });
@@ -334,5 +381,25 @@ describe('runOrchestrator with trait SDK skills', () => {
 
     expect(result.outcome).toBe(RunOutcome.Success);
     expect(seenTaskPrompt).not.toContain('sdk-posthog-node-v5');
+  });
+
+  it('aborts runOrchestrator with AgentDecisionCap when trait skill install exhausts decision budget', async () => {
+    mockMenuAndZip();
+    let spent = false;
+    const triage: DecisionTriage = {
+      classify: vi.fn(),
+      exhausted: () => spent,
+      usage: () => ({ questions: 0, requests: 0, inputTokens: 0 }),
+    };
+    yaraRejectOnlySdk = true;
+    yaraScanResult = TRIAGE_CAP_MESSAGE;
+    onSdkScan = () => {
+      spent = true;
+    };
+    const result = await runOrchestrator(makeContext(triage));
+    expect(result.outcome).toBe(RunOutcome.Failed);
+    expect(result.failure?.code).toBe(ErrorCodes.AgentDecisionCap);
+    expect(result.failure?.message).toBe(TRIAGE_CAP_MESSAGE);
+    expect(harnessCalls).toBe(0);
   });
 });

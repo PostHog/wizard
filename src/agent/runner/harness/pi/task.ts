@@ -269,6 +269,7 @@ export async function runPiTask(inputs: TaskRunInputs): Promise<AgentResult> {
   const securityStop = (blockedCount: number): AgentResult =>
     securityStopResult({
       tag: 'pi-task',
+      stop: securityState?.stop,
       triageProvider: inputs.boot.triageProvider,
       blockedCount,
       spinner,

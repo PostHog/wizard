@@ -35,6 +35,7 @@ vi.mock('../../../switchboard', async () => {
   };
 });
 import type { InstallSkillResult } from '@shared/skill-install';
+import { ErrorCodes } from '@shared/errors';
 import { analytics } from '@utils/analytics';
 import { RunOutcome } from '../../../shared/types';
 import {
@@ -239,11 +240,13 @@ describe('a skill the menu cannot supply', () => {
 
     const refCap = await run('nextjs', undefined, spent);
     expect(refCap.outcome).toBe(RunOutcome.Failed);
+    expect(refCap.failure?.code).toBe(ErrorCodes.AgentDecisionCap);
     expect(refCap.failure?.message).toBe(TRIAGE_CAP_MESSAGE);
 
     prompts = flowNaming('kept-skill');
     const taskCap = await run(undefined, undefined, spent);
     expect(taskCap.outcome).toBe(RunOutcome.Failed);
+    expect(taskCap.failure?.code).toBe(ErrorCodes.AgentDecisionCap);
     expect(taskCap.failure?.message).toBe(TRIAGE_CAP_MESSAGE);
   });
 });

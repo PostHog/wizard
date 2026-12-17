@@ -47,9 +47,12 @@ export function runErrorType(
   return AgentErrorType.API_ERROR;
 }
 
-/** Terminal result for a security stop or exhausted decision budget. */
+import type { SecurityStop } from './security';
+
+/** Terminal result for a security stop or exhausted decision budget (`'violation'` outranks `'decision_cap'`). */
 export function securityStopResult(args: {
   tag: 'pi' | 'pi-task';
+  stop?: SecurityStop;
   triageProvider: TriageProvider | undefined;
   blockedCount: number | undefined;
   spinner: { stop(message: string): void };
@@ -58,7 +61,13 @@ export function securityStopResult(args: {
     source?: 'gateway_policy' | 'decision_cap',
   ) => void;
 }): AgentResult {
-  const capSpent = triageBudgetSpent(args.triageProvider);
+  const stop =
+    args.stop ??
+    (triageBudgetSpent(args.triageProvider) ? 'decision_cap' : 'violation');
+  const capSpent = stop === 'decision_cap';
+  const classification = capSpent
+    ? AgentErrorType.DECISION_CAP
+    : AgentErrorType.YARA_VIOLATION;
   args.spinner.stop(
     capSpent ? 'Wizard review budget reached' : 'Security violation detected',
   );
@@ -67,9 +76,6 @@ export function securityStopResult(args: {
       ? `[${args.tag}] terminated: decision triage cap reached`
       : `[${args.tag}] terminated: YARA violation (blocked ${args.blockedCount} call(s))`,
   );
-  args.captureAborted(
-    AgentErrorType.YARA_VIOLATION,
-    capSpent ? 'decision_cap' : undefined,
-  );
-  return { kind: 'failure', classification: AgentErrorType.YARA_VIOLATION };
+  args.captureAborted(classification, capSpent ? 'decision_cap' : undefined);
+  return { kind: 'failure', classification };
 }

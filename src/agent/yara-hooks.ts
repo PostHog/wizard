@@ -16,6 +16,7 @@ import { createHash } from 'crypto';
 import fg from 'fast-glob';
 import type { ScanMatch, TriageMatch, Category } from '@posthog/warlock';
 import {
+  DECISION_BUDGET_SPENT_REASON,
   isDecisionTriage,
   TRIAGE_CAP_MESSAGE,
   triageBudgetSpent,
@@ -288,11 +289,11 @@ function lastTerminatingViolation(): ScanReportEntry | null {
 export function formatYaraAbortMessage(
   triageProvider?: TriageProvider,
 ): string {
-  // A spent budget ends the run before a match does; only the stopped run's own budget counts.
-  if (triageBudgetSpent(triageProvider)) {
+  const v = lastTerminatingViolation();
+  // A confirmed violation always outranks a spent decision budget.
+  if (!v && triageBudgetSpent(triageProvider)) {
     return TRIAGE_CAP_MESSAGE;
   }
-  const v = lastTerminatingViolation();
   const what =
     (v && CATEGORY_DESCRIPTIONS[v.category as Category]) ??
     'did something our security scanner flagged';
@@ -574,10 +575,28 @@ async function triageFilter(
     );
     return matches;
   }
+  if (triageBudgetSpent(llmProvider)) {
+    return matches.map(
+      (m): TriageMatch => ({
+        ...m,
+        triage: {
+          verdict: 'true_positive',
+          reason: DECISION_BUDGET_SPENT_REASON,
+          unreviewed: true,
+        },
+      }),
+    );
+  }
   try {
     const warlock = await getWarlock();
     const triaged = await warlock.triageMatches(content, matches, llmProvider);
-    const kept = triaged.filter((m) => m.triage.verdict === 'true_positive');
+    const kept = triaged
+      .filter((m) => m.triage.verdict === 'true_positive')
+      .map((m) =>
+        m.triage.reason.includes(DECISION_BUDGET_SPENT_REASON)
+          ? { ...m, triage: { ...m.triage, unreviewed: true } }
+          : m,
+      );
     for (const m of triaged) {
       if (m.triage.verdict === 'true_positive') continue;
       logToFile(
@@ -696,8 +715,6 @@ export async function redactSecretLines(
   return { text: lines.join('\n'), redactedLines };
 }
 
-const MAX_DECISION_TRIAGE_HITS = 256;
-
 function isUnreviewed(match: ScanMatch): boolean {
   return (match as TriageMatch).triage?.unreviewed === true;
 }
@@ -741,25 +758,24 @@ async function triageFlagged(
   llmProvider: TriageProvider | undefined,
 ): Promise<ScanMatch[]> {
   if (flagged.length === 0) return [];
-  if (
-    isDecisionTriage(llmProvider) &&
-    distinctHitCount(flagged) > MAX_DECISION_TRIAGE_HITS
-  ) {
-    const { TRIAGE_TOO_MUCH_TO_REVIEW } = await getWarlock();
-    return dedupeByRule(
-      flagged.flatMap(({ matches }) =>
-        matches.map(
-          (m): TriageMatch => ({
-            ...m,
-            triage: {
-              verdict: 'true_positive',
-              reason: TRIAGE_TOO_MUCH_TO_REVIEW,
-              unreviewed: true,
-            },
-          }),
+  if (isDecisionTriage(llmProvider)) {
+    const { MAX_DISTINCT_HITS, TRIAGE_TOO_MUCH_TO_REVIEW } = await getWarlock();
+    if (distinctHitCount(flagged) > MAX_DISTINCT_HITS) {
+      return dedupeByRule(
+        flagged.flatMap(({ matches }) =>
+          matches.map(
+            (m): TriageMatch => ({
+              ...m,
+              triage: {
+                verdict: 'true_positive',
+                reason: TRIAGE_TOO_MUCH_TO_REVIEW,
+                unreviewed: true,
+              },
+            }),
+          ),
         ),
-      ),
-    );
+      );
+    }
   }
   const triaged = await Promise.all(
     flagged.map(({ chunk, matches }) =>
@@ -846,17 +862,37 @@ function installScanVerdict(
   scanned: string,
   llmProvider?: TriageProvider,
 ): string | null {
-  const verdict = scanVerdict(matches);
+  const { reviewed, narrowIt } = splitUnreviewed(matches);
+  const verdict = scanVerdict(reviewed);
+  if (verdict?.terminal) {
+    recordMatch(
+      'skill-install',
+      'installSkillById',
+      verdict.match,
+      verdict.action,
+    );
+    return `Poisoned skill detected: ${verdict.match.rule} (${
+      verdict.match.metadata.severity ?? 'unknown'
+    }) in ${scanned}`;
+  }
   if (triageBudgetSpent(llmProvider)) {
-    if (verdict) {
+    if (matches[0]) {
+      recordMatch('skill-install', 'installSkillById', matches[0], 'aborted');
+    }
+    return TRIAGE_CAP_MESSAGE;
+  }
+  if (narrowIt) {
+    const unreviewedVerdict = scanVerdict(matches);
+    if (unreviewedVerdict) {
       recordMatch(
         'skill-install',
         'installSkillById',
-        verdict.match,
-        'aborted',
+        unreviewedVerdict.match,
+        unreviewedVerdict.terminal ? 'blocked' : unreviewedVerdict.action,
       );
     }
-    return TRIAGE_CAP_MESSAGE;
+    if (!unreviewedVerdict?.terminal) return null;
+    return `Too much flagged content to triage skill in ${scanned}: ${narrowIt}`;
   }
   if (!verdict) return null;
   recordMatch(
@@ -865,17 +901,12 @@ function installScanVerdict(
     verdict.match,
     verdict.action,
   );
-  if (!verdict.terminal) {
-    logToFile(
-      `[YARA] ${verdict.match.rule} (${
-        verdict.match.metadata.severity ?? 'unknown'
-      }) in ${scanned} — non-terminal, keeping the skill`,
-    );
-    return null;
-  }
-  return `Poisoned skill detected: ${verdict.match.rule} (${
-    verdict.match.metadata.severity ?? 'unknown'
-  }) in ${scanned}`;
+  logToFile(
+    `[YARA] ${verdict.match.rule} (${
+      verdict.match.metadata.severity ?? 'unknown'
+    }) in ${scanned} — non-terminal, keeping the skill`,
+  );
+  return null;
 }
 
 /**

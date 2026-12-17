@@ -536,7 +536,7 @@ async function preExecutionYaraBlock(
     matches.map(toReportViolation),
     capSpent || baseReason ? 'blocked' : 'warned',
   );
-  if (capSpent) return TRIAGE_CAP_MESSAGE;
+  if (!blocking && capSpent) return TRIAGE_CAP_MESSAGE;
   if (!baseReason) return undefined;
 
   const attempt = repeatTracker?.attempt(toolName, content) ?? 1;
@@ -623,9 +623,13 @@ const POST_SCAN_TOOLS: Record<string, string> = {
   bash: 'Bash',
 };
 
+/** Why the security fence ended the run. `'violation'` is sticky and outranks `'decision_cap'`. */
+export type SecurityStop = 'violation' | 'decision_cap';
+
 /** Mutable state the backend reads after the run to classify the outcome. */
 export interface SecurityState {
-  /** True once a violation latched or the run's decision triage budget ran out. */
+  readonly stop?: SecurityStop;
+  /** True once `stop` is set (`'violation'` or `'decision_cap'`). Setting `true` latches `'violation'`. */
   criticalViolation: boolean;
   blockedCount: number;
   toolCalls: number;
@@ -656,14 +660,23 @@ export function createSecurityExtension(ctx: SecurityExtensionOptions): {
   // One triage provider per extension. Undefined (no gateway auth) means
   // triage is skipped and every flagged match is acted on — fail closed.
   const llmProvider = ctx.triageProvider;
-  let latched = false;
+  let latchedStop: SecurityStop | undefined;
+  const latch = (next: SecurityStop): void => {
+    if (latchedStop !== 'violation') latchedStop = next;
+  };
   const state: SecurityState = {
-    // A spent decision budget ends the run like a critical match, wherever it ran out: nothing after it can be triaged.
+    get stop() {
+      return (
+        latchedStop ??
+        (triageBudgetSpent(llmProvider) ? 'decision_cap' : undefined)
+      );
+    },
     get criticalViolation() {
-      return latched || triageBudgetSpent(llmProvider);
+      return state.stop !== undefined;
     },
     set criticalViolation(value: boolean) {
-      latched = value;
+      if (value) latch('violation');
+      else latchedStop = undefined;
     },
     blockedCount: 0,
     toolCalls: 0,
@@ -684,14 +697,15 @@ export function createSecurityExtension(ctx: SecurityExtensionOptions): {
           reason: 'Run cancelled; no further tools may execute.',
         };
       }
-      // A latched post-scan violation blocks everything that follows.
-      if (state.criticalViolation) {
+      // A latched stop blocks everything that follows; violation always outranks cap.
+      if (state.stop) {
         ctx?.abort?.();
         return {
           block: true,
-          reason: triageBudgetSpent(llmProvider)
-            ? TRIAGE_CAP_MESSAGE
-            : 'Run terminated by a security violation.',
+          reason:
+            state.stop === 'decision_cap'
+              ? TRIAGE_CAP_MESSAGE
+              : 'Run terminated by a security violation.',
         };
       }
       state.toolCalls += 1;
@@ -708,8 +722,9 @@ export function createSecurityExtension(ctx: SecurityExtensionOptions): {
         llmProvider,
       );
       // Latch first: a cancellation during this scan must not hide what it found.
-      if (decision.block && decision.terminate) state.criticalViolation = true;
-      if (state.criticalViolation) ctx?.abort?.();
+      if (decision.block && decision.terminate) latch('violation');
+      else if (triageBudgetSpent(llmProvider)) latch('decision_cap');
+      if (state.stop) ctx?.abort?.();
       if (gate.signal?.aborted) {
         return {
           block: true,
@@ -745,9 +760,12 @@ export function createSecurityExtension(ctx: SecurityExtensionOptions): {
         // triage — same policy as the anthropic PostToolUse Read hook.
         const matches = await scanAndTriage(text, 'input', llmProvider);
         const { reviewed, narrowIt } = splitUnreviewed(matches);
-        // Content nobody could review is held back instead of ending the run. Command output keeps the verdict on every match.
+        const capSpent = triageBudgetSpent(llmProvider);
+        // Content nobody could review is held back instead of ending the run. Command output keeps unreviewed volume bailouts terminal, while cap-refused hits stop as decision_cap unless a reviewed threat also fired.
         const canWithhold = event.toolName !== 'bash';
-        const verdict = scanVerdict(canWithhold ? reviewed : matches);
+        const verdict = scanVerdict(
+          canWithhold || capSpent ? reviewed : matches,
+        );
         const withheld =
           canWithhold && narrowIt !== undefined && !verdict?.terminal;
         // Count the scan even when clean, like the anthropic hooks do.
@@ -755,18 +773,10 @@ export function createSecurityExtension(ctx: SecurityExtensionOptions): {
           'PostToolUse',
           postTool,
           matches.map(toReportViolation),
-          withheld ? 'blocked' : verdict?.action ?? 'warned',
+          withheld || capSpent ? 'blocked' : verdict?.action ?? 'warned',
         );
-        // The budget ran out in this scan: the run ends, and its flagged output never reaches the model.
-        if (matches.length > 0 && triageBudgetSpent(llmProvider)) {
-          ctx?.abort?.();
-          logToFile(
-            `[pi-security] POST-SCAN WITHHELD ${event.toolName}: decision triage budget spent`,
-          );
-          return { content: [{ type: 'text', text: TRIAGE_CAP_MESSAGE }] };
-        }
         if (verdict?.terminal) {
-          state.criticalViolation = true;
+          latch('violation');
           logToFile(
             `[pi-security] POST-SCAN VIOLATION ${event.toolName}: ${verdict.match.rule}`,
           );
@@ -777,7 +787,17 @@ export function createSecurityExtension(ctx: SecurityExtensionOptions): {
             } (severity: ${verdict.match.metadata.severity ?? 'unknown'})`,
           );
         }
-        if (state.criticalViolation) ctx?.abort?.();
+        if (matches.length > 0 && capSpent) {
+          latch('decision_cap');
+          if (state.stop === 'decision_cap') {
+            ctx?.abort?.();
+            logToFile(
+              `[pi-security] POST-SCAN WITHHELD ${event.toolName}: decision triage budget spent`,
+            );
+            return { content: [{ type: 'text', text: TRIAGE_CAP_MESSAGE }] };
+          }
+        }
+        if (state.stop) ctx?.abort?.();
         if (withheld) {
           logToFile(
             `[pi-security] POST-SCAN WITHHELD ${event.toolName}: too much flagged content to triage`,
@@ -786,7 +806,7 @@ export function createSecurityExtension(ctx: SecurityExtensionOptions): {
         }
       } catch (err) {
         // Fail closed: a scanner error on output latches a violation.
-        state.criticalViolation = true;
+        latch('violation');
         ctx?.abort?.();
         logToFile('[pi-security] post-scan error — failing closed:', err);
       }

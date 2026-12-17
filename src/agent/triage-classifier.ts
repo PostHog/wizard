@@ -58,12 +58,14 @@ export function triageBudgetSpent(
   return isDecisionTriage(provider) && provider.exhausted();
 }
 
+export const DECISION_BUDGET_SPENT_REASON = 'decision budget spent';
+
 export function triageCapFailure(
   provider: TriageProvider | undefined,
 ): { code: ErrorCode; message: string } | undefined {
   return triageBudgetSpent(provider)
     ? {
-        code: AGENT_ERROR_CODE[AgentErrorType.YARA_VIOLATION],
+        code: AGENT_ERROR_CODE[AgentErrorType.DECISION_CAP],
         message: TRIAGE_CAP_MESSAGE,
       }
     : undefined;
@@ -87,7 +89,7 @@ const MAX_CONCURRENT_CLASSIFY = 2;
 
 const EXHAUSTED_RESULT: TriageClassifierResult = {
   stopReason: 'error',
-  errorMessage: 'decision budget spent',
+  errorMessage: DECISION_BUDGET_SPENT_REASON,
   answers: {},
 };
 
@@ -143,8 +145,11 @@ export function createTriageClassifier(
         });
         usage.inputTokens += result.usage?.input ?? 0;
         if (result.stopReason !== 'stop') {
-          if (capRefused) exhausted = true;
           logFailure(result.errorMessage ?? result.stopReason);
+          if (capRefused) {
+            exhausted = true;
+            return EXHAUSTED_RESULT;
+          }
         }
         return result;
       } catch (err) {

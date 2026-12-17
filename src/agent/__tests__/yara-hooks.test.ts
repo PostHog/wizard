@@ -1,6 +1,7 @@
 import {
   createRepeatBlockTracker,
   formatScanReport,
+  formatYaraAbortMessage,
   repeatBlockReason,
   writeScanReport,
   captureScanReport,
@@ -52,6 +53,7 @@ interface FakeMatch {
     description?: string;
     scan_context?: string;
   };
+  matchedRanges?: Array<[number, number]>;
 }
 
 /** Build a warlock-shaped ScanMatch with sensible defaults. */
@@ -502,27 +504,44 @@ describe('yara-hooks', () => {
       }
     });
 
-    it('short-circuits at 257 distinct chunk spans and counts shared cross-rule spans once', async () => {
+    it('triages 256 distinct chunk spans, short-circuits at 257, and counts shared cross-rule spans once', async () => {
       const triage = decisionTriage(false);
-      const sharedRanges = Array.from(
-        { length: 150 },
-        (_, i): [number, number] => [i * 10, i * 10 + 4],
-      );
-      const ruleA = { ...injection(), matchedRanges: sharedRanges };
-      const ruleB = { ...match('second_rule'), matchedRanges: sharedRanges };
-      mockScan.mockResolvedValueOnce({
-        matched: true,
-        matches: [ruleA, ruleB],
-      } as never);
-      mockTriage.mockResolvedValueOnce([
-        { ...ruleA, triage: { verdict: 'false_positive', reason: 'benign' } },
+      const ranges = (count: number) =>
+        Array.from({ length: count }, (_, i): [number, number] => [
+          i * 10,
+          i * 10 + 4,
+        ]);
+      const ruleA = (count: number) => ({
+        ...injection(),
+        matchedRanges: ranges(count),
+      });
+      const ruleB = (count: number) => ({
+        ...match('second_rule'),
+        matchedRanges: ranges(count),
+      });
+
+      mockScan
+        .mockResolvedValueOnce({
+          matched: true,
+          matches: [ruleA(128), ruleB(128)],
+        } as never)
+        .mockResolvedValueOnce(matched(ruleA(128)));
+      mockTriage.mockResolvedValue([
+        {
+          ...ruleA(128),
+          triage: { verdict: 'false_positive', reason: 'benign' },
+        },
       ]);
 
-      expect(await scanAndTriage('short', 'input', triage)).toEqual([]);
-      expect(mockTriage).toHaveBeenCalledTimes(1);
+      expect(await scanAndTriage('x'.repeat(120_000), 'input', triage)).toEqual(
+        [],
+      );
+      expect(mockTriage).toHaveBeenCalledTimes(2);
 
       mockTriage.mockClear();
-      mockScan.mockResolvedValue(matched(ruleA));
+      mockScan
+        .mockResolvedValueOnce(matched(ruleA(128)))
+        .mockResolvedValueOnce(matched(ruleA(129)));
       const split = splitUnreviewed(
         await scanAndTriage('x'.repeat(120_000), 'input', triage),
       );
@@ -531,6 +550,62 @@ describe('yara-hooks', () => {
         reviewed: [],
         narrowIt: TRIAGE_TOO_MUCH_TO_REVIEW,
       });
+    });
+
+    it('refuses an over-cap skill (>256 hits) as too much to triage rather than poisoned, and lets confirmed poison outrank spent budget', async () => {
+      const triage = decisionTriage(false);
+      const hundredRanges = Array.from(
+        { length: 100 },
+        (_, i): [number, number] => [i * 10, i * 10 + 4],
+      );
+      mockFs.existsSync.mockReturnValue(true);
+      mockFg.mockResolvedValue(['/skill/a.md', '/skill/b.md', '/skill/c.md']);
+      mockFs.statSync.mockReturnValue({ size: 20 } as never);
+      mockFs.readFileSync.mockReturnValue('flagged text' as never);
+      mockScan.mockResolvedValue(
+        matched({ ...injection(), matchedRanges: hundredRanges }),
+      );
+
+      const unreviewedReason = await scanInstalledSkill('/skill', triage);
+      expect(mockTriage).not.toHaveBeenCalled();
+      expect(unreviewedReason).toContain('Too much flagged content to triage');
+      expect(unreviewedReason).not.toContain('Poisoned skill detected');
+
+      const spent = decisionTriage(true);
+      mockFg.mockResolvedValue(['/skill/a.md', '/skill/b.md']);
+      mockScan
+        .mockResolvedValueOnce(matched(injection()))
+        .mockResolvedValueOnce(matched(injection()));
+      // Even when budget is spent, a confirmed reviewed critical match reports as poisoned, and formatYaraAbortMessage keeps the violation screen.
+      const mixedReason = await (async () => {
+        let budgetOut = false;
+        const partialTriage: DecisionTriage = {
+          classify: vi.fn(),
+          exhausted: () => budgetOut,
+          usage: () => ({ questions: 2, requests: 1, inputTokens: 20 }),
+        };
+        mockTriage
+          .mockResolvedValueOnce(asConfirmed())
+          .mockImplementationOnce((_c: string, ms: FakeMatch[]) => {
+            budgetOut = true;
+            return Promise.resolve(
+              ms.map((m) => ({
+                ...m,
+                triage: {
+                  verdict: 'true_positive',
+                  reason: 'Triage classifier failed (decision budget spent)',
+                },
+              })),
+            );
+          });
+        const reason = await scanInstalledSkill('/skill', partialTriage);
+        expect(formatYaraAbortMessage(partialTriage)).toContain(
+          'Security check stopped the setup.',
+        );
+        return reason;
+      })();
+      expect(mixedReason).toContain('Poisoned skill detected:');
+      expect(spent.exhausted()).toBe(true);
     });
 
     it('blocks installed skill with TRIAGE_CAP_MESSAGE when a non-critical match spends the budget', async () => {
@@ -557,7 +632,10 @@ describe('yara-hooks', () => {
         return Promise.resolve(
           ms.map((m) => ({
             ...m,
-            triage: { verdict: 'true_positive', reason: 'cap' },
+            triage: {
+              verdict: 'true_positive',
+              reason: 'Triage classifier failed (decision budget spent)',
+            },
           })),
         );
       });

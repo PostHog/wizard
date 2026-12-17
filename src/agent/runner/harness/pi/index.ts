@@ -429,6 +429,7 @@ export const piBackend: AgentHarness = {
     const yaraViolationResult = (): AgentResult =>
       securityStopResult({
         tag: 'pi',
+        stop: securityState?.stop,
         triageProvider: boot.triageProvider,
         blockedCount: securityState?.blockedCount,
         spinner,
