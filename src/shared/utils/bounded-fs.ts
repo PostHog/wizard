@@ -344,12 +344,17 @@ export function safeReadFile(
 }
 
 /**
- * The first `bytes` of a file without materializing the rest.
+ * The first `bytes` of a regular file without materializing the rest.
  */
 export function readFileHead(filePath: string, bytes: number): string | null {
   try {
-    const fd = fs.openSync(filePath, 'r');
+    // Non-blocking so opening a FIFO with no writer cannot stall the event loop.
+    const fd = fs.openSync(
+      filePath,
+      fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0),
+    );
     try {
+      if (!fs.fstatSync(fd).isFile()) return null;
       const buffer = Buffer.alloc(bytes);
       const read = fs.readSync(fd, buffer, 0, bytes, 0);
       return buffer.toString('utf-8', 0, read);

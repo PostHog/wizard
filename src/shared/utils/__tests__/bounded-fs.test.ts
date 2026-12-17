@@ -1,3 +1,4 @@
+import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -100,4 +101,15 @@ describe('readFileHead', () => {
     expect(head).toContain('yarn lockfile');
     fs.rmSync(dir, { recursive: true, force: true });
   });
+
+  it.skipIf(process.platform === 'win32')(
+    'returns null for a FIFO with no writer instead of blocking',
+    () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bounded-head-'));
+      const p = path.join(dir, 'yarn.lock');
+      execFileSync('mkfifo', [p]);
+      expect(readFileHead(p, 500)).toBeNull();
+      fs.rmSync(dir, { recursive: true, force: true });
+    },
+  );
 });
