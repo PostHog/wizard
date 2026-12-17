@@ -47,6 +47,32 @@ describe('discoverFeatures', () => {
     expect(features).toHaveLength(2);
   });
 
+  it.each(['wrangler', '@astrojs/cloudflare'])(
+    'detects a server hook from the Cloudflare package %s',
+    (dep) => {
+      writePackageJson(tmpDir, { [dep]: '1.0.0' });
+      expect(discoverFeatures(tmpDir)).toEqual([DiscoveredFeature.HttpLog]);
+    },
+  );
+
+  it.each([
+    'wrangler.toml',
+    'wrangler.jsonc',
+    'wrangler.json',
+    'middleware.ts',
+    'src/middleware.js',
+  ])('detects a server hook from %s with no package.json', (file) => {
+    fs.mkdirSync(path.dirname(path.join(tmpDir, file)), { recursive: true });
+    writeFile(tmpDir, file, 'export {}');
+    expect(discoverFeatures(tmpDir)).toEqual([DiscoveredFeature.HttpLog]);
+  });
+
+  it('reports the server hook once when a package and a marker file both show it', () => {
+    writePackageJson(tmpDir, { wrangler: '3.0.0' });
+    writeFile(tmpDir, 'wrangler.toml', 'name = "app"');
+    expect(discoverFeatures(tmpDir)).toEqual([DiscoveredFeature.HttpLog]);
+  });
+
   it('returns empty for unrelated dependencies', () => {
     writePackageJson(tmpDir, { react: '18.0.0', express: '4.0.0' });
     expect(discoverFeatures(tmpDir)).toEqual([]);
