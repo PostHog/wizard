@@ -199,7 +199,6 @@ describe('connectSources', () => {
         opened_count: 0,
         connected_count: 1,
         connected_checked: true,
-        failed_count: 0,
       },
     );
   });

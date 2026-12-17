@@ -270,7 +270,6 @@ export async function connectSources(
     opened_count: openedKinds.size,
     connected_count: connectedKinds.size,
     connected_checked: finalCheck.isChecked,
-    failed_count: failed.length,
   });
   return {
     outcome: answer.outcome,
