@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.5.2](https://github.com/PostHog/wizard/compare/v3.5.1...v3.5.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* **detection:** detect browser apps whose lockfile is at the workspace root ([#1710](https://github.com/PostHog/wizard/issues/1710)) ([789797b](https://github.com/PostHog/wizard/commit/789797b574ee0e9fee306982b63c8588ab0a1e1b))
+* **skills:** don't fail a run when Windows locks a skill the run already installed ([#1712](https://github.com/PostHog/wizard/issues/1712)) ([f01bb42](https://github.com/PostHog/wizard/commit/f01bb42b3e2adf281da63129a221fdd57804cde7))
+
 ## [3.5.1](https://github.com/PostHog/wizard/compare/v3.5.0...v3.5.1) (2026-12-15)
 
 
