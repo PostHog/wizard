@@ -433,34 +433,45 @@ describe('yara-hooks', () => {
   });
 
   describe('decision triage', () => {
-    function decisionTriage(spent: boolean, questions = 2): DecisionTriage {
-      return {
-        classify: vi.fn(),
-        exhausted: () => spent,
-        usage: () => ({ questions, requests: 1, inputTokens: 50 }),
-      };
-    }
+    const decisionTriage = (spent: boolean, questions = 2): DecisionTriage => ({
+      classify: vi.fn(),
+      exhausted: () => spent,
+      usage: () => ({ questions, requests: 1, inputTokens: 50 }),
+    });
     const injection = () =>
       match('prompt_injection_instruction_override', {
         category: 'prompt_injection',
         severity: 'critical',
         scan_context: 'input',
       });
+    const asVolumeRefused = () => [
+      {
+        ...injection(),
+        triage: {
+          verdict: 'true_positive' as const,
+          reason: TRIAGE_TOO_MUCH_TO_REVIEW,
+          unreviewed: true,
+        },
+      },
+    ];
+    const asConfirmed = () => [
+      {
+        ...injection(),
+        triage: { verdict: 'true_positive' as const, reason: 'confirmed' },
+      },
+    ];
 
     it('merges deferred child and parent decision triage usage in the scan report and omits it on prompt triage', () => {
       recordExternalScan('PostToolUse', 'Read', [], 'warned');
       captureScanReport(dummyProvider);
-      const [, promptProps] =
-        mockAnalytics.analytics.wizardCapture.mock.calls[0];
-      expect(promptProps).not.toHaveProperty('triage_questions');
+      expect(
+        mockAnalytics.analytics.wizardCapture.mock.calls[0][1],
+      ).not.toHaveProperty('triage_questions');
 
       mockAnalytics.analytics.wizardCapture.mockClear();
-      const child = decisionTriage(true, 4);
-      const parent = decisionTriage(false, 2);
-      deferScanReport(child);
+      deferScanReport(decisionTriage(true, 4));
       recordExternalScan('PostToolUse', 'Read', [], 'warned');
-
-      captureScanReport(parent);
+      captureScanReport(decisionTriage(false, 2));
 
       expect(mockAnalytics.analytics.wizardCapture).toHaveBeenCalledWith(
         'yara scan report',
@@ -477,58 +488,22 @@ describe('yara-hooks', () => {
       const triage = decisionTriage(false);
       const longText = 'x'.repeat(120_000);
       mockScan.mockResolvedValue(matched(injection()));
-      // Chunk 0 refused for volume, Chunk 1 confirmed critical -> keep both.
-      mockTriage
-        .mockResolvedValueOnce([
-          {
-            ...injection(),
-            triage: {
-              verdict: 'true_positive',
-              reason: TRIAGE_TOO_MUCH_TO_REVIEW,
-              unreviewed: true,
-            },
-          },
-        ])
-        .mockResolvedValueOnce([
-          {
-            ...injection(),
-            triage: { verdict: 'true_positive', reason: 'confirmed' },
-          },
-        ]);
 
-      const firstOrder = await scanAndTriage(longText, 'input', triage);
-      const splitFirst = splitUnreviewed(firstOrder);
-      expect(splitFirst.reviewed).toHaveLength(1);
-      expect(splitFirst.narrowIt).toBe(TRIAGE_TOO_MUCH_TO_REVIEW);
-
-      // Reversed order: Chunk 0 confirmed critical, Chunk 1 volume-refused.
-      mockTriage
-        .mockResolvedValueOnce([
-          {
-            ...injection(),
-            triage: { verdict: 'true_positive', reason: 'confirmed' },
-          },
-        ])
-        .mockResolvedValueOnce([
-          {
-            ...injection(),
-            triage: {
-              verdict: 'true_positive',
-              reason: TRIAGE_TOO_MUCH_TO_REVIEW,
-              unreviewed: true,
-            },
-          },
-        ]);
-
-      const secondOrder = await scanAndTriage(longText, 'input', triage);
-      const splitSecond = splitUnreviewed(secondOrder);
-      expect(splitSecond.reviewed).toHaveLength(1);
-      expect(splitSecond.narrowIt).toBe(TRIAGE_TOO_MUCH_TO_REVIEW);
+      for (const [first, second] of [
+        [asVolumeRefused(), asConfirmed()],
+        [asConfirmed(), asVolumeRefused()],
+      ]) {
+        mockTriage.mockResolvedValueOnce(first).mockResolvedValueOnce(second);
+        const split = splitUnreviewed(
+          await scanAndTriage(longText, 'input', triage),
+        );
+        expect(split.reviewed).toHaveLength(1);
+        expect(split.narrowIt).toBe(TRIAGE_TOO_MUCH_TO_REVIEW);
+      }
     });
 
     it('short-circuits at 257 distinct chunk spans and counts shared cross-rule spans once', async () => {
       const triage = decisionTriage(false);
-      const longText = 'x'.repeat(120_000);
       const sharedRanges = Array.from(
         { length: 150 },
         (_, i): [number, number] => [i * 10, i * 10 + 4],
@@ -540,24 +515,22 @@ describe('yara-hooks', () => {
         matches: [ruleA, ruleB],
       } as never);
       mockTriage.mockResolvedValueOnce([
-        {
-          ...ruleA,
-          triage: { verdict: 'false_positive', reason: 'benign' },
-        },
+        { ...ruleA, triage: { verdict: 'false_positive', reason: 'benign' } },
       ]);
 
-      // Two rules sharing the same 150 spans inside chunk 0 stay under 256 (300 total -> 150 distinct).
-      const underCap = await scanAndTriage('short', 'input', triage);
+      expect(await scanAndTriage('short', 'input', triage)).toEqual([]);
       expect(mockTriage).toHaveBeenCalledTimes(1);
-      expect(underCap).toEqual([]);
 
       mockTriage.mockClear();
       mockScan.mockResolvedValue(matched(ruleA));
-      const overCap = await scanAndTriage(longText, 'input', triage);
+      const split = splitUnreviewed(
+        await scanAndTriage('x'.repeat(120_000), 'input', triage),
+      );
       expect(mockTriage).not.toHaveBeenCalled();
-      const split = splitUnreviewed(overCap);
-      expect(split.reviewed).toEqual([]);
-      expect(split.narrowIt).toBe(TRIAGE_TOO_MUCH_TO_REVIEW);
+      expect(split).toEqual({
+        reviewed: [],
+        narrowIt: TRIAGE_TOO_MUCH_TO_REVIEW,
+      });
     });
 
     it('blocks installed skill with TRIAGE_CAP_MESSAGE when a non-critical match spends the budget', async () => {
@@ -589,9 +562,9 @@ describe('yara-hooks', () => {
         );
       });
 
-      const verdict = await scanInstalledSkill('/skill', triage);
-
-      expect(verdict).toBe(TRIAGE_CAP_MESSAGE);
+      expect(await scanInstalledSkill('/skill', triage)).toBe(
+        TRIAGE_CAP_MESSAGE,
+      );
     });
   });
 

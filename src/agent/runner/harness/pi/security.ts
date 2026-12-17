@@ -677,7 +677,7 @@ export function createSecurityExtension(ctx: SecurityExtensionOptions): {
   };
 
   const install = (pi: PiExtensionApiLike, gate: ToolGateContext): void => {
-    pi.on('tool_call', async (event) => {
+    pi.on('tool_call', async (event, ctx) => {
       if (gate.signal?.aborted) {
         return {
           block: true,
@@ -686,6 +686,7 @@ export function createSecurityExtension(ctx: SecurityExtensionOptions): {
       }
       // A latched post-scan violation blocks everything that follows.
       if (state.criticalViolation) {
+        ctx?.abort?.();
         return {
           block: true,
           reason: triageBudgetSpent(llmProvider)
@@ -708,6 +709,7 @@ export function createSecurityExtension(ctx: SecurityExtensionOptions): {
       );
       // Latch first: a cancellation during this scan must not hide what it found.
       if (decision.block && decision.terminate) state.criticalViolation = true;
+      if (state.criticalViolation) ctx?.abort?.();
       if (gate.signal?.aborted) {
         return {
           block: true,
@@ -730,7 +732,8 @@ export function createSecurityExtension(ctx: SecurityExtensionOptions): {
       return {};
     });
 
-    pi.on('tool_result', async (event) => {
+    pi.on('tool_result', async (event, ctx) => {
+      if (state.criticalViolation) ctx?.abort?.();
       const postTool = POST_SCAN_TOOLS[event.toolName];
       if (!postTool) return {};
       const text = (event.content ?? [])
@@ -756,6 +759,7 @@ export function createSecurityExtension(ctx: SecurityExtensionOptions): {
         );
         // The budget ran out in this scan: the run ends, and its flagged output never reaches the model.
         if (matches.length > 0 && triageBudgetSpent(llmProvider)) {
+          ctx?.abort?.();
           logToFile(
             `[pi-security] POST-SCAN WITHHELD ${event.toolName}: decision triage budget spent`,
           );
@@ -773,6 +777,7 @@ export function createSecurityExtension(ctx: SecurityExtensionOptions): {
             } (severity: ${verdict.match.metadata.severity ?? 'unknown'})`,
           );
         }
+        if (state.criticalViolation) ctx?.abort?.();
         if (withheld) {
           logToFile(
             `[pi-security] POST-SCAN WITHHELD ${event.toolName}: too much flagged content to triage`,
@@ -782,6 +787,7 @@ export function createSecurityExtension(ctx: SecurityExtensionOptions): {
       } catch (err) {
         // Fail closed: a scanner error on output latches a violation.
         state.criticalViolation = true;
+        ctx?.abort?.();
         logToFile('[pi-security] post-scan error — failing closed:', err);
       }
       return {};
@@ -806,23 +812,33 @@ export function createSecurityExtension(ctx: SecurityExtensionOptions): {
  * CommonJS unit tests can load it directly). Handlers may return promises —
  * pi's real ExtensionHandler is `(event, ctx) => Promise<R | void> | R | void`.
  */
+interface PiExtensionContextLike {
+  abort?(): void;
+}
+
 export interface PiExtensionApiLike {
   on(
     event: 'tool_call',
-    handler: (event: {
-      toolName: string;
-      input?: Record<string, unknown>;
-    }) =>
+    handler: (
+      event: {
+        toolName: string;
+        input?: Record<string, unknown>;
+      },
+      ctx?: PiExtensionContextLike,
+    ) =>
       | { block?: boolean; reason?: string }
       | Promise<{ block?: boolean; reason?: string }>,
   ): void;
   on(
     event: 'tool_result',
-    handler: (event: {
-      toolName: string;
-      content?: Array<{ type: string; text?: string }>;
-      isError?: boolean;
-    }) =>
+    handler: (
+      event: {
+        toolName: string;
+        content?: Array<{ type: string; text?: string }>;
+        isError?: boolean;
+      },
+      ctx?: PiExtensionContextLike,
+    ) =>
       | { content?: Array<{ type: 'text'; text: string }> }
       | Promise<{ content?: Array<{ type: 'text'; text: string }> }>,
   ): void;

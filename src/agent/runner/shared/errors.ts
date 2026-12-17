@@ -4,22 +4,12 @@
 
 import type { InstallSkillResult } from '@shared/skill-install';
 import { ErrorCodes, skillErrorCode } from '@shared/errors';
-import { AgentErrorType } from '@agent/signals';
-import { AGENT_ERROR_CODE } from '@agent/error-map';
-import { TRIAGE_CAP_MESSAGE } from '@agent/triage-classifier';
 import { RunOutcome, type AgentFailure, type SequenceResult } from './types';
 
 export const failed = (failure: AgentFailure): SequenceResult => ({
   outcome: RunOutcome.Failed,
   failure,
 });
-
-export function triageCapFailure(): AgentFailure {
-  return {
-    code: AGENT_ERROR_CODE[AgentErrorType.YARA_VIOLATION],
-    message: TRIAGE_CAP_MESSAGE,
-  };
-}
 
 /** The failure a skill install error decides. The caller reports and exits. */
 export function installFailure(

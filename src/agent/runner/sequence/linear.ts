@@ -18,12 +18,12 @@ import { ErrorCodes } from '@shared/errors';
 import { AGENT_ERROR_CODE } from '../../error-map';
 import { analytics } from '@utils/analytics';
 import { formatYaraAbortMessage, scanInstalledSkill } from '../../yara-hooks';
-import { triageBudgetSpent } from '@agent/triage-classifier';
+import { triageCapFailure } from '@agent/triage-classifier';
 import { installSkillById } from '@shared/skill-install';
 import { fetchSkillMenu } from '@shared/skill-menu';
 import { assemblePrompt, type PromptContext } from '../../agent-prompt';
 import type { SequenceResult, SequenceContext } from '../shared/types';
-import { failed, installFailure, triageCapFailure } from '../shared/errors';
+import { failed, installFailure } from '../shared/errors';
 import { RunOutcome } from '../shared/types';
 import { runOptions } from '../shared/bootstrap';
 import {
@@ -87,9 +87,8 @@ async function executeLinear(
       { scan: (dir) => scanInstalledSkill(dir, boot.triageProvider) },
     );
     if (signal?.aborted) return aborted();
-    if (triageBudgetSpent(boot.triageProvider)) {
-      return failed(triageCapFailure());
-    }
+    const skillCap = triageCapFailure(boot.triageProvider);
+    if (skillCap) return failed(skillCap);
     if (installResult.kind !== 'ok') {
       if (!run.optionalSkill) {
         return failed(installFailure(run.integrationLabel, installResult));
@@ -119,9 +118,8 @@ async function executeLinear(
         signal,
       });
       if (traitInstall.aborted) return aborted();
-      if (triageBudgetSpent(boot.triageProvider)) {
-        return failed(triageCapFailure());
-      }
+      const traitCap = triageCapFailure(boot.triageProvider);
+      if (traitCap) return failed(traitCap);
       sdkSkillPaths = traitInstall.paths;
     }
   }

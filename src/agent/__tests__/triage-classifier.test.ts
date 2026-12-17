@@ -1,8 +1,14 @@
 import {
   createTriageClassifier,
+  isDecisionTriage,
   triageBudgetSpent,
+  triageProviderFor,
 } from '@agent/triage-classifier';
 import type { TriageClassifierContext } from '@posthog/warlock';
+import {
+  Harness,
+  WIZARD_WARLOCK_DECISION_TRIAGE_FLAG_KEY,
+} from '@shared/constants';
 
 vi.mock('@utils/debug');
 
@@ -43,14 +49,12 @@ function okResponse(
 
 function gateway(failure?: { status: number; body: string }) {
   return vi.fn(
-    (_url: string | URL | Request, init?: Parameters<typeof fetch>[1]) => {
-      if (failure) {
-        return Promise.resolve(
-          new Response(failure.body, { status: failure.status }),
-        );
-      }
-      return Promise.resolve(okResponse(init));
-    },
+    (_url: string | URL | Request, init?: Parameters<typeof fetch>[1]) =>
+      Promise.resolve(
+        failure
+          ? new Response(failure.body, { status: failure.status })
+          : okResponse(init),
+      ),
   );
 }
 
@@ -69,43 +73,72 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('createTriageClassifier', () => {
-  it('asks the decision model on /v1/systemone with the run token', async () => {
-    const fetchImpl = gateway();
-    vi.stubGlobal('fetch', fetchImpl);
-    const triage = createTriageClassifier({
-      baseURL: 'https://gw.posthog.test/',
-      authToken: 'run-tok',
-    });
+describe('triageProviderFor', () => {
+  const auth = () =>
+    Promise.resolve({ baseURL: 'https://gw.posthog.test', authToken: 'tok' });
 
-    const result = await triage.classify(CONTEXT);
-
-    expect(result.stopReason).toBe('stop');
-    expect(result.answers.a).toMatchObject({ type: 'bool', probability: 0.7 });
-    const [url, init] = fetchImpl.mock.calls[0];
-    expect(String(url)).toBe('https://gw.posthog.test/v1/systemone');
-    expect(new Headers(init?.headers).get('authorization')).toBe(
-      'Bearer run-tok',
-    );
-    expect(JSON.parse(String(init?.body)).model).toBe('openai/gpt-6-luna');
+  it('selects the decision classifier only when the flag is strictly true', () => {
+    expect(
+      isDecisionTriage(
+        triageProviderFor(
+          { [WIZARD_WARLOCK_DECISION_TRIAGE_FLAG_KEY]: 'true' },
+          auth,
+          Harness.pi,
+        ),
+      ),
+    ).toBe(true);
+    const offCases: Array<Record<string, string>> = [
+      {},
+      { [WIZARD_WARLOCK_DECISION_TRIAGE_FLAG_KEY]: 'false' },
+      { [WIZARD_WARLOCK_DECISION_TRIAGE_FLAG_KEY]: 'yes' },
+    ];
+    for (const flags of offCases) {
+      expect(typeof triageProviderFor(flags, auth, Harness.pi)).toBe(
+        'function',
+      );
+    }
   });
+});
 
-  it('tags its spend with the run trace properties, call type included', async () => {
+describe('createTriageClassifier', () => {
+  it('calls /v1/systemone with run auth, trace properties, and per-call token refresh', async () => {
     const fetchImpl = gateway();
     vi.stubGlobal('fetch', fetchImpl);
-    const triage = createTriageClassifier({
-      baseURL: 'https://gw.posthog.test',
-      authToken: 'tok',
-      teamId: 42,
-      wizardMetadata: { run_id: 'r1', call_type: 'yara-triage' },
-      wizardFlags: { 'wizard-warlock-decision-triage': 'true' },
-    });
+    const tokens = ['run-tok-1', 'run-tok-2'];
+    const triage = createTriageClassifier(() =>
+      Promise.resolve({
+        baseURL: 'https://gw.posthog.test/',
+        authToken: tokens.shift() ?? '',
+        teamId: 42,
+        wizardMetadata: { run_id: 'r1', call_type: 'yara-triage' },
+        wizardFlags: { 'wizard-warlock-decision-triage': 'true' },
+      }),
+    );
 
+    const first = await triage.classify(CONTEXT);
     await triage.classify(CONTEXT);
 
-    const [, init] = fetchImpl.mock.calls[0];
-    const properties = new Headers(init?.headers).get('X-PostHog-Properties');
-    expect(JSON.parse(properties ?? '{}')).toEqual({
+    expect(first.stopReason).toBe('stop');
+    expect(first.answers.a).toMatchObject({ type: 'bool', probability: 0.7 });
+    expect(triage.usage()).toEqual({
+      questions: 4,
+      requests: 2,
+      inputTokens: 240,
+    });
+
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(String(url)).toBe('https://gw.posthog.test/v1/systemone');
+    expect(JSON.parse(String(init?.body)).model).toBe('openai/gpt-6-luna');
+    expect(
+      fetchImpl.mock.calls.map(([, req]) =>
+        new Headers(req?.headers).get('authorization'),
+      ),
+    ).toEqual(['Bearer run-tok-1', 'Bearer run-tok-2']);
+    expect(
+      JSON.parse(
+        new Headers(init?.headers).get('X-PostHog-Properties') ?? '{}',
+      ),
+    ).toEqual({
       ai_product: 'wizard',
       team_id: 42,
       run_id: 'r1',
@@ -114,44 +147,7 @@ describe('createTriageClassifier', () => {
     });
   });
 
-  it('re-reads the auth resolver on every call', async () => {
-    const fetchImpl = gateway();
-    vi.stubGlobal('fetch', fetchImpl);
-    const tokens = ['first', 'second'];
-    const triage = createTriageClassifier(() =>
-      Promise.resolve({
-        baseURL: 'https://gw.posthog.test',
-        authToken: tokens.shift() ?? '',
-      }),
-    );
-
-    await triage.classify(CONTEXT);
-    await triage.classify(CONTEXT);
-
-    const bearers = fetchImpl.mock.calls.map(([, init]) =>
-      new Headers(init?.headers).get('authorization'),
-    );
-    expect(bearers).toEqual(['Bearer first', 'Bearer second']);
-  });
-
-  it('counts the questions, requests and input tokens the run sent', async () => {
-    vi.stubGlobal('fetch', gateway());
-    const triage = createTriageClassifier({
-      baseURL: 'https://gw.posthog.test',
-      authToken: 'tok',
-    });
-
-    await triage.classify(CONTEXT);
-    await triage.classify(CONTEXT);
-
-    expect(triage.usage()).toEqual({
-      questions: 4,
-      requests: 2,
-      inputTokens: 240,
-    });
-  });
-
-  it('exhausts the budget on a decision-cap refusal and sends nothing after it', async () => {
+  it('latches budget exhaustion on HTTP 402 token_decision_cap_exceeded and skips subsequent calls', async () => {
     const fetchImpl = gateway(CAP_REFUSAL);
     vi.stubGlobal('fetch', fetchImpl);
     const triage = createTriageClassifier({
@@ -163,24 +159,23 @@ describe('createTriageClassifier', () => {
     const after = await triage.classify(CONTEXT);
 
     expect(refused.stopReason).toBe('error');
-    expect(triage.exhausted()).toBe(true);
-    expect(triageBudgetSpent(triage)).toBe(true);
     expect(after.stopReason).toBe('error');
+    expect(triageBudgetSpent(triage)).toBe(true);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
   it.each([
-    ['the run cap', refusal(402, 'token_cap_exceeded')],
+    ['run cap 402', refusal(402, 'token_cap_exceeded')],
     [
-      'another refusal that names the decision cap only in its text',
+      '402 mentioning decision cap only in text',
       refusal(402, 'token_cap_exceeded', 'token_decision_cap_exceeded'),
     ],
     [
-      'the decision cap code on a status other than 402',
+      'decision cap code on HTTP 400',
       refusal(400, 'token_decision_cap_exceeded'),
     ],
-    ['a server error', { status: 500, body: 'boom' }],
-  ])('keeps the budget open on %s', async (_name, failure) => {
+    ['server error 500', { status: 500, body: 'boom' }],
+  ])('keeps budget open on %s', async (_name, failure) => {
     vi.stubGlobal('fetch', gateway(failure));
     const triage = createTriageClassifier({
       baseURL: 'https://gw.posthog.test',
@@ -193,7 +188,7 @@ describe('createTriageClassifier', () => {
     expect(triage.exhausted()).toBe(false);
   });
 
-  it('returns an error result without throwing or spending budget when auth resolution rejects', async () => {
+  it('fails closed without exhausting budget when auth resolution rejects', async () => {
     const fetchImpl = gateway();
     vi.stubGlobal('fetch', fetchImpl);
     const triage = createTriageClassifier(() =>
@@ -208,39 +203,23 @@ describe('createTriageClassifier', () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
-  it('bounds concurrent /v1/systemone calls per classifier to at most 2 and skips queued calls after a 402 cap refusal', async () => {
+  it('caps concurrent /v1/systemone calls to 2 and cancels queued calls once 402 cap fires', async () => {
     let active = 0;
     let peak = 0;
-    let releaseBoth!: () => void;
-    const bothActive = new Promise<void>((r) => {
-      releaseBoth = r;
-    });
-    let releaseFirst!: () => void;
-    const firstGate = new Promise<void>((r) => {
-      releaseFirst = r;
-    });
-    let releaseSecond!: () => void;
-    const secondGate = new Promise<void>((r) => {
-      releaseSecond = r;
-    });
     let calls = 0;
+    const gates: Array<() => void> = [];
     const fetchImpl = vi.fn(
       async (
         _url: string | URL | Request,
         init?: Parameters<typeof fetch>[1],
       ) => {
-        calls++;
-        const n = calls;
-        active++;
-        peak = Math.max(peak, active);
-        if (active === 2) releaseBoth();
-        if (n === 1) await firstGate;
-        if (n === 2) await secondGate;
+        const n = ++calls;
+        peak = Math.max(peak, ++active);
+        await new Promise<void>((r) => gates.push(r));
         active--;
-        if (n === 1) {
-          return new Response(CAP_REFUSAL.body, { status: 402 });
-        }
-        return okResponse(init, 10);
+        return n === 1
+          ? new Response(CAP_REFUSAL.body, { status: 402 })
+          : okResponse(init, 10);
       },
     );
     vi.stubGlobal('fetch', fetchImpl);
@@ -250,15 +229,15 @@ describe('createTriageClassifier', () => {
     });
 
     const pending = Array.from({ length: 6 }, () => triage.classify(CONTEXT));
-    await bothActive;
-    releaseFirst();
+    await vi.waitFor(() => expect(gates).toHaveLength(2));
+    gates[0]();
     await pending[0];
-    releaseSecond();
+    gates[1]();
     const results = await Promise.all(pending);
 
     expect(peak).toBe(2);
-    expect(triage.exhausted()).toBe(true);
     expect(calls).toBe(2);
+    expect(triage.exhausted()).toBe(true);
     expect(results[5].stopReason).toBe('error');
   });
 });

@@ -10,7 +10,7 @@
  * context-mill. The runner stays product-ignorant: it is the queue, the
  * executor, and the loader.
  */
-import { failed, triageCapFailure } from '../../shared/errors';
+import { failed } from '../../shared/errors';
 import { RunOutcome } from '../../shared/types';
 import { randomUUID } from 'crypto';
 import {
@@ -38,6 +38,7 @@ import {
 } from '../../../yara-hooks';
 import {
   triageBudgetSpent,
+  triageCapFailure,
   type TriageProvider,
 } from '@agent/triage-classifier';
 import { fetchSkillMenu } from '@shared/skill-menu';
@@ -959,9 +960,8 @@ async function executeOrchestrator(
       },
     );
     if (signal?.aborted) return cancelledRun();
-    if (triageBudgetSpent(boot.triageProvider)) {
-      return failed(triageCapFailure());
-    }
+    const refCap = triageCapFailure(boot.triageProvider);
+    if (refCap) return failed(refCap);
     if (ref.kind === 'ok') {
       referenceInstallPath = ref.path;
       const example = path.join(ref.path, 'references', 'EXAMPLE.md');
@@ -1000,9 +1000,8 @@ async function executeOrchestrator(
       signal,
     });
     if (traitInstall.aborted) return cancelledRun();
-    if (triageBudgetSpent(boot.triageProvider)) {
-      return failed(triageCapFailure());
-    }
+    const traitCap = triageCapFailure(boot.triageProvider);
+    if (traitCap) return failed(traitCap);
     sdkSkillPaths = traitInstall.paths;
   }
 
@@ -1458,14 +1457,9 @@ async function executeOrchestrator(
       // auto-load them and they must never land in the project (or a CI PR).
       // The prompt points the agent at them instead.
       const skillPaths: string[] = [];
-      const throwIfBudgetSpent = (): void => {
-        if (!signal?.aborted && triageBudgetSpent(boot.triageProvider)) {
-          throw new RunTaskFatal(
-            triageCapFailure(),
-            RunOutcome.Failed,
-            task.type,
-          );
-        }
+      const throwIfCap = (): void => {
+        const cap = !signal?.aborted && triageCapFailure(boot.triageProvider);
+        if (cap) throw new RunTaskFatal(cap, RunOutcome.Failed, task.type);
       };
       const installTaskSkill = async (variantId: string) => {
         const result = await installSkillById(
@@ -1477,7 +1471,7 @@ async function executeOrchestrator(
             scan: (dir) => scanInstalledSkill(dir, boot.triageProvider),
           },
         );
-        throwIfBudgetSpent();
+        throwIfCap();
         return result;
       };
       for (const skillId of resolved.skills) {
@@ -1501,7 +1495,7 @@ async function executeOrchestrator(
             ...picked,
             frameworkReferences,
           }).catch((error: unknown) => {
-            throwIfBudgetSpent();
+            throwIfCap();
             throw new Error(
               `Skill "${variantId}" for task "${
                 task.type
@@ -1511,7 +1505,7 @@ async function executeOrchestrator(
             );
           });
           if (signal?.aborted) return;
-          throwIfBudgetSpent();
+          throwIfCap();
           skillPaths.push(path.join(completed, 'SKILL.md'));
           continue;
         }
