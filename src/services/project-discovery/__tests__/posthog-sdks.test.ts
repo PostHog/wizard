@@ -27,7 +27,6 @@ import {
   getTraits,
   runDiscovery,
   sdkFeatureGaps,
-  VERSIONED_SDK_SKILLS_ENABLED_KEY,
 } from '@services/project-discovery';
 import { summarizePosthogSdks } from '@services/project-discovery/traits/sdks';
 import { MAX_TREE_FILES } from '@services/project-discovery/walk';
@@ -42,8 +41,8 @@ afterEach(() => {
   }
 });
 
-/** A project holding `files`, discovered with versioned SDK skills on or off. */
-async function discovered(files: Record<string, string>, enabled = true) {
+/** A project holding `files`, discovered. */
+async function discovered(files: Record<string, string>) {
   const dir = fs.realpathSync(
     fs.mkdtempSync(path.join(os.tmpdir(), 'posthog-sdks-')),
   );
@@ -54,20 +53,16 @@ async function discovered(files: Record<string, string>, enabled = true) {
     fs.writeFileSync(target, content);
   }
   const store = new SessionStore(buildSession({ installDir: dir }));
-  store.setFrameworkContext(VERSIONED_SDK_SKILLS_ENABLED_KEY, enabled);
   await runDiscovery({ id: 'posthog-integration' }, store.readyContext());
   return store.session;
 }
 
-const nodeProject = (range: string, enabled = true) =>
-  discovered(
-    {
-      'package.json': JSON.stringify({
-        dependencies: { 'posthog-node': range },
-      }),
-    },
-    enabled,
-  );
+const nodeProject = (range: string) =>
+  discovered({
+    'package.json': JSON.stringify({
+      dependencies: { 'posthog-node': range },
+    }),
+  });
 
 describe('PostHog SDK versions', () => {
   it('reads the major each SDK manifest declares', async () => {
@@ -135,12 +130,6 @@ describe('PostHog SDK versions', () => {
     ).toEqual(['mcpAnalytics']);
   });
 
-  it('changes nothing while versioned SDK skills are off', async () => {
-    const session = await nodeProject('^4.3.0', false);
-    expect(getTraits(session).posthogSdks).toBeUndefined();
-    expect(sdkFeatureGaps(session, ['errorTracking'])).toEqual([]);
-  });
-
   it('reads PostHog SDK versions from Gradle submodules and version catalogs for Android and KMP', async () => {
     const androidSession = await discovered({
       'settings.gradle.kts': 'include(":app", ":core")\n',
@@ -177,16 +166,6 @@ describe('PostHog SDK versions', () => {
     expect(getTraits(catalogSession, 'app').posthogSdks).toEqual([
       'maven:com.posthog:posthog-android@3',
     ]);
-
-    const flagOffAndroid = await discovered(
-      {
-        'settings.gradle.kts': 'include(":app")\n',
-        'app/build.gradle.kts':
-          'dependencies { implementation("com.posthog:posthog-android:3.55.2") }\n',
-      },
-      false,
-    );
-    expect(getTraits(flagOffAndroid).posthogSdks).toBeUndefined();
   });
 
   it('does not leak nested Gradle builds into Flutter, JS monorepo roots, or separate Gradle roots', async () => {

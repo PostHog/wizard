@@ -233,7 +233,7 @@ person.
 | `warehouseSources` | The kinds of data source found                                                          | The tool match, assigned by path                  |
 | `posthogInstalled` | Whether a PostHog SDK is a dependency                                                   | Manifest lookup                                   |
 | `installedSdks`    | The SDKs in [`traits/sdks.ts`](project-discovery/traits/sdks.ts) the project depends on | Manifest lookup                                   |
-| `posthogSdks`      | Each declared PostHog SDK as `<package>@<major>`, behind `wizard-versioned-sdk-skills`  | Manifest lookup                                   |
+| `posthogSdks`      | Each declared PostHog SDK as `<ecosystem>:<package>@<major>`, like `npm:posthog-node@4` | Manifest lookup                                   |
 | `projectRole`      | `app`, `library` or `tooling`                                                           | The framework, the workspace and the package name |
 | `workspaceRoot`    | The path of the workspace root the project belongs to; its own path on a root           | Workspace markers                                 |
 | `webFrontend`      | `yes` when the project serves a web UI                                                  | The framework config's `webFrontend`              |

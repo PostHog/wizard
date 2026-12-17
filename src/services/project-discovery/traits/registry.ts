@@ -44,9 +44,6 @@ export type TraitDefinition<K extends TraitName> = {
 
 const STATIC: readonly TraitSource[] = ['static'];
 
-/** FrameworkContext key: whether the run reads PostHog SDK versions, set from `wizard-versioned-sdk-skills`. */
-export const VERSIONED_SDK_SKILLS_ENABLED_KEY = 'versionedSdkSkillsEnabled';
-
 const nonEmpty = <T>(list: readonly T[]): readonly T[] | undefined =>
   list.length > 0 ? list : undefined;
 
@@ -138,14 +135,11 @@ function gradleBuildManifests(
   );
 }
 
-/** The PostHog SDKs one project declares, while versioned SDK skills are on. */
+/** The PostHog SDKs one project declares. */
 export function declaredSdks(
   session: ProgramSession,
   projectPath: string = session.runProject,
 ): DeclaredSdk[] {
-  if (session.frameworkContext[VERSIONED_SDK_SKILLS_ENABLED_KEY] !== true) {
-    return [];
-  }
   const own = manifestsOf(session, projectPath);
   const companion = gradleBuildManifests(session, projectPath);
   return posthogSdkVersions(
