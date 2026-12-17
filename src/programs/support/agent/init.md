@@ -10,12 +10,17 @@ dependsOn: []
 
 ## Goal
 
-Make sure `posthog-js` is initialized in the app's browser code. An existing
-init counts only when the env variable it reads is defined: check it with
-`check_env_keys`. When the init is complete, leave it alone and say so.
+Make sure PostHog is initialized in the app's browser code (via
+`posthog.init(...)`, a framework provider such as `@posthog/next`'s
+`PostHogProvider` or `ClientPostHogProvider`, or the snippet). An existing init
+counts only when the env variable it reads is defined (a prop-less
+`@posthog/next` `<PostHogProvider>` or `<ClientPostHogProvider>` without a
+`projectToken` prop resolves `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`, falling back
+to `NEXT_PUBLIC_POSTHOG_KEY`, implicitly): check it with `check_env_keys`. When
+the init is complete, leave it alone and say so.
 Otherwise create or finish it following your skill, including the env wiring
-and `.env.example`. A template-script frontend gets the PostHog snippet in
-its base template.
+and `.env.example`. A template-script frontend gets the PostHog snippet in its
+base template.
 
 Initialize the SDK and stop. The widget task checks the options that affect
 Support.
@@ -26,5 +31,5 @@ reading.
 
 ## How you know you succeeded
 
-`posthog-js` initializes from a defined key. Your handoff names the init file
-and the env variable names (never values).
+PostHog initializes in the browser from a defined key. Your handoff names the
+init file and the env variable names (never values).

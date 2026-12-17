@@ -24,8 +24,11 @@ whole run with `ETARGET`, and guessing another just fails again. The only versio
 write by hand is one copied from the library doc, and only in the environment
 fallback below.
 
-Add the client library, plus the server library if the app has server-side code
-that sends events. If the SDK is already installed, leave it and say so.
+Add a unified framework package when the framework uses one (such as
+`@posthog/next`, which already covers both client and server — do not add
+standalone `posthog-js` or `posthog-node` alongside it); otherwise add the
+client library, plus the server library if the app has server-side code that
+sends events. If the SDK is already installed, leave it and say so.
 
 Where a web app or other application sits beside an MCP server (the detected facts
 name any MCP server), install for the app, in its own package. Review installs what a

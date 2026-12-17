@@ -17,12 +17,15 @@ and the fallback. The package manager comes from the section below, which wins
 over your skill's own rule: the skill looks at this directory only.
 
 You only exist in this flow because the user asked for error tracking on a
-repo without PostHog. Install the SDK the init will construct — the browser
-SDK for an app with a browser side, the server SDK for a server-only app — and
-stop: no instrumentation, no extras. A second, server-side library for an app
-that has both is not yours to add. The `capture-exceptions` task adds it when
-it wires server-side capture, so the manifest never carries a library no code
-imports.
+repo without PostHog. Install the SDK the init will construct — a unified
+framework package (such as `@posthog/next`) when the framework uses one, the
+browser SDK for an app with a browser side, or the server SDK for a
+server-only app — and stop: no instrumentation, no extras. A unified framework
+SDK like `@posthog/next` already covers both client and server — do not add
+standalone `posthog-js` or `posthog-node` alongside it. For frameworks that
+use separate client and server packages, a second, server-side library is not
+yours to add: the `capture-exceptions` task adds it when it wires server-side
+capture, so the manifest never carries a library no code imports.
 
 ## Pick the package manager first
 

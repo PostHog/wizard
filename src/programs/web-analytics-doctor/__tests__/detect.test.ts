@@ -79,6 +79,16 @@ describe('detectWebAnalyticsPrerequisites', () => {
     expect(ctx.detectedPosthogSdks).toEqual(['posthog-js']);
   });
 
+  it('succeeds when @posthog/next is present', () => {
+    writePackageJson(tmpDir, { '@posthog/next': '^1.0.0' });
+
+    const session = buildSession({ installDir: tmpDir });
+    detectWebAnalyticsPrerequisites(session, setCtx);
+
+    expect(ctx.detectError).toBeUndefined();
+    expect(ctx.detectedPosthogSdks).toEqual(['@posthog/next']);
+  });
+
   it('finds a PostHog SDK in a monorepo subpackage', () => {
     writePackageJson(tmpDir, { react: '18.0.0' });
 

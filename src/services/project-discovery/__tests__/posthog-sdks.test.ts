@@ -97,6 +97,66 @@ describe('PostHog SDK versions', () => {
     ]);
   });
 
+  it('detects @posthog/next as a versioned PostHog SDK in traits and telemetry', async () => {
+    const session = await discovered({
+      'package.json': JSON.stringify({
+        dependencies: { next: '^15.3.0', '@posthog/next': '^1.0.0' },
+      }),
+    });
+    const traits = getTraits(session);
+    expect(traits.posthogInstalled).toBe('yes');
+    expect(traits.installedSdks).toContain('posthog');
+    expect(traits.posthogSdks).toEqual(['npm:@posthog/next@1']);
+    expect(
+      sdkFeatureGaps(session, ['errorTracking']).map((g) => [
+        g.feature,
+        g.version,
+        g.minimum,
+        g.blocking,
+      ]),
+    ).toEqual([['errorTracking', '1.0.0', '1.2.0', false]]);
+
+    const pinnedOld = await discovered({
+      'package.json': JSON.stringify({
+        dependencies: { next: '^15.3.0', '@posthog/next': '1.1.0' },
+      }),
+    });
+    expect(
+      sdkFeatureGaps(pinnedOld, ['errorTracking']).map((g) => [
+        g.feature,
+        g.version,
+        g.minimum,
+        g.blocking,
+      ]),
+    ).toEqual([['errorTracking', '1.1.0', '1.2.0', true]]);
+
+    const current = await discovered({
+      'package.json': JSON.stringify({
+        dependencies: { next: '^15.3.0', '@posthog/next': '^1.2.0' },
+      }),
+    });
+    expect(sdkFeatureGaps(current, ['errorTracking'])).toEqual([]);
+
+    expect(
+      summarizePosthogSdks([
+        {
+          dir: '.',
+          path: 'package.json',
+          ecosystem: 'npm',
+          packages: ['@posthog/next'],
+          versions: { '@posthog/next': '^1.0.0' },
+        },
+      ]),
+    ).toEqual({
+      has_existing_sdk: true,
+      sdk_version_found: 'npm:@posthog/next@1.0',
+      sdk_version_pin: 'major_range',
+      detected_sdk_count: 1,
+      unversioned_sdk_count: 0,
+      detected_sdks: ['npm:@posthog/next'],
+    });
+  });
+
   it('distinguishes blocking vs in-range SDK feature gaps and keys minimums by ecosystem', async () => {
     const gaps = sdkFeatureGaps(await nodeProject('^4.3.0'), [
       'errorTracking',
