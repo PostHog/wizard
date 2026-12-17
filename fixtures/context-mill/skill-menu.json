@@ -2965,10 +2965,10 @@
     "mcp-analytics": [
       {
         "id": "mcp-analytics",
-        "name": "Add PostHog MCP analytics to a TypeScript, JavaScript, Python, Go, Ruby (experimental), or Rust (experimental) MCP server. Captures tool calls, agent intent, failures, protocol revision, the calling model, and conversation IDs, with the same defaults in every SDK. Each SDK supports legacy sessions and the handshake-free 2026-07-28 revision. Detects the server style and wires in compatible instrumentation, credentials, conversation correlation, and graceful shutdown.",
+        "name": "Add PostHog MCP analytics to a TypeScript, JavaScript, Python, Go, Ruby, or Rust MCP server. Captures tool calls, agent intent, failures, protocol revision, the calling model, and conversation IDs, with the same defaults in every SDK. Each SDK supports legacy sessions and the handshake-free 2026-07-28 revision. Detects the server style and wires in compatible instrumentation, credentials, conversation correlation, and graceful shutdown.",
         "downloadUrl": "https://github.com/PostHog/context-mill/releases/download/v1.67.0/mcp-analytics.zip",
         "title": "any TypeScript, JavaScript, Python, Go, Ruby, or Rust MCP server",
-        "description": "Add PostHog MCP analytics to a TypeScript, JavaScript, Python, Go, Ruby (experimental), or Rust (experimental) MCP server. Captures tool calls, agent intent, failures, protocol revision, the calling model, and conversation IDs, with the same defaults in every SDK. Each SDK supports legacy sessions and the handshake-free 2026-07-28 revision. Detects the server style and wires in compatible instrumentation, credentials, conversation correlation, and graceful shutdown.",
+        "description": "Add PostHog MCP analytics to a TypeScript, JavaScript, Python, Go, Ruby, or Rust MCP server. Captures tool calls, agent intent, failures, protocol revision, the calling model, and conversation IDs, with the same defaults in every SDK. Each SDK supports legacy sessions and the handshake-free 2026-07-28 revision. Detects the server style and wires in compatible instrumentation, credentials, conversation correlation, and graceful shutdown.",
         "tags": [
           "mcp-analytics",
           "mcp"
@@ -2976,10 +2976,10 @@
       },
       {
         "id": "mcp-analytics-python",
-        "name": "Add PostHog MCP analytics to a TypeScript, JavaScript, Python, Go, Ruby (experimental), or Rust (experimental) MCP server. Captures tool calls, agent intent, failures, protocol revision, the calling model, and conversation IDs, with the same defaults in every SDK. Each SDK supports legacy sessions and the handshake-free 2026-07-28 revision. Detects the server style and wires in compatible instrumentation, credentials, conversation correlation, and graceful shutdown.",
+        "name": "Add PostHog MCP analytics to a TypeScript, JavaScript, Python, Go, Ruby, or Rust MCP server. Captures tool calls, agent intent, failures, protocol revision, the calling model, and conversation IDs, with the same defaults in every SDK. Each SDK supports legacy sessions and the handshake-free 2026-07-28 revision. Detects the server style and wires in compatible instrumentation, credentials, conversation correlation, and graceful shutdown.",
         "downloadUrl": "https://github.com/PostHog/context-mill/releases/download/v1.67.0/mcp-analytics-python.zip",
         "title": "any Python MCP server",
-        "description": "Add PostHog MCP analytics to a TypeScript, JavaScript, Python, Go, Ruby (experimental), or Rust (experimental) MCP server. Captures tool calls, agent intent, failures, protocol revision, the calling model, and conversation IDs, with the same defaults in every SDK. Each SDK supports legacy sessions and the handshake-free 2026-07-28 revision. Detects the server style and wires in compatible instrumentation, credentials, conversation correlation, and graceful shutdown.",
+        "description": "Add PostHog MCP analytics to a TypeScript, JavaScript, Python, Go, Ruby, or Rust MCP server. Captures tool calls, agent intent, failures, protocol revision, the calling model, and conversation IDs, with the same defaults in every SDK. Each SDK supports legacy sessions and the handshake-free 2026-07-28 revision. Detects the server style and wires in compatible instrumentation, credentials, conversation correlation, and graceful shutdown.",
         "tags": [
           "mcp-analytics",
           "mcp",
@@ -3672,14 +3672,14 @@
       "role": "command",
       "command": "mcp-analytics",
       "displayName": "any TypeScript, JavaScript, Python, Go, Ruby, or Rust MCP server",
-      "description": "Add PostHog MCP analytics to a TypeScript, JavaScript, Python, Go, Ruby (experimental), or Rust (experimental) MCP server. Captures tool calls, agent intent, failures, protocol revision, the calling model, and conversation IDs, with the same defaults in every SDK. Each SDK supports legacy sessions and the handshake-free 2026-07-28 revision. Detects the server style and wires in compatible instrumentation, credentials, conversation correlation, and graceful shutdown."
+      "description": "Add PostHog MCP analytics to a TypeScript, JavaScript, Python, Go, Ruby, or Rust MCP server. Captures tool calls, agent intent, failures, protocol revision, the calling model, and conversation IDs, with the same defaults in every SDK. Each SDK supports legacy sessions and the handshake-free 2026-07-28 revision. Detects the server style and wires in compatible instrumentation, credentials, conversation correlation, and graceful shutdown."
     },
     {
       "skillId": "mcp-analytics-python",
       "role": "command",
       "command": "mcp-analytics",
       "displayName": "any Python MCP server",
-      "description": "Add PostHog MCP analytics to a TypeScript, JavaScript, Python, Go, Ruby (experimental), or Rust (experimental) MCP server. Captures tool calls, agent intent, failures, protocol revision, the calling model, and conversation IDs, with the same defaults in every SDK. Each SDK supports legacy sessions and the handshake-free 2026-07-28 revision. Detects the server style and wires in compatible instrumentation, credentials, conversation correlation, and graceful shutdown."
+      "description": "Add PostHog MCP analytics to a TypeScript, JavaScript, Python, Go, Ruby, or Rust MCP server. Captures tool calls, agent intent, failures, protocol revision, the calling model, and conversation IDs, with the same defaults in every SDK. Each SDK supports legacy sessions and the handshake-free 2026-07-28 revision. Detects the server style and wires in compatible instrumentation, credentials, conversation correlation, and graceful shutdown."
     },
     {
       "skillId": "replay-vision-setup",
