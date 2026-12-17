@@ -12,6 +12,7 @@ import {
   oauthCredentials,
   rotateAfterUnauthorized,
 } from '@shared/oauth-session';
+import { analytics } from '@utils/analytics';
 import { makeMutex } from '@utils/atomic-ledger';
 import { logToFile } from '@utils/debug';
 import type {
@@ -103,6 +104,7 @@ export function createConnectSourcesAnswerer(
     options.beforeShow?.();
     const controller = new AbortController();
     const abandon = () => controller.abort();
+    let hasTimedOut = false;
     const abandoned = new Promise<ConnectResult>((resolve) => {
       controller.signal.addEventListener(
         'abort',
@@ -110,14 +112,18 @@ export function createConnectSourcesAnswerer(
         { once: true },
       );
     });
-    const timer = setTimeout(abandon, options.timeoutMs);
+    const timer = setTimeout(() => {
+      hasTimedOut = true;
+      abandon();
+    }, options.timeoutMs);
     signal.addEventListener('abort', abandon, { once: true });
     if (signal.aborted) abandon();
     try {
-      return await Promise.race([
+      const answer = await Promise.race([
         connect(request, { signal: controller.signal, onConnectedChange }),
         abandoned,
       ]);
+      return hasTimedOut ? { ...answer, timedOut: true } : answer;
     } finally {
       clearTimeout(timer);
       signal.removeEventListener('abort', abandon);
@@ -256,6 +262,15 @@ export async function connectSources(
   logToFile(
     `[connect_sources] ${answer.outcome}, opened ${openedKinds.size}, connected ${connectedKinds.size} of ${links.length}`,
   );
+  // Pairs with `connect sources shown`: without it a Done, an Esc and a timeout all reach analytics as one skip.
+  analytics.wizardCapture('connect sources answered', {
+    outcome: answer.outcome,
+    timed_out: answer.timedOut === true,
+    source_count: links.length,
+    opened_count: openedKinds.size,
+    connected_count: connectedKinds.size,
+    connected_checked: finalCheck.isChecked,
+  });
   return {
     outcome: answer.outcome,
     sources: links.map((link) => ({
