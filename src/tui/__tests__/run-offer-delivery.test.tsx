@@ -226,8 +226,13 @@ it('continues Yes in the selected app and offers a test or a migration without a
   try {
     const { store, interrupt, exited } = await startRun(succeeded);
     await atTheQuestion(store);
-    vi.setSystemTime(Date.now() + 1100);
-    terminal.app?.stdin.write(ENTER);
+    await vi.waitFor(() => {
+      if (!store().followUp) {
+        vi.setSystemTime(Date.now() + 1100);
+        terminal.app?.stdin.write(ENTER);
+      }
+      expect(store().followUp).toBeTypeOf('function');
+    });
     await vi.waitFor(() =>
       expect(terminal.app?.lastFrame()).toContain('Send myself a test email'),
     );
