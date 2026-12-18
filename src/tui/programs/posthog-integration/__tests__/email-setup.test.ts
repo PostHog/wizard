@@ -1,3 +1,12 @@
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { HostResolution } from '@shared/host-resolution';
 import type { ApiUser } from '@shared/api';
@@ -5,7 +14,39 @@ import { WizardStore } from '@tui/store';
 import { buildSession, RunOutcome } from '@programs';
 import { guideEmailSetup } from '../email-setup';
 
-const runs = vi.hoisted(() => [] as string[]);
+/**
+ * Behaves like the real runner at its contract: the guide passes no login provider, so a child
+ * session without the held login fails as `logIn` does, and a run writes its report into the
+ * selected app.
+ */
+vi.mock(import('@programs'), async (original) => ({
+  ...(await original()),
+  runProgram: (programId, { store, config }, options) => {
+    const { credentials, installDir } = store.session;
+    const reportFile =
+      typeof config?.run === 'object' ? config.run.reportFile : undefined;
+    const ended = (outcome: RunOutcome) =>
+      Promise.resolve({
+        programId,
+        outcome,
+        runResults: [],
+        artifacts: { reportFile },
+        diagnostics: [],
+      });
+    if (!credentials || options?.credentials) return ended(RunOutcome.Failed);
+    options?.onProgress?.({
+      runId: 'migration',
+      event: { kind: 'status', message: 'Moving the welcome email' },
+    });
+    writeFileSync(
+      join(installDir, reportFile ?? 'report.md'),
+      `Followed ${config?.skillId ?? 'no skill'} for project ${
+        credentials.projectId
+      }`,
+    );
+    return ended(RunOutcome.Success);
+  },
+}));
 const mx = vi.hoisted(() => new Map<string, string[]>());
 vi.mock(import('node:dns/promises'), async (original) => ({
   ...(await original()),
@@ -16,31 +57,17 @@ vi.mock(import('node:dns/promises'), async (original) => ({
       : Promise.reject(new Error('ENOTFOUND'));
   },
 }));
-vi.mock(import('@programs'), async (original) => ({
-  ...(await original()),
-  runProgram: (_id, input, options) => {
-    runs.push(input.config?.skillId ?? 'unknown');
-    options?.onProgress?.({
-      runId: 'migration',
-      event: { kind: 'status', message: 'Moving the welcome email' },
-    });
-    return Promise.resolve({
-      outcome: RunOutcome.Success,
-      runResults: [],
-    } as never);
-  },
-}));
 
 const offer = {
   providers: ['Resend'] as ['Resend'],
-  projectId: 42,
-  installDir: '/app',
   workflowsUrl: 'https://eu.posthog.com/project/42/workflows?source=wizard_cli',
 };
 
 function start(email = 'test@gmail.com', verified = true, status = 202) {
   const store = new WizardStore();
-  store.launch(buildSession({ installDir: offer.installDir }));
+  const app = mkdtempSync(join(tmpdir(), 'email-setup-'));
+  apps.push(app);
+  store.launch(buildSession({ installDir: app }));
   store.setApiUser({
     email,
     is_email_verified: verified,
@@ -77,17 +104,22 @@ function start(email = 'test@gmail.com', verified = true, status = 202) {
       expect(q.options?.map((o) => o.value)).toContain(value);
     store.resolvePendingQuestion({ [q.id]: value });
   };
-  return { sent, done, question, answer, store, controller };
+  const report = () =>
+    readFileSync(join(app, 'posthog-migrate-email-resend-report.md'), 'utf8');
+  const written = () => readdirSync(app);
+  return { sent, done, question, answer, store, controller, report, written };
 }
 
+const apps: string[] = [];
+
 afterEach(() => {
-  runs.length = 0;
+  for (const app of apps.splice(0)) rmSync(app, { recursive: true });
   mx.clear();
   vi.unstubAllGlobals();
 });
 
 it('queues one project-bound message only after confirmation and links to the inbox', async () => {
-  const { sent, done, question, answer } = start();
+  const { sent, done, question, answer, written } = start();
   await answer('test');
   expect((await question()).prompt).toContain(
     'https://eu.posthog.com/project/42/settings/environment-secret-api-keys',
@@ -122,13 +154,13 @@ it('queues one project-bound message only after confirmation and links to the in
   expect((await question()).prompt).toContain('Resend');
   await answer('finish');
   await done;
-  expect(runs).toEqual([]);
+  expect(written()).toEqual([]);
 });
 
 it.each(['direct', 'after receipt'])(
   'starts the Resend migration only by choice (%s)',
   async (route) => {
-    const { sent, done, answer, question, store } = start();
+    const { sent, done, answer, question, store, report } = start();
     if (route === 'after receipt') {
       await answer('test');
       await answer('ready');
@@ -137,17 +169,19 @@ it.each(['direct', 'after receipt'])(
       await answer('received');
     }
     await answer('move');
-    expect((await question()).prompt).toContain('report');
+    expect((await question()).prompt).toContain(
+      'Review the changes and the checklist in ./posthog-migrate-email-resend-report.md',
+    );
     expect(store.currentStage?.stage).toBe('Moving the welcome email');
     await answer('finish');
     await done;
-    expect(runs).toEqual(['migrate-email-resend']);
+    expect(report()).toBe('Followed migrate-email-resend for project 42');
     expect(sent).toHaveLength(route === 'direct' ? 0 : 1);
   },
 );
 
 it('keeps the key out of a cancelled request and does not migrate', async () => {
-  const { sent, done, answer, question, store } = start();
+  const { sent, done, answer, question, store, written } = start();
   await answer('test');
   await answer('ready');
   await answer('phs_fixture');
@@ -155,7 +189,7 @@ it('keeps the key out of a cancelled request and does not migrate', async () => 
   store.cancelPendingQuestion();
   await done;
   expect(sent).toEqual([]);
-  expect(runs).toEqual([]);
+  expect(written()).toEqual([]);
   expect(store.emailProviderOfferDone).toBe(true);
 });
 
@@ -171,7 +205,7 @@ it('requires a verified address before asking for a secret', async () => {
 it.each([403, 422, 503])(
   'does not offer migration or retry a %i response',
   async (status) => {
-    const { sent, done, answer, question } = start(
+    const { sent, done, answer, question, written } = start(
       'test@example.org',
       true,
       status,
@@ -186,7 +220,7 @@ it.each([403, 422, 503])(
     await answer('finish');
     await done;
     expect(sent).toHaveLength(1);
-    expect(runs).toEqual([]);
+    expect(written()).toEqual([]);
   },
 );
 
@@ -207,7 +241,7 @@ it.each([
   mx.set('contoso.example', ['contoso-example.mail.protection.outlook.com']);
   mx.set('gmail.com.example.org', ['mx.gmail.com.example.org']);
   mx.set('self-hosted.example', ['mail.notgoogle.com']);
-  const { done, answer, question } = start(address);
+  const { done, answer, question, written } = start(address);
   await answer('test');
   await answer('ready');
   await answer('phs_fixture');
@@ -218,5 +252,5 @@ it.each([
   else expect(receipt.prompt).not.toContain('https:');
   await answer('finish');
   await done;
-  expect(runs).toEqual([]);
+  expect(written()).toEqual([]);
 });
