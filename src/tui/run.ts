@@ -288,23 +288,32 @@ export async function runTui(
     if (signalled) return;
     const runFailed = isRunFailure(store.session, store.router.activeProgram);
     await activeStream.finishRun(runFailed ? 'failed' : 'completed');
-    // After a failed run the host owns the end: the user leaves the handoff, or
-    // continues through the post-run steps to the exit screen.
+    const leaving = () =>
+      store.exitRequest !== null ||
+      store.mintHandoff === 'exit' ||
+      (store.mintHandoff === 'continue' &&
+        store.currentScreen === ScreenId.Exit);
     await store.waitUntil(
-      (s) =>
-        s.mintHandoff === 'exit' ||
-        (s.mintHandoff === 'continue' && store.currentScreen === ScreenId.Exit),
+      (s) => leaving() || (!runFailed && s.followUp !== null),
     );
-    // A screen already ended the run (the exit screen after a success): start no flush it would cut off.
-    if (exit.ended || exitInProgress) return;
+    if (store.followUp && !leaving() && !signalled) {
+      await activeStream.shutdown(2000);
+      const end = store.waitUntil(leaving);
+      if (!leaving() && !signalled) {
+        await Promise.race([store.followUp(runAbort.signal), end]);
+      }
+      await end;
+    }
+    if (exit.ended || exitInProgress || signalled) return;
 
     exitInProgress = true;
+    runAbort.abort();
     await activeStream.shutdown(2000);
     unregisterShutdown?.();
     launch.signal.removeEventListener('abort', onAbort);
-    if (runFailed) await analytics.shutdown('error');
+    await analytics.shutdown('error');
     activeTui.unmount();
-    exit.end(runFailed ? 1 : 0);
+    exit.end(1);
   };
 
   main().catch(async (err: unknown) => {

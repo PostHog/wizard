@@ -480,13 +480,13 @@ const MUTATIONS: MutationCase[] = [
     emits: 2,
   },
   {
-    name: 'setEmailSetup',
-    invoke: (s) =>
-      s.setEmailSetup({
-        lead: 'Run this:',
-        command: 'npx @posthog/wizard@latest email',
-        workflowsUrl: 'https://us.posthog.com/project/1/workflows',
-      }),
+    name: 'setFollowUp',
+    invoke: (s) => s.setFollowUp(() => Promise.resolve()),
+    emits: 1,
+  },
+  {
+    name: 'setEmailMigrationReport',
+    invoke: (s) => s.setEmailMigrationReport('report.md'),
     emits: 1,
   },
   {

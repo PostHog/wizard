@@ -25,7 +25,8 @@ export interface AskQuestion {
   /** Defaults to true */
   required?: boolean;
   /**
-   * Only meaningful for kind='text'. When true, the wizard-tools `wizard_ask`
+   * On any kind, the TUI neither copies the prompt's link nor shows the prompt
+   * in status updates. For kind='text', the wizard-tools `wizard_ask`
    * tool stores the user's answer in the session secret vault and returns
    * `{ secretRef }` to the agent instead of the plain string — so the value
    * never enters the LLM conversation. The TUI masks the input as it is typed

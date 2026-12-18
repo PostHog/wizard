@@ -69,25 +69,7 @@ describe('emailProviderOffer', () => {
       providers: ['Resend', 'AwsSes'],
       workflowsUrl:
         'https://us.posthog.com/project/42/workflows?source=wizard_cli',
-      projectId: 42,
-      installDir: '/tmp/app',
     });
-  });
-
-  it('keeps the instance a run pinned with --base-url', () => {
-    const offer = emailProviderOffer(
-      finishedRun(scanFinding(RESEND), { baseUrl: 'http://localhost:8010' }),
-    );
-
-    expect(offer?.baseUrl).toBe('http://localhost:8010');
-  });
-
-  it('treats a blank --base-url as no pin, as host resolution does', () => {
-    const offer = emailProviderOffer(
-      finishedRun(scanFinding(RESEND), { baseUrl: '  ' }),
-    );
-
-    expect(offer?.baseUrl).toBeUndefined();
   });
 
   function pinnedRun(baseUrl: string): ProgramSession {
