@@ -9,7 +9,7 @@ import {
   resetAuthSessionState,
 } from '@shared/auth-session-state';
 import { ErrorCodes } from '@shared/errors';
-import { createSecurityExtension, evaluateToolCall } from '../security';
+import { createSecurityExtension } from '../security';
 import { WIZARD_TOOL_NAMES } from '@agent/tools/tools';
 import { setupPostHogMcp } from '../mcp';
 import { createWizardPiTools } from '../tools';
@@ -30,6 +30,7 @@ import type {
 const state = vi.hoisted(() => ({
   listener: undefined as ((event: unknown) => void) | undefined,
   factories: [] as ExtensionFactory[],
+  toolCall: undefined as ((event: unknown) => unknown) | undefined,
   systemPrompt: '',
   text: '',
   // The reply to the remark ask, when it differs from `text`.
@@ -74,7 +75,6 @@ vi.mock('@utils/analytics', () => ({
   analytics: { wizardCapture: vi.fn(), capture: vi.fn() },
 }));
 vi.mock('@utils/debug');
-vi.mock('@agent/yara-hooks', () => ({ prewarmYaraScanner: vi.fn() }));
 vi.mock('@agent/gateway-session', () => ({
   gatewayAuth: vi
     .fn()
@@ -102,13 +102,13 @@ vi.mock('../gateway', () => ({
     terminalFailure: () => state.terminalFailure,
   }),
 }));
-vi.mock('../security', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../security')>()),
-  createSecurityExtension: vi.fn(() => ({
-    factory: () => undefined,
-    state: { criticalViolation: false },
-  })),
-}));
+vi.mock('../security', async (importOriginal) => {
+  const security = await importOriginal<typeof import('../security')>();
+  return {
+    ...security,
+    createSecurityExtension: vi.fn(security.createSecurityExtension),
+  };
+});
 vi.mock('../mcp', () => ({
   fetchInstructions: () => Promise.resolve(undefined),
   setupPostHogMcp: vi.fn(() =>
@@ -183,10 +183,8 @@ vi.mock('@earendil-works/pi-coding-agent', () => ({
         bindExtensions: async () => {
           for (const factory of state.factories) {
             await factory({
-              on: (
-                event: string,
-                handler: (event: { payload: unknown }) => unknown,
-              ) => {
+              on: (event: string, handler: (event: unknown) => unknown) => {
+                if (event === 'tool_call') state.toolCall = handler;
                 if (event === 'before_provider_request')
                   state.request = handler({
                     payload: { model: GPT5_6_LUNA_MODEL, tools: [] },
@@ -370,6 +368,7 @@ function runInputs(
 }
 
 beforeEach(() => {
+  state.toolCall = undefined;
   state.systemPrompt = '';
   state.prompts = [];
   state.onPrompt = undefined;
@@ -929,19 +928,19 @@ it('skips PostHog MCP setup and omits posthog_exec guidance when posthogTools is
 it('blocks an MCP-qualified denial under the bare Pi tool name in linear runs', async () => {
   const inputs = runInputs(vi.fn(), null);
   inputs.config.disallowedTools = [WIZARD_TOOL_NAMES.setEnvValues];
-  vi.mocked(createSecurityExtension).mockClear();
 
   await piBackend.run(inputs);
 
-  const gate = vi.mocked(createSecurityExtension).mock.lastCall?.[0];
   const input = { filePath: '.env', values: { LOG_LEVEL: 'debug' } };
-  expect(await evaluateToolCall('set_env_values', input, gate)).toEqual({
-    block: true,
-    reason: 'Tool set_env_values is disabled for this program.',
-  });
-  expect(await evaluateToolCall('load_skill_menu', {}, gate)).toEqual({
-    block: false,
-  });
+  expect(await state.toolCall?.({ toolName: 'set_env_values', input })).toEqual(
+    {
+      block: true,
+      reason: 'Tool set_env_values is disabled for this program.',
+    },
+  );
+  expect(
+    await state.toolCall?.({ toolName: 'load_skill_menu', input: {} }),
+  ).toEqual({});
 });
 
 it("installs the program's PostHog tool allowlist in the security gate", async () => {
