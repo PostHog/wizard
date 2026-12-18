@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { resolveMx } from 'node:dns/promises';
 import { z } from 'zod';
 import type { EmailProviderKind } from '@services/project-discovery';
 import { Harness, Sequence } from '@shared/constants';
@@ -53,27 +54,61 @@ export function migrateEmail(
 const TEST_SUBJECT = 'Your PostHog test email';
 const CLOUD_HOSTS = ['https://us.posthog.com', 'https://eu.posthog.com'];
 
-const INBOXES = new Map(
+type Inbox = (to: string) => string;
+
+/** Opens the signed-in Gmail account on a search for the test email. */
+const gmail: Inbox = (to) =>
+  `https://mail.google.com/mail/u/?authuser=${encodeURIComponent(
+    to,
+  )}#search/subject%3A%22${encodeURIComponent(TEST_SUBJECT)}%22`;
+const page =
+  (url: string): Inbox =>
+  () =>
+    url;
+
+const INBOXES = new Map<string, Inbox>(
   Object.entries({
-    'gmail.com':
-      'https://mail.google.com/mail/#search/subject%3A%22Your%20PostHog%20test%20email%22',
-    'googlemail.com':
-      'https://mail.google.com/mail/#search/subject%3A%22Your%20PostHog%20test%20email%22',
-    'outlook.com': 'https://outlook.live.com/mail/inbox',
-    'hotmail.com': 'https://outlook.live.com/mail/inbox',
-    'live.com': 'https://outlook.live.com/mail/inbox',
-    'msn.com': 'https://outlook.live.com/mail/inbox',
-    'yahoo.com': 'https://mail.yahoo.com/',
-    'ymail.com': 'https://mail.yahoo.com/',
-    'icloud.com': 'https://www.icloud.com/mail/',
-    'me.com': 'https://www.icloud.com/mail/',
-    'mac.com': 'https://www.icloud.com/mail/',
-    'proton.me': 'https://mail.proton.me/',
-    'protonmail.com': 'https://mail.proton.me/',
-    'pm.me': 'https://mail.proton.me/',
-    'fastmail.com': 'https://app.fastmail.com/',
+    'gmail.com': gmail,
+    'googlemail.com': gmail,
+    'outlook.com': page('https://outlook.live.com/mail/inbox'),
+    'hotmail.com': page('https://outlook.live.com/mail/inbox'),
+    'live.com': page('https://outlook.live.com/mail/inbox'),
+    'msn.com': page('https://outlook.live.com/mail/inbox'),
+    'yahoo.com': page('https://mail.yahoo.com/'),
+    'ymail.com': page('https://mail.yahoo.com/'),
+    'icloud.com': page('https://www.icloud.com/mail/'),
+    'me.com': page('https://www.icloud.com/mail/'),
+    'mac.com': page('https://www.icloud.com/mail/'),
+    'proton.me': page('https://mail.proton.me/'),
+    'protonmail.com': page('https://mail.proton.me/'),
+    'pm.me': page('https://mail.proton.me/'),
+    'fastmail.com': page('https://app.fastmail.com/'),
   }),
 );
+
+/** Work addresses: the mail host behind the domain's MX records. */
+const MAIL_HOSTS: [RegExp, Inbox][] = [
+  [/(^|\.)google(mail)?\.com$/, gmail],
+  [
+    /\.mail\.protection\.outlook\.com$/,
+    page('https://outlook.office.com/mail/'),
+  ],
+];
+
+async function findInbox(to: string): Promise<string | undefined> {
+  const domain = to.split('@')[1].toLowerCase();
+  const known = INBOXES.get(domain);
+  if (known) return known(to);
+  const records = await Promise.race([
+    resolveMx(domain),
+    new Promise<never>((_, reject) => setTimeout(reject, 2000).unref()),
+  ]).catch(() => []);
+  for (const { exchange } of records) {
+    const host = exchange.toLowerCase().replace(/\.$/, '');
+    const inbox = MAIL_HOSTS.find(([pattern]) => pattern.test(host));
+    if (inbox) return inbox[1](to);
+  }
+}
 
 export type TestEmailOutcome =
   | 'queued'
@@ -105,7 +140,8 @@ export function testEmail({ credentials, apiUser }: ProgramSession) {
   return {
     to,
     subject: TEST_SUBJECT,
-    mailbox: INBOXES.get(to.split('@')[1].toLowerCase()),
+    /** Starts now, so the lookup runs while the person creates the key. */
+    mailbox: findInbox(to),
     settings: `${host}/project/${project}/settings/environment-secret-api-keys`,
     async send(key: string, signal: AbortSignal): Promise<TestEmailOutcome> {
       if (signal.aborted) return 'cancelled';

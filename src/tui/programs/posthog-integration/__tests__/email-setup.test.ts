@@ -6,6 +6,16 @@ import { buildSession, RunOutcome } from '@programs';
 import { guideEmailSetup } from '../email-setup';
 
 const runs = vi.hoisted(() => [] as string[]);
+const mx = vi.hoisted(() => new Map<string, string[]>());
+vi.mock(import('node:dns/promises'), async (original) => ({
+  ...(await original()),
+  resolveMx: (domain: string) => {
+    const hosts = mx.get(domain);
+    return hosts
+      ? Promise.resolve(hosts.map((exchange) => ({ exchange, priority: 1 })))
+      : Promise.reject(new Error('ENOTFOUND'));
+  },
+}));
 vi.mock(import('@programs'), async (original) => ({
   ...(await original()),
   runProgram: (_id, input, options) => {
@@ -72,6 +82,7 @@ function start(email = 'test@gmail.com', verified = true, status = 202) {
 
 afterEach(() => {
   runs.length = 0;
+  mx.clear();
   vi.unstubAllGlobals();
 });
 
@@ -87,7 +98,9 @@ it('queues one project-bound message only after confirmation and links to the in
   expect((await question()).prompt).toContain('test@gmail.com');
   expect(sent).toHaveLength(0);
   await answer('send');
-  expect((await question()).prompt).toContain('https://mail.google.com/');
+  expect((await question()).prompt).toContain(
+    'https://mail.google.com/mail/u/?authuser=test%40gmail.com#search/subject%3A%22Your%20PostHog%20test%20email%22',
+  );
   expect(sent).toHaveLength(1);
   const [request] = sent;
   expect(request.url).toBe(
@@ -181,8 +194,19 @@ it.each([
   ['test@Outlook.com', 'https://outlook.live.com/mail/inbox'],
   ['test@me.com', 'https://www.icloud.com/mail/'],
   ['test@proton.me', 'https://mail.proton.me/'],
+  [
+    'dev@acme.example',
+    'https://mail.google.com/mail/u/?authuser=dev%40acme.example#search/',
+  ],
+  ['dev@contoso.example', 'https://outlook.office.com/mail/'],
   ['test@gmail.com.example.org', null],
+  ['dev@self-hosted.example', null],
+  ['dev@unresolvable.example', null],
 ])('offers only a known inbox for %s', async (address, url) => {
+  mx.set('acme.example', ['alt1.aspmx.l.google.com.', 'aspmx.l.google.com']);
+  mx.set('contoso.example', ['contoso-example.mail.protection.outlook.com']);
+  mx.set('gmail.com.example.org', ['mx.gmail.com.example.org']);
+  mx.set('self-hosted.example', ['mail.notgoogle.com']);
   const { done, answer, question } = start(address);
   await answer('test');
   await answer('ready');

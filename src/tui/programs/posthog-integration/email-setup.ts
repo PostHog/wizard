@@ -162,7 +162,8 @@ ${offer.workflowsUrl}`,
     return false;
   }
 
-  const inbox = message.mailbox ? `Open your inbox: ${message.mailbox}\n` : '';
+  const mailbox = await message.mailbox;
+  const inbox = mailbox ? `Open your inbox: ${mailbox}\n` : '';
   const receipt = await ask({
     id: 'receipt',
     kind: 'single',
