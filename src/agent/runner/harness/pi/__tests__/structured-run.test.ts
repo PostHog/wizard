@@ -9,7 +9,8 @@ import {
   resetAuthSessionState,
 } from '@shared/auth-session-state';
 import { ErrorCodes } from '@shared/errors';
-import { createSecurityExtension } from '../security';
+import { createSecurityExtension, evaluateToolCall } from '../security';
+import { WIZARD_TOOL_NAMES } from '@agent/tools/tools';
 import { setupPostHogMcp } from '../mcp';
 import { createWizardPiTools } from '../tools';
 import {
@@ -923,6 +924,24 @@ it('skips PostHog MCP setup and omits posthog_exec guidance when posthogTools is
   expect(state.tools.map((tool) => tool.name)).toEqual(
     expect.arrayContaining(['edit', 'write', 'bash', 'set_env_values']),
   );
+});
+
+it('blocks an MCP-qualified denial under the bare Pi tool name in linear runs', async () => {
+  const inputs = runInputs(vi.fn(), null);
+  inputs.config.disallowedTools = [WIZARD_TOOL_NAMES.setEnvValues];
+  vi.mocked(createSecurityExtension).mockClear();
+
+  await piBackend.run(inputs);
+
+  const [gate] = vi.mocked(createSecurityExtension).mock.lastCall!;
+  const input = { filePath: '.env', values: { LOG_LEVEL: 'debug' } };
+  expect(await evaluateToolCall('set_env_values', input, gate)).toEqual({
+    block: true,
+    reason: 'Tool set_env_values is disabled for this program.',
+  });
+  expect(await evaluateToolCall('load_skill_menu', {}, gate)).toEqual({
+    block: false,
+  });
 });
 
 it("installs the program's PostHog tool allowlist in the security gate", async () => {
