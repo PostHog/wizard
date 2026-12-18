@@ -19,9 +19,6 @@ export enum EmailProviderOfferAnswer {
 export type EmailProviderOffer = {
   providers: [EmailProviderKind, ...EmailProviderKind[]];
   workflowsUrl: string;
-  projectId: number;
-  installDir: string;
-  baseUrl?: string;
 };
 
 type OfferSession = Pick<
@@ -34,8 +31,6 @@ type OfferSession = Pick<
   | 'apiUser'
   | 'frameworkContext'
   | 'runProject'
-  | 'installDir'
-  | 'baseUrl'
 >;
 
 /** Only a web page can be the link. Parsing drops line breaks and percent-encodes control characters, and clearing the user and password drops credentials, so the link is safe to print. */
@@ -80,10 +75,6 @@ export function emailProviderOffer(
   return {
     providers: [first.kind, ...others.map((provider) => provider.kind)],
     workflowsUrl: link,
-    projectId: credentials.projectId,
-    installDir: session.installDir,
-    // Host resolution trims it too, so a blank `--base-url` pins nothing.
-    baseUrl: session.baseUrl?.trim() || undefined,
   };
 }
 
