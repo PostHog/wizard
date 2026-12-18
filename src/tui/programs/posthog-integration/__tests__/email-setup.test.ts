@@ -8,8 +8,12 @@ import { guideEmailSetup } from '../email-setup';
 const runs = vi.hoisted(() => [] as string[]);
 vi.mock(import('@programs'), async (original) => ({
   ...(await original()),
-  runProgram: (_id, input) => {
+  runProgram: (_id, input, options) => {
     runs.push(input.config?.skillId ?? 'unknown');
+    options?.onProgress?.({
+      runId: 'migration',
+      event: { kind: 'status', message: 'Moving the welcome email' },
+    });
     return Promise.resolve({
       outcome: RunOutcome.Success,
       runResults: [],
@@ -74,6 +78,10 @@ afterEach(() => {
 it('queues one project-bound message only after confirmation and links to the inbox', async () => {
   const { sent, done, question, answer } = start();
   await answer('test');
+  expect((await question()).prompt).toContain(
+    'https://eu.posthog.com/project/42/settings/environment-secret-api-keys',
+  );
+  await answer('ready');
   expect(await question()).toMatchObject({ kind: 'text', sensitive: true });
   await answer('phs_fixture');
   expect((await question()).prompt).toContain('test@gmail.com');
@@ -107,15 +115,17 @@ it('queues one project-bound message only after confirmation and links to the in
 it.each(['direct', 'after receipt'])(
   'starts the Resend migration only by choice (%s)',
   async (route) => {
-    const { sent, done, answer, question } = start();
+    const { sent, done, answer, question, store } = start();
     if (route === 'after receipt') {
       await answer('test');
+      await answer('ready');
       await answer('phs_fixture');
       await answer('send');
       await answer('received');
     }
     await answer('move');
     expect((await question()).prompt).toContain('report');
+    expect(store.currentStage?.stage).toBe('Moving the welcome email');
     await answer('finish');
     await done;
     expect(runs).toEqual(['migrate-email-resend']);
@@ -126,6 +136,7 @@ it.each(['direct', 'after receipt'])(
 it('keeps the key out of a cancelled request and does not migrate', async () => {
   const { sent, done, answer, question, store } = start();
   await answer('test');
+  await answer('ready');
   await answer('phs_fixture');
   expect((await question()).options?.[0].value).toBe('skip');
   store.cancelPendingQuestion();
@@ -153,6 +164,7 @@ it.each([403, 422, 503])(
       status,
     );
     await answer('test');
+    await answer('ready');
     await answer('phs_fixture');
     await answer('send');
     const q = await question();
@@ -173,6 +185,7 @@ it.each([
 ])('offers only a known inbox for %s', async (address, url) => {
   const { done, answer, question } = start(address);
   await answer('test');
+  await answer('ready');
   await answer('phs_fixture');
   await answer('send');
   const receipt = await question();

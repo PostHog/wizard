@@ -113,14 +113,25 @@ async function sendTestEmail({ store, offer, signal, ask }: Guide) {
     await notice(ask, message.error);
     return false;
   }
-  const key = await ask({
-    id: 'key',
-    kind: 'text',
-    sensitive: true,
-    prompt: `Create a project secret API key with the “Send transactional email” preset.
-${message.settings}
-Paste it here for this test only. It won't be saved.`,
-  });
+  const hasKey =
+    (await ask({
+      id: 'key-settings',
+      kind: 'single',
+      prompt: `Create a project secret API key with the “Send transactional email” preset:
+${message.settings}`,
+      options: [
+        { value: 'ready', label: 'I have the key' },
+        { value: 'skip', label: 'Cancel' },
+      ],
+    })) === 'ready';
+  const key =
+    hasKey &&
+    (await ask({
+      id: 'key',
+      kind: 'text',
+      sensitive: true,
+      prompt: "Paste the key for this test only. It won't be saved.",
+    }));
   const confirmed =
     key &&
     (await ask({
@@ -240,7 +251,14 @@ async function runAgent(
         wizardFlags: { ...analytics.getCachedWizardFlags() },
         wizardFlagPayloads: analytics.getWizardFlagPayloads(),
       },
-      { signal, interaction },
+      {
+        signal,
+        interaction,
+        onProgress: ({ event }) => {
+          if (event.kind === 'stage') store.setCurrentStage(event.stage);
+          if (event.kind === 'status') store.setCurrentStage(event.message);
+        },
+      },
     );
   } finally {
     const refreshed = child.session.credentials;
