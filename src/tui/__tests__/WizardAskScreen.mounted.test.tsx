@@ -27,13 +27,13 @@ const ENTER = '\r';
 const KEY_PAGE =
   'https://us.posthog.com/project/42/settings/environment-secret-api-keys';
 
-function ask(question: AskQuestion, visible = true) {
+function ask(question: AskQuestion | AskQuestion[], visible = true) {
   const store = new WizardStore();
   store.launch(buildSession({ installDir: '/app' }));
   const answered = store.sessions.requestQuestion({
     id: 'request',
     source: 'Transactional email',
-    questions: [question],
+    questions: [question].flat(),
     richLinks: true,
   });
   const screen = (isVisible: boolean) => (
@@ -83,6 +83,27 @@ it('copies the link of a question that is not secret', async () => {
     options: [{ value: 'ready', label: 'I have the key' }],
   });
   await flushInk();
+  expect(clipboard.text).toBe(KEY_PAGE);
+});
+
+it('copies the link when a question that is not secret follows a secret one with the same link', async () => {
+  const { press } = ask([
+    {
+      id: 'key',
+      kind: 'text',
+      sensitive: true,
+      prompt: `Paste the key from ${KEY_PAGE}`,
+    },
+    {
+      id: 'key-settings',
+      kind: 'single',
+      prompt: `Create a key:\n${KEY_PAGE}`,
+      options: [{ value: 'ready', label: 'I have the key' }],
+    },
+  ]);
+  await press('phs_typed');
+  expect(clipboard.text).toBe('');
+  await press(ENTER);
   expect(clipboard.text).toBe(KEY_PAGE);
 });
 
