@@ -933,7 +933,7 @@ it('blocks an MCP-qualified denial under the bare Pi tool name in linear runs', 
 
   await piBackend.run(inputs);
 
-  const [gate] = vi.mocked(createSecurityExtension).mock.lastCall!;
+  const gate = vi.mocked(createSecurityExtension).mock.lastCall?.[0];
   const input = { filePath: '.env', values: { LOG_LEVEL: 'debug' } };
   expect(await evaluateToolCall('set_env_values', input, gate)).toEqual({
     block: true,
