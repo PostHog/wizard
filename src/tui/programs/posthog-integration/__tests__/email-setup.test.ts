@@ -12,41 +12,58 @@ import { HostResolution } from '@shared/host-resolution';
 import type { ApiUser } from '@shared/api';
 import { WizardStore } from '@tui/store';
 import { buildSession, RunOutcome } from '@programs';
+import { setTrait } from '@services/project-discovery';
+import { WizardReadiness } from '@shared/health-checks/readiness';
+import { ServiceHealthStatus } from '@shared/health-checks/types';
+import { analytics } from '@utils/analytics';
+import { resetOAuthSession } from '@shared/oauth-session';
+import type {
+  AgentProgress,
+  RunConfig,
+  RunInput,
+  RunResult,
+} from '@agent/types';
+import { ErrorCodes } from '@shared/errors';
 import { guideEmailSetup } from '../email-setup';
 
-/**
- * Behaves like the real runner at its contract: the guide passes no login provider, so a child
- * session without the held login fails as `logIn` does, and a run writes its report into the
- * selected app.
- */
-vi.mock(import('@programs'), async (original) => ({
-  ...(await original()),
-  runProgram: (programId, { store, config }, options) => {
-    const { credentials, installDir } = store.session;
-    const reportFile =
-      typeof config?.run === 'object' ? config.run.reportFile : undefined;
-    const ended = (outcome: RunOutcome) =>
-      Promise.resolve({
-        programId,
-        outcome,
-        runResults: [],
-        artifacts: { reportFile },
-        diagnostics: [],
-      });
-    if (!credentials || options?.credentials) return ended(RunOutcome.Failed);
-    options?.onProgress?.({
-      runId: 'migration',
-      event: { kind: 'status', message: 'Moving the welcome email' },
-    });
-    writeFileSync(
-      join(installDir, reportFile ?? 'report.md'),
-      `Followed ${config?.skillId ?? 'no skill'} for project ${
-        credentials.projectId
-      }`,
-    );
-    return ended(RunOutcome.Success);
+const snapshot = {
+  tasks: [],
+  statusMessages: [],
+  usage: {
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheReadTokens: 0,
+    cacheCreationTokens: 0,
   },
+};
+
+const runAgent = vi.hoisted(() =>
+  vi.fn(
+    (
+      { run }: RunConfig,
+      input: RunInput,
+      options?: { onProgress?: (event: AgentProgress) => void },
+    ): Promise<RunResult> => {
+      options?.onProgress?.({
+        kind: 'status',
+        message: 'Moving the welcome email',
+      });
+      writeFileSync(
+        join(input.installDir, run.reportFile),
+        `Followed ${input.skillId ?? 'missing skill'} for project ${
+          input.credentials.projectId
+        }`,
+      );
+      return Promise.resolve({ outcome: RunOutcome.Success, snapshot });
+    },
+  ),
+);
+
+vi.mock('@agent', async (original) => ({
+  ...(await original()),
+  runAgent,
 }));
+
 const mx = vi.hoisted(() => new Map<string, string[]>());
 vi.mock(import('node:dns/promises'), async (original) => ({
   ...(await original()),
@@ -63,12 +80,33 @@ const offer = {
   workflowsUrl: 'https://eu.posthog.com/project/42/workflows?source=wizard_cli',
 };
 
-function start(email = 'test@gmail.com', verified = true, status = 202) {
+function start(
+  email = 'test@gmail.com',
+  verified = true,
+  status = 202,
+  code = '',
+  provider: 'Resend' | 'AwsSes' = 'Resend',
+) {
+  vi.stubEnv('POSTHOG_WIZARD_NO_TELEMETRY', '1');
   const store = new WizardStore();
   const app = mkdtempSync(join(tmpdir(), 'email-setup-'));
   apps.push(app);
   store.launch(buildSession({ installDir: app }));
+  store.setDetectionComplete();
+  store.setReadinessResult({
+    decision: WizardReadiness.Yes,
+    health: { skillsOrigin: { status: ServiceHealthStatus.Healthy } },
+    reasons: [],
+  });
+  setTrait(
+    store.sessions.readyContext(),
+    store.session.runProject,
+    'emailProviders',
+    [provider],
+    'static',
+  );
   store.setApiUser({
+    organization: { is_ai_data_processing_approved: true },
     email,
     is_email_verified: verified,
     distinct_id: 'fixture',
@@ -87,16 +125,28 @@ function start(email = 'test@gmail.com', verified = true, status = 202) {
       throw new Error('unexpected request');
     sent.push(request);
     return Promise.resolve(
-      Response.json({ message_id: 'test-id', replayed: false }, { status }),
+      Response.json(
+        status === 202
+          ? { message_id: 'test-id', replayed: false }
+          : { type: 'invalid_request', code },
+        { status },
+      ),
     );
   });
   const controller = new AbortController();
-  const done = guideEmailSetup(store, offer, controller.signal);
+  const done = guideEmailSetup(
+    store,
+    { ...offer, providers: [provider] },
+    controller.signal,
+  );
   const question = async () => {
-    await vi.waitFor(() =>
-      expect(store.session.pendingQuestion).not.toBeNull(),
+    await store.waitUntil(
+      (view) =>
+        view.session.pendingQuestion !== null || view.emailProviderOfferDone,
     );
-    return store.session.pendingQuestion!.questions[0];
+    const pending = store.session.pendingQuestion;
+    if (!pending) throw new Error('The guide exited before the question');
+    return pending.questions[0];
   };
   const answer = async (value: string) => {
     const q = await question();
@@ -107,13 +157,27 @@ function start(email = 'test@gmail.com', verified = true, status = 202) {
   const report = () =>
     readFileSync(join(app, 'posthog-migrate-email-resend-report.md'), 'utf8');
   const written = () => readdirSync(app);
-  return { sent, done, question, answer, store, controller, report, written };
+  return {
+    sent,
+    done,
+    question,
+    answer,
+    store,
+    controller,
+    report,
+    written,
+    app,
+  };
 }
 
 const apps: string[] = [];
 
 afterEach(() => {
   for (const app of apps.splice(0)) rmSync(app, { recursive: true });
+  runAgent.mockClear();
+  resetOAuthSession();
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   mx.clear();
   vi.unstubAllGlobals();
 });
@@ -176,9 +240,124 @@ it.each(['direct', 'after receipt'])(
     await answer('finish');
     await done;
     expect(report()).toBe('Followed migrate-email-resend for project 42');
+    const config = runAgent.mock.lastCall?.[0];
+    expect(config?.posthogTools).toEqual(['integrations-list']);
+    expect(config?.subagentPosthogTools ?? []).toEqual([]);
     expect(sent).toHaveLength(route === 'direct' ? 0 : 1);
   },
 );
+
+it('leaves the app untouched if the organization has not approved AI processing', async () => {
+  const { store, answer, question, written, done } = start();
+  store.setApiUser({
+    ...store.session.apiUser,
+    organization: { is_ai_data_processing_approved: false },
+  } as ApiUser);
+  await answer('move');
+  expect((await question()).prompt).toContain('stopped');
+  await answer('finish');
+  await done;
+  expect(written()).toEqual([]);
+});
+
+it.each(['absent', 'empty', 'unchanged'])(
+  'does not promise a report that is %s',
+  async (state) => {
+    runAgent.mockResolvedValueOnce({
+      outcome: RunOutcome.Success,
+      snapshot,
+    });
+    const { answer, question, done, app } = start();
+    if (state !== 'absent')
+      writeFileSync(
+        join(app, 'posthog-migrate-email-resend-report.md'),
+        state === 'empty' ? '' : 'old',
+      );
+    await answer('move');
+    expect((await question()).prompt).toContain('no new report');
+    await answer('finish');
+    await done;
+  },
+);
+
+it('uses the Amazon SES skill’s report filename', async () => {
+  const { answer, question, done, written } = start(
+    undefined,
+    true,
+    202,
+    '',
+    'AwsSes',
+  );
+  await answer('move');
+  expect((await question()).prompt).toContain(
+    'posthog-migrate-email-amazon-ses-report.md',
+  );
+  await answer('finish');
+  await done;
+  expect(written()).toContain('posthog-migrate-email-amazon-ses-report.md');
+});
+
+it('explains a failed skill download without printing the raw error', async () => {
+  runAgent.mockResolvedValueOnce({
+    outcome: RunOutcome.Failed,
+    snapshot,
+    failure: {
+      code: ErrorCodes.SkillDownloadFailed,
+      message: 'private diagnostic',
+    },
+  });
+  const { answer, question, done, written } = start();
+  await answer('move');
+  const notice = await question();
+  expect(notice.prompt).toContain('download');
+  expect(notice.prompt).not.toContain('private diagnostic');
+  await answer('finish');
+  await done;
+  expect(written()).toEqual([]);
+});
+
+it('reports a crash by code without exposing the original exception', async () => {
+  const capture = vi.spyOn(analytics, 'captureException');
+  const events = vi.spyOn(analytics, 'wizardCapture');
+  runAgent.mockRejectedValueOnce(new Error('private diagnostic'));
+  const { answer, question, done, written } = start();
+  await answer('move');
+  const { prompt } = await question();
+  expect(prompt).toContain(ErrorCodes.InternalUnhandled);
+  expect(prompt).not.toContain('private diagnostic');
+  expect(capture.mock.lastCall?.[0].message).not.toContain(
+    'private diagnostic',
+  );
+  expect(events).toHaveBeenCalledWith('email migration finished', {
+    provider: 'Resend',
+    source: 'direct',
+    success: false,
+    error_code: ErrorCodes.InternalUnhandled,
+  });
+  await answer('finish');
+  await done;
+  expect(written()).toEqual([]);
+});
+
+it.each([
+  [422, 'recipient_suppressed', 'suppressed'],
+  [422, 'recipient_unreachable', 'unreachable'],
+  [422, 'sending_paused', 'paused'],
+  [422, 'sending_suspended', 'suspended'],
+  [422, 'sandbox_recipient_not_member', 'member'],
+  [403, 'sandbox_sender_unavailable', 'sender'],
+  [422, 'unrecognized', 'transactional email settings'],
+] as const)('explains %i %s without retrying', async (status, code, advice) => {
+  const { answer, question, done, sent } = start(undefined, true, status, code);
+  await answer('test');
+  await answer('ready');
+  await answer('phs_fixture');
+  await answer('send');
+  expect((await question()).prompt).toContain(advice);
+  await answer('finish');
+  await done;
+  expect(sent).toHaveLength(1);
+});
 
 it('keeps the key out of a cancelled request and does not migrate', async () => {
   const { sent, done, answer, question, store, written } = start();

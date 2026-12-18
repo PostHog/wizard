@@ -1,7 +1,8 @@
 /**
  * WizardAskScreen mounted in Ink: what a person's keys and clipboard see.
  */
-import { vi, it, expect, afterEach } from 'vitest';
+import { vi, it, expect, beforeEach, afterEach } from 'vitest';
+import { flushInk } from './helpers/render-screen.no-jest';
 import { render, cleanup } from 'ink-testing-library';
 import { WizardStore } from '@tui/store';
 import { KeyboardHintsProvider } from '@tui/hooks/useKeyboardHints';
@@ -23,7 +24,6 @@ vi.mock('@utils/clipboard', () => ({
 }));
 
 const ENTER = '\r';
-const delay = () => new Promise((resolve) => setTimeout(resolve, 30));
 const KEY_PAGE =
   'https://us.posthog.com/project/42/settings/environment-secret-api-keys';
 
@@ -45,15 +45,20 @@ function ask(question: AskQuestion, visible = true) {
   );
   const app = render(screen(visible));
   const press = async (key: string) => {
-    await delay();
+    await flushInk();
     app.stdin.write(key);
-    await delay();
+    await flushInk();
   };
   return { store, answered, press, show: () => app.rerender(screen(true)) };
 }
 
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   clipboard.text = '';
 });
 
@@ -65,7 +70,7 @@ it('leaves the key the person copied on the clipboard when a secret question sho
     sensitive: true,
     prompt: `Paste the key from ${KEY_PAGE}`,
   });
-  await delay();
+  await flushInk();
   expect(clipboard.text).toBe('phs_copied_key');
 });
 
@@ -77,7 +82,7 @@ it('copies the link of a question that is not secret', async () => {
     prompt: `Create a key:\n${KEY_PAGE}`,
     options: [{ value: 'ready', label: 'I have the key' }],
   });
-  await delay();
+  await flushInk();
   expect(clipboard.text).toBe(KEY_PAGE);
 });
 
