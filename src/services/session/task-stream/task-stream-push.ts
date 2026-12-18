@@ -393,9 +393,10 @@ export class TaskStreamPush {
       tasks: [...programTasks, ...auditAreas],
       event_plan: eventPlan.length > 0 ? { events: eventPlan } : undefined,
       error: buildError(phase, session.outroData),
-      pending_input:
-        buildPendingInput(session.pendingQuestion) ??
-        buildConnectPendingInput(session.pendingConnect),
+      pending_input: this.shuttingDown
+        ? undefined
+        : buildPendingInput(session.pendingQuestion) ??
+          buildConnectPendingInput(session.pendingConnect),
       // Included on every push once captured; the backend keeps it sticky, so
       // pushes that raced the capture cannot un-set it.
       handoff_text: handoffText ?? undefined,
