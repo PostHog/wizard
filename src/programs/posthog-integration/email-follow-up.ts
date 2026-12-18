@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { resolveMx } from 'node:dns/promises';
 import { lstatSync } from 'node:fs';
-import { join } from 'node:path';
+import { isAbsolute, join, relative, sep } from 'node:path';
 import { z } from 'zod';
 import type { EmailProviderKind } from '@services/project-discovery';
 import { VERSION } from '@shared/version';
+import { WIZARD_TOOL_NAMES } from '@agent';
 import type { ProgramConfig, ProgramSession } from '@programs/program-contract';
 
 const MIGRATION_SKILLS: Partial<Record<EmailProviderKind, string>> = {
@@ -32,6 +33,7 @@ export function migrateEmail(
     skillId,
     reportFile,
     posthogTools: [],
+    disallowedTools: [WIZARD_TOOL_NAMES.setEnvValues],
     run: {
       integrationLabel: 'email-migration',
       skillId,
@@ -45,7 +47,7 @@ export function migrateEmail(
         'Use wizard_ask to agree on the sends before editing. Leave unsupported sends on the existing provider. ' +
         'Never send email, change live traffic, remove credentials or deploy. Ask the user to handle DNS, account changes and any live checks. ' +
         `PostHog MCP is not available in this run, so skip any step that reads PostHog. Use wizard_ask to ask which verified sender address in PostHog Workflows (${workflowsUrl}) the moved emails should use. If they have none yet, keep the code change, leave the send on ${provider} and list verifying a sender as the first remaining step. ` +
-        'Use sensitive wizard_ask and set_env_values for any new key. ' +
+        'Never ask for keys or write secrets: name the environment variable the code reads and list setting it as a remaining step. ' +
         `Write the migration plan, changes, checks and remaining steps to ${reportFile}.`,
       spinnerMessage: 'Preparing your email migration...',
       successMessage: 'Review the migration report before deploying.',
@@ -53,6 +55,24 @@ export function migrateEmail(
       docsUrl: 'https://posthog.com/docs/workflows/transactional-emails',
     },
   };
+}
+
+export function migrationReportPath(directory: string, report: string) {
+  const file = join(directory, report);
+  const fromHere = relative(process.cwd(), file);
+  const outside =
+    isAbsolute(fromHere) ||
+    fromHere === '..' ||
+    fromHere.startsWith(`..${sep}`);
+  return (outside ? file : `.${sep}${fromHere}`).replace(/\p{Cc}/gu, '?');
+}
+
+export function migrationReportBlocked(directory: string, report: string) {
+  try {
+    return !lstatSync(join(directory, report)).isFile();
+  } catch {
+    return false;
+  }
 }
 
 export function migrationReportVersion(directory: string, report: string) {

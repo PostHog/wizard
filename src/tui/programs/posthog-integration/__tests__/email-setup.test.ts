@@ -3,10 +3,11 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { HostResolution } from '@shared/host-resolution';
 import type { ApiUser } from '@shared/api';
@@ -196,9 +197,12 @@ it('queues one project-bound message only after confirmation and links to the in
   expect((await question()).prompt).toContain('test@gmail.com');
   expect(sent).toHaveLength(0);
   await answer('send');
-  expect((await question()).prompt).toContain(
-    'https://mail.google.com/mail/u/?authuser=test%40gmail.com#search/subject%3A%22Your%20PostHog%20test%20email%22',
-  );
+  expect(await question()).toMatchObject({
+    prompt: expect.stringContaining(
+      'https://mail.google.com/mail/u/?authuser=test%40gmail.com#search/subject%3A%22Your%20PostHog%20test%20email%22',
+    ),
+    sensitive: true,
+  });
   expect(sent).toHaveLength(1);
   const [request] = sent;
   expect(request.url).toBe(
@@ -226,7 +230,8 @@ it('queues one project-bound message only after confirmation and links to the in
 it.each(['direct', 'after receipt'])(
   'starts the Resend migration only by choice (%s)',
   async (route) => {
-    const { sent, done, answer, question, store, report } = start();
+    const { sent, done, answer, question, store, report, app } = start();
+    const checklist = join(app, 'posthog-migrate-email-resend-report.md');
     if (route === 'after receipt') {
       await answer('test');
       await answer('ready');
@@ -236,16 +241,17 @@ it.each(['direct', 'after receipt'])(
     }
     await answer('move');
     expect((await question()).prompt).toContain(
-      'Review the changes and the checklist in ./posthog-migrate-email-resend-report.md',
+      `Review the changes and the checklist in ${checklist}`,
     );
     expect(store.currentStage?.stage).toBe('Moving the welcome email');
     await answer('finish');
     await done;
     expect(report()).toBe('Followed migrate-email-resend for project 42');
-    expect(getExitLine(store)).toContain(
-      './posthog-migrate-email-resend-report.md',
-    );
+    expect(getExitLine(store)).toContain(checklist);
     const config = runAgent.mock.lastCall?.[0];
+    expect(config?.disallowedTools).toContain(
+      'mcp__wizard-tools__set_env_values',
+    );
     expect(config?.posthogTools).toEqual([]);
     expect(config?.subagentPosthogTools ?? []).toEqual([]);
     const prompt = config?.run.customPrompt?.({} as PromptContext);
@@ -256,6 +262,34 @@ it.each(['direct', 'after receipt'])(
     expect(sent).toHaveLength(route === 'direct' ? 0 : 1);
   },
 );
+
+it('names the checklist relative to where the Wizard runs', async () => {
+  const { done, answer, question, store, app } = start();
+  vi.spyOn(process, 'cwd').mockReturnValue(dirname(app));
+  const checklist = `./${basename(app)}/posthog-migrate-email-resend-report.md`;
+  await answer('move');
+  expect((await question()).prompt).toContain(checklist);
+  await answer('finish');
+  await done;
+  expect(getExitLine(store)).toContain(checklist);
+});
+
+it('does not start the migration when the checklist path is a link', async () => {
+  const outside = mkdtempSync(join(tmpdir(), 'email-setup-outside-'));
+  apps.push(outside);
+  writeFileSync(join(outside, 'notes.md'), 'keep');
+  const { done, answer, question, store, app } = start();
+  symlinkSync(
+    join(outside, 'notes.md'),
+    join(app, 'posthog-migrate-email-resend-report.md'),
+  );
+  await answer('move');
+  expect((await question()).prompt).toContain('is not a regular file');
+  await answer('finish');
+  await done;
+  expect(readFileSync(join(outside, 'notes.md'), 'utf8')).toBe('keep');
+  expect(getExitLine(store)).not.toContain('posthog-migrate-email');
+});
 
 it('leaves the app untouched if the organization has not approved AI processing', async () => {
   const { store, answer, question, written, done } = start();

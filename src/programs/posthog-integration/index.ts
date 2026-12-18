@@ -372,6 +372,8 @@ export {
 } from './email-provider-offer.js';
 export {
   migrateEmail,
+  migrationReportBlocked,
+  migrationReportPath,
   migrationReportVersion,
   testEmail,
   type TestEmailOutcome,

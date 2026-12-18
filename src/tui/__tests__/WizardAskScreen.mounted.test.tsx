@@ -74,6 +74,19 @@ it('leaves the key the person copied on the clipboard when a secret question sho
   expect(clipboard.text).toBe('phs_copied_key');
 });
 
+it('leaves the clipboard alone when a secret choice shows a link', async () => {
+  clipboard.text = 'phs_copied_key';
+  ask({
+    id: 'receipt',
+    kind: 'single',
+    sensitive: true,
+    prompt: `Open your inbox: ${KEY_PAGE}`,
+    options: [{ value: 'received', label: 'I received it' }],
+  });
+  await flushInk();
+  expect(clipboard.text).toBe('phs_copied_key');
+});
+
 it('copies the link of a question that is not secret', async () => {
   clipboard.text = 'phs_copied_key';
   ask({

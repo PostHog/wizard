@@ -9,6 +9,8 @@ import type { ProgramConfig } from '@programs/types';
 import type { AskQuestion } from '@agent/types';
 import {
   migrateEmail,
+  migrationReportBlocked,
+  migrationReportPath,
   migrationReportVersion,
   testEmail,
   type EmailProviderOffer,
@@ -178,6 +180,7 @@ ${offer.workflowsUrl}`,
   const receipt = await ask({
     id: 'receipt',
     kind: 'single',
+    sensitive: true,
     prompt: `Test queued for ${message.to}.
 ${inbox}Look for “${message.subject}”. Check spam if it hasn’t arrived yet.`,
     options: [
@@ -224,10 +227,19 @@ async function migrate(guide: Guide, source: 'direct' | 'after_test') {
   if (!provider || signal.aborted) return;
 
   const migration = migrateEmail(provider, offer.workflowsUrl);
+  const directory = store.session.installDir;
+  const checklist = migrationReportPath(directory, migration.reportFile);
+  if (migrationReportBlocked(directory, migration.reportFile)) {
+    await notice(
+      ask,
+      `The migration did not start: ${checklist} is not a regular file. Remove it and run the Wizard again.`,
+    );
+    return;
+  }
   analytics.wizardCapture('email migration started', { provider, source });
   store.setCurrentStage(`Preparing to move emails from ${provider}…`);
   const reportVersion = () =>
-    migrationReportVersion(store.session.installDir, migration.reportFile);
+    migrationReportVersion(directory, migration.reportFile);
   const before = reportVersion();
   const migrated = await runAgent(guide, migration).catch((error: unknown) => {
     const { code } = classifyRunFailure(error);
@@ -250,10 +262,10 @@ async function migrate(guide: Guide, source: 'direct' | 'after_test') {
     error_code: code ?? (success ? undefined : 'missing_report'),
   });
   if (success) {
-    store.setEmailMigrationReport(migration.reportFile);
+    store.setEmailMigrationReport(checklist);
     await notice(
       ask,
-      `The migration agent finished. Review the changes and the checklist in ./${migration.reportFile} before deploying.`,
+      `The migration agent finished. Review the changes and the checklist in ${checklist} before deploying.`,
     );
     return;
   }

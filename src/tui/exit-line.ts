@@ -100,7 +100,7 @@ export function getExitLine(store: WizardStore): string {
     : needsAttentionBlock(store);
   const migration =
     store.emailMigrationReport &&
-    `${DIM}Before deploying, review the email migration checklist in${RESET_ATTRS} ./${store.emailMigrationReport}`;
+    `${DIM}Before deploying, review the email migration checklist in${RESET_ATTRS} ${store.emailMigrationReport}`;
   return [attention, exitSummary(store), migration]
     .filter(Boolean)
     .join('\n\n');
