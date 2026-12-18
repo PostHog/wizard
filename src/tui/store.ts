@@ -417,6 +417,10 @@ export class WizardStore implements TuiView {
     return this.$tui.get().followUp;
   }
 
+  get emailMigrationReport(): TuiState['emailMigrationReport'] {
+    return this.$tui.get().emailMigrationReport;
+  }
+
   get hogInstallDone(): TuiState['hogInstallDone'] {
     return this.$tui.get().hogInstallDone;
   }
@@ -964,6 +968,10 @@ export class WizardStore implements TuiView {
 
   setFollowUp(setup: NonNullable<TuiState['followUp']>): void {
     this._write({ followUp: setup });
+  }
+
+  setEmailMigrationReport(file: string): void {
+    this._write({ emailMigrationReport: file });
   }
 
   setHogInstallDone(): void {

@@ -25,6 +25,7 @@ import type {
   RunResult,
 } from '@agent/types';
 import { ErrorCodes } from '@shared/errors';
+import { getExitLine } from '@tui/exit-line';
 import { guideEmailSetup } from '../email-setup';
 
 const snapshot = {
@@ -241,6 +242,9 @@ it.each(['direct', 'after receipt'])(
     await answer('finish');
     await done;
     expect(report()).toBe('Followed migrate-email-resend for project 42');
+    expect(getExitLine(store)).toContain(
+      './posthog-migrate-email-resend-report.md',
+    );
     const config = runAgent.mock.lastCall?.[0];
     expect(config?.posthogTools).toEqual([]);
     expect(config?.subagentPosthogTools ?? []).toEqual([]);
@@ -273,7 +277,7 @@ it.each(['absent', 'empty', 'unchanged'])(
       outcome: RunOutcome.Success,
       snapshot,
     });
-    const { answer, question, done, app } = start();
+    const { answer, question, done, app, store } = start();
     if (state !== 'absent')
       writeFileSync(
         join(app, 'posthog-migrate-email-resend-report.md'),
@@ -283,6 +287,7 @@ it.each(['absent', 'empty', 'unchanged'])(
     expect((await question()).prompt).toContain('no new report');
     await answer('finish');
     await done;
+    expect(getExitLine(store)).not.toContain('posthog-migrate-email');
   },
 );
 

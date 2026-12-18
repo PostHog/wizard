@@ -485,6 +485,11 @@ const MUTATIONS: MutationCase[] = [
     emits: 1,
   },
   {
+    name: 'setEmailMigrationReport',
+    invoke: (s) => s.setEmailMigrationReport('report.md'),
+    emits: 1,
+  },
+  {
     name: 'setOutroData',
     invoke: (s) => s.setOutroData({ kind: OutroKind.Success, message: 'done' }),
     emits: 1,

@@ -52,6 +52,7 @@ export type TuiState = {
   outroDismissed: boolean;
   emailProviderOfferDone: boolean;
   followUp: ((signal: AbortSignal) => Promise<void>) | null;
+  emailMigrationReport: string | null;
   /** True once the person installed hog, skipped it, or nothing here could install it. */
   hogInstallDone: boolean;
   /**
@@ -129,6 +130,7 @@ export function initialTuiState(
     outroDismissed: false,
     emailProviderOfferDone: false,
     followUp: null,
+    emailMigrationReport: null,
     hogInstallDone: false,
     hogInstall: null,
     // `--integrate` forces integration (skip the question); otherwise the

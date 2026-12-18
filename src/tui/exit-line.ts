@@ -98,8 +98,12 @@ export function getExitLine(store: WizardStore): string {
   const attention = isRunFailure(store.session, store.router.activeProgram)
     ? null
     : needsAttentionBlock(store);
-  const body = exitSummary(store);
-  return attention ? `${attention}\n\n${body}` : body;
+  const migration =
+    store.emailMigrationReport &&
+    `${DIM}Before deploying, review the email migration checklist in${RESET_ATTRS} ./${store.emailMigrationReport}`;
+  return [attention, exitSummary(store), migration]
+    .filter(Boolean)
+    .join('\n\n');
 }
 
 function exitSummary(store: WizardStore): string {

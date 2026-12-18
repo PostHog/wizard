@@ -17,7 +17,6 @@ const MIGRATION_SKILLS: Partial<Record<EmailProviderKind, string>> = {
   SparkPost: 'migrate-email-sparkpost',
 };
 
-/** The install's login cannot read the project's senders, so the run gets no PostHog MCP and the user confirms the sender in Workflows. */
 export function migrateEmail(
   provider: EmailProviderKind,
   workflowsUrl: string,

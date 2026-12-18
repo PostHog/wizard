@@ -250,6 +250,7 @@ async function migrate(guide: Guide, source: 'direct' | 'after_test') {
     error_code: code ?? (success ? undefined : 'missing_report'),
   });
   if (success) {
+    store.setEmailMigrationReport(migration.reportFile);
     await notice(
       ask,
       `The migration agent finished. Review the changes and the checklist in ./${migration.reportFile} before deploying.`,
