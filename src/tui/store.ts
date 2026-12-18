@@ -413,8 +413,8 @@ export class WizardStore implements TuiView {
     return this.$tui.get().emailProviderOfferDone;
   }
 
-  get emailSetup(): TuiState['emailSetup'] {
-    return this.$tui.get().emailSetup;
+  get followUp(): TuiState['followUp'] {
+    return this.$tui.get().followUp;
   }
 
   get hogInstallDone(): TuiState['hogInstallDone'] {
@@ -962,8 +962,8 @@ export class WizardStore implements TuiView {
     this._write({ emailProviderOfferDone: true });
   }
 
-  setEmailSetup(setup: NonNullable<TuiState['emailSetup']>): void {
-    this._write({ emailSetup: setup });
+  setFollowUp(setup: NonNullable<TuiState['followUp']>): void {
+    this._write({ followUp: setup });
   }
 
   setHogInstallDone(): void {

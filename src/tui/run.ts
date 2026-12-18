@@ -288,6 +288,16 @@ export async function runTui(
     if (signalled) return;
     const runFailed = isRunFailure(store.session, store.router.activeProgram);
     await activeStream.finishRun(runFailed ? 'failed' : 'completed');
+    if (!runFailed) {
+      await store.waitUntil(
+        (s) => s.followUp !== null || store.exitRequest !== null,
+      );
+      if (!store.followUp || exitInProgress || signalled) return;
+      await activeStream.shutdown(2000);
+      if (signalled || exitInProgress) return;
+      await store.followUp(runAbort.signal);
+      return;
+    }
     // After a failed run the host owns the end: the user leaves the handoff, or
     // continues through the post-run steps to the exit screen.
     await store.waitUntil(

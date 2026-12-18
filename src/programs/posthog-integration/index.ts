@@ -370,6 +370,11 @@ export {
   reportEmailProviderOfferShown,
   type EmailProviderOffer,
 } from './email-provider-offer.js';
+export {
+  migrateEmail,
+  testEmail,
+  type TestEmailOutcome,
+} from './email-follow-up.js';
 
 export const config: ProgramConfig = {
   // An app with a supported framework that PostHog is not in yet.

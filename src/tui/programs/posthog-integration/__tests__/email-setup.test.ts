@@ -1,0 +1,185 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { HostResolution } from '@shared/host-resolution';
+import type { ApiUser } from '@shared/api';
+import { WizardStore } from '@tui/store';
+import { buildSession, RunOutcome } from '@programs';
+import { guideEmailSetup } from '../email-setup';
+
+const runs = vi.hoisted(() => [] as string[]);
+vi.mock(import('@programs'), async (original) => ({
+  ...(await original()),
+  runProgram: (_id, input) => {
+    runs.push(input.config?.skillId ?? 'unknown');
+    return Promise.resolve({
+      outcome: RunOutcome.Success,
+      runResults: [],
+    } as never);
+  },
+}));
+
+const offer = {
+  providers: ['Resend'] as ['Resend'],
+  projectId: 42,
+  installDir: '/app',
+  workflowsUrl: 'https://eu.posthog.com/project/42/workflows?source=wizard_cli',
+};
+
+function start(email = 'test@gmail.com', verified = true, status = 202) {
+  const store = new WizardStore();
+  store.launch(buildSession({ installDir: offer.installDir }));
+  store.setApiUser({
+    email,
+    is_email_verified: verified,
+    distinct_id: 'fixture',
+  } as ApiUser);
+  store.setCredentials({
+    host: HostResolution.fromApiHost('https://eu.posthog.com'),
+    projectId: 42,
+    accessToken: 'fixture',
+    projectApiKey: 'public',
+  });
+  const sent: Request[] = [];
+  vi.stubGlobal('fetch', (...args: Parameters<typeof fetch>) => {
+    const [url, init] = args;
+    const request = new Request(url, init);
+    if (!request.url.includes('messaging/send'))
+      throw new Error('unexpected request');
+    sent.push(request);
+    return Promise.resolve(
+      Response.json({ message_id: 'test-id', replayed: false }, { status }),
+    );
+  });
+  const controller = new AbortController();
+  const done = guideEmailSetup(store, offer, controller.signal);
+  const question = async () => {
+    await vi.waitFor(() =>
+      expect(store.session.pendingQuestion).not.toBeNull(),
+    );
+    return store.session.pendingQuestion!.questions[0];
+  };
+  const answer = async (value: string) => {
+    const q = await question();
+    if (q.kind === 'single')
+      expect(q.options?.map((o) => o.value)).toContain(value);
+    store.resolvePendingQuestion({ [q.id]: value });
+  };
+  return { sent, done, question, answer, store, controller };
+}
+
+afterEach(() => {
+  runs.length = 0;
+  vi.unstubAllGlobals();
+});
+
+it('queues one project-bound message only after confirmation and links to the inbox', async () => {
+  const { sent, done, question, answer } = start();
+  await answer('test');
+  expect(await question()).toMatchObject({ kind: 'text', sensitive: true });
+  await answer('phs_fixture');
+  expect((await question()).prompt).toContain('test@gmail.com');
+  expect(sent).toHaveLength(0);
+  await answer('send');
+  expect((await question()).prompt).toContain('https://mail.google.com/');
+  expect(sent).toHaveLength(1);
+  const [request] = sent;
+  expect(request.url).toBe(
+    'https://eu.posthog.com/api/projects/42/messaging/send/email/',
+  );
+  expect(request.redirect).toBe('error');
+  expect(request.headers.get('Idempotency-Key')).toBeTruthy();
+  expect(request.headers.get('Authorization')).toBe('Bearer phs_fixture');
+  expect(request.headers.get('X-PostHog-Integration')).toMatch(
+    /^posthog-wizard\/\d/,
+  );
+  expect(await request.json()).toEqual({
+    to: 'test@gmail.com',
+    template_key: 'posthog-wizard-test',
+    subject: 'Your PostHog test email',
+    text: expect.any(String),
+  });
+  await answer('received');
+  expect((await question()).prompt).toContain('Resend');
+  await answer('finish');
+  await done;
+  expect(runs).toEqual([]);
+});
+
+it.each(['direct', 'after receipt'])(
+  'starts the Resend migration only by choice (%s)',
+  async (route) => {
+    const { sent, done, answer, question } = start();
+    if (route === 'after receipt') {
+      await answer('test');
+      await answer('phs_fixture');
+      await answer('send');
+      await answer('received');
+    }
+    await answer('move');
+    expect((await question()).prompt).toContain('report');
+    await answer('finish');
+    await done;
+    expect(runs).toEqual(['migrate-email-resend']);
+    expect(sent).toHaveLength(route === 'direct' ? 0 : 1);
+  },
+);
+
+it('keeps the key out of a cancelled request and does not migrate', async () => {
+  const { sent, done, answer, question, store } = start();
+  await answer('test');
+  await answer('phs_fixture');
+  expect((await question()).options?.[0].value).toBe('skip');
+  store.cancelPendingQuestion();
+  await done;
+  expect(sent).toEqual([]);
+  expect(runs).toEqual([]);
+  expect(store.emailProviderOfferDone).toBe(true);
+});
+
+it('requires a verified address before asking for a secret', async () => {
+  const { sent, done, answer, question } = start('test@example.org', false);
+  await answer('test');
+  expect((await question()).prompt).toContain('Verify');
+  await answer('finish');
+  await done;
+  expect(sent).toEqual([]);
+});
+
+it.each([403, 422, 503])(
+  'does not offer migration or retry a %i response',
+  async (status) => {
+    const { sent, done, answer, question } = start(
+      'test@example.org',
+      true,
+      status,
+    );
+    await answer('test');
+    await answer('phs_fixture');
+    await answer('send');
+    const q = await question();
+    expect(q.prompt).toContain(status === 503 ? 'may have succeeded' : 'Check');
+    expect(q.options?.map((o) => o.value)).toEqual(['finish']);
+    await answer('finish');
+    await done;
+    expect(sent).toHaveLength(1);
+    expect(runs).toEqual([]);
+  },
+);
+
+it.each([
+  ['test@Outlook.com', 'https://outlook.live.com/mail/inbox'],
+  ['test@me.com', 'https://www.icloud.com/mail/'],
+  ['test@proton.me', 'https://mail.proton.me/'],
+  ['test@gmail.com.example.org', null],
+])('offers only a known inbox for %s', async (address, url) => {
+  const { done, answer, question } = start(address);
+  await answer('test');
+  await answer('phs_fixture');
+  await answer('send');
+  const receipt = await question();
+  expect(receipt.prompt).toContain('Your PostHog test email');
+  if (url) expect(receipt.prompt).toContain(url);
+  else expect(receipt.prompt).not.toContain('https:');
+  await answer('finish');
+  await done;
+  expect(runs).toEqual([]);
+});

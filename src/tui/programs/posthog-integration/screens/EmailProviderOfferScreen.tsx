@@ -1,15 +1,10 @@
 import { Box, Text } from 'ink';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { WizardStore } from '@tui/store';
-import { Colors } from '@tui/styles';
+import { guideEmailSetup } from '../email-setup';
 import { PickerMenu } from '@tui/primitives/index';
 import { useKeyBindings, KeyMatch } from '@tui/hooks/useKeyBindings';
-import { useDismissOnAnyKey } from '@tui/hooks/useDismissOnAnyKey';
 import { useScreenVisible } from '@tui/hooks/useScreenVisible';
-import {
-  emailSetupCommand,
-  type EmailSetup,
-} from '@tui/programs/posthog-integration/email-setup-command';
 import {
   EmailProviderOfferAnswer,
   emailProviderOffer,
@@ -25,6 +20,10 @@ interface EmailProviderOfferScreenProps {
 export const EmailProviderOfferScreen = ({
   store,
 }: EmailProviderOfferScreenProps) => {
+  useSyncExternalStore(
+    (cb) => store.subscribe(cb),
+    () => store.getVersion(),
+  );
   const [offer] = useState(() => emailProviderOffer(store.session));
 
   useEffect(() => {
@@ -32,6 +31,7 @@ export const EmailProviderOfferScreen = ({
   }, [offer, store]);
 
   if (!offer) return null;
+  if (store.followUp) return <Text>{store.currentStage?.stage}</Text>;
   return <OfferFlow offer={offer} store={store} />;
 };
 
@@ -69,7 +69,7 @@ const OfferFlow = ({
   store: WizardStore;
 }) => {
   const visible = useScreenVisible();
-  const [setup, setSetup] = useState<EmailSetup | null>(null);
+
   const answerOnce = useAnswerOnce(offer, visible);
 
   const answer = (choice: EmailProviderOfferAnswer): void => {
@@ -78,24 +78,9 @@ const OfferFlow = ({
       store.setEmailProviderOfferDone();
       return;
     }
-    const accepted = {
-      ...emailSetupCommand(offer),
-      workflowsUrl: offer.workflowsUrl,
-    };
-    store.setEmailSetup(accepted);
-    setSetup(accepted);
+    store.setCurrentStage('Getting your email setup ready…');
+    store.setFollowUp((signal) => guideEmailSetup(store, offer, signal));
   };
-
-  if (setup) {
-    return (
-      <WorkflowsLink
-        setup={setup}
-        migrateCommand={offer.migrateCommand}
-        visible={visible}
-        onContinue={() => store.setEmailProviderOfferDone()}
-      />
-    );
-  }
 
   return <QuestionPicker visible={visible} onAnswer={answer} />;
 };
@@ -155,45 +140,6 @@ const QuestionPicker = ({
             answerAfterPause(Array.isArray(value) ? value[0] : value)
           }
         />
-      </Box>
-    </Box>
-  );
-};
-
-const WorkflowsLink = ({
-  setup,
-  migrateCommand,
-  visible,
-  onContinue,
-}: {
-  setup: EmailSetup;
-  migrateCommand?: string;
-  visible: boolean;
-  onContinue: () => void;
-}) => {
-  useDismissOnAnyKey(() => {
-    if (visible) onContinue();
-  });
-
-  return (
-    <Box flexDirection="column" flexGrow={1} marginTop={1}>
-      <Text>{setup.lead}</Text>
-      <Text bold>{setup.command}</Text>
-      <Box marginTop={1}>
-        <Text>
-          Or set up email in Workflows:{' '}
-          <Text color="cyan">{setup.workflowsUrl}</Text>
-        </Text>
-      </Box>
-      {migrateCommand && (
-        <Box marginTop={1}>
-          <Text>
-            Move your existing emails with <Text bold>{migrateCommand}</Text>
-          </Text>
-        </Box>
-      )}
-      <Box marginTop={1}>
-        <Text color={Colors.muted}>Press any key to exit</Text>
       </Box>
     </Box>
   );
