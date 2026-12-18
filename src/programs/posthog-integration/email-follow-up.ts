@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { resolveMx } from 'node:dns/promises';
+import { lstatSync } from 'node:fs';
+import { join } from 'node:path';
 import { z } from 'zod';
 import type { EmailProviderKind } from '@services/project-discovery';
-import { Harness, Sequence } from '@shared/constants';
 import { VERSION } from '@shared/version';
 import type { ProgramConfig, ProgramSession } from '@programs/program-contract';
 
@@ -21,14 +22,15 @@ export function migrateEmail(
 ): ProgramConfig & { reportFile: string } {
   const migrationSkill = MIGRATION_SKILLS[provider];
   const skillId = migrationSkill ?? 'sending-transactional-emails';
-  const slug = provider.toLowerCase();
+  const slug =
+    migrationSkill?.slice('migrate-email-'.length) ?? provider.toLowerCase();
   const reportFile = `posthog-migrate-email-${slug}-report.md`;
   return {
     id: 'transactional-email',
     description: 'Move existing transactional emails to PostHog',
     skillId,
     reportFile,
-    binding: { sequence: Sequence.linear, harness: Harness.pi },
+    posthogTools: ['integrations-list'],
     run: {
       integrationLabel: 'email-migration',
       skillId,
@@ -40,7 +42,7 @@ export function migrateEmail(
           ? `Follow the ${skillId} workflow. `
           : 'Follow references/moving-from-other-providers.md in the sending-transactional-emails skill, one low-risk email at a time. ') +
         'Use wizard_ask to agree on the sends before editing. Leave unsupported sends on the existing provider. ' +
-        'Never send email, change live traffic, remove credentials or deploy. Ask the user to handle DNS and account changes. ' +
+        'Never send email, change live traffic, remove credentials or deploy. Only integrations-list is available for reading senders. Ask the user to handle DNS, account changes and any live checks. ' +
         'Use sensitive wizard_ask and set_env_values for any new key. ' +
         `Write the migration plan, changes, checks and remaining steps to ${reportFile}.`,
       spinnerMessage: 'Preparing your email migration...',
@@ -49,6 +51,16 @@ export function migrateEmail(
       docsUrl: 'https://posthog.com/docs/workflows/transactional-emails',
     },
   };
+}
+
+export function migrationReportVersion(directory: string, report: string) {
+  try {
+    const file = lstatSync(join(directory, report));
+    if (file.isFile() && file.size > 0)
+      return [file.ino, file.size, file.mtimeMs, file.ctimeMs].join(':');
+  } catch {
+    return undefined;
+  }
 }
 
 const TEST_SUBJECT = 'Your PostHog test email';
@@ -115,6 +127,10 @@ export type TestEmailOutcome =
   | 'key'
   | 'permission'
   | 'sender'
+  | 'recipient_suppressed'
+  | 'recipient_unreachable'
+  | 'sending_paused'
+  | 'sending_suspended'
   | 'rejected'
   | 'unknown'
   | 'cancelled';
@@ -174,8 +190,24 @@ export function testEmail({ credentials, apiUser }: ProgramSession) {
           return queued.success ? 'queued' : 'unknown';
         }
         if (response.status === 401) return 'key';
-        if (response.status === 403) return 'permission';
-        if (response.status === 422) return 'sender';
+        if (response.status === 403 || response.status === 422) {
+          const rejected = z
+            .object({ code: z.string() })
+            .safeParse(await response.json().catch(() => null));
+          const code = rejected.success ? rejected.data.code : undefined;
+          switch (code) {
+            case 'sandbox_sender_unavailable':
+            case 'sandbox_recipient_not_member':
+              return 'sender';
+            case 'recipient_suppressed':
+            case 'recipient_unreachable':
+            case 'sending_paused':
+            case 'sending_suspended':
+              return code;
+            default:
+              return response.status === 403 ? 'permission' : 'rejected';
+          }
+        }
         return response.status >= 500 ? 'unknown' : 'rejected';
       } catch {
         return 'unknown';

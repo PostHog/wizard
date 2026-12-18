@@ -49,6 +49,7 @@ import { getDetectedWarehouseSources } from '@services/warehouse-sources';
 import { buildCodingAgentPrompt } from './handoff.js';
 import { EVENT_PLAN_FILE } from './constants.js';
 import {
+  WAREHOUSE_POSTHOG_TOOL_PREFIXES,
   WAREHOUSE_SOURCE_POSTHOG_TOOLS,
   WAREHOUSE_SOURCE_SCOPE_ADDITIONS,
 } from '../shared/program-scopes';
@@ -372,6 +373,7 @@ export {
 } from './email-provider-offer.js';
 export {
   migrateEmail,
+  migrationReportVersion,
   testEmail,
   type TestEmailOutcome,
 } from './email-follow-up.js';
@@ -403,7 +405,7 @@ export const config: ProgramConfig = {
   oauthScopeAdditions: [...WAREHOUSE_SOURCE_SCOPE_ADDITIONS],
   // PostHog's connect page takes the credentials and creates the source, so every warehouse tool but the listing ones is refused.
   deniedPosthogTools: {
-    deniedPrefixes: ['external-data-', 'data-warehouse-', 'warehouse-'],
+    deniedPrefixes: WAREHOUSE_POSTHOG_TOOL_PREFIXES,
     allowed: WAREHOUSE_SOURCE_POSTHOG_TOOLS,
   },
   refuseTextAsks: true,

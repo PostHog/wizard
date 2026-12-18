@@ -18,6 +18,13 @@ export const WAREHOUSE_SOURCE_POSTHOG_TOOLS = [
   'external-data-sources-list',
 ] as const;
 
+/** Prefixes of the PostHog tools that reach warehouse sources and tables, which the install's login can create. */
+export const WAREHOUSE_POSTHOG_TOOL_PREFIXES = [
+  'external-data-',
+  'data-warehouse-',
+  'warehouse-',
+] as const;
+
 /**
  * Asked only when the user chose to describe their tables from the code.
  * `wizard warehouse` then sends catalog hints with

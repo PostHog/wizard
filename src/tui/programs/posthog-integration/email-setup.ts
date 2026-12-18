@@ -9,10 +9,13 @@ import type { ProgramConfig } from '@programs/types';
 import type { AskQuestion } from '@agent/types';
 import {
   migrateEmail,
+  migrationReportVersion,
   testEmail,
   type EmailProviderOffer,
   type TestEmailOutcome,
 } from '@programs/posthog-integration';
+import { ERROR_CATALOG, ErrorCodes, classifyRunFailure } from '@shared/errors';
+import { logToFile } from '@utils/debug';
 import { RunPhase } from '@shared/run-state';
 import { analytics } from '@utils/analytics';
 import type { WizardStore } from '@tui/store';
@@ -40,6 +43,14 @@ const FAILED_TEST_GUIDANCE: Record<
     'Check that the key has Transactional email write access and that a sender is available.',
   sender:
     'Check your sender and confirm you are a verified member of the organization.',
+  recipient_suppressed:
+    'This address is suppressed. Check the suppression list in Workflows.',
+  recipient_unreachable:
+    'This address is unreachable. Check your mailbox and email logs.',
+  sending_paused:
+    'Sending is paused. Check the project’s sending status in Workflows.',
+  sending_suspended:
+    'Sending is suspended. Contact PostHog support before trying again.',
   rejected: 'Check the project’s transactional email settings and sender.',
   cancelled: 'Test cancelled.',
 };
@@ -215,18 +226,44 @@ async function migrate(guide: Guide, source: 'direct' | 'after_test') {
   const migration = migrateEmail(provider);
   analytics.wizardCapture('email migration started', { provider, source });
   store.setCurrentStage(`Preparing to move emails from ${provider}…`);
-  const migrated = await runAgent(guide, migration).catch(() => undefined);
-  const success = migrated?.outcome === RunOutcome.Success;
+  const reportVersion = () =>
+    migrationReportVersion(store.session.installDir, migration.reportFile);
+  const before = reportVersion();
+  const migrated = await runAgent(guide, migration).catch((error: unknown) => {
+    const { code } = classifyRunFailure(error);
+    const message = `Email migration failed (${code})`;
+    logToFile(message);
+    analytics.captureException(new Error(message), { error_code: code });
+    return { outcome: RunOutcome.Crashed, failure: { code } };
+  });
+  if (signal.aborted) return;
+  const after = reportVersion();
+  const finished = migrated.outcome === RunOutcome.Success;
+  const success = finished && after !== undefined && after !== before;
+  const code = finished
+    ? undefined
+    : migrated.failure?.code ?? ErrorCodes.InternalUnhandled;
   analytics.wizardCapture('email migration finished', {
     provider,
     source,
     success,
+    error_code: code ?? (success ? undefined : 'missing_report'),
   });
+  if (success) {
+    await notice(
+      ask,
+      `The migration agent finished. Review the changes and the checklist in ./${migration.reportFile} before deploying.`,
+    );
+    return;
+  }
+  const reason = code
+    ? `${ERROR_CATALOG[code].description} (${code})`
+    : 'There is no new report for this run.';
   await notice(
     ask,
-    success
-      ? `The migration agent finished. Review the changes and the checklist in ./${migration.reportFile} before deploying.`
-      : `The migration agent stopped. Check any local changes before continuing. Your PostHog installation is complete.\n${offer.workflowsUrl}`,
+    `The migration agent stopped. ${reason}
+Check any local changes before continuing in Workflows. Your PostHog installation is complete.
+${offer.workflowsUrl}`,
   );
 }
 
