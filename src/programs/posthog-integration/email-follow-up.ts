@@ -17,8 +17,10 @@ const MIGRATION_SKILLS: Partial<Record<EmailProviderKind, string>> = {
   SparkPost: 'migrate-email-sparkpost',
 };
 
+/** The install's login cannot read the project's senders, so the run gets no PostHog MCP and the user confirms the sender in Workflows. */
 export function migrateEmail(
   provider: EmailProviderKind,
+  workflowsUrl: string,
 ): ProgramConfig & { reportFile: string } {
   const migrationSkill = MIGRATION_SKILLS[provider];
   const skillId = migrationSkill ?? 'sending-transactional-emails';
@@ -30,7 +32,7 @@ export function migrateEmail(
     description: 'Move existing transactional emails to PostHog',
     skillId,
     reportFile,
-    posthogTools: ['integrations-list'],
+    posthogTools: [],
     run: {
       integrationLabel: 'email-migration',
       skillId,
@@ -42,7 +44,8 @@ export function migrateEmail(
           ? `Follow the ${skillId} workflow. `
           : 'Follow references/moving-from-other-providers.md in the sending-transactional-emails skill, one low-risk email at a time. ') +
         'Use wizard_ask to agree on the sends before editing. Leave unsupported sends on the existing provider. ' +
-        'Never send email, change live traffic, remove credentials or deploy. Only integrations-list is available for reading senders. Ask the user to handle DNS, account changes and any live checks. ' +
+        'Never send email, change live traffic, remove credentials or deploy. Ask the user to handle DNS, account changes and any live checks. ' +
+        `PostHog MCP is not available in this run, so skip any step that reads PostHog. Use wizard_ask to ask which verified sender address in PostHog Workflows (${workflowsUrl}) the moved emails should use. If they have none yet, keep the code change, leave the send on ${provider} and list verifying a sender as the first remaining step. ` +
         'Use sensitive wizard_ask and set_env_values for any new key. ' +
         `Write the migration plan, changes, checks and remaining steps to ${reportFile}.`,
       spinnerMessage: 'Preparing your email migration...',

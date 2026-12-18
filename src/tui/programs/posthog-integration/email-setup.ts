@@ -223,7 +223,7 @@ async function migrate(guide: Guide, source: 'direct' | 'after_test') {
   const provider = offer.providers.find((value) => value === selected);
   if (!provider || signal.aborted) return;
 
-  const migration = migrateEmail(provider);
+  const migration = migrateEmail(provider, offer.workflowsUrl);
   analytics.wizardCapture('email migration started', { provider, source });
   store.setCurrentStage(`Preparing to move emails from ${provider}…`);
   const reportVersion = () =>

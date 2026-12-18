@@ -19,6 +19,7 @@ import { analytics } from '@utils/analytics';
 import { resetOAuthSession } from '@shared/oauth-session';
 import type {
   AgentProgress,
+  PromptContext,
   RunConfig,
   RunInput,
   RunResult,
@@ -241,8 +242,13 @@ it.each(['direct', 'after receipt'])(
     await done;
     expect(report()).toBe('Followed migrate-email-resend for project 42');
     const config = runAgent.mock.lastCall?.[0];
-    expect(config?.posthogTools).toEqual(['integrations-list']);
+    expect(config?.posthogTools).toEqual([]);
     expect(config?.subagentPosthogTools ?? []).toEqual([]);
+    const prompt = config?.run.customPrompt?.({} as PromptContext);
+    expect(prompt).toContain('PostHog MCP is not available');
+    expect(prompt).toContain(
+      'https://eu.posthog.com/project/42/workflows?source=wizard_cli',
+    );
     expect(sent).toHaveLength(route === 'direct' ? 0 : 1);
   },
 );
