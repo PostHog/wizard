@@ -133,7 +133,7 @@ export function driveTuiTool(
         signal,
         logIn: async () => {
           await logIn(toolId, store.sessions, {
-            provider: oauthCredentials(store),
+            provider: oauthCredentials(store, tool.scopeAdditions),
             signal,
           });
         },
