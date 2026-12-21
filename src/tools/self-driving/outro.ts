@@ -1,0 +1,106 @@
+import type { Credentials } from '@shared/api';
+import { wizardCommand } from '@shared/launcher';
+import { OutroKind, type OutroData } from '@shared/outro';
+import { PRICING_NOTE } from './copy';
+import {
+  billingUrl,
+  firstReportLine,
+  inboxUrl,
+  type SetupAnswers,
+} from './plan';
+import type { QuickSetupPlan, QuickSetupState } from './types';
+
+const rerun = (): string => `${wizardCommand()} self-driving`;
+
+const inboxLink = (credentials: Credentials) => ({
+  label: 'Your Self-driving inbox',
+  url: inboxUrl(credentials.host.appHost, credentials.projectId),
+});
+
+export function alreadySetUpOutro(credentials: Credentials): OutroData {
+  return {
+    kind: OutroKind.Success,
+    message: 'Self-driving is already set up for this project.',
+    primaryLink: inboxLink(credentials),
+  };
+}
+
+export function aiConsentOutro(): OutroData {
+  return {
+    kind: OutroKind.Cancel,
+    message: 'AI data processing approval required',
+    body:
+      'An organization admin needs to approve AI data processing before Self-driving can run. ' +
+      `Once it is on, run ${rerun()} again. Nothing was changed.`,
+  };
+}
+
+export function noRepositoryOutro(): OutroData {
+  return {
+    kind: OutroKind.Cancel,
+    message: 'GitHub repository access required',
+    body:
+      'The PostHog GitHub App is installed but can see no repository. ' +
+      `Grant it access to a repository, then run ${rerun()} again. Nothing was changed.`,
+  };
+}
+
+export function setupErrorOutro(message: string): OutroData {
+  return {
+    kind: OutroKind.Error,
+    message: 'Self-driving setup did not finish',
+    body: message,
+  };
+}
+
+export function appliedOutro(
+  credentials: Credentials,
+  plan: QuickSetupPlan,
+  answers: SetupAnswers,
+  state: QuickSetupState,
+): OutroData {
+  const pickedIds = answers.suggestionIds ?? [];
+  const picked = plan.suggestions.filter((suggestion) =>
+    pickedIds.includes(suggestion.id),
+  );
+  const changes = [
+    plan.sources.length > 0
+      ? `Signal sources on: ${plan.sources.map((s) => s.label).join(', ')}`
+      : null,
+    plan.scouts.length > 0
+      ? `Scouts on: ${plan.scouts.map((s) => s.display_name).join(', ')}`
+      : null,
+    picked.length > 0
+      ? `Suggested scouts added: ${picked.map((s) => s.title).join(', ')}`
+      : null,
+    `Automatic draft PRs: ${answers.automaticImplementation ? 'on' : 'off'}`,
+  ].filter((line): line is string => line !== null);
+  const body = [
+    firstReportLine(state.first_report?.status),
+    plan.billing_pause_detail
+      ? `${plan.billing_pause_detail} Billing: ${billingUrl(
+          credentials.host.appHost,
+        )}`
+      : null,
+    PRICING_NOTE,
+  ]
+    .filter((line): line is string => line !== null)
+    .join('\n');
+  return {
+    kind: OutroKind.Success,
+    message: 'Self-driving is on.',
+    primaryLink: inboxLink(credentials),
+    changes,
+    body,
+    nextSteps: {
+      heading: 'In your inbox you can:',
+      items: [
+        'Investigate reports with the agent',
+        'Tag teammates to loop them in',
+        answers.automaticImplementation
+          ? 'Review the draft PRs Self-driving opens'
+          : 'Start a PR when you like the proposed fix',
+      ],
+    },
+  };
+}
