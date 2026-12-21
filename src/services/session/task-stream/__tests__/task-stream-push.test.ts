@@ -699,6 +699,36 @@ describe('TaskStreamPush', () => {
   });
 
   describe('spec: shutdown flushes terminal phase', () => {
+    it('keeps later questions out of a delayed terminal push after shutdown', async () => {
+      const store = createMockStore({ runPhase: RunPhase.Running });
+      let release!: () => void;
+      const sent: TaskStreamUpdate[] = [];
+      const push = new TaskStreamPush({
+        store,
+        programId: 'test',
+        destinations: [
+          {
+            name: 'slow',
+            send: async (_, payload) => {
+              sent.push(payload);
+              if (sent.length === 1)
+                await new Promise<void>((resolve) => {
+                  release = resolve;
+                });
+            },
+          },
+        ],
+      });
+      const first = push.push();
+      store._set({ runPhase: RunPhase.Completed });
+      await push.shutdown(0);
+      store._set({ pendingQuestion: pendingQuestion() });
+      release();
+      await first;
+      expect(sent.at(-1)?.run_phase).toBe(RunPhase.Completed);
+      expect(sent.at(-1)?.pending_input).toBeUndefined();
+    });
+
     it('includes the captured event plan in the final Completed push', async () => {
       const installDir = mkdtempSync(join(tmpdir(), 'wizard-final-plan-'));
       const eventPlanPath = join(installDir, EVENT_PLAN_FILE);

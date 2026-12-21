@@ -10,6 +10,7 @@ import { WizardStore } from '@tui/store';
 import { config as posthogIntegration } from '@programs/posthog-integration';
 import { checkLocalServices } from '@shared/local-dev';
 import { ScreenId } from '@tui/router';
+import { OutroKind } from '@shared/outro';
 import { ErrorCodes } from '@shared/errors';
 import { HostResolution } from '@shared/host-resolution';
 import { analytics } from '@utils/analytics';
@@ -138,6 +139,54 @@ it.each(['continue', 'exit'] as const)(
     }
     await vi.waitFor(() => expect(code).toBe(1));
     expect(unmount).toHaveBeenCalledOnce();
+    expect(analytics.shutdown).toHaveBeenCalledWith('error');
+  },
+);
+
+it.each(['before', 'during', 'after'])(
+  'ends the failure handoff when a screen crashes %s a follow-up',
+  async (when) => {
+    const { store, unmount } = mountedStore();
+    vi.mocked(runProgram).mockImplementation(() => {
+      loggedIn(store);
+      store.setRunPhase(RunPhase.Completed);
+      store.setOutroData({ kind: OutroKind.Success, message: 'Installed' });
+      return Promise.resolve({
+        outcome: RunOutcome.Success,
+        diagnostics: [],
+      } as never);
+    });
+    let code: number | undefined;
+    void runTui(posthogIntegration, launch('/tmp/post-run-screen')).then(
+      (value) => {
+        code = value;
+      },
+    );
+    await flush();
+    let signal: AbortSignal | undefined;
+    if (when !== 'before') {
+      store.setFollowUp((abort) => {
+        signal = abort;
+        return when === 'after'
+          ? Promise.resolve()
+          : new Promise<void>((resolve) => {
+              abort.addEventListener('abort', () => resolve(), { once: true });
+            });
+      });
+      await flush();
+      expect(signal).toBeDefined();
+    }
+    store.showOutroError({
+      kind: OutroKind.Error,
+      errorCode: ErrorCodes.InternalUnhandled,
+      message: 'Screen failed',
+    });
+    expect(store.currentScreen).toBe(ScreenId.MintFailure);
+    store.setMintHandoff('exit');
+    await flush();
+    expect(code).toBe(1);
+    expect(unmount).toHaveBeenCalledOnce();
+    if (when === 'during') expect(signal?.aborted).toBe(true);
     expect(analytics.shutdown).toHaveBeenCalledWith('error');
   },
 );

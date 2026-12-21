@@ -18,6 +18,7 @@ import {
 } from '@tui/primitives/index';
 import { Colors, Icons } from '@tui/styles';
 import { copyToClipboard, openInBrowser } from '@utils/clipboard';
+import { useScreenVisible } from '@tui/hooks/useScreenVisible';
 import { useKeyBindings } from '@tui/hooks/useKeyBindings';
 import type { AskAnswers, AskQuestion } from '@agent/types';
 
@@ -103,6 +104,7 @@ export const WizardAskScreen = ({ store }: WizardAskScreenProps) => {
     () => store.getSnapshot(),
   );
 
+  const visible = useScreenVisible();
   const pending = store.session.pendingQuestion;
 
   // Index of the question currently being answered. Resets when a fresh
@@ -131,6 +133,7 @@ export const WizardAskScreen = ({ store }: WizardAskScreenProps) => {
   // The `o`/`c` keybinds would steal keystrokes from a free-text answer, so
   // only offer them on picker questions (where the user isn't typing).
   const isTextQuestion = pending?.questions[index]?.kind === 'text';
+  const questionIsSecret = pending?.questions[index]?.sensitive;
   const canActOnLink = !!soleUrl && !isTextQuestion;
 
   // Split the prompt at the link so the o/c hint sits right under it, with
@@ -149,11 +152,11 @@ export const WizardAskScreen = ({ store }: WizardAskScreenProps) => {
 
   useEffect(() => {
     setLinkStatus('idle');
-    if (!soleUrl) return;
+    if (!soleUrl || questionIsSecret) return;
     // Seed the clipboard silently for terminals without OSC 8. Status stays
     // 'idle' so the o/c hint shows until the user acts.
     void copyToClipboard(soleUrl);
-  }, [soleUrl]);
+  }, [soleUrl, questionIsSecret]);
 
   // Explicit, discoverable link actions. OSC 8 makes the link clickable only on
   // terminals that support it (not macOS Terminal.app), so `o` opens it in the
@@ -217,6 +220,7 @@ export const WizardAskScreen = ({ store }: WizardAskScreenProps) => {
   const canSkipOne = question.kind === 'text' && question.required === false;
 
   const submit = (value: string | string[]) => {
+    if (!visible || pending !== store.session.pendingQuestion) return;
     // Don't let a required field go through empty — it would reach the agent as
     // a blank answer it can't tell from a real one. Nudge instead; Esc skips.
     if (isRequiredButEmpty(question, value)) {

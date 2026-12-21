@@ -51,8 +51,8 @@ export type TuiState = {
   slackConnected: boolean | null;
   outroDismissed: boolean;
   emailProviderOfferDone: boolean;
-  /** The email setup the user said yes to, echoed at exit because the alternate screen is wiped. */
-  emailSetup: { lead: string; command: string; workflowsUrl: string } | null;
+  followUp: ((signal: AbortSignal) => Promise<void>) | null;
+  emailMigrationReport: string | null;
   /** True once the person installed hog, skipped it, or nothing here could install it. */
   hogInstallDone: boolean;
   /**
@@ -129,7 +129,8 @@ export function initialTuiState(
     slackConnected: null,
     outroDismissed: false,
     emailProviderOfferDone: false,
-    emailSetup: null,
+    followUp: null,
+    emailMigrationReport: null,
     hogInstallDone: false,
     hogInstall: null,
     // `--integrate` forces integration (skip the question); otherwise the
