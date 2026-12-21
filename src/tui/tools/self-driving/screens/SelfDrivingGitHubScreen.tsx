@@ -1,18 +1,7 @@
 /**
- * SelfDrivingGitHubScreen — the "Connect GitHub" gate, shown after the handoff
- * and before the Self-driving run.
- *
- * Self-driving cannot research findings or open fixes without code access, so
- * the GitHub App is a hard requirement. The agent used to ask for it mid-run
- * via `wizard_ask` and abort when the answer came back declined — but a
- * `wizard_ask` timeout resolves to the same cancelled value as a real decline,
- * so a user who stepped away had their run killed as if they had refused.
- * Gating here instead makes the requirement cheap (no agent has started),
- * unambiguous (declining is an explicit pick), and un-timeoutable (the screen
- * waits as long as the browser install takes).
- *
- * Unlike SlackConnectScreen this is not skippable: declining ends the run on
- * the outro rather than continuing without it. The connection poll lives in
+ * The "Connect GitHub" step of the Self-driving setup, shown when the plan
+ * finds no repository Self-driving can reach. Not skippable: declining ends
+ * the setup on the outro, with nothing changed. The connection poll lives in
  * {@link useGithubConnection}.
  */
 
@@ -25,10 +14,7 @@ import { PickerMenu, LoadingBox } from '@tui/primitives/index';
 import { useKeyBindings, KeyMatch } from '@tui/hooks/useKeyBindings';
 import { useGithubConnection } from '../hooks/useGithubConnection.js';
 import { OutroKind } from '@shared/outro';
-import {
-  GITHUB_REQUIRED_BODY,
-  GITHUB_REQUIRED_MESSAGE,
-} from '@programs/self-driving';
+import { GITHUB_REQUIRED_BODY, GITHUB_REQUIRED_MESSAGE } from '@tools';
 import { analytics } from '@utils/analytics';
 import { openTrackedLink } from '@utils/links';
 import { getIntegrationAuthorizeUrl } from '@utils/urls';
@@ -87,8 +73,6 @@ export const SelfDrivingGitHubScreen = ({
     setInstallOpened(true);
   };
 
-  // Declining ends the run here, before the agent starts. The outro carries the
-  // same copy the abort case renders, so both paths read identically.
   const decline = (): void => {
     analytics.wizardCapture('github connect declined', {
       install_opened: installOpened,

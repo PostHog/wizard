@@ -70,10 +70,6 @@ vi.mock('@shared/skill-menu', async (actual) => ({
   ...(await actual<Record<string, unknown>>()),
   fetchSkillMenu: vi.fn(pending),
 }));
-vi.mock(import('@programs/self-driving'), async (actual) => ({
-  ...(await actual()),
-  detectSelfDrivingIntegrationProjects: vi.fn(pending),
-}));
 vi.mock(import('@programs/error-tracking'), async (actual) => ({
   ...(await actual()),
   detectErrorTrackingProjects: vi.fn(pending),
@@ -87,6 +83,28 @@ vi.mock(
 );
 vi.mock(import('@tools'), async (actual) => ({
   ...(await actual()),
+  fetchQuickSetupPlan: vi.fn().mockResolvedValue({
+    completed: false,
+    github_repository: 'connected',
+    ai_data_processing_approved: true,
+    billing_pause_detail: null,
+    sources: [
+      {
+        source_product: 'session_replay',
+        source_type: 'session_problem',
+        label: 'Session replay',
+      },
+      {
+        source_product: 'error_tracking',
+        source_type: 'issue_created',
+        label: 'Error tracking',
+      },
+    ],
+    scouts: [{ skill_name: 'signals-scout-general', display_name: 'General' }],
+    suggestions: [],
+    automatic_implementation_default: false,
+  }),
+  applyQuickSetup: vi.fn(pending),
   fetchHealthIssues: vi.fn().mockResolvedValue([
     {
       id: 'issue-1',
@@ -155,7 +173,7 @@ import { MigrationScreenId } from '@tui/programs/migration';
 import { PostHogIntegrationScreenId } from '@tui/programs/posthog-integration';
 import { PosthogDoctorScreenId } from '@tui/tools/doctor';
 import { RevenueAnalyticsScreenId } from '@tui/programs/revenue-analytics';
-import { SelfDrivingScreenId } from '@tui/programs/self-driving';
+import { SelfDrivingScreenId } from '@tui/tools/self-driving';
 import { SourceMapsScreenId } from '@tui/programs/error-tracking-upload-source-maps';
 import { WarehouseSourceScreenId } from '@tui/programs/warehouse-source';
 import { WarehouseDestinationScreenId } from '@tui/programs/warehouse-destination';
@@ -495,31 +513,6 @@ const FIXTURES: Record<string, Fixture> = {
       s.setDetectionComplete();
     },
   },
-  [SelfDrivingScreenId.Intro]: { program: Program.SelfDriving },
-  [SelfDrivingScreenId.IntegrationCheck]: {
-    program: Program.SelfDriving,
-    arrange: (s) => s.completeSetup(),
-  },
-  [SelfDrivingScreenId.Handoff]: {
-    program: Program.SelfDriving,
-    arrange: (s) => {
-      s.setIntegrate(true);
-      authed(s);
-      s.setFrameworkConfig(Integration.nextjs, staticFrameworkConfig());
-      s.completeRunStep('integrate-run');
-    },
-  },
-  [SelfDrivingScreenId.Github]: {
-    program: Program.SelfDriving,
-    arrange: (s) => {
-      s.setIntegrate(true);
-      authed(s);
-      s.setFrameworkConfig(Integration.nextjs, staticFrameworkConfig());
-      s.completeRunStep('integrate-run');
-      s.confirmSelfDrivingHandoff();
-      s.setGithubConnected(false);
-    },
-  },
   [AuditScreenId.Intro]: { program: Program.Audit },
   [AuditScreenId.Run]: {
     program: Program.Audit,
@@ -544,6 +537,8 @@ const FIXTURES: Record<string, Fixture> = {
       s.setReadinessResult(OUTAGE);
     },
   },
+  [SelfDrivingScreenId.Intro]: { program: Tool.SelfDriving },
+  [SelfDrivingScreenId.Setup]: { program: Tool.SelfDriving, arrange: authed },
   [PosthogDoctorScreenId.Intro]: { program: Tool.PosthogDoctor },
   [PosthogDoctorScreenId.Report]: {
     program: Tool.PosthogDoctor,

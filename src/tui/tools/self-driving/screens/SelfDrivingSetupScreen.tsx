@@ -1,0 +1,476 @@
+/**
+ * The Self-driving setup: reads the app's quick setup plan, asks what it
+ * needs, then applies it in one call. Which part shows comes from
+ * `setupStep`, so a re-read plan (after an admin approves AI use, or GitHub
+ * is connected) moves the screen on by itself.
+ */
+
+import { Box, Text } from 'ink';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+
+import type { WizardStore } from '@tui/store';
+import { Colors, Icons } from '@tui/styles';
+import { LoadingBox, PickerMenu } from '@tui/primitives/index';
+import { ApiError, type Credentials } from '@shared/api';
+import {
+  AUTOMATIC_PRS_EXPLAINER,
+  AutomaticPrChoice,
+  NO_ANSWERS,
+  aiConsentOutro,
+  alreadySetUpOutro,
+  appliedOutro,
+  noRepositoryOutro,
+  setupErrorOutro,
+  PRICING_NOTE,
+  SELF_DRIVING_STEP_KEYS,
+  aiConsentUrl,
+  applyQuickSetup,
+  automaticPrOptions,
+  billingUrl,
+  buildApplyBody,
+  captureApplied,
+  captureFailed,
+  capturePlan,
+  captureStep,
+  fetchQuickSetupPlan,
+  pickedSuggestionIds,
+  setupStep,
+  suggestionOptions,
+  type QuickSetupPlan,
+  type SetupAnswers,
+} from '@tools';
+import { openTrackedLink } from '@utils/links';
+import { getIntegrationAuthorizeUrl } from '@utils/urls';
+import { SelfDrivingGitHubScreen } from './SelfDrivingGitHubScreen.js';
+
+const RECHECK_INTERVAL_MS = 5000;
+
+type Load =
+  | { kind: 'loading' }
+  | { kind: 'ready'; plan: QuickSetupPlan }
+  | { kind: 'error'; message: string };
+
+type Apply =
+  | { kind: 'idle' }
+  | { kind: 'applying' }
+  | { kind: 'error'; message: string };
+
+const errorMessage = (error: unknown): string =>
+  error instanceof ApiError && error.statusCode === 401
+    ? 'Your PostHog session has expired. Run the wizard again to sign in.'
+    : error instanceof Error
+    ? error.message
+    : String(error);
+
+export const SelfDrivingSetupScreen = ({ store }: { store: WizardStore }) => {
+  useSyncExternalStore(
+    (cb) => store.subscribe(cb),
+    () => store.getSnapshot(),
+  );
+
+  const credentials = store.session.credentials;
+  const [load, setLoad] = useState<Load>({ kind: 'loading' });
+  const [answers, setAnswers] = useState<SetupAnswers>(NO_ANSWERS);
+  const [apply, setApply] = useState<Apply>({ kind: 'idle' });
+  const abort = useRef(new AbortController());
+
+  useEffect(() => () => abort.current.abort(), []);
+
+  const readPlan = useCallback(
+    async (held: Credentials, quiet: boolean): Promise<void> => {
+      if (!quiet) setLoad({ kind: 'loading' });
+      try {
+        const plan = await fetchQuickSetupPlan(held, abort.current.signal);
+        if (abort.current.signal.aborted) return;
+        capturePlan(plan);
+        setLoad({ kind: 'ready', plan });
+      } catch (error) {
+        if (abort.current.signal.aborted) return;
+        // A failed re-check keeps the screen as it was and tries again on the next tick.
+        if (quiet) return;
+        captureFailed(
+          'plan',
+          error instanceof ApiError ? error.statusCode : undefined,
+        );
+        setLoad({ kind: 'error', message: errorMessage(error) });
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!credentials) return;
+    captureStep(SELF_DRIVING_STEP_KEYS.checkAccess, 'in_progress');
+    void readPlan(credentials, false);
+    // The first plan only: later reads come from the steps that wait on something.
+  }, [credentials !== null]);
+
+  const answered: SetupAnswers = {
+    ...answers,
+    githubAppInstalled: store.githubConnected === true,
+  };
+  const step = load.kind === 'ready' ? setupStep(load.plan, answered) : null;
+
+  // Steps that wait on something outside the terminal re-read the plan until it changes.
+  useEffect(() => {
+    if (!credentials) return;
+    if (step !== 'ai-consent' && step !== 'github-no-repository') return;
+    const timer = setInterval(
+      () => void readPlan(credentials, true),
+      RECHECK_INTERVAL_MS,
+    );
+    return () => clearInterval(timer);
+  }, [step, credentials, readPlan]);
+
+  // An install the poll just saw: read the plan again to see whether a repository came with it.
+  const githubConnected = store.githubConnected === true;
+  const githubStepShown = useRef(false);
+  useEffect(() => {
+    if (step === 'github' && !githubStepShown.current) {
+      githubStepShown.current = true;
+      captureStep(SELF_DRIVING_STEP_KEYS.connectGithub, 'in_progress');
+    }
+  }, [step]);
+  useEffect(() => {
+    if (githubConnected && credentials && githubStepShown.current) {
+      void readPlan(credentials, false);
+    }
+  }, [githubConnected]);
+
+  useEffect(() => {
+    if (load.kind !== 'ready' || !credentials) return;
+    const { plan } = load;
+    if (plan.ai_data_processing_approved) {
+      captureStep(SELF_DRIVING_STEP_KEYS.checkAccess, 'completed');
+    }
+    if (githubStepShown.current && plan.github_repository !== 'missing') {
+      captureStep(SELF_DRIVING_STEP_KEYS.connectGithub, 'completed');
+    }
+    if (plan.completed) {
+      store.setOutroData(alreadySetUpOutro(credentials));
+    }
+  }, [load, credentials, store]);
+
+  const runApply = useCallback(
+    async (held: Credentials, plan: QuickSetupPlan, given: SetupAnswers) => {
+      const body = buildApplyBody(given);
+      setApply({ kind: 'applying' });
+      try {
+        const state = await applyQuickSetup(held, body, abort.current.signal);
+        if (abort.current.signal.aborted) return;
+        captureApplied(body, state);
+        captureStep(SELF_DRIVING_STEP_KEYS.enableSignalSources, 'completed');
+        captureStep(SELF_DRIVING_STEP_KEYS.configureScouts, 'completed');
+        store.setOutroData(appliedOutro(held, plan, given, state));
+      } catch (error) {
+        if (abort.current.signal.aborted) return;
+        captureFailed(
+          'apply',
+          error instanceof ApiError ? error.statusCode : undefined,
+        );
+        setApply({ kind: 'error', message: errorMessage(error) });
+      }
+    },
+    [store],
+  );
+
+  useEffect(() => {
+    if (step !== 'apply' || apply.kind !== 'idle') return;
+    if (load.kind !== 'ready' || !credentials) return;
+    void runApply(credentials, load.plan, answered);
+  }, [step, apply.kind]);
+
+  if (!credentials || load.kind === 'loading') {
+    return <LoadingBox message="Reading your Self-driving setup..." />;
+  }
+
+  if (load.kind === 'error') {
+    return (
+      <ErrorPrompt
+        title="Could not read your Self-driving setup"
+        message={load.message}
+        onRetry={() => void readPlan(credentials, false)}
+        onExit={() => store.setOutroData(setupErrorOutro(load.message))}
+      />
+    );
+  }
+
+  const { plan } = load;
+  const { appHost } = credentials.host;
+  const { projectId } = credentials;
+
+  switch (step) {
+    case 'already-set-up':
+    case null:
+      return <LoadingBox message="Opening your inbox link..." />;
+
+    case 'ai-consent':
+      return (
+        <AiConsentStep
+          url={aiConsentUrl(appHost, projectId)}
+          onExit={() => store.setOutroData(aiConsentOutro())}
+        />
+      );
+
+    case 'github':
+      return <SelfDrivingGitHubScreen store={store} />;
+
+    case 'github-no-repository':
+      return (
+        <NoRepositoryStep
+          url={getIntegrationAuthorizeUrl(appHost, projectId, 'github')}
+          onExit={() => store.setOutroData(noRepositoryOutro())}
+        />
+      );
+
+    case 'automatic-prs':
+      return (
+        <AutomaticPrsStep
+          plan={plan}
+          billingLink={billingUrl(appHost)}
+          onChoose={(on) => {
+            captureStep(SELF_DRIVING_STEP_KEYS.chooseAutomaticPrs, 'completed');
+            setAnswers((given) => ({ ...given, automaticImplementation: on }));
+          }}
+        />
+      );
+
+    case 'suggestions':
+      return (
+        <SuggestionsStep
+          plan={plan}
+          onChoose={(ids) => {
+            captureStep(SELF_DRIVING_STEP_KEYS.chooseSuggestions, 'completed');
+            setAnswers((given) => ({ ...given, suggestionIds: ids }));
+          }}
+        />
+      );
+
+    case 'apply':
+      if (apply.kind === 'error') {
+        return (
+          <ErrorPrompt
+            title="Could not turn on Self-driving"
+            message={apply.message}
+            onRetry={() => void runApply(credentials, plan, answered)}
+            onExit={() => store.setOutroData(setupErrorOutro(apply.message))}
+          />
+        );
+      }
+      return <LoadingBox message="Turning on Self-driving..." />;
+  }
+};
+
+const AiConsentStep = ({
+  url,
+  onExit,
+}: {
+  url: string;
+  onExit: () => void;
+}) => (
+  <Box flexDirection="column">
+    <Text bold color={'yellow'}>
+      {Icons.warning} AI data processing is not approved for your organization
+    </Text>
+    <Box marginTop={1} flexDirection="column">
+      <Text>
+        Self-driving uses AI to read your project&apos;s data. An organization
+        admin needs to approve AI data processing in the organization settings.
+      </Text>
+      <Box marginTop={1}>
+        <Text dimColor>
+          Settings: <Text color="cyan">{url}</Text>
+        </Text>
+      </Box>
+    </Box>
+    <Box marginTop={1}>
+      <LoadingBox message="Waiting for approval. This continues once it is on." />
+    </Box>
+    <Box marginTop={1}>
+      <PickerMenu
+        options={[
+          { label: 'Open organization settings', value: 'open' },
+          { label: 'Exit', value: 'exit' },
+        ]}
+        onSelect={(value) => {
+          if (value === 'open') openTrackedLink(url, 'self-driving-ai-consent');
+          else onExit();
+        }}
+      />
+    </Box>
+  </Box>
+);
+
+const NoRepositoryStep = ({
+  url,
+  onExit,
+}: {
+  url: string;
+  onExit: () => void;
+}) => (
+  <Box flexDirection="column">
+    <Text bold color={Colors.accent}>
+      Give the GitHub App access to a repository
+    </Text>
+    <Box marginTop={1} flexDirection="column">
+      <Text>
+        The PostHog GitHub App is installed, but it can see no repository. Grant
+        it the repositories you want Self-driving to work with.
+      </Text>
+      <Box marginTop={1}>
+        <Text dimColor>
+          GitHub App: <Text color="cyan">{url}</Text>
+        </Text>
+      </Box>
+    </Box>
+    <Box marginTop={1}>
+      <LoadingBox message="Waiting for repository access..." />
+    </Box>
+    <Box marginTop={1}>
+      <PickerMenu
+        options={[
+          { label: 'Open GitHub App settings', value: 'open' },
+          { label: 'Exit', value: 'exit' },
+        ]}
+        onSelect={(value) => {
+          if (value === 'open') {
+            openTrackedLink(url, 'self-driving-github-repositories');
+          } else onExit();
+        }}
+      />
+    </Box>
+  </Box>
+);
+
+const SetupSummary = ({ plan }: { plan: QuickSetupPlan }) => (
+  <Box flexDirection="column">
+    <Text>Setup will turn on:</Text>
+    <Box paddingLeft={2} flexDirection="column">
+      {plan.sources.length > 0 && (
+        <Text>
+          {Icons.bullet} Signal sources:{' '}
+          {plan.sources.map((source) => source.label).join(', ')}
+        </Text>
+      )}
+      {plan.scouts.length > 0 && (
+        <Text>
+          {Icons.bullet} Scouts:{' '}
+          {plan.scouts.map((scout) => scout.display_name).join(', ')}
+        </Text>
+      )}
+      <Text>{Icons.bullet} A first report, started right away</Text>
+    </Box>
+  </Box>
+);
+
+const BillingNotice = ({ detail, link }: { detail: string; link: string }) => (
+  <Box flexDirection="column" marginTop={1}>
+    <Text color={'yellow'}>
+      {Icons.warning} {detail}
+    </Text>
+    <Text dimColor>
+      Billing: <Text color="cyan">{link}</Text>
+    </Text>
+  </Box>
+);
+
+const AutomaticPrsStep = ({
+  plan,
+  billingLink,
+  onChoose,
+}: {
+  plan: QuickSetupPlan;
+  billingLink: string;
+  onChoose: (on: boolean) => void;
+}) => (
+  <Box flexDirection="column">
+    <Text bold color={Colors.accent}>
+      Set up PostHog Self-driving
+    </Text>
+    <Box marginTop={1}>
+      <SetupSummary plan={plan} />
+    </Box>
+    {plan.billing_pause_detail && (
+      <BillingNotice detail={plan.billing_pause_detail} link={billingLink} />
+    )}
+    <Box marginTop={1} flexDirection="column">
+      <Text>{AUTOMATIC_PRS_EXPLAINER}</Text>
+      <Text dimColor>{PRICING_NOTE}</Text>
+    </Box>
+    <Box marginTop={1}>
+      <PickerMenu
+        message="Open draft PRs automatically?"
+        options={automaticPrOptions()}
+        onSelect={(value) => {
+          const choice = Array.isArray(value) ? value[0] : value;
+          onChoose(choice === AutomaticPrChoice.On);
+        }}
+      />
+    </Box>
+  </Box>
+);
+
+const SuggestionsStep = ({
+  plan,
+  onChoose,
+}: {
+  plan: QuickSetupPlan;
+  onChoose: (ids: string[]) => void;
+}) => (
+  <Box flexDirection="column">
+    <Text bold color={Colors.accent}>
+      Suggested scouts for this project
+    </Text>
+    <Box marginTop={1}>
+      <Text>
+        These are based on what PostHog sees in your project. Pick any to turn
+        on with the rest.
+      </Text>
+    </Box>
+    <Box marginTop={1}>
+      <PickerMenu
+        mode="multi"
+        options={suggestionOptions(plan.suggestions)}
+        onSelect={(value) =>
+          onChoose(pickedSuggestionIds(Array.isArray(value) ? value : [value]))
+        }
+      />
+    </Box>
+  </Box>
+);
+
+const ErrorPrompt = ({
+  title,
+  message,
+  onRetry,
+  onExit,
+}: {
+  title: string;
+  message: string;
+  onRetry: () => void;
+  onExit: () => void;
+}) => (
+  <Box flexDirection="column">
+    <Text bold color={Colors.error}>
+      {Icons.squareFilled} {title}
+    </Text>
+    <Box marginTop={1}>
+      <Text>{message}</Text>
+    </Box>
+    <Box marginTop={1}>
+      <PickerMenu
+        options={[
+          { label: 'Try again', value: 'retry' },
+          { label: 'Exit', value: 'exit' },
+        ]}
+        onSelect={(value) => (value === 'retry' ? onRetry() : onExit())}
+      />
+    </Box>
+  </Box>
+);

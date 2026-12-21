@@ -1,0 +1,19 @@
+ PostHog Wizard v0.0.0-test                        Feedback: wizard@posthog.com
+
+ Cost (running): $0.00 · no agent turns yet                      Ctrl+T to hide
+
+ Set up PostHog Self-driving
+
+ Setup will turn on:
+   • Signal sources: Session replay, Error tracking
+   • Scouts: General
+   • A first report, started right away
+
+ When this is on, Self-driving opens draft pull requests for reports on its
+ own. That work uses AI credits, billed to your organization. You can change
+ this later in the inbox settings.
+ Self-driving uses the same credits as PostHog AI, billed to your organization.
+
+  Open draft PRs automatically?
+ ▸ No, I'll start PRs myself (Recommended)
+   Yes, open draft PRs automatically (Billed to your organization)

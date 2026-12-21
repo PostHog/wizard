@@ -1,4 +1,4 @@
-import { checkGithubConnected } from '@tui/programs/self-driving/hooks/useGithubConnection';
+import { checkGithubConnected } from '../useGithubConnection.js';
 import { fetchGithubConnected } from '@shared/api';
 import {
   configureOAuthSession,
