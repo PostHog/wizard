@@ -41,9 +41,8 @@ export function getSequence(name: Sequence): SequenceRunner {
 // ── Middleware + resolver ───────────────────────────────────────────────
 
 /**
- * A composed sub-run (integration inside self-driving) is structurally
- * linear: the orchestrator owns the full run lifecycle (queue, outro) and
- * cannot nest. Sits above every override, including CLI.
+ * A composed sub-run is structurally linear: the orchestrator owns the full
+ * run lifecycle (queue, outro) and cannot nest. Sits above every override, including CLI.
  */
 const composedClampMw: Middleware<Sequence> = (ctx, next) => {
   if (!ctx.composed) return next();

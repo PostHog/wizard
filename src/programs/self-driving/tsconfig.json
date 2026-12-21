@@ -1,1 +1,0 @@
-{ "extends": "../../../tsconfig.no-tui.json", "references": [{ "path": "../tsconfig.core.json" }] }

@@ -429,16 +429,8 @@ export class WizardStore implements TuiView {
     return this.$tui.get().hogInstall;
   }
 
-  get integrate(): TuiState['integrate'] {
-    return this.$tui.get().integrate;
-  }
-
   get completedRuns(): TuiState['completedRuns'] {
     return this.$tui.get().completedRuns;
-  }
-
-  get selfDrivingHandoffConfirmed(): TuiState['selfDrivingHandoffConfirmed'] {
-    return this.$tui.get().selfDrivingHandoffConfirmed;
   }
 
   get githubConnected(): TuiState['githubConnected'] {
@@ -917,33 +909,7 @@ export class WizardStore implements TuiView {
   }
 
   /**
-   * Self-driving integration-check answer. `true` → integrate the SDK as part
-   * of this run; `false` → PostHog is already set up, go straight to
-   * Self-driving. Resolves `store.integrate` from null.
-   */
-  setIntegrate(
-    integrate: boolean,
-    extra?: { via?: string; path?: string },
-  ): void {
-    analytics.wizardCapture('self-driving integration check', {
-      self_driving_integrate: integrate,
-      ...(extra?.via ? { self_driving_integrate_via: extra.via } : {}),
-      ...(extra?.path ? { self_driving_integrate_path: extra.path } : {}),
-      ...sessionProperties(this.session),
-    });
-    this._write({ integrate });
-  }
-
-  /**
-   * Self-driving handoff confirmed — the user acknowledged the post-integration
-   * screen, so the Self-driving run can begin. Gate resolves via _checkGates().
-   */
-  confirmSelfDrivingHandoff(): void {
-    this._write({ selfDrivingHandoffConfirmed: true });
-  }
-
-  /**
-   * Mark a composed run step complete (e.g. self-driving's `integrate-run`).
+   * Mark a composed run step complete.
    * Records the step id so its `isComplete` predicate holds, clears the task
    * list, and resets run phase to Idle so the next run step starts fresh.
    */

@@ -546,7 +546,7 @@ export const piBackend: AgentHarness = {
           const { setupPostHogMcp, fetchInstructions } = await import('./mcp');
           const mcpToken = await currentAccessToken(boot.credentials);
           // The backend reads the `program:` marker off this UA to attribute what the run
-          // creates (a self-driving run's warehouse sources become created_via=self_driving).
+          // creates, per program.
           // A plain WIZARD_USER_AGENT here records them as generic wizard work.
           const mcpUserAgent = wizardUserAgentForProgram(
             config.integrationLabel,
@@ -677,7 +677,7 @@ export const piBackend: AgentHarness = {
           handoffNotebook: boot.handoffNotebook,
           handoffAppendix: boot.handoffAppendix,
           detectPackageManager: config.detectPackageManager,
-          // The host ask bridge — lets interactive programs (self-driving) ask
+          // The host ask bridge — lets interactive programs ask
           // the user through pi. Threaded from the runner, same path as the
           // anthropic harness. Absent in CI → the tool errors on call.
           askBridge: inputs.askBridge,

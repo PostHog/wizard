@@ -22,7 +22,6 @@ import { config as migration } from '@programs/migration';
 import { config as revenueAnalytics } from '@programs/revenue-analytics';
 import { config as warehouseSource } from '@programs/warehouse-source';
 import { config as warehouseDestination } from '@programs/warehouse-destination';
-import { config as selfDriving } from '@programs/self-driving';
 import { config as sourceMaps } from '@programs/error-tracking-upload-source-maps';
 import { config as errorTracking } from '@programs/error-tracking';
 import { config as featureFlags } from '@programs/feature-flags';
@@ -46,7 +45,6 @@ export const PROGRAM_REGISTRY = [
   webAnalyticsDoctor,
   spendAudit,
   migration,
-  selfDriving,
   agentSkill,
   mcpAnalytics,
   replayVision,
@@ -74,7 +72,6 @@ export const Program = {
   EventsAudit: eventsAudit.id,
   WebAnalyticsDoctor: webAnalyticsDoctor.id,
   SpendAudit: spendAudit.id,
-  SelfDriving: selfDriving.id,
   AgentSkill: agentSkill.id,
   McpAnalytics: mcpAnalytics.id,
   ReplayVision: replayVision.id,

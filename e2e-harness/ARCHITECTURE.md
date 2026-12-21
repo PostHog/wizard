@@ -102,8 +102,8 @@ arguments; there is no MCP effort or system-prompt override.
 `read_state` adds background `integration` and `integrationError` to the
 driver's state: `idle` until `run_agent`, then the run's phase, `running`,
 `done` once a run completes, or `failed` with the error outro's message. A
-program that composes runs, such as self-driving, reads `done` after each one,
-so read `currentScreen` as well. Framework identity is the separate
+program that composes runs reads `done` after each one, so read
+`currentScreen` as well. Framework identity is the separate
 `session.integration`. `perform_action` returns only the driver's state, so read
 again to refresh background status. Legal actions come from
 `read_state.actions`; the MCP has no `list_actions` or `wait_for_change` tool.
@@ -122,8 +122,7 @@ dismissing it: dismissing it ends the run.
   inherited personal key can therefore shadow an explicit MCP `keyFile`; unset
   that variable in the server's launch environment when using a key file.
 - Some interactive pickers are not represented by driver actions. The fixed
-  route supplies its own detection picks for self-driving, error tracking and
-  source maps; those conveniences do not automatically apply to the MCP route.
+  route supplies its own detection picks for error tracking and source maps; those conveniences do not automatically apply to the MCP route.
 
 ## Things that bite
 
@@ -149,8 +148,7 @@ field. Edit that `profile`; the fixed host asks
 `decideE2eAction(state, profile)` what to commit on each screen. A core screen
 has its own case. A program screen commits the first of its actions that
 `PROGRAM_SCREEN_COMMITS` in `e2e-profile.ts` lists (`confirm_setup`,
-`dismiss_outro`, `dismiss`, `confirm_self_driving_handoff` and `set_integrate`,
-which takes `profile.integrate`), and waits when it offers none of them. The
+`dismiss_outro` and `dismiss`), and waits when it offers none of them. The
 (screen → decision) trace is snapshot-tested offline in `__tests__/` (Vitest
 `--update` refreshes snapshots).
 

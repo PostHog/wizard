@@ -63,7 +63,6 @@ describe('program bindings', () => {
       'revenue-analytics-setup': linear,
       'warehouse-source': linear,
       'warehouse-destination': linear,
-      'self-driving': linear,
       'error-tracking-upload-source-maps': linear,
       'error-tracking': orchestrator,
       'feature-flags': orchestrator,

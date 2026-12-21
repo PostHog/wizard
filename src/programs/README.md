@@ -188,7 +188,7 @@ own manifests only. Programs share their rules in
 | error-tracking, feature-flags                        | an app with a framework the flow has a variant for | `unsupported-framework`, `unsupported-platform` |
 | support, replay-vision                               | an app on a platform the product runs on           | `unsupported-framework`, `unsupported-platform` |
 | error-tracking-upload-source-maps                    | an app that has PostHog or is getting it           | `needs-posthog`                                 |
-| self-driving, metrics                                | an app                                             |                                                 |
+| metrics                                              | an app                                             |                                                 |
 | web-analytics-doctor                                 | an app with a web frontend and PostHog             | `no-web-frontend`, `needs-posthog`              |
 | revenue-analytics                                    | a project with PostHog and a Stripe SDK            | `needs-stripe`, `needs-posthog`                 |
 | ai-observability                                     | a project that calls an LLM API                    | `no-llm-calls`                                  |

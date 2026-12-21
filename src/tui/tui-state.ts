@@ -10,8 +10,6 @@ import type { HogInstallOutcome, HogInstallPlan } from '@shared/hog-install';
 export type TuiLaunchChoices = {
   /** `mcp add --features`: the features to preselect. */
   mcpFeatures?: string[];
-  /** `--integrate`: integrate PostHog without asking. */
-  integrate?: boolean;
 };
 
 /** An input on screen that waits for the user's answer, and what it asks. */
@@ -65,18 +63,11 @@ export type TuiState = {
     outcome: HogInstallOutcome | null;
   } | null;
 
-  /**
-   * Self-driving only: whether to integrate PostHog as part of this run.
-   * `null` until decided; `--integrate` pre-sets it to `true`.
-   */
-  integrate: boolean | null;
-  /** Ids of composed run steps that have completed, e.g. self-driving's `integrate-run`. */
+  /** Ids of composed run steps that have completed. */
   completedRuns: string[];
-  /** Self-driving only: the user confirmed the handoff after the integration run. */
-  selfDrivingHandoffConfirmed: boolean;
   /** Self-driving only: whether the PostHog GitHub App is connected; `null` until checked. */
   githubConnected: boolean | null;
-  /** Self-driving only: the user can't connect GitHub now, so the run is skipped. */
+  /** Self-driving only: the user can't connect GitHub now, so setup ends. */
   githubDeclined: boolean;
 
   // Overlays
@@ -133,11 +124,7 @@ export function initialTuiState(
     emailMigrationReport: null,
     hogInstallDone: false,
     hogInstall: null,
-    // `--integrate` forces integration (skip the question); otherwise the
-    // integration-check screen resolves it from null.
-    integrate: choices.integrate === true ? true : null,
     completedRuns: [],
-    selfDrivingHandoffConfirmed: false,
     githubConnected: null,
     githubDeclined: false,
     outageDismissed: false,

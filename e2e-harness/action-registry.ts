@@ -34,17 +34,12 @@ import {
   type WizardStore,
 } from '@tui';
 import { McpOutcome } from '@shared/run-state';
-import { OutroKind } from '@shared/outro';
 import type { AskAnswers } from '@agent/types';
 import {
   CATALOG_HINTS_CHOICE_KEY,
   getCatalogHints,
 } from '@programs/warehouse-source';
 import { CHOSEN_WAREHOUSE_DESTINATION_KEY } from '@programs/warehouse-destination';
-import {
-  GITHUB_REQUIRED_BODY,
-  GITHUB_REQUIRED_MESSAGE,
-} from '@programs/self-driving';
 
 /** One commit action legal on a given screen. */
 export interface DriverAction {
@@ -98,7 +93,7 @@ function onceDetected(store: WizardStore, act: () => void): void {
  *   - the runner or agent advances them: auth (runner sets credentials), run
  *     (agent sets runPhase), ai-opt-in (org approval / ci auto-consent), exit,
  *     and the no-dismiss terminal overlays.
- *   - screens of programs the integration e2e profile never enters (doctor).
+ *   - screens of tools the integration e2e profile never enters (doctor, self-driving).
  */
 export const NO_ACTION_SCREENS: ReadonlySet<string> = new Set<string>([
   ScreenId.Auth,
@@ -108,8 +103,7 @@ export const NO_ACTION_SCREENS: ReadonlySet<string> = new Set<string>([
   // The agent advances the audit run, the same way it advances `run`.
   AuditScreenId.Run,
   PosthogDoctorScreenId.Report,
-  SelfDrivingScreenId.IntegrationCheck,
-  SelfDrivingScreenId.Handoff,
+  SelfDrivingScreenId.Setup,
   Overlay.AuthError,
   Overlay.SessionTimeout,
 ]);
@@ -173,28 +167,6 @@ export const ACTION_REGISTRY: Partial<Record<string, DriverAction[]>> = {
         );
         store.completeSetup();
       },
-    },
-  ],
-
-  // ── Self-driving integration check ────────────────────────────────────
-  [SelfDrivingScreenId.IntegrationCheck]: [
-    {
-      id: 'set_integrate',
-      description:
-        'Answer the self-driving integration check. integrate=true sets up ' +
-        'the PostHog SDK first; false goes straight to Self-driving.',
-      params: { integrate: 'boolean (default false)' },
-      apply: (store, params) => store.setIntegrate(params.integrate === true),
-    },
-  ],
-
-  // ── Self-driving handoff (after the integration run) ───────────────────
-  [SelfDrivingScreenId.Handoff]: [
-    {
-      id: 'confirm_self_driving_handoff',
-      description:
-        'Acknowledge the post-integration handoff and start the Self-driving run.',
-      apply: (store) => store.confirmSelfDrivingHandoff(),
     },
   ],
 
@@ -358,25 +330,6 @@ export const ACTION_REGISTRY: Partial<Record<string, DriverAction[]>> = {
   ],
 
   // ── Slack ─────────────────────────────────────────────────────────────
-  [SelfDrivingScreenId.Github]: [
-    {
-      id: 'set_github_connected',
-      description: 'Resolve the GitHub App connection check',
-      params: { connected: 'boolean' },
-      apply: (store, params) =>
-        store.setGithubConnected(params.connected !== false),
-    },
-    {
-      id: 'decline_github',
-      description: 'Answer "I can\'t connect right now" and end the run',
-      apply: (store) =>
-        store.declineGithub({
-          kind: OutroKind.Cancel,
-          message: GITHUB_REQUIRED_MESSAGE,
-          body: GITHUB_REQUIRED_BODY,
-        }),
-    },
-  ],
   [ScreenId.SlackConnect]: [
     {
       id: 'dismiss_slack',

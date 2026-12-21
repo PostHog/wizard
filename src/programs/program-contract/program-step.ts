@@ -75,7 +75,7 @@ export interface ProgramReadyContext {
 export interface ProgramRunStep {
   /**
    * Run this program's agent instead of the host's, composed: the host keeps
-   * its outro and analytics (self-driving runs posthog-integration first).
+   * its outro and analytics.
    */
   runProgramId?: ProgramId;
   /**

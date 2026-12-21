@@ -10,9 +10,7 @@ import { endWith, withSignals } from './signals';
 import { pointAgentToHog } from './point-agent-to-hog';
 
 /** The TUI session a command's parsed options launch: a program's run or a tool's screens. */
-export function tuiSessionArgs(
-  options: Record<string, unknown>,
-): SessionArgs & { integrate?: boolean } {
+export function tuiSessionArgs(options: Record<string, unknown>): SessionArgs {
   return {
     debug: options.debug as boolean | undefined,
     localDev: options.localDev as boolean | undefined,
@@ -28,7 +26,6 @@ export function tuiSessionArgs(
     noTelemetry: resolveNoTelemetry(options),
     sequence: options.sequence as Sequence | undefined,
     model: options.model as string | undefined,
-    integrate: options.integrate as boolean | undefined,
     captureAio: options.captureAio as boolean | undefined,
   };
 }

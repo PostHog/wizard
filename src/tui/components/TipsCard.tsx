@@ -25,9 +25,8 @@ export interface Tip {
 /**
  * The default deck — generic PostHog onboarding tips, shown for any
  * program that doesn't supply its own via `ProgramConfig.getTips`.
- * Program-specific copy (e.g. the self-driving scout/source
- * explainers) lives in that program's content, not here — this stays the
- * neutral fallback.
+ * Program-specific copy lives in that program's content, not here — this
+ * stays the neutral fallback.
  */
 export const DEFAULT_TIPS: Tip[] = [
   {

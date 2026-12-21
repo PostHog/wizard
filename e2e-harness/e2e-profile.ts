@@ -58,12 +58,6 @@ export interface WizardE2eProfile {
    * affirmative "continue"). */
   ask: 'first';
   /**
-   * Self-driving integration-check answer: `true` → "no, set it up first"
-   * (integrate the SDK as part of the run); `false` → "yes, already
-   * integrated". Only read on the integration-check screen.
-   */
-  integrate?: boolean;
-  /**
    * Task-notice overlay: `keep` runs the optional step the notice covers,
    * `decline` skips it. The workbench flips this per run variation through
    * `E2E_NOTICE` — see {@link ./profiles resolveE2eProfile}.
@@ -84,7 +78,6 @@ export const DEFAULT_E2E_PROFILE: WizardE2eProfile = {
   mcp: 'skip',
   slack: 'skip',
   ask: 'first',
-  integrate: false,
   notice: 'keep',
 };
 
@@ -397,8 +390,6 @@ const PROGRAM_SCREEN_COMMITS: ReadonlyMap<string, ProgramScreenCommit> =
     ['confirm_setup', () => undefined],
     ['dismiss_outro', () => undefined],
     ['dismiss', () => undefined],
-    ['confirm_self_driving_handoff', () => undefined],
-    ['set_integrate', (profile) => ({ integrate: profile.integrate === true })],
   ]);
 
 /** Decide a program screen from the commits the state lists for it. */

@@ -489,7 +489,7 @@ describe('WizardStore', () => {
     it('completeRunStep resets the run_phase tag, not just the session', () => {
       const store = createStore();
       store.setRunPhase(RunPhase.Completed);
-      store.completeRunStep('integrate-run');
+      store.completeRunStep('run');
       expect(analytics.setTag).toHaveBeenLastCalledWith(
         'run_phase',
         RunPhase.Idle,
@@ -1309,28 +1309,6 @@ describe('WizardStore', () => {
       store.completeSetup();
       await store.getGate('intro');
       expect(resolved).toBe(true);
-    });
-  });
-
-  describe('setIntegrate (self-driving integration check)', () => {
-    it('records "no" as integrate=true', () => {
-      const store = createStore(Program.SelfDriving);
-      store.session = buildSession({});
-      store.setIntegrate(true);
-      expect(store.integrate).toBe(true);
-    });
-
-    it('records "yes, already integrated" as integrate=false', () => {
-      const store = createStore(Program.SelfDriving);
-      store.session = buildSession({});
-      store.setIntegrate(false);
-      expect(store.integrate).toBe(false);
-    });
-
-    it('--integrate pre-resolves the decision to true', () => {
-      const store = createStore(Program.SelfDriving);
-      store.launch(buildSession({}), { integrate: true });
-      expect(store.integrate).toBe(true);
     });
   });
 });

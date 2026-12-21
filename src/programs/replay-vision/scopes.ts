@@ -1,6 +1,6 @@
 /**
  * Extra scopes the replay-vision program needs on top of `WIZARD_OAUTH_SCOPES`.
- * The same set self-driving's step 6c uses, narrowed to just this flow:
+ * They are:
  *   • replay_scanner:read / replay_scanner:write — the scanner tasks list the
  *     team's existing scanners and create the ones scoped to the product's key
  *     flows (`vision-scanners-list` / `-create`, plus the advisory
@@ -17,8 +17,7 @@
  * run reports success having created nothing (run 69afc6f8).
  *
  * No OAuth-ceiling edit needed — all are unprivileged public scope objects
- * covered by the apps' `@default` sentinel, and self-driving already requests
- * every one of them.
+ * covered by the apps' `@default` sentinel.
  */
 export const REPLAY_VISION_SCOPE_ADDITIONS = [
   'session_recording:read',
