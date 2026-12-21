@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { buildSession } from '@services/session';
 import { DISCOVERY_KEY, type Discovery } from '@services/project-discovery';
 import { HostResolution } from '@shared/host-resolution';
@@ -6,7 +6,6 @@ import { OutroKind } from '@shared/outro';
 import { DiscoveryConsent } from '@shared/run-state';
 import type { ProgramSession } from '@programs/program-contract';
 import type { ApiUser } from '@shared/api';
-import { analytics } from '@utils/analytics';
 import { emailProviderOffer } from '@programs/posthog-integration';
 
 function detected(kind: string, label: string) {
@@ -46,12 +45,6 @@ function finishedRun(
 }
 
 const RESEND = detected('Resend', 'Resend');
-
-function flagsAre(flags: Record<string, string> | null): void {
-  vi.spyOn(analytics, 'getCachedWizardFlags').mockReturnValue(flags);
-}
-
-beforeEach(() => flagsAre({ 'wizard-email-provider-offer': 'true' }));
 
 describe('emailProviderOffer', () => {
   it('offers Workflows in the project to a run that found a provider', () => {
@@ -159,17 +152,6 @@ describe('emailProviderOffer', () => {
       emailProviderOffer(
         finishedRun(scanFinding(detected('Stripe', 'Stripe'))),
       ),
-    ).toBeUndefined();
-  });
-
-  it.each<[string, Record<string, string> | null]>([
-    ['the flag is off', { 'wizard-email-provider-offer': 'false' }],
-    ['the flag evaluation left the flag out', {}],
-    ['no flag evaluation finished', null],
-  ])('stays silent when %s', (_case, flags) => {
-    flagsAre(flags);
-    expect(
-      emailProviderOffer(finishedRun(scanFinding(RESEND))),
     ).toBeUndefined();
   });
 
