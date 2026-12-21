@@ -135,6 +135,8 @@ export enum AgentErrorType {
   API_ERROR = 'WIZARD_API_ERROR',
   /** YARA scanner detected a security violation */
   YARA_VIOLATION = 'WIZARD_YARA_VIOLATION',
+  /** Decision-model scan triage exhausted the run token's decision cap */
+  DECISION_CAP = 'WIZARD_DECISION_CAP',
   /** Agent intentionally aborted the program (emitted [ABORT] <reason>) */
   ABORT = 'WIZARD_ABORT',
   /** Agent ended without making a single tool call — a no-op run that did no work */

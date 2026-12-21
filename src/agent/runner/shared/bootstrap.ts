@@ -8,7 +8,7 @@
  * arrives already resolved in `ResolvedRunConfig` and `RunInput`.
  */
 
-import { createTriageLLMProvider } from '../../triage-provider';
+import { triageProviderFor } from '@agent/triage-classifier';
 import { gatewayAuth } from '../../gateway-session';
 import { currentAccessToken } from '@shared/oauth-session';
 import { logToFile } from '@utils/debug';
@@ -91,17 +91,21 @@ export async function prepareRun(
     matchKeys: () => runMatchKeys(config),
     // Resolved once, here: the only place holding both the run-level harness
     // and the gateway auth. Every skill install downstream reads it off boot.
-    triageProvider: createTriageLLMProvider(async () => {
-      const auth = await currentGatewayAuth();
-      return {
-        baseURL: auth.gatewayUrl,
-        authToken: auth.token,
-        teamId: auth.teamId,
-        // `call_type` splits scan spend out of the program's agent cost,
-        // the same tag the in-run triage provider carries.
-        wizardMetadata: { ...wizardMetadata, call_type: CallType.yaraTriage },
-        wizardFlags,
-      };
-    }, config.binding.harness),
+    triageProvider: triageProviderFor(
+      wizardFlags,
+      async () => {
+        const auth = await currentGatewayAuth();
+        return {
+          baseURL: auth.gatewayUrl,
+          authToken: auth.token,
+          teamId: auth.teamId,
+          // `call_type` splits scan spend out of the program's agent cost,
+          // the same tag the in-run triage provider carries.
+          wizardMetadata: { ...wizardMetadata, call_type: CallType.yaraTriage },
+          wizardFlags,
+        };
+      },
+      config.binding.harness,
+    ),
   };
 }

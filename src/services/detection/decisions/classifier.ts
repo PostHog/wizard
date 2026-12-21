@@ -1,52 +1,16 @@
-/**
- * The Decisions API through pi-ai's classifier: the gateway's `/v1/systemone`
- * (`typesafe-system-one`) or OpenAI directly (`openai-decisions`, dev script).
- */
+/** Decisions catalog adapters over `@shared/decisions`'s gateway classifier transport. */
 
 import type {
   ClassifierAnswer,
-  ClassifierModel,
   ClassifierQuestion,
   ClassifierResult,
 } from '@earendil-works/pi-ai';
-import { classify as classifyViaGateway } from '@earendil-works/pi-ai/api/typesafe-system-one';
-import { classify as classifyViaOpenAi } from '@earendil-works/pi-ai/api/openai-decisions';
-import type {
-  DecisionAnswer,
-  DecisionQuestionSpec,
-  DecisionsTransport,
-} from './types';
-
-export const DECISIONS_MODEL = 'gpt-6-luna';
-
-const MODEL_BASE = {
-  name: DECISIONS_MODEL,
-  type: 'classifier' as const,
-  input: ['text' as const],
-  contextWindow: 262_144,
-  // USD per million tokens; decision models bill input only.
-  cost: { input: 0.1, output: 0, cacheRead: 0, cacheWrite: 0 },
-};
-
-function modelFor(transport: DecisionsTransport): ClassifierModel<string> {
-  const trim = (url: string) => url.replace(/\/+$/, '');
-  if ('gateway' in transport) {
-    return {
-      ...MODEL_BASE,
-      id: `openai/${DECISIONS_MODEL}`,
-      api: 'typesafe-system-one',
-      provider: 'posthog-ai-gateway',
-      baseUrl: `${trim(transport.gateway.url)}/v1`,
-    };
-  }
-  return {
-    ...MODEL_BASE,
-    id: DECISIONS_MODEL,
-    api: 'openai-decisions',
-    provider: 'openai',
-    baseUrl: trim(transport.baseUrl ?? 'https://api.openai.com/v1'),
-  };
-}
+import {
+  classifyContext,
+  type ClassifyOptions,
+  type DecisionsTransport,
+} from '@shared/decisions';
+import type { DecisionAnswer, DecisionQuestionSpec } from './types';
 
 /** A catalog question in pi-ai's shape. Yes/no questions get plain yes/no criteria. */
 export function toClassifierQuestion(
@@ -89,46 +53,20 @@ export function toDecisionAnswer(
   return null;
 }
 
-export type ClassifyOptions = {
-  transport: DecisionsTransport;
-  timeoutMs?: number;
-  maxRetries?: number;
-  maxRetryDelayMs?: number;
-  fetch?: typeof fetch;
-  onPayload?: (payload: unknown) => unknown;
-};
-
-/** One classifier call. Never throws: a failure comes back as `stopReason: 'error'`. */
+/** One classifier call for catalog questions. Never throws: a failure comes back as `stopReason: 'error'`. */
 export function classifyQuestions(
   state: Readonly<Record<string, string>>,
   specs: readonly DecisionQuestionSpec[],
   options: ClassifyOptions,
 ): Promise<ClassifierResult> {
-  const model = modelFor(options.transport);
-  const apiKey =
-    'gateway' in options.transport
-      ? options.transport.gateway.token.trim()
-      : options.transport.apiKey;
-  const classify =
-    model.api === 'typesafe-system-one'
-      ? classifyViaGateway
-      : classifyViaOpenAi;
-  return classify(
-    model,
+  return classifyContext(
     {
       state: { ...state },
       questions: Object.fromEntries(
         specs.map((spec) => [spec.name, toClassifierQuestion(spec)]),
       ),
     },
-    {
-      apiKey,
-      timeoutMs: options.timeoutMs,
-      maxRetries: options.maxRetries,
-      maxRetryDelayMs: options.maxRetryDelayMs,
-      fetch: options.fetch,
-      onPayload: options.onPayload,
-    },
+    options,
   );
 }
 

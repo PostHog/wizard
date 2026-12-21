@@ -9,6 +9,7 @@ export const AGENT_ERROR_CODE: Record<AgentErrorType, ErrorCode> = {
   [AgentErrorType.RATE_LIMIT]: ErrorCodes.AgentRateLimit,
   [AgentErrorType.API_ERROR]: ErrorCodes.AgentApiError,
   [AgentErrorType.YARA_VIOLATION]: ErrorCodes.AgentYaraViolation,
+  [AgentErrorType.DECISION_CAP]: ErrorCodes.AgentDecisionCap,
   [AgentErrorType.ABORT]: ErrorCodes.AgentAbort,
   [AgentErrorType.NO_PROGRESS]: ErrorCodes.AgentNoProgress,
   [AgentErrorType.INVALID_STRUCTURED_OUTPUT]:

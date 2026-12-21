@@ -42,7 +42,7 @@
     "@earendil-works/pi-tui": "~1.1.0",
     "@inkjs/ui": "^2.0.0",
     "@modelcontextprotocol/sdk": "^1.29.0",
-    "@posthog/warlock": "0.2.5",
+    "@posthog/warlock": "0.3.0",
     "axios": "1.7.4",
     "fast-glob": "^3.3.3",
     "fflate": "^0.8.3",

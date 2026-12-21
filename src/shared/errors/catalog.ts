@@ -253,6 +253,11 @@ export const ERROR_CATALOG: Record<ErrorCode, ErrorCatalogEntry> = {
     retry: 'no',
     description: 'The security scanner terminated the run.',
   },
+  [ErrorCodes.AgentDecisionCap]: {
+    group: 'agent',
+    retry: 'no',
+    description: "The run's decision triage budget ran out.",
+  },
   [ErrorCodes.AgentNoProgress]: {
     group: 'agent',
     retry: 'case-by-case',

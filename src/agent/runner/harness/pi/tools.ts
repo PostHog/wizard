@@ -54,7 +54,11 @@ import {
   HOG_SETUP_REFERENCE_TOOL,
 } from '../../../tools/tools';
 import { fetchSkillMenu } from '@shared/skill-menu';
-import type { LLMProvider } from '@posthog/warlock';
+import {
+  TRIAGE_CAP_MESSAGE,
+  triageBudgetSpent,
+  type TriageProvider,
+} from '@agent/triage-classifier';
 import {
   scanInstalledSkill,
   scanInstalledSkillFile,
@@ -137,7 +141,7 @@ export interface PiToolsContext {
   /** Tools the run never registers, whatever an allow list says, such as `install_hog` after a person refused it. */
   deniedTools?: readonly string[];
   /** Scan-triage classifier, resolved once in bootstrap. Absent → scans fail closed. */
-  triageProvider?: LLMProvider;
+  triageProvider?: TriageProvider;
   /** The run's match keys, which pick the framework's pack for a skill `install_skill` completes from it. */
   matchKeys?: () => MatchKeys;
   /** Where `publish_handoff` reports. Absent → the handoff is written but reported nowhere. */
@@ -218,6 +222,14 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
         scan: (dir) => scanInstalledSkill(dir, triageProvider),
         scanFile: (file) => scanInstalledSkillFile(file, triageProvider),
       });
+      const confirmedPoison =
+        (result.kind === 'download-failed' &&
+          result.message.startsWith('Poisoned skill detected:')) ||
+        (result.kind === 'incomplete' &&
+          result.reason.includes('Poisoned skill detected:'));
+      if (!confirmedPoison && triageBudgetSpent(triageProvider)) {
+        return text(TRIAGE_CAP_MESSAGE);
+      }
       if (result.kind === 'incomplete') {
         logToFile(`[pi] install_skill ${args.skillId}: ${result.reason}`);
         return text(incompleteSkillMessage(result.skillId, result.reason));

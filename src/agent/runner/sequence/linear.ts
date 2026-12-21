@@ -18,6 +18,7 @@ import { ErrorCodes } from '@shared/errors';
 import { AGENT_ERROR_CODE } from '../../error-map';
 import { analytics } from '@utils/analytics';
 import { formatYaraAbortMessage, scanInstalledSkill } from '../../yara-hooks';
+import { TRIAGE_CAP_MESSAGE, triageCapFailure } from '@agent/triage-classifier';
 import { installSkillById } from '@shared/skill-install';
 import { fetchSkillMenu } from '@shared/skill-menu';
 import { assemblePrompt, type PromptContext } from '../../agent-prompt';
@@ -86,6 +87,13 @@ async function executeLinear(
       { scan: (dir) => scanInstalledSkill(dir, boot.triageProvider) },
     );
     if (signal?.aborted) return aborted();
+    const confirmedPoison =
+      installResult.kind === 'download-failed' &&
+      installResult.message.startsWith('Poisoned skill detected:');
+    if (!confirmedPoison) {
+      const skillCap = triageCapFailure(boot.triageProvider);
+      if (skillCap) return failed(skillCap);
+    }
     if (installResult.kind !== 'ok') {
       if (!run.optionalSkill) {
         return failed(installFailure(run.integrationLabel, installResult));
@@ -115,6 +123,8 @@ async function executeLinear(
         signal,
       });
       if (traitInstall.aborted) return aborted();
+      const traitCap = triageCapFailure(boot.triageProvider);
+      if (traitCap) return failed(traitCap);
       sdkSkillPaths = traitInstall.paths;
     }
   }
@@ -277,6 +287,13 @@ async function executeLinear(
     });
   }
 
+  if (classification === AgentErrorType.DECISION_CAP) {
+    return failed({
+      code: AGENT_ERROR_CODE[AgentErrorType.DECISION_CAP],
+      message: TRIAGE_CAP_MESSAGE,
+      error: agentResult.kind === 'failure' ? agentResult.error : undefined,
+    });
+  }
   if (classification === AgentErrorType.YARA_VIOLATION) {
     return failed({
       code: AGENT_ERROR_CODE[AgentErrorType.YARA_VIOLATION],
