@@ -82,9 +82,10 @@ your handoff.
 Exception autocapture already registers the global handlers: `window.onerror`
 and `unhandledrejection` in the browser, `uncaughtException` and
 `unhandledRejection` in Node, `sys.excepthook` in Python, the panic hook in
-Rust, and the uncaught-exception and signal handlers on iOS and Android. Turn
-that on with the SDK's own option — `capture_exceptions`,
-`enableExceptionAutocapture`, `enable_exception_autocapture`, `capture_panics`,
+Rust, the default uncaught-exception handler on the JVM, and the
+uncaught-exception and signal handlers on iOS and Android. Turn that on with
+the SDK's own option — `capture_exceptions`, `enableExceptionAutocapture`,
+`enable_exception_autocapture`, `capture_panics`, `captureUncaughtExceptions`,
 `errorTrackingConfig.autoCapture` — and register none of those handlers
 yourself. A second listener on the same event sends every error twice, and it
 stops matching the SDK's handling the moment the SDK changes. The handlers

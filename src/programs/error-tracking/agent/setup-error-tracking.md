@@ -47,8 +47,10 @@ and pick at most one, by this precedence (first match wins):
 - `pubspec.yaml` → `flutter`
 - an `.xcodeproj`, `Podfile`, or `Package.swift` → `ios`
 - a Gradle build file that applies `com.android.application` or
-  `com.android.library`, or an `AndroidManifest.xml` → `android`. A Gradle
-  project without these markers is a JVM server: keep reading.
+  `com.android.library`, or an `AndroidManifest.xml` → `android`.
+- a `pom.xml`, or a Gradle build file without the Android markers above → `java`
+  (a JVM server, such as Spring Boot or a plain `main`). Its upload sends the
+  Java and Kotlin sources, so stack traces show the code around each frame.
 - `go.mod` → `go`
 - `Cargo.toml` → `rust`
 - `astro` in `package.json` dependencies → **none**. Astro is not supported by
@@ -70,7 +72,7 @@ and pick at most one, by this precedence (first match wins):
   builds nothing that ships. Server JavaScript that no build touches runs as
   written: **none**.
 - **none** for platforms whose stack traces are already readable: plain
-  Python (Django, Flask, FastAPI), Ruby, PHP, Elixir, JVM servers, .NET.
+  Python (Django, Flask, FastAPI), Ruby, PHP, Elixir, .NET.
   Skip the whole upload subgraph for them — a skipped upload on such a
   platform is an outcome, not a gap. Fact 3 decides what Python, Ruby, and
   PHP get instead.
@@ -93,8 +95,8 @@ when the app itself is a server that runs Python, Ruby, or PHP source as is:
   a mobile app, or a `requirements.txt` for scripts beside a Node service. The
   mobile uploader variants (`react-native`, `flutter`, `ios`, `android`) always
   mean none here. Bundled and compiled platforms get their release from the
-  uploader, and Elixir, JVM servers, and .NET have no release-linking skill
-  yet.
+  uploader (the `java` upload names the release too), and Elixir and .NET
+  have no release-linking skill yet.
 
 When a variant matched, the skill id is
 `error-tracking-link-releases-<variant>`. Pass it to `link-releases` as
@@ -123,7 +125,7 @@ Then seed the graph:
   - `credentials`, no dependencies — it stops to ask the user for a personal
     API key, so keep it a root task: the prompt reaches the user early while
     the code tasks run. Skip it for the native variants (iOS, Android, React
-    Native, Flutter, Go, Rust): their upload runs hog, the PostHog command
+    Native, Flutter, Go, Rust, Java): their upload runs hog, the PostHog command
     line, which uses the person's login from `hog auth login` on their machine and
     `hog ci setup` in CI, so nobody pastes a key.
   - `configure`, after `capture-exceptions` — build-config changes; it runs
