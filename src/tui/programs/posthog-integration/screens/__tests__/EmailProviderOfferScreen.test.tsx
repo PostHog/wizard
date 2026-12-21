@@ -197,9 +197,6 @@ function setupInContainer(store = storeAfterInstallWithResend()) {
 
 beforeEach(() => {
   ingestion.events.length = 0;
-  vi.spyOn(analytics, 'getCachedWizardFlags').mockReturnValue({
-    'wizard-email-provider-offer': 'true',
-  });
   vi.useFakeTimers({ toFake: ['Date'] });
 });
 

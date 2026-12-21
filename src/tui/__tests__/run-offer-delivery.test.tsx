@@ -118,13 +118,9 @@ async function startRun(run: (store: WizardStore) => Promise<unknown>) {
   vi.resetModules();
   mockTerminal();
   const programs = await import('@programs');
-  const { analytics } = await import('@utils/analytics');
   const { startTUI } = await import('@tui/start-tui');
   const { runTui } = await import('@tui/run');
   const { config } = await import('@programs/posthog-integration');
-  vi.spyOn(analytics, 'getCachedWizardFlags').mockReturnValue({
-    'wizard-email-provider-offer': 'true',
-  });
   const started = () =>
     vi.mocked(startTUI).mock.results[0]?.value as
       | ReturnType<typeof startTUI>

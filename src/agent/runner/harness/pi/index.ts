@@ -502,10 +502,11 @@ export const piBackend: AgentHarness = {
       const { createSecurityExtension, READ_ONLY_PI_TOOLS } = await import(
         './security'
       );
+      const { fenceDisallowList } = await import('./task');
       const security = createSecurityExtension({
         signal: inputs.signal,
         readOnly: config.readOnly,
-        disallowedTools: runConfig.disallowedTools,
+        disallowedTools: fenceDisallowList(runConfig.disallowedTools),
         posthogTools: runConfig.posthogTools,
         deniedPosthogTools: runConfig.deniedPosthogTools,
         refuseTextAsks: runConfig.refuseTextAsks,

@@ -4,7 +4,6 @@ import {
   maySendDiscovery,
   type EmailProviderKind,
 } from '@services/project-discovery';
-import { WIZARD_EMAIL_PROVIDER_OFFER_FLAG_KEY } from '@shared/constants';
 import { OutroKind } from '@shared/outro';
 import { analytics } from '@utils/analytics';
 import type { ProgramSession } from '@programs/program-contract';
@@ -54,9 +53,7 @@ function mayAsk(session: OfferSession): boolean {
     !session.ci &&
     session.apiUser !== null &&
     maySendDiscovery(session) &&
-    session.outroData?.kind === OutroKind.Success &&
-    analytics.getCachedWizardFlags()?.[WIZARD_EMAIL_PROVIDER_OFFER_FLAG_KEY] ===
-      'true'
+    session.outroData?.kind === OutroKind.Success
   );
 }
 
