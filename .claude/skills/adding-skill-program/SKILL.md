@@ -169,9 +169,7 @@ never use the UI: `run` gets a `RunnerContext`, `ciPreRun` gets a
 
 `requires` currently records metadata; it does not execute or enforce prior
 programs. Compose real work through `runSteps`, keyed by the flow step id, with
-`runProgramId` and `onRunPrep` when needed.
-[Self-driving](../../../src/programs/self-driving/index.ts) runs
-`posthog-integration` composed at its `integrate-run` step. Composed sub-runs
+`runProgramId` and `onRunPrep` when needed. Composed sub-runs
 are structurally linear; orchestrators cannot nest. A run step without
 `runProgramId` can set `onRunPrep` to prepare the program's own agent run in
 the picked project and keep its sequence, as
