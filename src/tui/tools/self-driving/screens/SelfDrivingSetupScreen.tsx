@@ -20,11 +20,17 @@ import { LoadingBox, PickerMenu } from '@tui/primitives/index';
 import { ApiError, type Credentials } from '@shared/api';
 import {
   AUTOMATIC_PRS_EXPLAINER,
+  AUTOMATIC_PRS_NOT_PERMITTED,
+  AUTOMATIC_PRS_SCOPE,
   AutomaticPrChoice,
+  GITHUB_POLL_SCOPE,
   NO_ANSWERS,
+  SETUP_UNAVAILABLE,
   aiConsentOutro,
   alreadySetUpOutro,
   appliedOutro,
+  missingRequiredScopes,
+  missingScopesOutro,
   noRepositoryOutro,
   setupErrorOutro,
   PRICING_NOTE,
@@ -130,6 +136,11 @@ export const SelfDrivingSetupScreen = ({ store }: { store: WizardStore }) => {
   // Runs before the first plan read, so a project picked by mistake is left alone.
   useEffect(() => {
     if (!credentials) return;
+    const missing = missingRequiredScopes(credentials.missingScopes);
+    if (missing.length > 0) {
+      store.setOutroData(missingScopesOutro(missing));
+      return;
+    }
     void findProjectMismatch(
       store.session.installDir,
       credentials.projectApiKey,
@@ -146,6 +157,18 @@ export const SelfDrivingSetupScreen = ({ store }: { store: WizardStore }) => {
     githubAppInstalled: store.githubConnected === true,
   };
   const step = load.kind === 'ready' ? setupStep(load.plan, answered) : null;
+
+  useEffect(() => {
+    if (step === 'unavailable') {
+      store.setOutroData(setupErrorOutro(SETUP_UNAVAILABLE));
+    }
+    if (
+      step === 'github' &&
+      credentials?.missingScopes?.includes(GITHUB_POLL_SCOPE)
+    ) {
+      store.setOutroData(missingScopesOutro([GITHUB_POLL_SCOPE]));
+    }
+  }, [step, credentials, store]);
 
   // Steps that wait on something outside the terminal re-read the plan until it changes.
   useEffect(() => {
@@ -260,6 +283,9 @@ export const SelfDrivingSetupScreen = ({ store }: { store: WizardStore }) => {
     case null:
       return <LoadingBox message="Opening your inbox link..." />;
 
+    case 'unavailable':
+      return <LoadingBox message="Finishing..." />;
+
     case 'ai-consent':
       return (
         <AiConsentStep
@@ -284,6 +310,7 @@ export const SelfDrivingSetupScreen = ({ store }: { store: WizardStore }) => {
         <AutomaticPrsStep
           plan={plan}
           billingLink={billingUrl(appHost)}
+          permitted={!credentials.missingScopes?.includes(AUTOMATIC_PRS_SCOPE)}
           onChoose={(on) => {
             captureStep(SELF_DRIVING_STEP_KEYS.chooseAutomaticPrs, 'completed');
             setAnswers((given) => ({ ...given, automaticImplementation: on }));
@@ -474,10 +501,12 @@ const BillingNotice = ({ detail, link }: { detail: string; link: string }) => (
 const AutomaticPrsStep = ({
   plan,
   billingLink,
+  permitted,
   onChoose,
 }: {
   plan: QuickSetupPlan;
   billingLink: string;
+  permitted: boolean;
   onChoose: (on: boolean) => void;
 }) => (
   <Box flexDirection="column">
@@ -493,11 +522,16 @@ const AutomaticPrsStep = ({
     <Box marginTop={1} flexDirection="column">
       <Text>{AUTOMATIC_PRS_EXPLAINER}</Text>
       <Text dimColor>{PRICING_NOTE}</Text>
+      {!permitted && (
+        <Text color={'yellow'}>
+          {Icons.warning} {AUTOMATIC_PRS_NOT_PERMITTED}
+        </Text>
+      )}
     </Box>
     <Box marginTop={1}>
       <PickerMenu
         message="Open draft PRs automatically?"
-        options={automaticPrOptions()}
+        options={automaticPrOptions(permitted)}
         onSelect={(value) => {
           const choice = Array.isArray(value) ? value[0] : value;
           onChoose(choice === AutomaticPrChoice.On);

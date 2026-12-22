@@ -7,6 +7,7 @@ import type {
 /** What the setup screen shows for a plan and the answers given so far. */
 export type SetupStep =
   | 'already-set-up'
+  | 'unavailable'
   | 'ai-consent'
   | 'github'
   | 'github-no-repository'
@@ -50,6 +51,8 @@ export function setupStep(
   answers: SetupAnswers,
 ): SetupStep {
   if (plan.completed) return 'already-set-up';
+  // The backend offers no scouts exactly when it would refuse the apply call.
+  if (plan.scouts.length === 0) return 'unavailable';
   if (!plan.ai_data_processing_approved) return 'ai-consent';
   // `unknown` means the backend could not check right now; the apply call checks again.
   if (plan.github_repository === 'missing') {
@@ -67,8 +70,8 @@ export enum AutomaticPrChoice {
   On = 'on',
 }
 
-/** Off comes first, so it is the highlighted default. */
-export function automaticPrOptions(): {
+/** Off comes first, so it is the highlighted default. On is offered only when the login permits it. */
+export function automaticPrOptions(permitted: boolean): {
   label: string;
   value: AutomaticPrChoice;
   hint: string;
@@ -79,11 +82,15 @@ export function automaticPrOptions(): {
       value: AutomaticPrChoice.Off,
       hint: 'Recommended',
     },
-    {
-      label: 'Yes, open draft PRs automatically',
-      value: AutomaticPrChoice.On,
-      hint: 'Billed to your organization',
-    },
+    ...(permitted
+      ? [
+          {
+            label: 'Yes, open draft PRs automatically',
+            value: AutomaticPrChoice.On,
+            hint: 'Billed to your organization',
+          },
+        ]
+      : []),
   ];
 }
 

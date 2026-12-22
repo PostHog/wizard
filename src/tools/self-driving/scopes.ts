@@ -18,3 +18,23 @@ export const SELF_DRIVING_SCOPE_ADDITIONS = [
   'task:write',
   'integration:read',
 ] as const;
+
+/** Opening draft PRs automatically needs this; the rest of the setup does not. */
+export const AUTOMATIC_PRS_SCOPE = 'task:write';
+
+/** The GitHub step polls for the App install with this. */
+export const GITHUB_POLL_SCOPE = 'integration:read';
+
+// Each `:write` covers its `:read`, so an unticked read scope alone stops nothing.
+const REQUIRED_SCOPES: readonly string[] = [
+  'inbox:write',
+  'signal_scout:write',
+  'llm_skill:write',
+];
+
+/** The declined scopes without which no part of the setup can be saved. */
+export function missingRequiredScopes(
+  missingScopes: readonly string[] = [],
+): string[] {
+  return missingScopes.filter((scope) => REQUIRED_SCOPES.includes(scope));
+}

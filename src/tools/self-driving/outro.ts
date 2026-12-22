@@ -55,6 +55,20 @@ export function noRepositoryOutro(): OutroData {
   };
 }
 
+export function missingScopesOutro(missing: readonly string[]): OutroData {
+  return {
+    kind: OutroKind.Error,
+    message: 'Setup needs permissions that were not granted',
+    body: [
+      'Missing permissions:',
+      ...missing.map((scope) => `  • ${scope}`),
+      '',
+      `Nothing was changed. Run ${rerun()} again and approve all permissions on the PostHog authorization screen.`,
+      'If that screen does not reappear, revoke the existing PostHog Wizard authorization in your PostHog settings first.',
+    ].join('\n'),
+  };
+}
+
 export function setupErrorOutro(message: string): OutroData {
   return {
     kind: OutroKind.Error,

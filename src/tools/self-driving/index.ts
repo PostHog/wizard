@@ -23,9 +23,11 @@ export {
 export { applyQuickSetup, fetchQuickSetupPlan, quickSetupPath } from './api';
 export {
   AUTOMATIC_PRS_EXPLAINER,
+  AUTOMATIC_PRS_NOT_PERMITTED,
   GITHUB_REQUIRED_BODY,
   GITHUB_REQUIRED_MESSAGE,
   PRICING_NOTE,
+  SETUP_UNAVAILABLE,
 } from './copy';
 export {
   AutomaticPrChoice,
@@ -49,12 +51,18 @@ export {
   aiConsentOutro,
   alreadySetUpOutro,
   appliedOutro,
+  missingScopesOutro,
   noRepositoryOutro,
   setupErrorOutro,
   wrongProjectOutro,
 } from './outro';
 export { findProjectMismatch, type ProjectMismatch } from './project-check';
-export { SELF_DRIVING_SCOPE_ADDITIONS } from './scopes';
+export {
+  AUTOMATIC_PRS_SCOPE,
+  GITHUB_POLL_SCOPE,
+  SELF_DRIVING_SCOPE_ADDITIONS,
+  missingRequiredScopes,
+} from './scopes';
 export type {
   QuickSetupApplyBody,
   QuickSetupPlan,

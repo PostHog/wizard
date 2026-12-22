@@ -56,7 +56,7 @@ const plan = (overrides: Partial<QuickSetupPlan> = {}): QuickSetupPlan => ({
   ...overrides,
 });
 
-function storeAtSetup(): WizardStore {
+function storeAtSetup(missingScopes: string[] = []): WizardStore {
   const store = new WizardStore('self-driving');
   store.completeSetup();
   store.setCredentials({
@@ -64,6 +64,7 @@ function storeAtSetup(): WizardStore {
     projectApiKey: 'phc_example',
     host: HostResolution.fromApiHost('https://us.posthog.com'),
     projectId: 42,
+    missingScopes,
   });
   return store;
 }
@@ -110,6 +111,60 @@ describe('SelfDrivingSetupScreen', () => {
       'https://us.posthog.com/project/42/inbox',
     );
     expect(apply).not.toHaveBeenCalled();
+  });
+
+  it('stops without asking or applying when quick setup is not available', async () => {
+    fetchPlan.mockResolvedValue(plan({ scouts: [] }));
+    const store = storeAtSetup();
+    mount(store);
+
+    await vi.waitFor(() =>
+      expect(store.session.outroData).toMatchObject({
+        kind: OutroKind.Error,
+        body: 'Quick setup is not available for this project.',
+      }),
+    );
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it('stops before reading the project when a permission setup needs was declined', async () => {
+    fetchPlan.mockResolvedValue(plan());
+    const store = storeAtSetup(['inbox:write', 'task:write']);
+    mount(store);
+
+    await vi.waitFor(() =>
+      expect(store.session.outroData?.kind).toBe(OutroKind.Error),
+    );
+    expect(store.session.outroData?.body).toContain('inbox:write');
+    expect(store.session.outroData?.body).not.toContain('task:write');
+    expect(fetchPlan).not.toHaveBeenCalled();
+  });
+
+  it('stops at the GitHub step when the login cannot see the connection', async () => {
+    fetchPlan.mockResolvedValue(plan({ github_repository: 'missing' }));
+    const store = storeAtSetup(['integration:read']);
+    mount(store);
+
+    await vi.waitFor(() =>
+      expect(store.session.outroData?.body).toContain('integration:read'),
+    );
+  });
+
+  it('offers only "No" for automatic PRs when task:write was declined', async () => {
+    fetchPlan.mockResolvedValue(plan());
+    const store = storeAtSetup(['task:write']);
+    const { stdin, lastFrame } = mount(store);
+    const frame = () => stripVTControlCharacters(lastFrame() ?? '');
+
+    await vi.waitFor(() => expect(frame()).toContain('Open draft PRs'));
+    expect(frame()).toContain('task:write permission was not approved');
+    expect(frame()).not.toContain('Yes, open draft PRs');
+    stdin.write(DOWN);
+    await tick();
+    stdin.write(ENTER);
+
+    await vi.waitFor(() => expect(apply).toHaveBeenCalled());
+    expect(apply.mock.calls[0][1]).toEqual({ automatic_implementation: false });
   });
 
   it('stops without reading or changing setup when Enter takes the wrong-project default', async () => {

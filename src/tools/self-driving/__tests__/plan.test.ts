@@ -45,6 +45,12 @@ describe('setupStep', () => {
       'already-set-up',
     ],
     [
+      'a project quick setup cannot serve stops before any question',
+      { scouts: [], ai_data_processing_approved: false },
+      {},
+      'unavailable',
+    ],
+    [
       'AI consent comes before GitHub',
       { ai_data_processing_approved: false, github_repository: 'missing' },
       {},
@@ -96,7 +102,7 @@ describe('setupStep', () => {
 
 describe('question options', () => {
   it('puts declining automatic PRs first', () => {
-    expect(automaticPrOptions().map((option) => option.value)).toEqual([
+    expect(automaticPrOptions(true).map((option) => option.value)).toEqual([
       AutomaticPrChoice.Off,
       AutomaticPrChoice.On,
     ]);
