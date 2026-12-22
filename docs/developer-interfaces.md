@@ -305,7 +305,7 @@ is optional.
 
 | Field           | In                            | What it's for                                                                                                |
 | --------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `session`       | All three                     | The launch values, as `SessionArgs`. A TUI launch adds the TUI's own choices, `integrate` and `mcpFeatures`. |
+| `session`       | All three                     | The launch values, as `SessionArgs`. A TUI launch adds the TUI's own choice, `mcpFeatures`.                  |
 | `signal`        | All three                     | The CLI aborts it on SIGINT, SIGTERM or SIGHUP, with the signal name as the reason.                          |
 | `mode`          | `HeadlessLaunch`              | `ci` dumps the task stream to a local file, and `headless` streams it to PostHog.                            |
 | `credentials`   | `TuiLaunch`                   | The login for the run. The browser OAuth login when absent.                                                  |
