@@ -18,7 +18,7 @@ import { HostResolution } from '@shared/host-resolution';
 import { analytics } from '@utils/analytics';
 import { registerCleanup } from '@utils/cleanup';
 import { McpOutcome, RunPhase } from '@shared/run-state';
-import { Tool } from '@tools';
+import { SELF_DRIVING_SCOPE_ADDITIONS, Tool } from '@tools';
 
 const streamShutdown = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 
@@ -494,6 +494,19 @@ it.each([
     await expect(exited).resolves.toBe(code);
   },
 );
+
+it('asks for the quick setup scopes when self-driving logs in', async () => {
+  const { store } = mountedStore(Tool.SelfDriving);
+  doctorLogin();
+  void runTuiTool(Tool.SelfDriving, {
+    session: { installDir: '/tmp/tool-scopes-test' },
+    signal: new AbortController().signal,
+  });
+  await vi.waitFor(() => expect(store.session.credentials).not.toBeNull());
+  expect(getOrAskForProjectData).toHaveBeenCalledWith(
+    expect.objectContaining({ scopeAdditions: SELF_DRIVING_SCOPE_ADDITIONS }),
+  );
+});
 
 it('refreshes an expired token for a tool that logged in through its screens', async () => {
   const { store } = mountedStore(Tool.SelfDriving);

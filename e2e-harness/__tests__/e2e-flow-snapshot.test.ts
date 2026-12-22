@@ -126,3 +126,92 @@ describe('e2e flow snapshot — posthog-integration', () => {
     }).toMatchSnapshot();
   });
 });
+
+describe('e2e flow snapshot — upload-source-maps', () => {
+  const profile = profileFor(Program.ErrorTrackingUploadSourceMaps);
+
+  it('walks a stable path', async () => {
+    expect({
+      program: 'error-tracking-upload-source-maps',
+      profile,
+      trace: await traceFlow(Program.ErrorTrackingUploadSourceMaps, profile),
+    }).toMatchSnapshot();
+  });
+});
+
+describe('e2e flow snapshot — ai-observability', () => {
+  const profile = profileFor(Program.AiObservability);
+
+  it('walks intro → health → auth → run → outro → exit', async () => {
+    expect({
+      program: 'ai-observability',
+      profile,
+      trace: await traceFlow(
+        Program.AiObservability,
+        profile,
+        Integration.javascriptNode,
+      ),
+    }).toMatchSnapshot();
+  });
+});
+
+describe('e2e flow snapshot — metrics', () => {
+  const profile = profileFor(Program.Metrics);
+
+  it('walks intro → health → auth → run → outro → exit', async () => {
+    expect({
+      program: 'metrics',
+      profile,
+      trace: await traceFlow(
+        Program.Metrics,
+        profile,
+        Integration.javascriptNode,
+      ),
+    }).toMatchSnapshot();
+  });
+
+  it('reaches a terminal decision instead of stalling on the intro', async () => {
+    const trace = await traceFlow(
+      Program.Metrics,
+      profile,
+      Integration.javascriptNode,
+    );
+    // A screen with no `decideE2eAction` case yields `(external)` forever, so
+    // the guard loop runs its full 40 iterations on one screen. The metrics
+    // intro must be drivable.
+    expect(trace[0]).toEqual({
+      screen: 'metrics-intro',
+      action: 'confirm_setup',
+    });
+    expect(trace.at(-1)?.action).toBe('dismiss_outro');
+    expect(trace.length).toBeLessThan(40);
+  });
+});
+
+describe('e2e flow snapshot — warehouse-source', () => {
+  it('walks intro → auth → run → outro → exit', async () => {
+    expect({
+      program: 'warehouse-source',
+      profile: profileFor(Program.WarehouseSource),
+      trace: await traceFlow(
+        Program.WarehouseSource,
+        profileFor(Program.WarehouseSource),
+        Integration.javascriptNode,
+      ),
+    }).toMatchSnapshot();
+  });
+
+  it('reaches a terminal decision instead of stalling on the intro', async () => {
+    const trace = await traceFlow(
+      Program.WarehouseSource,
+      profileFor(Program.WarehouseSource),
+      Integration.javascriptNode,
+    );
+    expect(trace[0]).toEqual({
+      screen: 'warehouse-intro',
+      action: 'confirm_setup',
+    });
+    expect(trace.at(-1)?.action).toBe('dismiss_outro');
+    expect(trace.length).toBeLessThan(40);
+  });
+});
