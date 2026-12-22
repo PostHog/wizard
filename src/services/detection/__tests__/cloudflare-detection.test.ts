@@ -1,7 +1,13 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
-import { detectCloudflareTarget } from '@services/detection/cloudflare-detection';
+import {
+  detectCloudflareTarget,
+  fetchCloudflareReference,
+} from '@services/detection/cloudflare-detection';
+import { CONTEXT_MILL_URL } from '@shared/constants';
+import { resetOriginPreference } from '@shared/fetch-retry';
+import { analytics } from '@utils/analytics';
 
 vi.mock('@utils/debug');
 
@@ -97,5 +103,67 @@ describe('detectCloudflareTarget', () => {
       });
       expect(await detectCloudflareTarget(tmpDir)).toBe(false);
     });
+  });
+});
+
+describe('fetchCloudflareReference', () => {
+  const BASE = `${CONTEXT_MILL_URL}/releases/latest/download`;
+  const fetchMock = vi.fn<typeof fetch>();
+  const guideDownloads = () =>
+    fetchMock.mock.calls.filter(([url]) =>
+      String(url).endsWith('/cloudflare-workers.md'),
+    );
+
+  beforeEach(() => {
+    resetOriginPreference();
+    fetchMock.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    resetOriginPreference();
+  });
+
+  it.each(['', ' \n '])('returns null for the empty body %j', async (body) => {
+    fetchMock.mockImplementation(() => Promise.resolve(new Response(body)));
+
+    expect(await fetchCloudflareReference(BASE, true)).toBeNull();
+  });
+
+  it.each([true, false])(
+    'falls back to the second origin, reporting it: %s',
+    async (mayReport) => {
+      const capture = vi
+        .spyOn(analytics, 'wizardCapture')
+        .mockImplementation(() => undefined);
+      fetchMock.mockImplementation((url) =>
+        Promise.resolve(
+          String(url).startsWith(BASE)
+            ? new Response('', { status: 503 })
+            : new Response('guide'),
+        ),
+      );
+
+      expect(await fetchCloudflareReference(BASE, mayReport)).toBe('guide');
+      const events = capture.mock.calls.map(([event]) => event);
+      expect(events.includes('skills fetch failed over')).toBe(mayReport);
+    },
+  );
+
+  it('waits at most 20 seconds when both origins hang', async () => {
+    vi.spyOn(analytics, 'wizardCapture').mockImplementation(() => undefined);
+    let waited = 0;
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+      waited += ms;
+      return AbortSignal.abort(new Error('timed out'));
+    });
+    fetchMock.mockImplementation((_url, init) =>
+      Promise.reject(init?.signal?.reason),
+    );
+
+    expect(await fetchCloudflareReference(BASE, true)).toBeNull();
+    expect(guideDownloads()).toHaveLength(2);
+    expect(waited).toBeLessThanOrEqual(20_000);
   });
 });
