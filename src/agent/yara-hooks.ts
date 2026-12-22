@@ -742,6 +742,17 @@ export async function scanInstalledSkillFile(
   return installScanVerdict(matches, absoluteFile);
 }
 
+/** Scan downloaded reference text bound for a prompt, on `scanInstalledSkill`'s verdict. */
+export async function scanReferenceText(
+  content: string,
+  source: string,
+): Promise<string | null> {
+  recordScan();
+  const flagged = await scanForContext(content, 'input');
+  const matches = await triageFlagged(flagged, 'input', undefined);
+  return installScanVerdict(matches, source);
+}
+
 /** The reason an installed skill is refused, or null to keep it: terminal on a critical match only, as every scan surface is. */
 function installScanVerdict(
   matches: ScanMatch[],

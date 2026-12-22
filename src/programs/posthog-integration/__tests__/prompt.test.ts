@@ -10,6 +10,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { scan } from '@posthog/warlock';
 import {
   WIZARD_DEFAULT_AIO_LOGS_FLAG_KEY,
   WIZARD_DEFAULT_MCP_ANALYTICS_FLAG_KEY,
@@ -210,6 +211,38 @@ describe('Cloudflare Workers reference', () => {
   it('downloads nothing and states no fact for other projects', async () => {
     expect(await factsAfterRun()).toEqual([]);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['critical', 0],
+    ['medium', 1],
+  ])('on a %s scan match, states %i facts', async (severity, count) => {
+    fs.writeFileSync(path.join(installDir, 'wrangler.jsonc'), '{}');
+    fetchMock.mockResolvedValue(new Response('Use ctx.waitUntil()'));
+    vi.mocked(scan).mockResolvedValueOnce({
+      matched: true,
+      matches: [
+        {
+          rule: 'prompt_injection_instruction_override',
+          metadata: {
+            severity,
+            category: 'prompt_injection',
+            scan_context: 'input',
+          },
+          matchedStrings: [],
+        },
+      ],
+    } as Awaited<ReturnType<typeof scan>>);
+
+    expect(await factsAfterRun()).toHaveLength(count);
+  });
+
+  it('drops the reference when the scan fails', async () => {
+    fs.writeFileSync(path.join(installDir, 'wrangler.jsonc'), '{}');
+    fetchMock.mockResolvedValue(new Response('Use ctx.waitUntil()'));
+    vi.mocked(scan).mockRejectedValueOnce(new Error('scanner down'));
+
+    expect(await factsAfterRun()).toEqual([]);
   });
 
   it('runs without the fact when the reference is unavailable', async () => {

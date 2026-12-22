@@ -45,6 +45,19 @@ export async function scanInstalledSkill(
 }
 
 /**
+ * `scanInstalledSkill`'s check for downloaded reference text that goes straight
+ * into a prompt: a returned reason means it is poisoned. Rejects when the
+ * scanner can't load. It loads the scanner on first call.
+ */
+export async function scanReferenceText(
+  content: string,
+  source: string,
+): Promise<string | null> {
+  const yara = await import('./yara-hooks');
+  return yara.scanReferenceText(content, source);
+}
+
+/**
  * Whether the scanner flags repository text bound for a prompt. Rejects when
  * the scanner can't load. It loads the scanner on first call.
  */

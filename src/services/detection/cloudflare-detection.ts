@@ -1,4 +1,5 @@
 import fg from 'fast-glob';
+import { scanReferenceText } from '@agent';
 import { fetchWithRetry } from '@shared/fetch-retry';
 import { logToFile } from '@utils/debug';
 import { tryGetPackageJson } from '@utils/setup-utils';
@@ -62,7 +63,7 @@ export async function detectCloudflareTarget(
 
 /**
  * Fetch the Cloudflare Workers reference from the skills server.
- * Returns the markdown content, or null on failure.
+ * Returns the markdown content, or null when the download or its security scan fails.
  */
 export async function fetchCloudflareReference(
   skillsBaseUrl: string,
@@ -71,6 +72,11 @@ export async function fetchCloudflareReference(
     const url = `${skillsBaseUrl}/cloudflare-workers.md`;
     logToFile(`[cloudflare-detection] fetching reference from ${url}`);
     const text = await (await fetchWithRetry(url)).text();
+    const poisoned = await scanReferenceText(text, url);
+    if (poisoned) {
+      logToFile(`[cloudflare-detection] reference dropped: ${poisoned}`);
+      return null;
+    }
     logToFile(`[cloudflare-detection] loaded reference (${text.length} chars)`);
     return text;
   } catch (err: any) {

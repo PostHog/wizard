@@ -562,8 +562,9 @@ export const config: ProgramConfig = {
 
     if (await detectCloudflareTarget(session.installDir)) {
       analytics.setTag('cloudflare', 'true');
-      session.frameworkContext[CLOUDFLARE_REFERENCE_KEY] =
-        await fetchCloudflareReference(getSkillsBaseUrl());
+      const reference = await fetchCloudflareReference(getSkillsBaseUrl());
+      analytics.setTag('cloudflare_reference_loaded', reference !== null);
+      session.frameworkContext[CLOUDFLARE_REFERENCE_KEY] = reference;
     }
 
     const frameworkContext = session.frameworkContext;
