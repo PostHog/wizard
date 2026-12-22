@@ -235,21 +235,51 @@ describe('Cloudflare Workers reference', () => {
   });
 
   it.each([
-    [DiscoveryConsent.Granted, true],
-    [DiscoveryConsent.Declined, false],
-  ])('with sharing %s, tags analytics: %s', async (consent, tagged) => {
+    [DiscoveryConsent.Granted, false, 200, 'true'],
+    [DiscoveryConsent.Granted, false, 404, 'false'],
+    [DiscoveryConsent.Granted, true, 200, undefined],
+    [DiscoveryConsent.Undecided, false, 200, undefined],
+    [DiscoveryConsent.Declined, false, 200, undefined],
+  ])(
+    'with sharing %s, telemetry off %s and a %i download, tags the guide loaded: %s',
+    async (consent, noTelemetry, status, loaded) => {
+      fs.writeFileSync(path.join(installDir, 'wrangler.jsonc'), '{}');
+      fetchMock.mockImplementation(() =>
+        Promise.resolve(new Response('Use ctx.waitUntil()', { status })),
+      );
+      const session = sessionWith([]);
+      session.installDir = installDir;
+      session.discoveryConsent = consent;
+      session.noTelemetry = noTelemetry;
+
+      const { analyticsTags } = await resolveRun(session);
+
+      expect(analyticsTags).toEqual(
+        loaded && { cloudflare: 'true', cloudflare_reference_loaded: loaded },
+      );
+    },
+  );
+
+  it('drops the tags when the run moves to a project without Workers', async () => {
     fs.writeFileSync(path.join(installDir, 'wrangler.jsonc'), '{}');
-    const setTag = vi.spyOn(analytics, 'setTag');
-    const session = sessionWith([]);
-    session.installDir = installDir;
-    session.discoveryConsent = consent;
+    const api = path.join(installDir, 'api');
+    fs.mkdirSync(api);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const sent = vi.spyOn((analytics as any).client, 'capture');
 
-    await resolveRun(session);
+    for (const dir of [installDir, api]) {
+      const session = sessionWith([]);
+      session.installDir = dir;
+      session.discoveryConsent = DiscoveryConsent.Granted;
+      analytics.setProgramTags((await resolveRun(session)).analyticsTags);
+    }
+    analytics.capture('after the move');
 
-    const tags = setTag.mock.calls.map(([key]) => key);
-    expect(tags.includes('cloudflare')).toBe(tagged);
-    expect(tags.includes('cloudflare_reference_loaded')).toBe(tagged);
-    expect(posthogIntegration.detectedFacts!({}, session)).toHaveLength(1);
+    expect(sent).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        properties: expect.not.objectContaining({ cloudflare: 'true' }),
+      }),
+    );
   });
 
   it.each([
