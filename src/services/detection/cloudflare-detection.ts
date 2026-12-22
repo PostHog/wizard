@@ -75,7 +75,7 @@ export async function fetchCloudflareReference(
     // The retry events name this URL, which gives away a Workers project.
     const retry = mayReport ? {} : { onEvent: () => undefined };
     const text = await (await fetchWithRetry(url, retry)).text();
-    const poisoned = await scanReferenceText(text, url);
+    const poisoned = await scanReferenceText(text, url, mayReport);
     if (poisoned) {
       logToFile(`[cloudflare-detection] reference dropped: ${poisoned}`);
       return null;

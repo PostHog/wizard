@@ -312,6 +312,7 @@ function logYaraMatch(
   tool: string,
   match: ScanMatch,
   action: ScanAction,
+  mayReport = true,
 ): void {
   const severity = match.metadata.severity ?? 'unknown';
   const category = match.metadata.category ?? 'unknown';
@@ -322,6 +323,7 @@ function logYaraMatch(
       `(severity: ${severity}, category: ${category}, action: ${ruleAction})\n` +
       `  Description: ${description}`,
   );
+  if (!mayReport) return;
   analytics.wizardCapture('yara rule matched', {
     rule: match.rule,
     severity: match.metadata.severity,
@@ -742,32 +744,39 @@ export async function scanInstalledSkillFile(
   return installScanVerdict(matches, absoluteFile);
 }
 
-/** Scan downloaded reference text bound for a prompt, on `scanInstalledSkill`'s verdict. */
+/** Scan downloaded reference text bound for a prompt. It stays out of the scan report, which belongs to the agent run that follows. */
 export async function scanReferenceText(
   content: string,
   source: string,
+  mayReport: boolean,
 ): Promise<string | null> {
-  recordScan();
-  const flagged = await scanForContext(content, 'input');
-  const matches = await triageFlagged(flagged, 'input', undefined);
-  return installScanVerdict(
-    matches,
-    source,
+  const verdict = scanVerdict(await scanAndTriage(content, 'input', undefined));
+  if (!verdict) return null;
+  const { match, terminal } = verdict;
+  logYaraMatch(
     'context-mill-scan',
     'scanReferenceText',
+    match,
+    terminal ? 'blocked' : 'warned',
+    mayReport,
   );
+  if (!terminal) return null;
+  return `Poisoned reference: ${match.rule} (${match.metadata.severity}) in ${source}`;
 }
 
 /** The reason an installed skill is refused, or null to keep it: terminal on a critical match only, as every scan surface is. */
 function installScanVerdict(
   matches: ScanMatch[],
   scanned: string,
-  phase = 'skill-install',
-  tool = 'installSkillById',
 ): string | null {
   const verdict = scanVerdict(matches);
   if (!verdict) return null;
-  recordMatch(phase, tool, verdict.match, verdict.action);
+  recordMatch(
+    'skill-install',
+    'installSkillById',
+    verdict.match,
+    verdict.action,
+  );
   if (!verdict.terminal) {
     logToFile(
       `[YARA] ${verdict.match.rule} (${

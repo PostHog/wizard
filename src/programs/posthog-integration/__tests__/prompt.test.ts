@@ -197,6 +197,22 @@ describe('Cloudflare Workers reference', () => {
     fs.rmSync(installDir, { recursive: true, force: true });
   });
 
+  const scanMatch = (severity: string) =>
+    ({
+      matched: true,
+      matches: [
+        {
+          rule: 'prompt_injection_instruction_override',
+          metadata: {
+            severity,
+            category: 'prompt_injection',
+            scan_context: 'input',
+          },
+          matchedStrings: [],
+        },
+      ],
+    } as Awaited<ReturnType<typeof scan>>);
+
   const guideDownloads = () =>
     fetchMock.mock.calls.filter(([url]) =>
       String(url).endsWith('/cloudflare-workers.md'),
@@ -259,6 +275,23 @@ describe('Cloudflare Workers reference', () => {
     },
   );
 
+  it.each([
+    [DiscoveryConsent.Granted, true],
+    [DiscoveryConsent.Declined, false],
+  ])('with sharing %s, reports a scan match: %s', async (consent, reported) => {
+    fs.writeFileSync(path.join(installDir, 'wrangler.jsonc'), '{}');
+    vi.mocked(scan).mockResolvedValueOnce(scanMatch('medium'));
+    const capture = vi.spyOn(analytics, 'wizardCapture');
+    const session = sessionWith([]);
+    session.installDir = installDir;
+    session.discoveryConsent = consent;
+
+    await resolveRun(session);
+
+    const events = capture.mock.calls.map(([event]) => event);
+    expect(events.includes('yara rule matched')).toBe(reported);
+  });
+
   it('downloads nothing and states no fact for other projects', async () => {
     expect(await factsAfterRun()).toEqual([]);
     expect(guideDownloads()).toEqual([]);
@@ -269,20 +302,7 @@ describe('Cloudflare Workers reference', () => {
     ['medium', 1],
   ])('on a %s scan match, states %i facts', async (severity, count) => {
     fs.writeFileSync(path.join(installDir, 'wrangler.jsonc'), '{}');
-    vi.mocked(scan).mockResolvedValueOnce({
-      matched: true,
-      matches: [
-        {
-          rule: 'prompt_injection_instruction_override',
-          metadata: {
-            severity,
-            category: 'prompt_injection',
-            scan_context: 'input',
-          },
-          matchedStrings: [],
-        },
-      ],
-    } as Awaited<ReturnType<typeof scan>>);
+    vi.mocked(scan).mockResolvedValueOnce(scanMatch(severity));
 
     expect(await factsAfterRun()).toHaveLength(count);
   });
