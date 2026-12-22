@@ -109,7 +109,7 @@ export const OutroScreen = ({ store }: OutroScreenProps) => {
           {outroData.changes && outroData.changes.length > 0 && (
             <Box flexDirection="column" marginTop={1}>
               <Text color="cyan" bold>
-                What the agent did:
+                {outroData.agentless ? 'What changed:' : 'What the agent did:'}
               </Text>
               {outroData.changes.map((change, i) => (
                 <Text key={i}>• {change}</Text>
@@ -172,15 +172,17 @@ export const OutroScreen = ({ store }: OutroScreenProps) => {
             </Box>
           )}
 
-          <Box marginTop={1}>
+          <Box marginTop={1} flexDirection="column">
+            {!outroData.agentless && (
+              <Text dimColor>
+                Note: This wizard uses an LLM agent to analyze and modify your
+                project. Please review the changes made.
+              </Text>
+            )}
             <Text dimColor>
-              Note: This wizard uses an LLM agent to analyze and modify your
-              project. Please review the changes made.
+              How did this work for you? Drop us a line: wizard@posthog.com
             </Text>
           </Box>
-          <Text dimColor>
-            How did this work for you? Drop us a line: wizard@posthog.com
-          </Text>
         </Box>
       )}
 
@@ -227,6 +229,11 @@ export const OutroScreen = ({ store }: OutroScreenProps) => {
       {outroData.kind === OutroKind.Cancel && (
         <Box flexDirection="column">
           <Text color="yellow">■ {outroData.message || 'Cancelled'}</Text>
+          {outroData.body && (
+            <Box marginTop={1}>
+              <Text>{outroData.body}</Text>
+            </Box>
+          )}
         </Box>
       )}
 

@@ -51,7 +51,9 @@ export {
   appliedOutro,
   noRepositoryOutro,
   setupErrorOutro,
+  wrongProjectOutro,
 } from './outro';
+export { findProjectMismatch, type ProjectMismatch } from './project-check';
 export { SELF_DRIVING_SCOPE_ADDITIONS } from './scopes';
 export type {
   QuickSetupApplyBody,

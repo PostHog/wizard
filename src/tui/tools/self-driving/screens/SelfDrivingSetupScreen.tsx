@@ -40,10 +40,13 @@ import {
   capturePlan,
   captureStep,
   fetchQuickSetupPlan,
+  findProjectMismatch,
   pickedSuggestionIds,
   setupStep,
   sourceLabels,
   suggestionOptions,
+  wrongProjectOutro,
+  type ProjectMismatch,
   type QuickSetupPlan,
   type SelfDrivingStepKey,
   type SetupAnswers,
@@ -58,6 +61,11 @@ type Load =
   | { kind: 'loading' }
   | { kind: 'ready'; plan: QuickSetupPlan }
   | { kind: 'error'; message: string };
+
+type ProjectCheck =
+  | { kind: 'checking' }
+  | { kind: 'ok' }
+  | { kind: 'mismatch'; mismatch: ProjectMismatch };
 
 type Apply =
   | { kind: 'idle' }
@@ -79,6 +87,7 @@ export const SelfDrivingSetupScreen = ({ store }: { store: WizardStore }) => {
 
   const credentials = store.session.credentials;
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
+  const [project, setProject] = useState<ProjectCheck>({ kind: 'checking' });
   const [answers, setAnswers] = useState<SetupAnswers>(NO_ANSWERS);
   const [apply, setApply] = useState<Apply>({ kind: 'idle' });
   const abort = useRef(new AbortController());
@@ -109,11 +118,27 @@ export const SelfDrivingSetupScreen = ({ store }: { store: WizardStore }) => {
     [],
   );
 
+  const startSetup = useCallback(
+    (held: Credentials): void => {
+      setProject({ kind: 'ok' });
+      captureStep(SELF_DRIVING_STEP_KEYS.checkAccess, 'in_progress');
+      void readPlan(held, false);
+    },
+    [readPlan],
+  );
+
+  // Runs before the first plan read, so a project picked by mistake is left alone.
   useEffect(() => {
     if (!credentials) return;
-    captureStep(SELF_DRIVING_STEP_KEYS.checkAccess, 'in_progress');
-    void readPlan(credentials, false);
-    // The first plan only: later reads come from the steps that wait on something.
+    void findProjectMismatch(
+      store.session.installDir,
+      credentials.projectApiKey,
+    ).then((mismatch) => {
+      if (abort.current.signal.aborted) return;
+      if (!mismatch) return startSetup(credentials);
+      captureStep(SELF_DRIVING_STEP_KEYS.confirmProject, 'in_progress');
+      setProject({ kind: 'mismatch', mismatch });
+    });
   }, [credentials !== null]);
 
   const answered: SetupAnswers = {
@@ -196,6 +221,20 @@ export const SelfDrivingSetupScreen = ({ store }: { store: WizardStore }) => {
     if (load.kind !== 'ready' || !credentials) return;
     void runApply(credentials, load.plan, answered);
   }, [step, apply.kind]);
+
+  if (credentials && project.kind === 'mismatch') {
+    return (
+      <WrongProjectStep
+        projectName={store.session.apiProject?.name}
+        file={project.mismatch.file}
+        onContinue={() => {
+          captureStep(SELF_DRIVING_STEP_KEYS.confirmProject, 'completed');
+          startSetup(credentials);
+        }}
+        onExit={() => store.setOutroData(wrongProjectOutro())}
+      />
+    );
+  }
 
   if (!credentials || load.kind === 'loading') {
     return <LoadingBox message="Reading your Self-driving setup..." />;
@@ -281,6 +320,42 @@ export const SelfDrivingSetupScreen = ({ store }: { store: WizardStore }) => {
       return <LoadingBox message="Turning on Self-driving..." />;
   }
 };
+
+const WrongProjectStep = ({
+  projectName,
+  file,
+  onContinue,
+  onExit,
+}: {
+  projectName: string | undefined;
+  file: string;
+  onContinue: () => void;
+  onExit: () => void;
+}) => (
+  <Box flexDirection="column">
+    <Text bold color={'yellow'}>
+      {Icons.warning} This repo may use a different PostHog project
+    </Text>
+    <Box marginTop={1}>
+      <Text>
+        You signed in to {projectName ?? 'a project'}, but the project token in{' '}
+        {file} belongs to another project.
+      </Text>
+    </Box>
+    <Box marginTop={1}>
+      <PickerMenu
+        options={[
+          { label: 'Stop and choose another project', value: 'exit' },
+          {
+            label: `Set up ${projectName ?? 'this project'} anyway`,
+            value: 'continue',
+          },
+        ]}
+        onSelect={(value) => (value === 'continue' ? onContinue() : onExit())}
+      />
+    </Box>
+  </Box>
+);
 
 const AiConsentStep = ({
   url,

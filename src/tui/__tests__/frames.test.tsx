@@ -83,6 +83,7 @@ vi.mock(
 );
 vi.mock(import('@tools'), async (actual) => ({
   ...(await actual()),
+  findProjectMismatch: vi.fn().mockResolvedValue(null),
   fetchQuickSetupPlan: vi.fn().mockResolvedValue({
     completed: false,
     github_repository: 'connected',

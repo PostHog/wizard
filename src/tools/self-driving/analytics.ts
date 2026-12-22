@@ -2,10 +2,12 @@ import { analytics } from '@utils/analytics';
 import type { QuickSetupPlan, QuickSetupState } from './types';
 
 /**
- * Step keys on `wizard: step`. The first four keep the agent program's keys,
+ * Step keys on `wizard: step`. `check_access`, `connect_github`,
+ * `enable_signal_sources` and `configure_scouts` keep the agent program's keys,
  * so a funnel over both flows lines up; the rest are steps only this flow has.
  */
 export const SELF_DRIVING_STEP_KEYS = {
+  confirmProject: 'confirm_project',
   checkAccess: 'check_access',
   connectGithub: 'connect_github',
   enableSignalSources: 'enable_signal_sources',

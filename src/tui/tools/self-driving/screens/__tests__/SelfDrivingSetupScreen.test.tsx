@@ -5,7 +5,11 @@ import { HostResolution } from '@shared/host-resolution';
 import { OutroKind } from '@shared/outro';
 import { WizardReadiness } from '@shared/health-checks/readiness';
 import type { QuickSetupPlan } from '@tools';
-import { applyQuickSetup, fetchQuickSetupPlan } from '@tools';
+import {
+  applyQuickSetup,
+  fetchQuickSetupPlan,
+  findProjectMismatch,
+} from '@tools';
 import { ScreenContainer } from '@tui/primitives/ScreenContainer';
 import { createScreens, createServices } from '@tui/screen-registry';
 import { WizardStore } from '@tui/store';
@@ -22,6 +26,7 @@ vi.mock(import('@utils/analytics'), () => ({
 }));
 vi.mock(import('@tools'), async (actual) => ({
   ...(await actual()),
+  findProjectMismatch: vi.fn(),
   fetchQuickSetupPlan: vi.fn(),
   applyQuickSetup: vi.fn(),
 }));
@@ -32,6 +37,7 @@ const tick = (ms = 40) => new Promise((r) => setTimeout(r, ms));
 
 const fetchPlan = vi.mocked(fetchQuickSetupPlan);
 const apply = vi.mocked(applyQuickSetup);
+const mismatch = vi.mocked(findProjectMismatch);
 
 const plan = (overrides: Partial<QuickSetupPlan> = {}): QuickSetupPlan => ({
   completed: false,
@@ -85,6 +91,8 @@ function mount(store: WizardStore) {
 beforeEach(() => {
   fetchPlan.mockReset();
   apply.mockReset();
+  mismatch.mockReset();
+  mismatch.mockResolvedValue(null);
   apply.mockResolvedValue({
     completed_at: '2026-12-21T00:00:00Z',
     first_report: { status: 'pending' },
@@ -108,6 +116,56 @@ describe('SelfDrivingSetupScreen', () => {
       'https://us.posthog.com/project/42/inbox',
     );
     expect(apply).not.toHaveBeenCalled();
+  });
+
+  it('stops without reading or changing setup when Enter takes the wrong-project default', async () => {
+    mismatch.mockResolvedValue({ file: '.env.local' });
+    fetchPlan.mockResolvedValue(plan({ completed: true }));
+    const store = storeAtSetup();
+    const { stdin, lastFrame } = mount(store);
+
+    await vi.waitFor(() =>
+      expect(stripVTControlCharacters(lastFrame() ?? '')).toContain(
+        '.env.local belongs to another project',
+      ),
+    );
+    stdin.write(ENTER);
+
+    await vi.waitFor(() =>
+      expect(stripVTControlCharacters(lastFrame() ?? '')).toContain(
+        'choose the project this repo uses',
+      ),
+    );
+    expect(fetchPlan).not.toHaveBeenCalled();
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it('goes on with setup when the person keeps the project they picked', async () => {
+    mismatch.mockResolvedValue({ file: '.env.local' });
+    fetchPlan.mockResolvedValue(plan());
+    const { stdin, lastFrame } = mount(storeAtSetup());
+    const shows = (text: string) =>
+      vi.waitFor(() =>
+        expect(stripVTControlCharacters(lastFrame() ?? '')).toContain(text),
+      );
+
+    await shows('belongs to another project');
+    stdin.write(DOWN);
+    await tick();
+    stdin.write(ENTER);
+    await shows('Open draft PRs');
+  });
+
+  it('does not credit an agent on the final screen', async () => {
+    fetchPlan.mockResolvedValue(plan());
+    const { stdin, lastFrame } = mount(storeAtSetup());
+    const frame = () => stripVTControlCharacters(lastFrame() ?? '');
+
+    await vi.waitFor(() => expect(frame()).toContain('Open draft PRs'));
+    stdin.write(ENTER);
+
+    await vi.waitFor(() => expect(frame()).toContain('What changed:'));
+    expect(frame()).not.toContain('LLM agent');
   });
 
   it('applies with automatic PRs off when Enter takes the default', async () => {

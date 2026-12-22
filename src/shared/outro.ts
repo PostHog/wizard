@@ -21,6 +21,8 @@ export interface OutroData {
   body?: string;
   /** Success-only: bulleted list of "what the agent did" */
   changes?: string[];
+  /** Success-only: no agent ran, so the outro does not credit one or ask for a review of its edits. */
+  agentless?: boolean;
   /**
    * Success-only: a prominent, labeled link to where the user should go
    * next (e.g. an inbox the program just configured). Rendered right under

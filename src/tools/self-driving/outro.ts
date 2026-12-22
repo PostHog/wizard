@@ -22,7 +22,16 @@ export function alreadySetUpOutro(credentials: Credentials): OutroData {
   return {
     kind: OutroKind.Success,
     message: 'Self-driving is already set up for this project.',
+    agentless: true,
     primaryLink: inboxLink(credentials),
+  };
+}
+
+export function wrongProjectOutro(): OutroData {
+  return {
+    kind: OutroKind.Cancel,
+    message: 'Setup stopped before any change',
+    body: `Run ${rerun()} again and choose the project this repo uses when you sign in.`,
   };
 }
 
@@ -93,6 +102,7 @@ export function appliedOutro(
   return {
     kind: OutroKind.Success,
     message: 'Self-driving is on.',
+    agentless: true,
     primaryLink: inboxLink(credentials),
     changes,
     body,
