@@ -1,4 +1,5 @@
 import fg from 'fast-glob';
+import { fetchWithRetry } from '@shared/fetch-retry';
 import { logToFile } from '@utils/debug';
 import { tryGetPackageJson } from '@utils/setup-utils';
 
@@ -69,18 +70,9 @@ export async function fetchCloudflareReference(
   try {
     const url = `${skillsBaseUrl}/cloudflare-workers.md`;
     logToFile(`[cloudflare-detection] fetching reference from ${url}`);
-    const resp = await fetch(url);
-    if (resp.ok) {
-      const text = await resp.text();
-      logToFile(
-        `[cloudflare-detection] loaded reference (${text.length} chars)`,
-      );
-      return text;
-    }
-    logToFile(
-      `[cloudflare-detection] reference fetch failed: HTTP ${resp.status}`,
-    );
-    return null;
+    const text = await (await fetchWithRetry(url)).text();
+    logToFile(`[cloudflare-detection] loaded reference (${text.length} chars)`);
+    return text;
   } catch (err: any) {
     logToFile(`[cloudflare-detection] reference fetch error: ${err.message}`);
     return null;

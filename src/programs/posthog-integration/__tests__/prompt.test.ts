@@ -7,6 +7,9 @@
  * to the skill's workflow, and the hard guard against every other category.
  */
 
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import {
   WIZARD_DEFAULT_AIO_LOGS_FLAG_KEY,
   WIZARD_DEFAULT_MCP_ANALYTICS_FLAG_KEY,
@@ -170,5 +173,51 @@ describe('MCP analytics gating', () => {
     expect(facts(flagOn, candidates)).toEqual([
       'MCP server candidates from the wizard\'s scan, examples last: "a", "b", "c", "d", "e" (and 2 more)',
     ]);
+  });
+});
+
+describe('Cloudflare Workers reference', () => {
+  let installDir: string;
+  const fetchMock = vi.fn<typeof fetch>();
+
+  beforeEach(() => {
+    installDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wizard-cf-'));
+    fetchMock.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    fs.rmSync(installDir, { recursive: true, force: true });
+  });
+
+  const factsAfterRun = async () => {
+    const session = sessionWith([]);
+    session.installDir = installDir;
+    await resolveRun(session);
+    return posthogIntegration.detectedFacts!({}, session);
+  };
+
+  it('states the published reference as a fact for a Workers project', async () => {
+    fs.writeFileSync(path.join(installDir, 'wrangler.jsonc'), '{}');
+    fetchMock.mockResolvedValue(new Response('Use ctx.waitUntil()'));
+
+    const facts = await factsAfterRun();
+
+    expect(fetchMock.mock.calls[0][0]).toMatch(/\/cloudflare-workers\.md$/);
+    expect(facts).toEqual([expect.stringContaining('Use ctx.waitUntil()')]);
+  });
+
+  it('downloads nothing and states no fact for other projects', async () => {
+    expect(await factsAfterRun()).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('runs without the fact when the reference is unavailable', async () => {
+    fs.writeFileSync(path.join(installDir, 'wrangler.jsonc'), '{}');
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(new Response('', { status: 404 })),
+    );
+
+    expect(await factsAfterRun()).toEqual([]);
   });
 });
