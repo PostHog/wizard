@@ -317,11 +317,13 @@ function captureScreenEnd(
     outcome: end.outcome,
     timed_out: end.timedOut,
     duration_ms: end.durationMs,
-    source_count: sources.length,
-    opened_count: openedKinds.length,
-    connected_count: connectedKinds.length,
     connected_checked: end.connectedChecked,
+    // What happened to each detected source is discovery data, so a user who declined sharing
+    // gets only the screen's own lifecycle.
     ...(end.mayReportKinds && {
+      source_count: sources.length,
+      opened_count: openedKinds.length,
+      connected_count: connectedKinds.length,
       kinds: sources.map((source) => source.kind),
       opened_kinds: openedKinds,
       connected_kinds: connectedKinds,

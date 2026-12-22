@@ -75,6 +75,7 @@ describe('connectSources', () => {
       expected: {
         outcome: 'done',
         timed_out: false,
+        source_count: 2,
         opened_count: 1,
         connected_count: 1,
         kinds: ['Postgres', 'Stripe'],
@@ -83,14 +84,12 @@ describe('connectSources', () => {
       },
     },
     {
-      name: 'leaves the kinds out without consent',
+      name: 'leaves the sources out without consent',
       mayReportKinds: false,
       answered: true,
       expected: {
         outcome: 'done',
         timed_out: false,
-        opened_count: 1,
-        connected_count: 1,
       },
     },
     {
@@ -100,8 +99,6 @@ describe('connectSources', () => {
       expected: {
         outcome: 'skipped',
         timed_out: true,
-        opened_count: 0,
-        connected_count: 0,
       },
     },
   ])(
@@ -150,7 +147,6 @@ describe('connectSources', () => {
         {
           ...expected,
           duration_ms: expect.any(Number),
-          source_count: 2,
           connected_checked: true,
         },
       );
