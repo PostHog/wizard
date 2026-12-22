@@ -17,6 +17,7 @@ import {
 } from '@shared/constants';
 import { config as posthogIntegration } from '@programs/posthog-integration';
 import { buildSession } from '@services/session';
+import { DiscoveryConsent } from '@shared/run-state';
 import { analytics } from '@utils/analytics';
 import {
   promptFor,
@@ -206,6 +207,25 @@ describe('Cloudflare Workers reference', () => {
 
     expect(fetchMock.mock.calls[0][0]).toMatch(/\/cloudflare-workers\.md$/);
     expect(facts).toEqual([expect.stringContaining('Use ctx.waitUntil()')]);
+  });
+
+  it.each([
+    [DiscoveryConsent.Granted, true],
+    [DiscoveryConsent.Declined, false],
+  ])('with sharing %s, tags analytics: %s', async (consent, tagged) => {
+    fs.writeFileSync(path.join(installDir, 'wrangler.jsonc'), '{}');
+    fetchMock.mockResolvedValue(new Response('Use ctx.waitUntil()'));
+    const setTag = vi.spyOn(analytics, 'setTag');
+    const session = sessionWith([]);
+    session.installDir = installDir;
+    session.discoveryConsent = consent;
+
+    await resolveRun(session);
+
+    const tags = setTag.mock.calls.map(([key]) => key);
+    expect(tags.includes('cloudflare')).toBe(tagged);
+    expect(tags.includes('cloudflare_reference_loaded')).toBe(tagged);
+    expect(posthogIntegration.detectedFacts!({}, session)).toHaveLength(1);
   });
 
   it('downloads nothing and states no fact for other projects', async () => {

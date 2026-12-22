@@ -22,7 +22,11 @@ import { detectFramework } from '@services/detection';
 import { RUN_SURFACE } from '@env';
 import { gatherFrameworkContext } from '@services/detection';
 import { noteDetectedFramework } from '@services/detection';
-import { getProject, sdkFeatureGaps } from '@services/project-discovery';
+import {
+  getProject,
+  sdkFeatureGaps,
+  tagDiscovery,
+} from '@services/project-discovery';
 import { sdkUpgradeNextSteps } from '../shared/sdk-upgrade-steps';
 import type {
   CiRunnerContext,
@@ -561,10 +565,15 @@ export const config: ProgramConfig = {
       : `Choose a skill from the \`integration\` category that matches this project's framework. The \`integration\` category is the ONLY one this run uses. Do NOT load or install skills from any other category (ai-observability, logs, llm-analytics, error-tracking, feature-flags, audit, etc.) — those are handled separately. If the installed skill's workflow contains an "AI Observability and Logs" section, skip that entire section: this run excludes both products.`;
 
     if (await detectCloudflareTarget(session.installDir)) {
-      analytics.setTag('cloudflare', 'true');
       const reference = await fetchCloudflareReference(getSkillsBaseUrl());
-      analytics.setTag('cloudflare_reference_loaded', reference !== null);
-      session.frameworkContext[CLOUDFLARE_REFERENCE_KEY] = reference;
+      const setContext = (key: string, value: unknown) => {
+        session.frameworkContext[key] = value;
+      };
+      setContext(CLOUDFLARE_REFERENCE_KEY, reference);
+      tagDiscovery(session, setContext, {
+        cloudflare: 'true',
+        cloudflare_reference_loaded: String(reference !== null),
+      });
     }
 
     const frameworkContext = session.frameworkContext;
