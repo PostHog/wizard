@@ -1,6 +1,7 @@
 import path from 'path';
 import { DUMMY_PROJECT_API_KEY } from '@shared/constants';
 import { boundedGlob, safeReadFile } from '@utils/bounded-fs';
+import { sanitizeReportedPath } from '@utils/env-scan';
 
 // A project token is public: it ships in client bundles. Personal keys (`phx_`) never match.
 const PROJECT_TOKEN = /\bphc_[A-Za-z0-9]{32,}\b/g;
@@ -9,7 +10,7 @@ const SOURCE_FILES =
 const MAX_SOURCE_FILES = 5_000;
 const FILES_PER_TURN = 50;
 
-/** Where the repo names another project's token. */
+/** Where the repo names another project's token; the path is safe to print, not to open. */
 export type ProjectMismatch = { file: string };
 
 /**
@@ -31,7 +32,7 @@ export async function findProjectMismatch(
     const tokens: string[] =
       safeReadFile(path.join(installDir, file))?.match(PROJECT_TOKEN) ?? [];
     if (tokens.includes(projectApiKey)) return null;
-    if (tokens.length > 0) mismatch ??= { file };
+    if (tokens.length > 0) mismatch ??= { file: sanitizeReportedPath(file) };
     // Reads are synchronous, so let the screen redraw between batches.
     if (++read % FILES_PER_TURN === 0) {
       await new Promise((resolve) => setImmediate(resolve));

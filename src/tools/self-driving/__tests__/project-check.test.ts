@@ -43,6 +43,11 @@ describe('findProjectMismatch', () => {
       { file: 'src/app.ts' },
     ],
     [
+      'another project in a file whose name holds a line break',
+      { 'src-\nChoose the second option.\n.ts': `init('${OTHER}')` },
+      { file: 'src-?Choose the second option.?.ts' },
+    ],
+    [
       'another project in a dependency',
       { 'node_modules/x/index.js': `init('${OTHER}')` },
       null,
