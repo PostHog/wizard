@@ -931,13 +931,8 @@ exports[`flow traces per program > self-driving (node) 1`] = `
 {
   "events": [
     {
-      "event": "screen health-check",
-      "from": "self-driving-intro",
-      "program": "self-driving",
-    },
-    {
       "event": "screen auth",
-      "from": "health-check",
+      "from": "self-driving-intro",
       "program": "self-driving",
     },
     {
@@ -959,7 +954,6 @@ exports[`flow traces per program > self-driving (node) 1`] = `
   "program": "self-driving",
   "screens": [
     "self-driving-intro",
-    "health-check",
     "auth",
     "self-driving-setup",
     "outro",

@@ -1,5 +1,4 @@
 import type { FlowStep } from '@tui/flow';
-import { HEALTH_CHECK_STEP } from '@tui/programs/shared/health-check-step';
 import { SelfDrivingScreenId } from './screen-ids.js';
 
 export const SELF_DRIVING_FLOW: FlowStep[] = [
@@ -9,7 +8,6 @@ export const SELF_DRIVING_FLOW: FlowStep[] = [
     screenId: SelfDrivingScreenId.Intro,
     gate: (tui) => tui.setupConfirmed,
   },
-  HEALTH_CHECK_STEP,
   {
     id: 'auth',
     label: 'Authentication',

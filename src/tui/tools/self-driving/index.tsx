@@ -23,7 +23,6 @@ export const TUI_TOOLS: TuiTools = {
     scopeAdditions: SELF_DRIVING_SCOPE_ADDITIONS,
     start: async ({ store, logIn }) => {
       await store.getGate('intro');
-      await store.getGate('health-check');
       await logIn();
     },
     result: ({ session }) =>
