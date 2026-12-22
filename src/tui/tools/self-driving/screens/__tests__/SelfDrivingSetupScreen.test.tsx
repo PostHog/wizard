@@ -3,7 +3,6 @@ import { vi, it, expect, afterEach, beforeEach, describe } from 'vitest';
 import { render, cleanup } from 'ink-testing-library';
 import { HostResolution } from '@shared/host-resolution';
 import { OutroKind } from '@shared/outro';
-import { WizardReadiness } from '@shared/health-checks/readiness';
 import type { QuickSetupPlan } from '@tools';
 import {
   applyQuickSetup,
@@ -60,11 +59,6 @@ const plan = (overrides: Partial<QuickSetupPlan> = {}): QuickSetupPlan => ({
 function storeAtSetup(): WizardStore {
   const store = new WizardStore('self-driving');
   store.completeSetup();
-  store.setReadinessResult({
-    decision: WizardReadiness.Yes,
-    health: {} as never,
-    reasons: [],
-  });
   store.setCredentials({
     accessToken: 'token',
     projectApiKey: 'phc_example',
@@ -234,6 +228,42 @@ describe('SelfDrivingSetupScreen', () => {
       { automatic_implementation: false, suggestion_ids: ['s-1'] },
       { automatic_implementation: false },
     ]);
+  });
+
+  it('sends only the picked suggestion when another shares its title', async () => {
+    const suggestion = {
+      kind: 'custom' as const,
+      skill_name: 'signals-scout-checkout',
+      title: 'None',
+      description: 'Flags checkout drops.',
+    };
+    fetchPlan.mockResolvedValue(
+      plan({
+        suggestions: [
+          { ...suggestion, id: 's-1' },
+          { ...suggestion, id: 's-2' },
+        ],
+      }),
+    );
+    const { stdin, lastFrame } = mount(storeAtSetup());
+    const shows = (text: string) =>
+      vi.waitFor(() =>
+        expect(stripVTControlCharacters(lastFrame() ?? '')).toContain(text),
+      );
+
+    await shows('Open draft PRs');
+    stdin.write(ENTER);
+    await shows('Flags checkout drops.');
+    for (const key of [DOWN, ENTER, DOWN, DOWN, ENTER]) {
+      stdin.write(key);
+      await tick();
+    }
+
+    await vi.waitFor(() => expect(apply).toHaveBeenCalled());
+    expect(apply.mock.calls[0][1]).toEqual({
+      automatic_implementation: false,
+      suggestion_ids: ['s-1'],
+    });
   });
 
   it('does not promise a first report while billing is paused', async () => {

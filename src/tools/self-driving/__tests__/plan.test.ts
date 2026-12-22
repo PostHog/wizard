@@ -109,6 +109,7 @@ describe('question options', () => {
       exclusive: true,
     });
     expect(options[1]).toEqual({
+      id: suggestion.id,
       label: suggestion.title,
       value: suggestion.id,
       description: suggestion.description,

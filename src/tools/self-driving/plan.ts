@@ -89,16 +89,23 @@ export function automaticPrOptions(): {
 
 export const NO_SUGGESTIONS = 'none';
 
-/** "None" comes first; the rest are the fresh suggestions, in the backend's order. */
+/** "None" comes first; the rest are the plan's suggestions, in the backend's order. */
 export function suggestionOptions(suggestions: QuickSetupSuggestion[]): {
+  id: string;
   label: string;
   value: string;
   description?: string;
   exclusive?: boolean;
 }[] {
   return [
-    { label: 'None', value: NO_SUGGESTIONS, exclusive: true },
+    {
+      id: NO_SUGGESTIONS,
+      label: 'None',
+      value: NO_SUGGESTIONS,
+      exclusive: true,
+    },
     ...suggestions.map((suggestion) => ({
+      id: suggestion.id,
       label: suggestion.title,
       value: suggestion.id,
       description: suggestion.description,

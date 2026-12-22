@@ -72,7 +72,7 @@ Powered by the `posthog-integration` program. Most other programs below build on
 
 ### Self-driving
 
-Turns on PostHog Self-driving for a project in about two minutes, with no agent run. It warns when the repo uses another project's token, checks that AI data processing is approved and that GitHub is connected, then asks whether Self-driving should open draft PRs on its own, offers any fresh scout suggestions, then turns on the signal sources and scouts the project supports and starts the first report. It runs the same quick setup as the PostHog app, through one API call.
+Turns on PostHog Self-driving for a project in about two minutes, with no agent run. It warns when the repo uses another project's token, checks that AI data processing is approved and that GitHub is connected, then asks whether Self-driving should open draft PRs on its own, offers any scout suggestions, then turns on the signal sources and scouts the project supports and starts the first report. It runs the same quick setup as the PostHog app, through one API call.
 
 ```bash
 npx @posthog/wizard@latest self-driving
