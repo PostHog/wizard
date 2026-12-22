@@ -30,6 +30,7 @@ import {
   PRICING_NOTE,
   SELF_DRIVING_STEP_KEYS,
   aiConsentUrl,
+  answersForPlan,
   applyQuickSetup,
   automaticPrOptions,
   billingUrl,
@@ -41,8 +42,10 @@ import {
   fetchQuickSetupPlan,
   pickedSuggestionIds,
   setupStep,
+  sourceLabels,
   suggestionOptions,
   type QuickSetupPlan,
+  type SelfDrivingStepKey,
   type SetupAnswers,
 } from '@tools';
 import { openTrackedLink } from '@utils/links';
@@ -88,7 +91,9 @@ export const SelfDrivingSetupScreen = ({ store }: { store: WizardStore }) => {
       try {
         const plan = await fetchQuickSetupPlan(held, abort.current.signal);
         if (abort.current.signal.aborted) return;
-        capturePlan(plan);
+        // Quiet reads repeat every few seconds, so only the others are reported.
+        if (!quiet) capturePlan(plan);
+        setAnswers((given) => answersForPlan(given, plan));
         setLoad({ kind: 'ready', plan });
       } catch (error) {
         if (abort.current.signal.aborted) return;
@@ -143,14 +148,20 @@ export const SelfDrivingSetupScreen = ({ store }: { store: WizardStore }) => {
     }
   }, [githubConnected]);
 
+  const completedSteps = useRef(new Set<SelfDrivingStepKey>());
   useEffect(() => {
     if (load.kind !== 'ready' || !credentials) return;
     const { plan } = load;
+    const completeOnce = (key: SelfDrivingStepKey): void => {
+      if (completedSteps.current.has(key)) return;
+      completedSteps.current.add(key);
+      captureStep(key, 'completed');
+    };
     if (plan.ai_data_processing_approved) {
-      captureStep(SELF_DRIVING_STEP_KEYS.checkAccess, 'completed');
+      completeOnce(SELF_DRIVING_STEP_KEYS.checkAccess);
     }
     if (githubStepShown.current && plan.github_repository !== 'missing') {
-      captureStep(SELF_DRIVING_STEP_KEYS.connectGithub, 'completed');
+      completeOnce(SELF_DRIVING_STEP_KEYS.connectGithub);
     }
     if (plan.completed) {
       store.setOutroData(alreadySetUpOutro(credentials));
@@ -258,7 +269,11 @@ export const SelfDrivingSetupScreen = ({ store }: { store: WizardStore }) => {
           <ErrorPrompt
             title="Could not turn on Self-driving"
             message={apply.message}
-            onRetry={() => void runApply(credentials, plan, answered)}
+            // A refused or half-saved apply changes the plan, so the same request could fail for good.
+            onRetry={() => {
+              setApply({ kind: 'idle' });
+              void readPlan(credentials, false);
+            }}
             onExit={() => store.setOutroData(setupErrorOutro(apply.message))}
           />
         );
@@ -354,8 +369,7 @@ const SetupSummary = ({ plan }: { plan: QuickSetupPlan }) => (
     <Box paddingLeft={2} flexDirection="column">
       {plan.sources.length > 0 && (
         <Text>
-          {Icons.bullet} Signal sources:{' '}
-          {plan.sources.map((source) => source.label).join(', ')}
+          {Icons.bullet} Signal sources: {sourceLabels(plan).join(', ')}
         </Text>
       )}
       {plan.scouts.length > 0 && (
@@ -364,7 +378,9 @@ const SetupSummary = ({ plan }: { plan: QuickSetupPlan }) => (
           {plan.scouts.map((scout) => scout.display_name).join(', ')}
         </Text>
       )}
-      <Text>{Icons.bullet} A first report, started right away</Text>
+      {!plan.billing_pause_detail && (
+        <Text>{Icons.bullet} A first report, started right away</Text>
+      )}
     </Box>
   </Box>
 );

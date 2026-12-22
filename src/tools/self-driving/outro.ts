@@ -6,6 +6,7 @@ import {
   billingUrl,
   firstReportLine,
   inboxUrl,
+  sourceLabels,
   type SetupAnswers,
 } from './plan';
 import type { QuickSetupPlan, QuickSetupState } from './types';
@@ -65,7 +66,7 @@ export function appliedOutro(
   );
   const changes = [
     plan.sources.length > 0
-      ? `Signal sources on: ${plan.sources.map((s) => s.label).join(', ')}`
+      ? `Signal sources on: ${sourceLabels(plan).join(', ')}`
       : null,
     plan.scouts.length > 0
       ? `Scouts on: ${plan.scouts.map((s) => s.display_name).join(', ')}`
@@ -76,7 +77,10 @@ export function appliedOutro(
     `Automatic draft PRs: ${answers.automaticImplementation ? 'on' : 'off'}`,
   ].filter((line): line is string => line !== null);
   const body = [
-    firstReportLine(state.first_report?.status),
+    // The backend skips the first report while billing is paused, though it still answers "pending".
+    plan.billing_pause_detail
+      ? 'No first report was started, because Self-driving is paused.'
+      : firstReportLine(state.first_report?.status),
     plan.billing_pause_detail
       ? `${plan.billing_pause_detail} Billing: ${billingUrl(
           credentials.host.appHost,

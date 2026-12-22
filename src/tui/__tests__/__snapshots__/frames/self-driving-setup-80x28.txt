@@ -5,7 +5,7 @@
  Set up PostHog Self-driving
 
  Setup will turn on:
-   • Signal sources: Session replay, Error tracking
+   • Signal sources: Error tracking, Product analytics
    • Scouts: General
    • A first report, started right away
 

@@ -27,6 +27,24 @@ export const NO_ANSWERS: SetupAnswers = {
   suggestionIds: null,
 };
 
+/** One name per product: a product can have several source rows with the same label. */
+export function sourceLabels(plan: QuickSetupPlan): string[] {
+  return [...new Set(plan.sources.map((source) => source.label))];
+}
+
+/** The answers that still hold for a plan read again: a suggestion it stopped offering is dropped. */
+export function answersForPlan(
+  answers: SetupAnswers,
+  plan: QuickSetupPlan,
+): SetupAnswers {
+  if (answers.suggestionIds === null) return answers;
+  const offered = new Set(plan.suggestions.map((suggestion) => suggestion.id));
+  return {
+    ...answers,
+    suggestionIds: answers.suggestionIds.filter((id) => offered.has(id)),
+  };
+}
+
 export function setupStep(
   plan: QuickSetupPlan,
   answers: SetupAnswers,

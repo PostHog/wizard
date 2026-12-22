@@ -90,14 +90,19 @@ vi.mock(import('@tools'), async (actual) => ({
     billing_pause_detail: null,
     sources: [
       {
-        source_product: 'session_replay',
-        source_type: 'session_problem',
-        label: 'Session replay',
-      },
-      {
         source_product: 'error_tracking',
         source_type: 'issue_created',
         label: 'Error tracking',
+      },
+      {
+        source_product: 'error_tracking',
+        source_type: 'issue_reopened',
+        label: 'Error tracking',
+      },
+      {
+        source_product: 'analytics',
+        source_type: 'anomaly_investigation',
+        label: 'Product analytics',
       },
     ],
     scouts: [{ skill_name: 'signals-scout-general', display_name: 'General' }],

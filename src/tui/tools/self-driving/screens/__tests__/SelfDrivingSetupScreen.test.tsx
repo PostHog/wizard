@@ -135,6 +135,72 @@ describe('SelfDrivingSetupScreen', () => {
     );
   });
 
+  it('reads the plan again on retry and drops a pick it no longer offers', async () => {
+    const offered = plan({
+      suggestions: [
+        {
+          id: 's-1',
+          kind: 'custom',
+          skill_name: 'signals-scout-checkout',
+          title: 'Watch checkout',
+          description: 'Flags checkout drops.',
+        },
+      ],
+    });
+    fetchPlan.mockResolvedValueOnce(offered).mockResolvedValueOnce(plan());
+    apply.mockRejectedValueOnce(new Error('Setup was interrupted.'));
+    const store = storeAtSetup();
+    const { stdin, lastFrame } = mount(store);
+    const shows = (text: string) =>
+      vi.waitFor(() =>
+        expect(stripVTControlCharacters(lastFrame() ?? '')).toContain(text),
+      );
+
+    await shows('Open draft PRs');
+    stdin.write(ENTER);
+    await shows('Watch checkout');
+    stdin.write(DOWN);
+    await tick();
+    stdin.write(ENTER);
+    await tick();
+    stdin.write(DOWN);
+    await tick();
+    stdin.write(ENTER);
+    await shows('Setup was interrupted.');
+    stdin.write(ENTER);
+
+    await vi.waitFor(() =>
+      expect(store.session.outroData?.kind).toBe(OutroKind.Success),
+    );
+    expect(apply.mock.calls.map((call) => call[1])).toEqual([
+      { automatic_implementation: false, suggestion_ids: ['s-1'] },
+      { automatic_implementation: false },
+    ]);
+  });
+
+  it('does not promise a first report while billing is paused', async () => {
+    fetchPlan.mockResolvedValue(
+      plan({ billing_pause_detail: 'Your trial has ended.' }),
+    );
+    const store = storeAtSetup();
+    const { stdin, lastFrame } = mount(store);
+
+    await vi.waitFor(() =>
+      expect(stripVTControlCharacters(lastFrame() ?? '')).toContain(
+        'Your trial has ended.',
+      ),
+    );
+    stdin.write(ENTER);
+
+    await vi.waitFor(() =>
+      expect(store.session.outroData?.kind).toBe(OutroKind.Success),
+    );
+    expect(store.session.outroData?.body).toContain(
+      'No first report was started',
+    );
+    expect(store.session.outroData?.body).not.toContain('being prepared');
+  });
+
   it('sends the picked suggestion ids', async () => {
     fetchPlan.mockResolvedValue(
       plan({
