@@ -6,14 +6,19 @@ import {
   configureOAuthSession,
   resetOAuthSession,
 } from '@shared/oauth-session';
+import { analytics } from '@utils/analytics';
 import {
   connectSources,
   createConnectSourcesAnswerer,
 } from '../connect-sources';
 
 vi.mock('axios');
+vi.mock('@utils/analytics', () => ({
+  analytics: { wizardCapture: vi.fn() },
+}));
 
 const mockedAxios = axios as Mocked<typeof axios>;
+const wizardCaptureMock = analytics.wizardCapture as Mock;
 
 const credentials: Credentials = {
   accessToken: 'pha_test',
@@ -59,7 +64,98 @@ describe('connectSources', () => {
       failed: [],
     });
     expect(mockedAxios.get).not.toHaveBeenCalled();
+    expect(wizardCaptureMock).not.toHaveBeenCalled();
   });
+
+  it.each([
+    {
+      name: 'names the kinds when discovery may be reported',
+      mayReportKinds: true,
+      answered: true,
+      expected: {
+        outcome: 'done',
+        timed_out: false,
+        opened_count: 1,
+        connected_count: 1,
+        kinds: ['Postgres', 'Stripe'],
+        opened_kinds: ['Postgres'],
+        connected_kinds: ['Postgres'],
+      },
+    },
+    {
+      name: 'leaves the kinds out without consent',
+      mayReportKinds: false,
+      answered: true,
+      expected: {
+        outcome: 'done',
+        timed_out: false,
+        opened_count: 1,
+        connected_count: 1,
+      },
+    },
+    {
+      name: 'tells a timeout from a skip',
+      mayReportKinds: false,
+      answered: false,
+      expected: {
+        outcome: 'skipped',
+        timed_out: true,
+        opened_count: 0,
+        connected_count: 0,
+      },
+    },
+  ])(
+    'records how the screen ended: $name',
+    async ({ mayReportKinds, answered, expected }) => {
+      let listedSources: Array<{ id: string; source_type: string }> = [];
+      mockedAxios.get.mockImplementation((url, config) => {
+        if (url.endsWith('/external_data_sources/')) {
+          const searched = (config as { params: { search: string } }).params
+            .search;
+          return Promise.resolve({
+            data: {
+              results: listedSources.filter(
+                (source) => source.source_type === searched,
+              ),
+            },
+          });
+        }
+        const kind = (config as { params: { source_type: string } }).params
+          .source_type;
+        return Promise.resolve(
+          connectLinkFor(
+            kind,
+            `${appHost}/project/42/data-warehouse/connect/${kind}`,
+          ),
+        );
+      });
+      // The source is saved as the screen closes, so only the final check after the screen sees it.
+      const interaction: AgentInteraction = {
+        connectSources: () => {
+          if (!answered) return new Promise(() => undefined);
+          listedSources = [{ id: 'source-1', source_type: 'Postgres' }];
+          return Promise.resolve({ outcome: 'done', opened: ['Postgres'] });
+        },
+      };
+      const answerer = createConnectSourcesAnswerer(interaction, {
+        timeoutMs: answered ? 60_000 : 10,
+        mayReportKinds: () => mayReportKinds,
+      });
+
+      await connectSources(['Postgres', 'Stripe'], { answerer });
+
+      expect(wizardCaptureMock).toHaveBeenCalledTimes(1);
+      expect(wizardCaptureMock).toHaveBeenCalledWith(
+        'connect sources finished',
+        {
+          ...expected,
+          duration_ms: expect.any(Number),
+          source_count: 2,
+          connected_checked: true,
+        },
+      );
+    },
+  );
 
   it('shows only app-host https links and returns no URL to the agent', async () => {
     mockedAxios.get.mockImplementation((url, config) => {

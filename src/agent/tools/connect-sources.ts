@@ -12,12 +12,14 @@ import {
   oauthCredentials,
   rotateAfterUnauthorized,
 } from '@shared/oauth-session';
+import { analytics } from '@utils/analytics';
 import { makeMutex } from '@utils/atomic-ledger';
 import { logToFile } from '@utils/debug';
 import type {
   AgentInteraction,
   ConnectResult,
   ConnectSourceLink,
+  PendingConnect,
 } from '../progress';
 import { WIZARD_TOOL_NAMES } from './tools';
 
@@ -47,9 +49,16 @@ export const CONNECT_SOURCES_DESCRIPTION =
 
 export const CONNECT_SOURCES_KINDS_DESCRIPTION = `The PostHog source types to connect, 1 to ${MAX_CONNECT_SOURCE_KINDS}, each once.`;
 
-export type ConnectSourcesAnswerer = NonNullable<
-  AgentInteraction['connectSources']
->;
+type ShowConnectScreen = NonNullable<AgentInteraction['connectSources']>;
+
+export type ConnectSourcesAnswerer = {
+  show: (
+    request: PendingConnect,
+    context: Parameters<ShowConnectScreen>[1],
+  ) => Promise<{ answer: ConnectResult; timedOut: boolean }>;
+  /** Whether an event may name the source kinds, which come from local detection. */
+  mayReportKinds: () => boolean;
+};
 
 export type ConnectSourcesOutcome = {
   outcome: ConnectResult['outcome'] | 'unavailable';
@@ -91,12 +100,16 @@ export function connectSourcesRefusal(kinds: readonly string[]): string | null {
 
 export function createConnectSourcesAnswerer(
   interaction: AgentInteraction | undefined,
-  options: { timeoutMs: number; beforeShow?: () => void },
+  options: {
+    timeoutMs: number;
+    beforeShow?: () => void;
+    mayReportKinds?: () => boolean;
+  },
 ): ConnectSourcesAnswerer | undefined {
   const connect = interaction?.connectSources;
   if (!connect) return undefined;
   const oneScreenAtATime = makeMutex();
-  const showUntilAnsweredOrAbandoned: ConnectSourcesAnswerer = async (
+  const showUntilAnsweredOrAbandoned: ConnectSourcesAnswerer['show'] = async (
     request,
     { signal, onConnectedChange },
   ) => {
@@ -110,21 +123,29 @@ export function createConnectSourcesAnswerer(
         { once: true },
       );
     });
-    const timer = setTimeout(abandon, options.timeoutMs);
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      abandon();
+    }, options.timeoutMs);
     signal.addEventListener('abort', abandon, { once: true });
     if (signal.aborted) abandon();
     try {
-      return await Promise.race([
+      const answer = await Promise.race([
         connect(request, { signal: controller.signal, onConnectedChange }),
         abandoned,
       ]);
+      return { answer, timedOut };
     } finally {
       clearTimeout(timer);
       signal.removeEventListener('abort', abandon);
     }
   };
-  return (request, context) =>
-    oneScreenAtATime(() => showUntilAnsweredOrAbandoned(request, context));
+  return {
+    show: (request, context) =>
+      oneScreenAtATime(() => showUntilAnsweredOrAbandoned(request, context)),
+    mayReportKinds: options.mayReportKinds ?? (() => false),
+  };
 }
 
 const statusOf = (error: unknown): number | undefined =>
@@ -241,31 +262,71 @@ export async function connectSources(
     listSourcesOfLinkedKinds,
     signal,
   );
-  let answer: ConnectResult;
+  const shownAt = Date.now();
+  let shown: { answer: ConnectResult; timedOut: boolean };
   try {
-    answer = await deps.answerer(
+    shown = await deps.answerer.show(
       { id: randomUUID(), sources: links, indexUrl },
       { signal, onConnectedChange: watch.onConnectedChange },
     );
   } finally {
     watch.stop();
   }
+  const { answer } = shown;
   const finalCheck = await watch.readFinal(signal);
   const connectedKinds = new Set(finalCheck.connectedKinds);
   const openedKinds = new Set(answer.opened);
   logToFile(
     `[connect_sources] ${answer.outcome}, opened ${openedKinds.size}, connected ${connectedKinds.size} of ${links.length}`,
   );
+  const sources = links.map((link) => ({
+    kind: link.kind,
+    opened: openedKinds.has(link.kind),
+    connected: connectedKinds.has(link.kind),
+  }));
+  captureScreenEnd(sources, {
+    outcome: answer.outcome,
+    timedOut: shown.timedOut,
+    durationMs: Date.now() - shownAt,
+    connectedChecked: finalCheck.isChecked,
+    mayReportKinds: deps.answerer.mayReportKinds(),
+  });
   return {
     outcome: answer.outcome,
-    sources: links.map((link) => ({
-      kind: link.kind,
-      opened: openedKinds.has(link.kind),
-      connected: connectedKinds.has(link.kind),
-    })),
+    sources,
     connectedChecked: finalCheck.isChecked,
     failed,
   };
+}
+
+function captureScreenEnd(
+  sources: ConnectSourcesOutcome['sources'],
+  end: {
+    outcome: ConnectResult['outcome'];
+    timedOut: boolean;
+    durationMs: number;
+    connectedChecked: boolean;
+    mayReportKinds: boolean;
+  },
+): void {
+  const kindsWhere = (picked: (source: (typeof sources)[number]) => boolean) =>
+    sources.filter(picked).map((source) => source.kind);
+  const openedKinds = kindsWhere((source) => source.opened);
+  const connectedKinds = kindsWhere((source) => source.connected);
+  analytics.wizardCapture('connect sources finished', {
+    outcome: end.outcome,
+    timed_out: end.timedOut,
+    duration_ms: end.durationMs,
+    source_count: sources.length,
+    opened_count: openedKinds.length,
+    connected_count: connectedKinds.length,
+    connected_checked: end.connectedChecked,
+    ...(end.mayReportKinds && {
+      kinds: sources.map((source) => source.kind),
+      opened_kinds: openedKinds,
+      connected_kinds: connectedKinds,
+    }),
+  });
 }
 
 function newKindsIn(
