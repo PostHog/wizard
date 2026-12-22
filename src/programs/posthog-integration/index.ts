@@ -24,6 +24,7 @@ import { gatherFrameworkContext } from '@services/detection';
 import { noteDetectedFramework } from '@services/detection';
 import {
   getProject,
+  maySendDiscovery,
   sdkFeatureGaps,
   tagDiscovery,
 } from '@services/project-discovery';
@@ -565,7 +566,10 @@ export const config: ProgramConfig = {
       : `Choose a skill from the \`integration\` category that matches this project's framework. The \`integration\` category is the ONLY one this run uses. Do NOT load or install skills from any other category (ai-observability, logs, llm-analytics, error-tracking, feature-flags, audit, etc.) — those are handled separately. If the installed skill's workflow contains an "AI Observability and Logs" section, skip that entire section: this run excludes both products.`;
 
     if (await detectCloudflareTarget(session.installDir)) {
-      const reference = await fetchCloudflareReference(getSkillsBaseUrl());
+      const reference = await fetchCloudflareReference(
+        getSkillsBaseUrl(),
+        maySendDiscovery(session),
+      );
       const setContext = (key: string, value: unknown) => {
         session.frameworkContext[key] = value;
       };

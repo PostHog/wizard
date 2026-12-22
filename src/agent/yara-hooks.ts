@@ -750,22 +750,24 @@ export async function scanReferenceText(
   recordScan();
   const flagged = await scanForContext(content, 'input');
   const matches = await triageFlagged(flagged, 'input', undefined);
-  return installScanVerdict(matches, source);
+  return installScanVerdict(
+    matches,
+    source,
+    'context-mill-scan',
+    'scanReferenceText',
+  );
 }
 
 /** The reason an installed skill is refused, or null to keep it: terminal on a critical match only, as every scan surface is. */
 function installScanVerdict(
   matches: ScanMatch[],
   scanned: string,
+  phase = 'skill-install',
+  tool = 'installSkillById',
 ): string | null {
   const verdict = scanVerdict(matches);
   if (!verdict) return null;
-  recordMatch(
-    'skill-install',
-    'installSkillById',
-    verdict.match,
-    verdict.action,
-  );
+  recordMatch(phase, tool, verdict.match, verdict.action);
   if (!verdict.terminal) {
     logToFile(
       `[YARA] ${verdict.match.rule} (${

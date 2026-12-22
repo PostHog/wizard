@@ -236,6 +236,29 @@ describe('Cloudflare Workers reference', () => {
     expect(posthogIntegration.detectedFacts!({}, session)).toHaveLength(1);
   });
 
+  it.each([
+    [DiscoveryConsent.Granted, true],
+    [DiscoveryConsent.Declined, false],
+  ])(
+    'with sharing %s, reports a failed download: %s',
+    async (consent, reported) => {
+      fs.writeFileSync(path.join(installDir, 'wrangler.jsonc'), '{}');
+      fetchMock.mockImplementation(() =>
+        Promise.resolve(new Response('', { status: 404 })),
+      );
+      const capture = vi.spyOn(analytics, 'wizardCapture');
+      const session = sessionWith([]);
+      session.installDir = installDir;
+      session.discoveryConsent = consent;
+
+      await resolveRun(session);
+
+      expect(
+        JSON.stringify(capture.mock.calls).includes('cloudflare-workers.md'),
+      ).toBe(reported);
+    },
+  );
+
   it('downloads nothing and states no fact for other projects', async () => {
     expect(await factsAfterRun()).toEqual([]);
     expect(guideDownloads()).toEqual([]);

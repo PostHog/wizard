@@ -67,11 +67,14 @@ export async function detectCloudflareTarget(
  */
 export async function fetchCloudflareReference(
   skillsBaseUrl: string,
+  mayReport: boolean,
 ): Promise<string | null> {
   try {
     const url = `${skillsBaseUrl}/cloudflare-workers.md`;
     logToFile(`[cloudflare-detection] fetching reference from ${url}`);
-    const text = await (await fetchWithRetry(url)).text();
+    // The retry events name this URL, which gives away a Workers project.
+    const retry = mayReport ? {} : { onEvent: () => undefined };
+    const text = await (await fetchWithRetry(url, retry)).text();
     const poisoned = await scanReferenceText(text, url);
     if (poisoned) {
       logToFile(`[cloudflare-detection] reference dropped: ${poisoned}`);
