@@ -184,13 +184,23 @@ describe('Cloudflare Workers reference', () => {
 
   beforeEach(() => {
     installDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wizard-cf-'));
-    fetchMock.mockReset();
+    // Telemetry shares this fetch, so each call needs its own readable body.
+    fetchMock
+      .mockReset()
+      .mockImplementation(() =>
+        Promise.resolve(new Response('Use ctx.waitUntil()')),
+      );
     vi.stubGlobal('fetch', fetchMock);
   });
   afterEach(() => {
     vi.unstubAllGlobals();
     fs.rmSync(installDir, { recursive: true, force: true });
   });
+
+  const guideDownloads = () =>
+    fetchMock.mock.calls.filter(([url]) =>
+      String(url).endsWith('/cloudflare-workers.md'),
+    );
 
   const factsAfterRun = async () => {
     const session = sessionWith([]);
@@ -201,11 +211,10 @@ describe('Cloudflare Workers reference', () => {
 
   it('states the published reference as a fact for a Workers project', async () => {
     fs.writeFileSync(path.join(installDir, 'wrangler.jsonc'), '{}');
-    fetchMock.mockResolvedValue(new Response('Use ctx.waitUntil()'));
 
     const facts = await factsAfterRun();
 
-    expect(fetchMock.mock.calls[0][0]).toMatch(/\/cloudflare-workers\.md$/);
+    expect(guideDownloads()).toHaveLength(1);
     expect(facts).toEqual([expect.stringContaining('Use ctx.waitUntil()')]);
   });
 
@@ -214,7 +223,6 @@ describe('Cloudflare Workers reference', () => {
     [DiscoveryConsent.Declined, false],
   ])('with sharing %s, tags analytics: %s', async (consent, tagged) => {
     fs.writeFileSync(path.join(installDir, 'wrangler.jsonc'), '{}');
-    fetchMock.mockResolvedValue(new Response('Use ctx.waitUntil()'));
     const setTag = vi.spyOn(analytics, 'setTag');
     const session = sessionWith([]);
     session.installDir = installDir;
@@ -230,7 +238,7 @@ describe('Cloudflare Workers reference', () => {
 
   it('downloads nothing and states no fact for other projects', async () => {
     expect(await factsAfterRun()).toEqual([]);
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(guideDownloads()).toEqual([]);
   });
 
   it.each([
@@ -238,7 +246,6 @@ describe('Cloudflare Workers reference', () => {
     ['medium', 1],
   ])('on a %s scan match, states %i facts', async (severity, count) => {
     fs.writeFileSync(path.join(installDir, 'wrangler.jsonc'), '{}');
-    fetchMock.mockResolvedValue(new Response('Use ctx.waitUntil()'));
     vi.mocked(scan).mockResolvedValueOnce({
       matched: true,
       matches: [
@@ -259,10 +266,12 @@ describe('Cloudflare Workers reference', () => {
 
   it('drops the reference when the scan fails', async () => {
     fs.writeFileSync(path.join(installDir, 'wrangler.jsonc'), '{}');
-    fetchMock.mockResolvedValue(new Response('Use ctx.waitUntil()'));
-    vi.mocked(scan).mockRejectedValueOnce(new Error('scanner down'));
+    vi.mocked(scan)
+      .mockClear()
+      .mockRejectedValueOnce(new Error('scanner down'));
 
     expect(await factsAfterRun()).toEqual([]);
+    expect(scan).toHaveBeenCalledWith('Use ctx.waitUntil()');
   });
 
   it('runs without the fact when the reference is unavailable', async () => {
