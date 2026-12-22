@@ -4,6 +4,8 @@ import type { TuiLaunch } from '@tui/launch';
 import { runTui } from '@tui/run';
 import { runTuiTool } from '@tui/run-tool';
 import { getOrAskForProjectData } from '@tui/auth/project-data';
+import { refreshAccessToken } from '@shared/oauth-tokens';
+import { currentCredentials, resetOAuthSession } from '@shared/oauth-session';
 import { PosthogDoctorScreenId } from '@tui/tools/doctor';
 import { startTUI } from '@tui/start-tui';
 import { WizardStore } from '@tui/store';
@@ -55,6 +57,10 @@ vi.mock(import('@utils/analytics'), () => ({
 vi.mock(import('@tui/auth/project-data'), () => ({
   getOrAskForProjectData: vi.fn(),
 }));
+vi.mock(import('@shared/oauth-tokens'), async (original) => ({
+  ...(await original()),
+  refreshAccessToken: vi.fn(),
+}));
 
 const launch = (installDir: string): TuiLaunch => ({
   session: { installDir, noTelemetry: true },
@@ -74,6 +80,7 @@ const aborted = (): TuiLaunch => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
+  resetOAuthSession();
 });
 
 /** Lets the promise chains already queued run. */
@@ -352,7 +359,9 @@ it.each(['continue', 'exit'] as const)(
 );
 
 /** The OAuth login doctor's screens resolve. */
-const doctorLogin = (): void => {
+const doctorLogin = (
+  tokens: { refreshToken?: string; expiresAt?: number } = {},
+): void => {
   vi.mocked(getOrAskForProjectData).mockResolvedValue({
     host: HostResolution.fromApiHost('https://us.posthog.com'),
     projectApiKey: 'phc_doctor',
@@ -362,6 +371,7 @@ const doctorLogin = (): void => {
     user: null,
     project: null,
     missingScopes: [],
+    ...tokens,
   });
 };
 
@@ -463,6 +473,52 @@ it('runTuiTool logs doctor in only once its intro and health check pass', async 
   expect(getOrAskForProjectData).toHaveBeenCalledWith(
     expect.objectContaining({ programId: Tool.PosthogDoctor }),
   );
+});
+
+it.each([
+  [OutroKind.Error, 1],
+  [OutroKind.Cancel, 0],
+  [OutroKind.Success, 0],
+] as const)(
+  'runTuiTool ends the exit screen after a %s outro with %i',
+  async (kind, code) => {
+    const { store } = mountedStore(Tool.SelfDriving);
+    vi.mocked(store.getGate).mockReturnValue(new Promise(() => undefined));
+    const exited = runTuiTool(Tool.SelfDriving, {
+      session: { installDir: '/tmp/tool-outro-test' },
+      signal: new AbortController().signal,
+    });
+    await vi.waitFor(() => expect(store.getGate).toHaveBeenCalled());
+    store.setOutroData({ kind, message: 'Ended' });
+    store.requestExit(0);
+    await expect(exited).resolves.toBe(code);
+  },
+);
+
+it('refreshes an expired token for a tool that logged in through its screens', async () => {
+  const { store } = mountedStore(Tool.SelfDriving);
+  doctorLogin({ refreshToken: 'phr_held', expiresAt: Date.now() - 1000 });
+  vi.mocked(refreshAccessToken).mockResolvedValue({
+    access_token: 'pha_new',
+    refresh_token: 'phr_new',
+    expires_in: 3600,
+    token_type: 'Bearer',
+    scope: '',
+  } as never);
+  void runTuiTool(Tool.SelfDriving, {
+    session: { installDir: '/tmp/tool-refresh-test' },
+    signal: new AbortController().signal,
+  });
+  await vi.waitFor(() => expect(store.session.credentials).not.toBeNull());
+  await flush();
+
+  const fresh = await currentCredentials(store.session.credentials!);
+
+  expect(fresh.accessToken).toBe('pha_new');
+  expect(store.session.credentials).toMatchObject({
+    accessToken: 'pha_new',
+    refreshToken: 'phr_new',
+  });
 });
 
 it("hands the intro's switch to a tool over to its screens, with no program run", async () => {

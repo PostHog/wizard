@@ -56,7 +56,8 @@ program's flow steps, for walking a flow in tests.
 `runTui` and `runTuiTool` resolve an exit code and never exit: the CLI applies
 it. A screen ends the run with `store.requestExit(code)`: `runTui` unmounts,
 reports the run's end to analytics within two seconds and resolves it, and
-`runTuiTool` resolves it once the tool's analytics events flush. A decided
+`runTuiTool` resolves it once the tool's analytics events flush, as 1 when a 0
+leaves an error outro. A decided
 failure ends it through `abortOnScreens`, or through `wizardAbort` with
 `printAbortOutro` before the TUI mounts; Ctrl+C or a signal ends it 130 or 143.
 
