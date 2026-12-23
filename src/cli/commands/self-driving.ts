@@ -13,6 +13,11 @@ export const selfDrivingCommand: Command = {
         '`self-driving` cannot run in CI mode: it asks for GitHub access and whether to open draft PRs.',
       );
     }
+    if (argv.discoveryOnly) {
+      throw new Error(
+        '`self-driving` has no discovery step, so it does not take --discovery-only.',
+      );
+    }
     return true;
   },
   handler: (argv) => {

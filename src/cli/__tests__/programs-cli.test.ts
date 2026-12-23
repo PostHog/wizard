@@ -370,6 +370,12 @@ describe('self-driving rejects unsupported modes', () => {
     ).rejects.toThrow(/CI mode/i);
   });
 
+  test('rejects --discovery-only', async () => {
+    await expect(
+      parseCommand(selfDrivingCommand, 'self-driving --discovery-only'),
+    ).rejects.toThrow(/--discovery-only/);
+  });
+
   test('accepts a plain run', async () => {
     await expect(
       parseCommand(selfDrivingCommand, 'self-driving --install-dir /tmp/app'),
