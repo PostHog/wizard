@@ -312,6 +312,7 @@ function logYaraMatch(
   tool: string,
   match: ScanMatch,
   action: ScanAction,
+  mayReport = true,
 ): void {
   const severity = match.metadata.severity ?? 'unknown';
   const category = match.metadata.category ?? 'unknown';
@@ -322,6 +323,7 @@ function logYaraMatch(
       `(severity: ${severity}, category: ${category}, action: ${ruleAction})\n` +
       `  Description: ${description}`,
   );
+  if (!mayReport) return;
   analytics.wizardCapture('yara rule matched', {
     rule: match.rule,
     severity: match.metadata.severity,
@@ -740,6 +742,26 @@ export async function scanInstalledSkillFile(
   recordScan();
   const matches = await scanTextFiles([absoluteFile], llmProvider, 'throw');
   return installScanVerdict(matches, absoluteFile);
+}
+
+/** Scan downloaded reference text bound for a prompt. It stays out of the scan report, which belongs to the agent run that follows. */
+export async function scanReferenceText(
+  content: string,
+  source: string,
+  mayReport: boolean,
+): Promise<string | null> {
+  const verdict = scanVerdict(await scanAndTriage(content, 'input', undefined));
+  if (!verdict) return null;
+  const { match, terminal } = verdict;
+  logYaraMatch(
+    'context-mill-scan',
+    'scanReferenceText',
+    match,
+    terminal ? 'blocked' : 'warned',
+    mayReport,
+  );
+  if (!terminal) return null;
+  return `Poisoned reference: ${match.rule} (${match.metadata.severity}) in ${source}`;
 }
 
 /** The reason an installed skill is refused, or null to keep it: terminal on a critical match only, as every scan surface is. */

@@ -1,6 +1,8 @@
 import {
+  detectCloudflareTarget,
   detectMcpServer,
   detectPostHogIntegration,
+  fetchCloudflareReference,
   noteDiscoveredWarehouseSources,
 } from '@services/detection';
 import type { ProgramConfig } from '@programs/program-contract';
@@ -20,7 +22,11 @@ import { detectFramework } from '@services/detection';
 import { RUN_SURFACE } from '@env';
 import { gatherFrameworkContext } from '@services/detection';
 import { noteDetectedFramework } from '@services/detection';
-import { getProject, sdkFeatureGaps } from '@services/project-discovery';
+import {
+  getProject,
+  maySendDiscovery,
+  sdkFeatureGaps,
+} from '@services/project-discovery';
 import { sdkUpgradeNextSteps } from '../shared/sdk-upgrade-steps';
 import type {
   CiRunnerContext,
@@ -36,6 +42,7 @@ import {
   isFrameworkApp,
 } from '../shared/project-exclusions';
 import {
+  getSkillsBaseUrl,
   Harness,
   SETUP_REPORT_FILE,
   Sequence,
@@ -120,6 +127,18 @@ function mcpServerFact(candidates: readonly string[]): string {
   return `MCP server candidates from the wizard's scan, examples last: ${shown}${
     more > 0 ? ` (and ${more} more)` : ''
   }`;
+}
+
+/** FrameworkContext key: context-mill's Cloudflare Workers reference, set when the project targets Workers. */
+const CLOUDFLARE_REFERENCE_KEY = 'cloudflareReference';
+
+/** The Workers reference as a fact, so every step of both sequences reads it. */
+function cloudflareFacts(sess: ProgramSession): string[] {
+  const reference = sess.frameworkContext[CLOUDFLARE_REFERENCE_KEY];
+  if (typeof reference !== 'string') return [];
+  return [
+    `The project targets Cloudflare Workers. Do everything the framework reference asks, server hooks included. Where the two differ on code that runs in a Worker (reading env vars, creating the client, sending events before the Worker stops), follow this one:\n\n${reference}`,
+  ];
 }
 
 /** Sources listed with their own link before the outro falls back to a summary line. */
@@ -434,11 +453,13 @@ export const config: ProgramConfig = {
       sdkFeatureGaps(sess, [feature]).some((gap) => gap.blocking),
     ).map(([type]) => type),
   ],
-  // The fact exists only beside the task, so no other task acts on it alone.
-  detectedFacts: (flags, sess) =>
-    mcpAnalyticsStepOn(flags, sess)
+  // The MCP fact exists only beside its task, so no other task acts on it alone.
+  detectedFacts: (flags, sess) => [
+    ...(mcpAnalyticsStepOn(flags, sess)
       ? [mcpServerFact(sess.mcpServerCandidates)]
-      : [],
+      : []),
+    ...cloudflareFacts(sess),
+  ],
 
   // CI-mode prerequisite work: the headless equivalent of the detect step's
   // onReady hook. Auto-detect the framework, then gather context.
@@ -543,6 +564,22 @@ export const config: ProgramConfig = {
       ? `Choose a skill from the \`integration\` category that matches this project's framework. Start with this framework skill; load the AI Observability and Logs skills when its workflow calls for them, and follow each installed skill's own steps to completion — framework first, then AI Observability, then Logs — before verification and the setup report. Both are included by default where applicable; the skills define applicability and how to report skipped work. These three categories — \`integration\`, \`ai-observability\`, \`logs\` — are the only ones this run uses. Do NOT load or install skills from any other category (llm-analytics, error-tracking, feature-flags, audit, etc.) — those are handled separately. In particular, \`ai-observability\` is the category for AI Observability; do not substitute \`llm-analytics\`.`
       : `Choose a skill from the \`integration\` category that matches this project's framework. The \`integration\` category is the ONLY one this run uses. Do NOT load or install skills from any other category (ai-observability, logs, llm-analytics, error-tracking, feature-flags, audit, etc.) — those are handled separately. If the installed skill's workflow contains an "AI Observability and Logs" section, skip that entire section: this run excludes both products.`;
 
+    let analyticsTags: ProgramRun['analyticsTags'];
+    if (await detectCloudflareTarget(session.installDir)) {
+      const mayReport = maySendDiscovery(session);
+      const reference = await fetchCloudflareReference(
+        getSkillsBaseUrl(),
+        mayReport,
+      );
+      session.frameworkContext[CLOUDFLARE_REFERENCE_KEY] = reference;
+      if (mayReport) {
+        analyticsTags = {
+          cloudflare: 'true',
+          cloudflare_reference_loaded: String(reference !== null),
+        };
+      }
+    }
+
     const frameworkContext = session.frameworkContext;
     const contextTags = config.analytics.getTags(frameworkContext);
     Object.entries(contextTags).forEach(([key, value]) => {
@@ -556,6 +593,7 @@ export const config: ProgramConfig = {
 
     return {
       integrationLabel: config.metadata.integration,
+      analyticsTags,
       ...(aioSkill && {
         optionalTaskSkills: { 'ai-observability': [aioSkill] },
       }),

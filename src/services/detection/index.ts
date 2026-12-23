@@ -7,6 +7,10 @@ export {
   type DetectProgress,
   type DetectTarget,
 } from './agentic';
+export {
+  detectCloudflareTarget,
+  fetchCloudflareReference,
+} from './cloudflare-detection';
 export { gatherFrameworkContext } from './context';
 export { noteDetectedFramework } from './detected-framework';
 export { detectFramework } from './framework';

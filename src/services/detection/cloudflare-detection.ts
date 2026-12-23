@@ -1,4 +1,6 @@
 import fg from 'fast-glob';
+import { scanReferenceText } from '@agent';
+import { fetchWithRetry } from '@shared/fetch-retry';
 import { logToFile } from '@utils/debug';
 import { tryGetPackageJson } from '@utils/setup-utils';
 
@@ -59,28 +61,37 @@ export async function detectCloudflareTarget(
   return false;
 }
 
+/** One 10s try per origin: the guide is optional, and it loads before the readiness check. */
+const GUIDE_FETCH_BUDGET = { timeoutMs: 10_000, maxAttempts: 1 };
+
 /**
  * Fetch the Cloudflare Workers reference from the skills server.
- * Returns the markdown content, or null on failure.
+ * Returns the markdown content, or null when it is empty or its download or security scan fails.
  */
 export async function fetchCloudflareReference(
   skillsBaseUrl: string,
+  mayReport: boolean,
 ): Promise<string | null> {
   try {
     const url = `${skillsBaseUrl}/cloudflare-workers.md`;
     logToFile(`[cloudflare-detection] fetching reference from ${url}`);
-    const resp = await fetch(url);
-    if (resp.ok) {
-      const text = await resp.text();
-      logToFile(
-        `[cloudflare-detection] loaded reference (${text.length} chars)`,
-      );
-      return text;
+    const response = await fetchWithRetry(url, {
+      ...GUIDE_FETCH_BUDGET,
+      // The retry events name this URL, which gives away a Workers project.
+      ...(!mayReport && { onEvent: () => undefined }),
+    });
+    const text = await response.text();
+    if (!text.trim()) {
+      logToFile('[cloudflare-detection] reference was empty');
+      return null;
     }
-    logToFile(
-      `[cloudflare-detection] reference fetch failed: HTTP ${resp.status}`,
-    );
-    return null;
+    const poisoned = await scanReferenceText(text, url, mayReport);
+    if (poisoned) {
+      logToFile(`[cloudflare-detection] reference dropped: ${poisoned}`);
+      return null;
+    }
+    logToFile(`[cloudflare-detection] loaded reference (${text.length} chars)`);
+    return text;
   } catch (err: any) {
     logToFile(`[cloudflare-detection] reference fetch error: ${err.message}`);
     return null;

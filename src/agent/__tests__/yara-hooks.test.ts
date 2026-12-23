@@ -1,6 +1,7 @@
 import {
   createRepeatBlockTracker,
   formatScanReport,
+  formatYaraAbortMessage,
   repeatBlockReason,
   writeScanReport,
   captureScanReport,
@@ -9,6 +10,7 @@ import {
   scanAndTriage,
   scanInstalledSkill,
   scanInstalledSkillFile,
+  scanReferenceText,
 } from '@agent/yara-hooks';
 import { scan, triageMatches } from '@posthog/warlock';
 import fs from 'fs';
@@ -275,6 +277,60 @@ describe('yara-hooks', () => {
       await expect(scanInstalledSkillFile(FILE, undefined)).rejects.toThrow(
         'EBUSY',
       );
+    });
+  });
+
+  describe('scanReferenceText', () => {
+    const URL = 'https://example.test/guide.md';
+    const inputMatch = (severity: string) =>
+      matched(
+        match('prompt_injection_instruction_override', {
+          severity,
+          category: 'prompt_injection',
+          scan_context: 'input',
+        }),
+      );
+
+    it.each([
+      ['critical', 'blocked', expect.stringContaining('Poisoned reference')],
+      ['medium', 'warned', null],
+    ])('reports a %s match as %s', async (severity, action, reason) => {
+      mockScan.mockResolvedValueOnce(inputMatch(severity));
+
+      expect(await scanReferenceText('text', URL, true)).toEqual(reason);
+      expect(mockAnalytics.analytics.wizardCapture).toHaveBeenCalledWith(
+        'yara rule matched',
+        expect.objectContaining({
+          action,
+          phase: 'context-mill-scan',
+          tool: 'scanReferenceText',
+        }),
+      );
+    });
+
+    it('still rejects a critical match it may not report', async () => {
+      mockScan.mockResolvedValueOnce(inputMatch('critical'));
+
+      expect(await scanReferenceText('text', URL, false)).not.toBeNull();
+      expect(mockAnalytics.analytics.wizardCapture).not.toHaveBeenCalled();
+    });
+
+    it("leaves the agent run's scan report and abort message alone", async () => {
+      mockScan.mockResolvedValueOnce(inputMatch('critical'));
+      const abortMessage = formatYaraAbortMessage();
+
+      await scanReferenceText('text', URL, true);
+
+      expect(formatScanReport()).toBeNull();
+      expect(formatYaraAbortMessage()).toBe(abortMessage);
+    });
+
+    it('ignores rules meant for commands', async () => {
+      mockScan.mockResolvedValueOnce(
+        matched(match('exfiltration_curl', { severity: 'critical' })),
+      );
+
+      expect(await scanReferenceText('text', URL, true)).toBeNull();
     });
   });
 
