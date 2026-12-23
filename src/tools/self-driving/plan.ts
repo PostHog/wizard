@@ -74,20 +74,17 @@ export enum AutomaticPrChoice {
 export function automaticPrOptions(permitted: boolean): {
   label: string;
   value: AutomaticPrChoice;
-  hint: string;
 }[] {
   return [
     {
       label: "No, I'll start PRs myself",
       value: AutomaticPrChoice.Off,
-      hint: 'Recommended',
     },
     ...(permitted
       ? [
           {
             label: 'Yes, open draft PRs automatically',
             value: AutomaticPrChoice.On,
-            hint: 'Billed to your organization',
           },
         ]
       : []),

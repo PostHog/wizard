@@ -14,5 +14,5 @@
  Self-driving uses the same credits as PostHog AI, billed to your organization.
 
   Open draft PRs automatically?
- ▸ No, I'll start PRs myself (Recommended)
-   Yes, open draft PRs automatically (Billed to your organization)
+ ▸ No, I'll start PRs myself
+   Yes, open draft PRs automatically
