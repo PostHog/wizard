@@ -1,14 +1,11 @@
 import { stripVTControlCharacters } from 'node:util';
 import { vi, it, expect, afterEach, beforeEach, describe } from 'vitest';
 import { render, cleanup } from 'ink-testing-library';
+import type { ApiProject } from '@shared/api';
 import { HostResolution } from '@shared/host-resolution';
 import { OutroKind } from '@shared/outro';
 import type { QuickSetupPlan } from '@tools';
-import {
-  applyQuickSetup,
-  fetchQuickSetupPlan,
-  findProjectMismatch,
-} from '@tools';
+import { applyQuickSetup, fetchQuickSetupPlan, findProjectDoubt } from '@tools';
 import { ScreenContainer } from '@tui/primitives/ScreenContainer';
 import { createScreens, createServices } from '@tui/screen-registry';
 import { WizardStore } from '@tui/store';
@@ -25,7 +22,7 @@ vi.mock(import('@utils/analytics'), () => ({
 }));
 vi.mock(import('@tools'), async (actual) => ({
   ...(await actual()),
-  findProjectMismatch: vi.fn(),
+  findProjectDoubt: vi.fn(),
   fetchQuickSetupPlan: vi.fn(),
   applyQuickSetup: vi.fn(),
 }));
@@ -36,7 +33,7 @@ const tick = (ms = 40) => new Promise((r) => setTimeout(r, ms));
 
 const fetchPlan = vi.mocked(fetchQuickSetupPlan);
 const apply = vi.mocked(applyQuickSetup);
-const mismatch = vi.mocked(findProjectMismatch);
+const doubt = vi.mocked(findProjectDoubt);
 
 const plan = (overrides: Partial<QuickSetupPlan> = {}): QuickSetupPlan => ({
   completed: false,
@@ -59,12 +56,16 @@ const plan = (overrides: Partial<QuickSetupPlan> = {}): QuickSetupPlan => ({
 function storeAtSetup(missingScopes: string[] = []): WizardStore {
   const store = new WizardStore('self-driving');
   store.completeSetup();
-  store.setCredentials({
-    accessToken: 'token',
-    projectApiKey: 'phc_example',
-    host: HostResolution.fromApiHost('https://us.posthog.com'),
-    projectId: 42,
-    missingScopes,
+  store.sessions.setLogin({
+    posthog: {
+      accessToken: 'token',
+      projectApiKey: 'phc_example',
+      host: HostResolution.fromApiHost('https://us.posthog.com'),
+      projectId: 42,
+      missingScopes,
+    },
+    project: { id: 42, name: 'Acme web' } as ApiProject,
+    apiUser: null,
   });
   return store;
 }
@@ -86,8 +87,8 @@ function mount(store: WizardStore) {
 beforeEach(() => {
   fetchPlan.mockReset();
   apply.mockReset();
-  mismatch.mockReset();
-  mismatch.mockResolvedValue(null);
+  doubt.mockReset();
+  doubt.mockResolvedValue(null);
   apply.mockResolvedValue({
     completed_at: '2026-12-21T00:00:00Z',
     first_report: { status: 'pending' },
@@ -167,30 +168,42 @@ describe('SelfDrivingSetupScreen', () => {
     expect(apply.mock.calls[0][1]).toEqual({ automatic_implementation: false });
   });
 
-  it('stops without reading or changing setup when Enter takes the wrong-project default', async () => {
-    mismatch.mockResolvedValue({ file: '.env.local' });
-    fetchPlan.mockResolvedValue(plan({ completed: true }));
-    const store = storeAtSetup();
-    const { stdin, lastFrame } = mount(store);
+  it.each([
+    [
+      'another project is named',
+      { kind: 'mismatch' as const, file: '.env.local' },
+      '.env.local belongs to another project',
+    ],
+    [
+      'the repo could not be checked',
+      { kind: 'incomplete' as const },
+      'could not read enough of this repo',
+    ],
+  ])(
+    'stops without reading or changing setup on Enter when %s',
+    async (_name, found, text) => {
+      doubt.mockResolvedValue(found);
+      fetchPlan.mockResolvedValue(plan({ completed: true }));
+      const store = storeAtSetup();
+      const { stdin, lastFrame } = mount(store);
 
-    await vi.waitFor(() =>
-      expect(stripVTControlCharacters(lastFrame() ?? '')).toContain(
-        '.env.local belongs to another project',
-      ),
-    );
-    stdin.write(ENTER);
+      await vi.waitFor(() =>
+        expect(stripVTControlCharacters(lastFrame() ?? '')).toContain(text),
+      );
+      stdin.write(ENTER);
 
-    await vi.waitFor(() =>
-      expect(stripVTControlCharacters(lastFrame() ?? '')).toContain(
-        'choose the project this repo uses',
-      ),
-    );
-    expect(fetchPlan).not.toHaveBeenCalled();
-    expect(apply).not.toHaveBeenCalled();
-  });
+      await vi.waitFor(() =>
+        expect(stripVTControlCharacters(lastFrame() ?? '')).toContain(
+          'choose the project this repo uses',
+        ),
+      );
+      expect(fetchPlan).not.toHaveBeenCalled();
+      expect(apply).not.toHaveBeenCalled();
+    },
+  );
 
   it('goes on with setup when the person keeps the project they picked', async () => {
-    mismatch.mockResolvedValue({ file: '.env.local' });
+    doubt.mockResolvedValue({ kind: 'mismatch', file: '.env.local' });
     fetchPlan.mockResolvedValue(plan());
     const { stdin, lastFrame } = mount(storeAtSetup());
     const shows = (text: string) =>
@@ -202,7 +215,7 @@ describe('SelfDrivingSetupScreen', () => {
     stdin.write(DOWN);
     await tick();
     stdin.write(ENTER);
-    await shows('Open draft PRs');
+    await shows('Set up PostHog Self-driving in Acme web');
   });
 
   it('does not credit an agent on the final screen', async () => {

@@ -46,13 +46,13 @@ import {
   capturePlan,
   captureStep,
   fetchQuickSetupPlan,
-  findProjectMismatch,
+  findProjectDoubt,
   pickedSuggestionIds,
   setupStep,
   sourceLabels,
   suggestionOptions,
   wrongProjectOutro,
-  type ProjectMismatch,
+  type ProjectDoubt,
   type QuickSetupPlan,
   type SelfDrivingStepKey,
   type SetupAnswers,
@@ -71,7 +71,7 @@ type Load =
 type ProjectCheck =
   | { kind: 'checking' }
   | { kind: 'ok' }
-  | { kind: 'mismatch'; mismatch: ProjectMismatch };
+  | { kind: 'doubt'; doubt: ProjectDoubt };
 
 type Apply =
   | { kind: 'idle' }
@@ -141,14 +141,14 @@ export const SelfDrivingSetupScreen = ({ store }: { store: WizardStore }) => {
       store.setOutroData(missingScopesOutro(missing));
       return;
     }
-    void findProjectMismatch(
+    void findProjectDoubt(
       store.session.installDir,
       credentials.projectApiKey,
-    ).then((mismatch) => {
+    ).then((doubt) => {
       if (abort.current.signal.aborted) return;
-      if (!mismatch) return startSetup(credentials);
+      if (!doubt) return startSetup(credentials);
       captureStep(SELF_DRIVING_STEP_KEYS.confirmProject, 'in_progress');
-      setProject({ kind: 'mismatch', mismatch });
+      setProject({ kind: 'doubt', doubt });
     });
   }, [credentials !== null]);
 
@@ -245,11 +245,11 @@ export const SelfDrivingSetupScreen = ({ store }: { store: WizardStore }) => {
     void runApply(credentials, load.plan, answered);
   }, [step, apply.kind]);
 
-  if (credentials && project.kind === 'mismatch') {
+  if (credentials && project.kind === 'doubt') {
     return (
-      <WrongProjectStep
+      <ConfirmProjectStep
         projectName={store.session.apiProject?.name}
-        file={project.mismatch.file}
+        doubt={project.doubt}
         onContinue={() => {
           captureStep(SELF_DRIVING_STEP_KEYS.confirmProject, 'completed');
           startSetup(credentials);
@@ -309,6 +309,7 @@ export const SelfDrivingSetupScreen = ({ store }: { store: WizardStore }) => {
       return (
         <AutomaticPrsStep
           plan={plan}
+          projectName={store.session.apiProject?.name}
           billingLink={billingUrl(appHost)}
           permitted={!credentials.missingScopes?.includes(AUTOMATIC_PRS_SCOPE)}
           onChoose={(on) => {
@@ -348,25 +349,30 @@ export const SelfDrivingSetupScreen = ({ store }: { store: WizardStore }) => {
   }
 };
 
-const WrongProjectStep = ({
+const ConfirmProjectStep = ({
   projectName,
-  file,
+  doubt,
   onContinue,
   onExit,
 }: {
   projectName: string | undefined;
-  file: string;
+  doubt: ProjectDoubt;
   onContinue: () => void;
   onExit: () => void;
 }) => (
   <Box flexDirection="column">
     <Text bold color={'yellow'}>
-      {Icons.warning} This repo may use a different PostHog project
+      {Icons.warning}{' '}
+      {doubt.kind === 'mismatch'
+        ? 'This repo may use a different PostHog project'
+        : 'Check that this is the right PostHog project'}
     </Text>
     <Box marginTop={1}>
       <Text>
-        You signed in to {projectName ?? 'a project'}, but the project token in{' '}
-        {file} belongs to another project.
+        You signed in to {projectName ?? 'a project'}, but{' '}
+        {doubt.kind === 'mismatch'
+          ? `the project token in ${doubt.file} belongs to another project.`
+          : 'the wizard could not read enough of this repo to check that it uses that project.'}
       </Text>
     </Box>
     <Box marginTop={1}>
@@ -500,18 +506,20 @@ const BillingNotice = ({ detail, link }: { detail: string; link: string }) => (
 
 const AutomaticPrsStep = ({
   plan,
+  projectName,
   billingLink,
   permitted,
   onChoose,
 }: {
   plan: QuickSetupPlan;
+  projectName: string | undefined;
   billingLink: string;
   permitted: boolean;
   onChoose: (on: boolean) => void;
 }) => (
   <Box flexDirection="column">
     <Text bold color={Colors.accent}>
-      Set up PostHog Self-driving
+      Set up PostHog Self-driving{projectName ? ` in ${projectName}` : ''}
     </Text>
     <Box marginTop={1}>
       <SetupSummary plan={plan} />

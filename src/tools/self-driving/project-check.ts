@@ -1,3 +1,4 @@
+import fs from 'fs';
 import path from 'path';
 import { DUMMY_PROJECT_API_KEY } from '@shared/constants';
 import { boundedGlob, safeReadFile } from '@utils/bounded-fs';
@@ -10,33 +11,55 @@ const SOURCE_FILES =
 const MAX_SOURCE_FILES = 5_000;
 const FILES_PER_TURN = 50;
 
-/** Where the repo names another project's token; the path is safe to print, not to open. */
-export type ProjectMismatch = { file: string };
+/** Why the picked project may be wrong. A mismatch's `file` is safe to print, not to open. */
+export type ProjectDoubt =
+  | { kind: 'mismatch'; file: string }
+  | { kind: 'incomplete' };
 
 /**
- * The first file with another project's token, or null when the repo has no
- * token or also has this project's: a monorepo can send to several projects.
+ * The first file with another project's token, or `incomplete` when part of the
+ * repo went unread. Null when the repo has no token or also has this project's:
+ * a monorepo can send to several projects.
  */
-export async function findProjectMismatch(
+export async function findProjectDoubt(
   installDir: string,
   projectApiKey: string,
-): Promise<ProjectMismatch | null> {
+): Promise<ProjectDoubt | null> {
   if (projectApiKey === DUMMY_PROJECT_API_KEY) return null;
+  // A glob reports an unreadable root as an empty one.
+  let complete = await fs.promises.access(installDir, fs.constants.R_OK).then(
+    () => true,
+    () => false,
+  );
+  const onTruncated = (): void => {
+    complete = false;
+  };
   const [envFiles, sourceFiles] = await Promise.all([
-    boundedGlob('**/.env*', { cwd: installDir, dot: true, deep: 4 }),
-    boundedGlob(SOURCE_FILES, { cwd: installDir, limit: MAX_SOURCE_FILES }),
+    boundedGlob('**/.env*', {
+      cwd: installDir,
+      dot: true,
+      deep: 4,
+      onTruncated,
+    }),
+    boundedGlob(SOURCE_FILES, {
+      cwd: installDir,
+      limit: MAX_SOURCE_FILES,
+      onTruncated,
+    }),
   ]);
-  let mismatch: ProjectMismatch | null = null;
+  let mismatch: ProjectDoubt | null = null;
   let read = 0;
   for (const file of new Set([...envFiles, ...sourceFiles])) {
     const tokens: string[] =
       safeReadFile(path.join(installDir, file))?.match(PROJECT_TOKEN) ?? [];
     if (tokens.includes(projectApiKey)) return null;
-    if (tokens.length > 0) mismatch ??= { file: sanitizeReportedPath(file) };
+    if (tokens.length > 0) {
+      mismatch ??= { kind: 'mismatch', file: sanitizeReportedPath(file) };
+    }
     // Reads are synchronous, so let the screen redraw between batches.
     if (++read % FILES_PER_TURN === 0) {
       await new Promise((resolve) => setImmediate(resolve));
     }
   }
-  return mismatch;
+  return mismatch ?? (complete ? null : { kind: 'incomplete' });
 }

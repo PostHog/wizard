@@ -56,7 +56,7 @@ export {
   setupErrorOutro,
   wrongProjectOutro,
 } from './outro';
-export { findProjectMismatch, type ProjectMismatch } from './project-check';
+export { findProjectDoubt, type ProjectDoubt } from './project-check';
 export {
   AUTOMATIC_PRS_SCOPE,
   GITHUB_POLL_SCOPE,
