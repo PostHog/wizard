@@ -18,7 +18,6 @@
 /src/programs/posthog-integration/                      @PostHog/team-growth @PostHog/team-wizard-docs
 /src/programs/replay-vision/                            @PostHog/team-replay @PostHog/team-wizard-docs
 /src/programs/revenue-analytics/                        @PostHog/team-web-analytics @PostHog/team-wizard-docs
-/src/programs/self-driving/                             @PostHog/team-self-driving @PostHog/team-wizard-docs
 /src/programs/warehouse-source/                         @PostHog/team-warehouse-sources @PostHog/team-wizard-docs
 /src/programs/web-analytics-doctor/                     @PostHog/team-web-analytics @PostHog/team-wizard-docs
 
@@ -31,8 +30,11 @@
 /src/tui/programs/migration/                            @PostHog/team-fde @PostHog/team-wizard-docs
 /src/tui/programs/posthog-integration/                  @PostHog/team-growth @PostHog/team-wizard-docs
 /src/tui/programs/revenue-analytics/                    @PostHog/team-web-analytics @PostHog/team-wizard-docs
-/src/tui/programs/self-driving/                         @PostHog/team-self-driving @PostHog/team-wizard-docs
 /src/tui/programs/warehouse-source/                     @PostHog/team-warehouse-sources @PostHog/team-wizard-docs
+
+# Team-owned tools
+/src/tools/self-driving/                                @PostHog/team-self-driving @PostHog/team-wizard-docs
+/src/tui/tools/self-driving/                            @PostHog/team-self-driving @PostHog/team-wizard-docs
 
 # Agent runner (harness, model, and tools)
 /src/agent/                                             @PostHog/team-wizard-docs

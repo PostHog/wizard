@@ -26,12 +26,6 @@ describe('commandments by axis', () => {
     });
   });
 
-  it('matches the published prompt for a program with its own guidance', () => {
-    expect(
-      prompt(Harness.pi, Sequence.linear, 'self-driving'),
-    ).toMatchSnapshot();
-  });
-
   // The bug this split fixes: task-list rules used to live in the global list,
   // so they reached orchestrator task sessions — which mount no Task tools on
   // either harness — and cost a "no task-management tool was available" remark.
@@ -72,12 +66,9 @@ describe('commandments by axis', () => {
       }
     });
 
-    it('adds program guidance only for the program that declares it', () => {
-      expect(prompt(Harness.pi, Sequence.linear, 'self-driving')).toMatch(
-        /custom-scout proposal/,
-      );
-      expect(prompt(Harness.pi, Sequence.linear)).not.toMatch(
-        /custom-scout proposal/,
+    it('adds no guidance for a program that declares none', () => {
+      expect(prompt(Harness.pi, Sequence.linear, 'audit')).toBe(
+        prompt(Harness.pi, Sequence.linear),
       );
     });
 

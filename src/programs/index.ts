@@ -23,7 +23,7 @@ export { createFileDestination } from '@services/session';
 export { createWizardRunSync } from '@services/session';
 export { PostHogDestination } from '@services/session';
 export { TaskStreamPush } from '@services/session';
-export { logIn } from './program-runner/login';
+export { keepLoginFresh, logIn } from './program-runner/login';
 /** The login's tokens: scope checks, the client id and the refresh grant. */
 export {
   getOAuthClientId,

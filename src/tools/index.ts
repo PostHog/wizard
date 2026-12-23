@@ -7,6 +7,7 @@
 import { MCP_ADD, MCP_REMOVE, MCP_TUTORIAL } from './mcp';
 import { SLACK } from './slack';
 import { DOCTOR } from './doctor';
+import { SELF_DRIVING } from './self-driving';
 import type { ToolConfig, ToolId } from './types';
 
 export type { ToolId };
@@ -20,6 +21,7 @@ export const TOOL_REGISTRY: readonly ToolConfig[] = [
   MCP_TUTORIAL,
   SLACK,
   DOCTOR,
+  SELF_DRIVING,
 ];
 
 /** Typed tool names, from each config's `id`. */
@@ -29,6 +31,7 @@ export const Tool = {
   McpTutorial: MCP_TUTORIAL.id,
   SlackConnect: SLACK.id,
   PosthogDoctor: DOCTOR.id,
+  SelfDriving: SELF_DRIVING.id,
 } as const;
 
 /** The tool with this id, or undefined for a program's id. */
@@ -49,5 +52,6 @@ export {
   type HealthIssue,
   type HealthIssueSeverity,
 } from './doctor';
+export * from './self-driving';
 export { runCliAdd } from './cli-steering';
 export { listSkills } from './skill-list';

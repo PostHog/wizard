@@ -6,7 +6,7 @@
  *     so this flips the product without the far broader `project:write`.
  *
  * No OAuth-ceiling edit needed: it is an unprivileged public scope object
- * covered by the apps' `@default` sentinel, and self-driving and
- * replay-vision already request it.
+ * covered by the apps' `@default` sentinel, and replay-vision already
+ * requests it.
  */
 export const SUPPORT_SCOPE_ADDITIONS = ['product_enablement:write'] as const;

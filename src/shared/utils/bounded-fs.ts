@@ -127,6 +127,8 @@ export interface BoundedGlobOptions {
   dot?: boolean;
   /** fast-glob `deep` — maximum directory depth. */
   deep?: number;
+  /** Called when the glob stops early: at `limit`, at the deadline, or on an error. */
+  onTruncated?: () => void;
 }
 
 /**
@@ -157,18 +159,18 @@ export async function boundedGlob(
       clearTimeout(timer);
       resolve(matches);
     };
-    const timer = setTimeout(() => {
+    const truncate = (): void => {
+      if (settled) return;
+      options.onTruncated?.();
       stream.destroy();
       finish();
-    }, GLOB_DEADLINE_MS);
+    };
+    const timer = setTimeout(truncate, GLOB_DEADLINE_MS);
     stream.on('data', (entry: string | Buffer) => {
       matches.push(String(entry));
-      if (matches.length >= limit) {
-        stream.destroy();
-        finish();
-      }
+      if (matches.length >= limit) truncate();
     });
-    stream.once('error', finish);
+    stream.once('error', truncate);
     stream.once('end', finish);
     stream.once('close', finish);
   });

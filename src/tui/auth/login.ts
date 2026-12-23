@@ -17,6 +17,7 @@ export async function oauthLogin(
   programId: string,
   store: WizardStore,
   completionScopeOptional?: boolean,
+  scopeAdditions?: readonly string[],
 ): Promise<ResolvedProgramCredentials> {
   logToFile('[agent-runner] starting OAuth');
   const data = await getOrAskForProjectData({
@@ -25,6 +26,7 @@ export async function oauthLogin(
     baseUrl: session.baseUrl,
     localMcp: session.localMcp,
     programId,
+    scopeAdditions,
     completionScopeOptional,
   }).catch(async (error: unknown) => {
     // Without an abort a login error reaches the TUI host with no credentials set, which ends the run as completed.
@@ -67,10 +69,19 @@ export async function oauthLogin(
   };
 }
 
-/** The OAuth login as `runProgram`'s provider, reading the store's session when it is asked. */
-export function oauthCredentials(store: WizardStore): CredentialsProvider {
+/** The OAuth login as `runProgram`'s provider, reading the store's session when it is asked. A tool passes its own scope widening. */
+export function oauthCredentials(
+  store: WizardStore,
+  scopeAdditions?: readonly string[],
+): CredentialsProvider {
   return {
     resolve: (programId, { completionScopeOptional }) =>
-      oauthLogin(store.session, programId, store, completionScopeOptional),
+      oauthLogin(
+        store.session,
+        programId,
+        store,
+        completionScopeOptional,
+        scopeAdditions,
+      ),
   };
 }

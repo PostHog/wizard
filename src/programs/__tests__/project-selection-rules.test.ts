@@ -82,7 +82,7 @@ describe('per-program project selection rules', () => {
     expect(applies(LIBRARY)).toBe(false);
   });
 
-  it.each(['self-driving', 'metrics'])('%s: any app', (id) => {
+  it.each(['metrics'])('%s: any app', (id) => {
     const { applies } = rules(id);
     expect(applies(app())).toBe(true);
     expect(applies(LIBRARY)).toBe(false);

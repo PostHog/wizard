@@ -202,17 +202,7 @@ async function main() {
     session,
     taskStreamLog: process.env.TASK_STREAM_LOG ?? '',
     credentials,
-    onStore: (store) => {
-      // Optional skip-ahead: pre-resolve the self-driving integration check so
-      // its screen never shows (INTEGRATE=true integrates first; false = already set up).
-      if (
-        process.env.INTEGRATE === 'true' ||
-        process.env.INTEGRATE === 'false'
-      ) {
-        store.setIntegrate(process.env.INTEGRATE === 'true');
-      }
-      resolveStore(store);
-    },
+    onStore: resolveStore,
     signal: signals.signal,
   });
   // The run can end before the store exists, as when a local service is down.

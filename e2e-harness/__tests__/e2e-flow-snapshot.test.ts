@@ -21,49 +21,12 @@ import {
   buildSession,
   FRAMEWORK_REGISTRY,
   Program,
-  getProgramConfig,
   type ProgramId,
 } from '@programs';
-import {
-  AuditScreenId,
-  createTuiStore,
-  ScreenId,
-  SelfDrivingScreenId,
-  tuiProgramFlow,
-  type FlowStep,
-  type WizardStore,
-} from '@tui';
+import { AuditScreenId, createTuiStore, ScreenId } from '@tui';
 import { WizardCiDriver } from '../wizard-ci-driver';
 import { decideE2eAction, type WizardE2eProfile } from '../e2e-profile';
 import { profileFor } from '../profiles';
-
-/** The TUI flows of the programs whose flow runs another program's agent. */
-const COMPOSING_FLOWS: Partial<Record<ProgramId, readonly FlowStep[]>> = {
-  'self-driving': await tuiProgramFlow(Program.SelfDriving),
-};
-
-/**
- * Which run the run screen shows: a composed run step, which completes on its
- * own, or the program's own run, which follows the run phase.
- */
-function composedRunStep(
-  program: ProgramId,
-  store: WizardStore,
-): string | undefined {
-  const composed = Object.entries(getProgramConfig(program).runSteps ?? {})
-    .filter(([, step]) => step.runProgramId)
-    .map(([id]) => id);
-  if (composed.length === 0) return undefined;
-  const flow = COMPOSING_FLOWS[program];
-  if (!flow) throw new Error(`No TUI flow for ${program}'s composed runs`);
-  const runStep = flow.find(
-    (s) =>
-      s.screenId === ScreenId.Run &&
-      (!s.show || s.show(store)) &&
-      (!s.isComplete || !s.isComplete(store)),
-  );
-  return runStep && composed.includes(runStep.id) ? runStep.id : undefined;
-}
 
 /**
  * Walk a program flow offline using an e2e profile, injecting the external
@@ -101,7 +64,7 @@ async function traceFlow(
   for (let guard = 0; guard < 40; guard++) {
     const state = driver.readState();
     const screen = state.currentScreen;
-    if (screen === ScreenId.Exit) break; // terminal (self-driving outro exits)
+    if (screen === ScreenId.Exit) break;
 
     const decision = decideE2eAction(state, profile);
     trace.push({
@@ -128,18 +91,8 @@ async function traceFlow(
         host: HostResolution.fromApiHost('https://us.posthog.com'),
         projectId: 1,
       });
-    } else if (screen === SelfDrivingScreenId.Github) {
-      // The GitHub gate resolves from a poll against /integrations/, not from a
-      // driver action — inject the connected result the poll would land.
-      store.setGithubConnected(true);
     } else if (screen === ScreenId.Run || screen === AuditScreenId.Run) {
-      // The run screen is shared by composed run steps (a run step naming
-      // another program, e.g. self-driving's integrate-run) and the program's
-      // own run. Complete the active run step the way the runner would: a
-      // composed step via completeRunStep, the main run via runPhase.
-      const stepId = composedRunStep(program, store);
-      if (stepId) store.completeRunStep(stepId);
-      else store.setRunPhase(RunPhase.Completed);
+      store.setRunPhase(RunPhase.Completed);
     }
 
     if (decision.done || store.currentScreen === ScreenId.Exit) break;
@@ -170,30 +123,6 @@ describe('e2e flow snapshot — posthog-integration', () => {
         profile,
         Integration.javascriptNode,
       ),
-    }).toMatchSnapshot();
-  });
-});
-
-describe('e2e flow snapshot — self-driving', () => {
-  const profile = profileFor(Program.SelfDriving);
-
-  it('integration-first (no existing PostHog) walks a stable path', async () => {
-    expect({
-      program: 'self-driving',
-      profile,
-      trace: await traceFlow(Program.SelfDriving, profile),
-    }).toMatchSnapshot();
-  });
-
-  it('already-integrated (skips SDK setup) walks a stable path', async () => {
-    // Same flow, answering "yes, already integrated" at the check.
-    const alreadyIntegrated: WizardE2eProfile = {
-      ...profile,
-      integrate: false,
-    };
-    expect({
-      program: 'self-driving',
-      trace: await traceFlow(Program.SelfDriving, alreadyIntegrated),
     }).toMatchSnapshot();
   });
 });

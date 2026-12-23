@@ -77,9 +77,6 @@ export type DetectProgress = (event: AgentProgress) => void;
  * Every project-manifest / workspace-marker filename the wizard's frameworks
  * are identified by. One brace-expansion Glob over all of these locates every
  * project root in the repo in a single call, regardless of language.
- *
- * Counterpart: POSTHOG_MANIFESTS in @programs/self-driving/detect (SDK
- * grep); keep the two in sync.
  */
 export const PROJECT_MANIFESTS: readonly string[] = [
   // JS/TS + workspace markers
@@ -106,7 +103,7 @@ export const PROJECT_MANIFESTS: readonly string[] = [
   // Go
   'go.mod',
   // .NET: no framework targets yet, but found so
-  // an existing PostHog SDK is reported (feeds self-driving's "continue" path).
+  // an existing PostHog SDK is reported.
   '*.csproj',
   // Mobile / native
   'Package.swift',

@@ -356,8 +356,8 @@ export const WIZARD_USER_AGENT = `posthog/wizard; version: ${VERSION}`;
 
 /**
  * User-Agent for a specific program's MCP calls, tagged with `program: <id>` so the
- * backend can attribute work per program (e.g. the `self-driving` program's warehouse
- * sources are recorded as `created_via=self_driving` rather than plain `wizard`). The
+ * backend can attribute work per program (`program: self-driving` work is recorded as
+ * `created_via=self_driving` rather than plain `wizard`). The
  * base `posthog/wizard` token is preserved, so anything keying only on that still matches.
  */
 export function wizardUserAgentForProgram(programId?: string): string {

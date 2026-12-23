@@ -8,6 +8,7 @@
 import type { TuiTool, TuiTools } from './types.js';
 import { TUI_TOOLS as doctor } from '@tui/tools/doctor';
 import { TUI_TOOLS as mcp } from '@tui/tools/mcp';
+import { TUI_TOOLS as selfDriving } from '@tui/tools/self-driving';
 import { TUI_TOOLS as slack } from '@tui/tools/slack';
 
 export type { TuiTool };
@@ -15,6 +16,7 @@ export type { TuiTool };
 const TUI_TOOLS: Readonly<Record<string, TuiTool | undefined>> = {
   ...doctor,
   ...mcp,
+  ...selfDriving,
   ...slack,
 } satisfies TuiTools;
 

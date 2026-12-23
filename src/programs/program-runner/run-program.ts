@@ -30,10 +30,7 @@ import {
 } from '@shared/health-checks/readiness';
 import { OutroKind } from '@shared/outro';
 import { RunPhase } from '@shared/run-state';
-import {
-  configureOAuthSession,
-  currentCredentials,
-} from '@shared/oauth-session';
+import { currentCredentials } from '@shared/oauth-session';
 import { analytics } from '@utils/analytics';
 import { registerCleanup } from '@utils/cleanup';
 import { logToFile } from '@utils/debug';
@@ -61,10 +58,7 @@ import {
 import { findProgramConfig, getProgramConfig } from './program-registry';
 import { nothingToSetUp, ProgramAbort } from '@programs/program-contract';
 import { detectionFailure, detectProgram } from './detect-program';
-import {
-  rotateCredentials,
-  type ResolvedProgramCredentials,
-} from './credentials';
+import { type ResolvedProgramCredentials } from './credentials';
 import {
   DECISIONS_USE_KEY,
   decisionsSwitchedOff,
@@ -72,7 +66,7 @@ import {
   type QuestionKey,
   type RankOutcome,
 } from '@services/detection/decisions';
-import { logIn } from './login';
+import { keepLoginFresh, logIn } from './login';
 import { applyAgentProgress, type SessionStore } from '@services/session';
 import type { WizardSession } from '@services/session';
 import type { ProgramConfig, ProgramRunStep } from '@programs/program-contract';
@@ -656,23 +650,7 @@ async function invokeProgram(
     const ownRunDefinition = run;
 
     // Every rotation of this login, before or during a run, lands in the store.
-    configureOAuthSession(credentials.posthog, {
-      rotate: (held) => rotateCredentials(held, store.session.baseUrl),
-      onRefreshed: (refreshed) => {
-        const current = store.session.credentials;
-        // A refresh replaces only the token fields; the login keeps its host.
-        store.setAccessToken(
-          current
-            ? {
-                ...current,
-                accessToken: refreshed.accessToken,
-                refreshToken: refreshed.refreshToken,
-                expiresAt: refreshed.expiresAt,
-              }
-            : refreshed,
-        );
-      },
-    });
+    keepLoginFresh(store, credentials.posthog);
 
     /** One agent run in its own directory; a settled outcome when it can't start. */
     const runOne = async (

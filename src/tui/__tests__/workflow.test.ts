@@ -2,7 +2,6 @@
 import type { ApiUser } from '@shared/api';
 import { HostResolution } from '@shared/host-resolution';
 import { WizardReadiness } from '@shared/health-checks/readiness';
-import { RunOutcome } from '@programs';
 import { WizardStore } from '../store';
 import type { ProjectSelection } from '@programs/types';
 import {
@@ -74,34 +73,6 @@ describe('tuiWorkflow', () => {
     store.setHogInstallDone();
 
     await expect(run).resolves.toBe(true);
-  });
-
-  it('skips a composed run whose step is hidden, and completes one that ran', async () => {
-    const store = new WizardStore('self-driving');
-    loggedIn(store);
-    const workflow = tuiWorkflow(store, 'self-driving');
-    const step = {
-      kind: 'run' as const,
-      stepId: 'integrate-run',
-      programId: 'posthog-integration',
-    };
-    // The user chose not to integrate first.
-    store.setIntegrate(false);
-    await expect(
-      workflow.confirmStep(step, { signal: new AbortController().signal }),
-    ).resolves.toBe(false);
-
-    // A failed composed run keeps its tasks for the outro and the stream.
-    workflow.finishStep?.(step, { outcome: RunOutcome.Failed } as never);
-    expect(store.completedRuns).toEqual([]);
-    workflow.finishStep?.(step, { outcome: RunOutcome.Success } as never);
-    expect(store.completedRuns).toEqual(['integrate-run']);
-    // The program's own run step follows its phase instead.
-    workflow.finishStep?.(
-      { ...step, stepId: 'run', programId: 'self-driving' },
-      { outcome: RunOutcome.Success } as never,
-    );
-    expect(store.completedRuns).toEqual(['integrate-run']);
   });
 
   it('stops the run at a blocking outage, which the health-check screen shows', async () => {

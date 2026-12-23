@@ -56,7 +56,7 @@ export const QUESTIONS = defineQuestions({
     purpose: 'Decide whether server-side setup applies: server error capture.',
   }),
 
-  // Asked by: self-driving, replay-vision
+  // Asked by: replay-vision
   primary_user_flow: choice({
     ask: 'Which user flow looks most central to this product? Judge from its routes, pages and file names.',
     choices: {
@@ -225,7 +225,7 @@ export function projectTargetName(index: number): string {
 /**
  * Asked once per candidate folder: which of the caller's targets it is. Asked
  * by project detection, so by every program with a project picker:
- * error-tracking, self-driving, error-tracking-upload-source-maps, and CI scoping.
+ * error-tracking, error-tracking-upload-source-maps, and CI scoping.
  */
 export function projectTargetQuestion(
   index: number,

@@ -28,7 +28,6 @@ import {
   PostHogIntegrationScreenId,
   readTuiState,
   ScreenId,
-  SelfDrivingScreenId,
   SourceMapsScreenId,
   type McpInstaller,
   type WizardStore,
@@ -259,38 +258,6 @@ const PAIRS: Pair[] = [
     },
     keys: [ENTER],
     action: 'dismiss_outro',
-  },
-  {
-    name: 'self-driving-integration-check: log me in vs set_integrate true',
-    program: Program.SelfDriving,
-    screen: SelfDrivingScreenId.IntegrationCheck,
-    arrange: (s) => {
-      s.setFrameworkContext('postHogPresent', false);
-      s.completeSetup();
-    },
-    keys: [ENTER],
-    action: 'set_integrate',
-    params: { integrate: true },
-  },
-  {
-    name: 'self-driving-handoff: enter vs confirm_self_driving_handoff',
-    program: Program.SelfDriving,
-    screen: SelfDrivingScreenId.Handoff,
-    arrange: (s) => {
-      s.setFrameworkContext('postHogPresent', false);
-      s.completeSetup();
-      s.setIntegrate(true);
-      s.setReadinessResult(clean);
-      authed(s);
-      s.setGithubConnected(false);
-      s.setFrameworkConfig(
-        Integration.javascriptNode,
-        FRAMEWORK_REGISTRY[Integration.javascriptNode],
-      );
-      s.completeRunStep('integrate-run');
-    },
-    keys: [ENTER],
-    action: 'confirm_self_driving_handoff',
   },
   {
     name: 'wizard-ask: type answer and enter vs answer_question',

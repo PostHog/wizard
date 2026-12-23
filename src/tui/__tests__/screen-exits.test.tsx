@@ -86,7 +86,7 @@ import { MigrationScreenId } from '@tui/programs/migration';
 import { PostHogIntegrationScreenId } from '@tui/programs/posthog-integration';
 import { PosthogDoctorScreenId } from '@tui/tools/doctor';
 import { RevenueAnalyticsScreenId } from '@tui/programs/revenue-analytics';
-import { SelfDrivingScreenId } from '@tui/programs/self-driving';
+import { SelfDrivingScreenId } from '@tui/tools/self-driving';
 import { SkillScreenId } from '@tui/programs/shared/screen-ids';
 import { SourceMapsScreenId } from '@tui/programs/error-tracking-upload-source-maps';
 import { WarehouseSourceScreenId } from '@tui/programs/warehouse-source';
@@ -271,7 +271,7 @@ const ROWS: Row[] = [
       [Program.ErrorTrackingUploadSourceMaps, SourceMapsScreenId.Intro],
       [Program.RevenueAnalyticsSetup, RevenueAnalyticsScreenId.Intro],
       [Program.WarehouseSource, WarehouseSourceScreenId.Intro],
-      [Program.SelfDriving, SelfDrivingScreenId.Intro],
+      [Tool.SelfDriving, SelfDrivingScreenId.Intro],
     ] as const
   ).map(([program, screen]) => ({
     name: `${screen}: cancel`,
@@ -300,19 +300,6 @@ const ROWS: Row[] = [
     screen: WarehouseSourceScreenId.Intro,
     keys: [{ pick: 'Exit' }],
     code: 0,
-  },
-  {
-    name: 'self-driving intro: detect error, exit',
-    program: Program.SelfDriving,
-    arrange: (s) =>
-      s.setFrameworkContext('detectError', {
-        kind: 'bad-directory',
-        path: '/missing',
-        reason: 'missing',
-      }),
-    screen: SelfDrivingScreenId.Intro,
-    keys: [{ pick: 'Exit' }],
-    code: 1,
   },
 ];
 

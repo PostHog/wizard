@@ -8,7 +8,8 @@ export type ToolId =
   | 'mcp-remove'
   | 'mcp-tutorial'
   | 'slack'
-  | 'posthog-doctor';
+  | 'posthog-doctor'
+  | 'self-driving';
 
 /** A tool with screens: its id, the words that run it and its help line. */
 export type ToolConfig = {

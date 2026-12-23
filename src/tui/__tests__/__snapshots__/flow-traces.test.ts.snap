@@ -931,53 +931,18 @@ exports[`flow traces per program > self-driving (node) 1`] = `
 {
   "events": [
     {
-      "event": "screen self-driving-integration-check",
+      "event": "screen auth",
       "from": "self-driving-intro",
       "program": "self-driving",
     },
     {
-      "event": "screen health-check",
-      "from": "self-driving-integration-check",
-      "program": "self-driving",
-    },
-    {
-      "event": "screen auth",
-      "from": "health-check",
-      "program": "self-driving",
-    },
-    {
-      "event": "screen run",
+      "event": "screen self-driving-setup",
       "from": "auth",
       "program": "self-driving",
     },
     {
-      "event": "screen ai-opt-in",
-      "from": "run",
-      "program": "self-driving",
-    },
-    {
-      "event": "screen run",
-      "from": "ai-opt-in",
-      "program": "self-driving",
-    },
-    {
-      "event": "screen self-driving-handoff",
-      "from": "run",
-      "program": "self-driving",
-    },
-    {
-      "event": "screen self-driving-github",
-      "from": "self-driving-handoff",
-      "program": "self-driving",
-    },
-    {
-      "event": "screen run",
-      "from": "self-driving-github",
-      "program": "self-driving",
-    },
-    {
       "event": "screen outro",
-      "from": "run",
+      "from": "self-driving-setup",
       "program": "self-driving",
     },
     {
@@ -989,14 +954,8 @@ exports[`flow traces per program > self-driving (node) 1`] = `
   "program": "self-driving",
   "screens": [
     "self-driving-intro",
-    "self-driving-integration-check",
-    "health-check",
     "auth",
-    "ai-opt-in",
-    "run",
-    "self-driving-handoff",
-    "self-driving-github",
-    "run",
+    "self-driving-setup",
     "outro",
     "exit",
   ],

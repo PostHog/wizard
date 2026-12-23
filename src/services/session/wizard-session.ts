@@ -61,7 +61,7 @@ export interface WizardSession extends ProgramSession {
   roleAtOrganization: string | null;
   /**
    * Project payload resolved at authentication, kept so a second agent run in
-   * the same invocation (e.g. self-driving's integration phase) reuses the
+   * the same invocation (a composed run step) reuses the
    * first login wholesale instead of re-authenticating. The resolved region
    * lives on `credentials.host.region`.
    */

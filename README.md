@@ -72,13 +72,11 @@ Powered by the `posthog-integration` program. Most other programs below build on
 
 ### Self-driving
 
-Autonomously sets up PostHog self-driving end-to-end. It connects GitHub, enables Session Replay and Error Tracking, wires up signal sources, and configures a Signals scout troop that watches your project for you.
+Turns on PostHog Self-driving for a project in about two minutes, with no agent run. It warns when the repo uses another project's token, checks that AI data processing is approved and that GitHub is connected, then asks whether Self-driving should open draft PRs on its own, offers any scout suggestions, then turns on the signal sources and scouts the project supports and starts the first report. It runs the same quick setup as the PostHog app, through one API call.
 
 ```bash
 npx @posthog/wizard@latest self-driving
 ```
-
-If PostHog isn't already installed, the wizard runs the default integration first (composed run) before starting the self-driving setup.
 
 ### Audit
 

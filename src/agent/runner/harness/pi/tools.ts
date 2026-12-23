@@ -743,7 +743,7 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
     tools.push(withMode(connectSourcesTool, 'sequential'));
   }
   // Register wizard_ask only when the program allows it. posthog-integration
-  // disallows it (runs without structured user input); self-driving keeps it.
+  // disallows it (runs without structured user input).
   // Sequential: the ask bridge holds a single in-flight question slot, so a
   // batched turn must never dispatch two asks (or an ask + a write) at once.
   const askDisallowed =

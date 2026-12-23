@@ -2,7 +2,7 @@
  * The run's one discovery: what the wizard learns by reading the repo. Every
  * run discovers once, before its program's detection, and every reader reads
  * that result instead of looking on its own, so local suggestions, the
- * warehouse flow, the self-driving prompt and the report all agree. Each
+ * warehouse flow and the report all agree. Each
  * program derives its own view from it in `onReady`; discovery writes no
  * program's keys, so a composed run sees only what its own program chose.
  *

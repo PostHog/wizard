@@ -433,23 +433,13 @@ const MUTATIONS: MutationCase[] = [
     emits: 1,
   },
   {
-    name: 'setIntegrate',
-    invoke: (s) => s.setIntegrate(true, { via: 'screen' }),
-    emits: 1,
-  },
-  {
-    name: 'confirmSelfDrivingHandoff',
-    invoke: (s) => s.confirmSelfDrivingHandoff(),
-    emits: 1,
-  },
-  {
     name: 'launch',
-    invoke: (s) => s.launch(buildSession({}), { integrate: true }),
+    invoke: (s) => s.launch(buildSession({}), { mcpFeatures: [] }),
     emits: 1,
   },
   {
     name: 'completeRunStep',
-    invoke: (s) => s.completeRunStep('integrate-run'),
+    invoke: (s) => s.completeRunStep('run'),
     emits: 1,
   },
   { name: 'setOutroDismissed', invoke: (s) => s.setOutroDismissed(), emits: 1 },
@@ -857,19 +847,17 @@ describe('store invariants', () => {
       view.mcpComplete = flip();
       view.mcpOutcome = pick([null, ...Object.values(McpOutcome)]);
       view.slackStepDismissed = flip();
-      view.integrate = pick([null, true, false]);
       if (flip()) {
         view.session.integration = Integration.javascriptNode;
         view.session.frameworkConfig =
           FRAMEWORK_REGISTRY[Integration.javascriptNode];
       }
-      view.selfDrivingHandoffConfirmed = flip();
       view.githubConnected = pick([null, true, false]);
       view.githubDeclined = flip();
       view.session.readinessResult = flip() ? CLEAN_READINESS : null;
       view.outageDismissed = flip();
       if (flip()) view.session.frameworkContext = { postHogPresent: flip() };
-      view.completedRuns = flip() ? ['integrate-run'] : [];
+      view.completedRuns = flip() ? ['run'] : [];
       view.session.detectionComplete = flip();
       return view;
     }

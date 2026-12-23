@@ -18,6 +18,8 @@ export type TuiToolContext = {
 };
 
 export type TuiTool = TuiProgram & {
+  /** Scopes `logIn` asks for on top of the base set. */
+  scopeAdditions?: readonly string[];
   /** Work the flow waits on, as doctor's login once its intro and health check pass. Unset: the screens do it all. */
   start?(ctx: TuiToolContext): Promise<void>;
   /** What the tool achieved once a screen asks to exit with 0. Unset or null: nothing to keep, as on a cancel. */

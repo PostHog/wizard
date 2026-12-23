@@ -141,8 +141,8 @@ function shellArgument(arg: string): string {
  * Ends the run with 1 when a coding agent starts an interactive setup. The
  * agent is pointed to hog when `hog setup` covers the program, and is told to
  * ask the person to run any other program in their own terminal. `options` are
- * the run's parsed options, and `config` is the program the agent started;
- * leave it out for the default setup.
+ * the run's parsed options, and `config` is the program or tool the agent
+ * started; leave it out for the default setup.
  *
  * A launcher such as hog already decided a person is at the keyboard, so the
  * check is skipped then, which also keeps the two tools from sending someone
@@ -152,7 +152,7 @@ function shellArgument(arg: string): string {
  */
 export async function pointAgentToHog(
   options: Record<string, unknown>,
-  config?: ProgramConfig,
+  config?: Pick<ProgramConfig, 'command' | 'parentCommand' | 'skillId'>,
 ): Promise<void> {
   if (getLauncher()) return;
 

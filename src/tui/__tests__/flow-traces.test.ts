@@ -31,7 +31,7 @@ import { AuditScreenId } from '@tui/programs/audit';
 import { McpScreenId } from '@tui/tools/mcp';
 import { PostHogIntegrationScreenId } from '@tui/programs/posthog-integration';
 import { PosthogDoctorScreenId } from '@tui/tools/doctor';
-import { SelfDrivingScreenId } from '@tui/programs/self-driving';
+import { SelfDrivingScreenId } from '@tui/tools/self-driving';
 import { SourceMapsScreenId } from '@tui/programs/error-tracking-upload-source-maps';
 
 vi.mock('@utils/analytics', () => ({
@@ -146,6 +146,7 @@ function advance(store: WizardStore, screen: string): boolean {
       store.setOutroDismissed();
       return true;
     case PosthogDoctorScreenId.Report:
+    case SelfDrivingScreenId.Setup:
       store.setOutroData({ kind: OutroKind.Success, message: 'done' });
       return true;
     case ScreenId.Mcp:
@@ -161,15 +162,6 @@ function advance(store: WizardStore, screen: string): boolean {
       return true;
     case ScreenId.HogInstall:
       store.setHogInstallDone();
-      return true;
-    case SelfDrivingScreenId.IntegrationCheck:
-      store.setIntegrate(true);
-      return true;
-    case SelfDrivingScreenId.Handoff:
-      store.confirmSelfDrivingHandoff();
-      return true;
-    case SelfDrivingScreenId.Github:
-      store.setGithubConnected(true);
       return true;
     default:
       return false;

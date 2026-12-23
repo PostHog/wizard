@@ -8,7 +8,6 @@ import { ErrorCodes } from '@shared/errors';
 import { PROGRAM_REGISTRY } from '@programs';
 import { McpScreenId } from '@tui/tools/mcp';
 import { PostHogIntegrationScreenId } from '@tui/programs/posthog-integration';
-import { SelfDrivingScreenId } from '@tui/programs/self-driving';
 import { Tool, TOOL_REGISTRY } from '@tools';
 
 function baseView() {
@@ -125,7 +124,7 @@ describe('WizardRouter', () => {
   );
 
   it('continues a failed run through the post-run steps, then exits', () => {
-    const router = new WizardRouter(Program.SelfDriving);
+    const router = new WizardRouter(Program.Audit);
     const view = failedRunView();
     view.mintHandoff = 'continue';
     expect(router.resolve(view)).toBe(ScreenId.Mcp);
@@ -302,79 +301,6 @@ describe('WizardRouter', () => {
       view.mcpOutcome = McpOutcome.Installed;
 
       expect(router.resolve(view)).toBe(ScreenId.Exit);
-    });
-  });
-
-  describe('self-driving integration-check', () => {
-    function confirmed() {
-      const view = baseView();
-      view.setupConfirmed = true; // self-driving intro confirmed
-      return view;
-    }
-
-    it('asks "set up PostHog?" when none detected and undecided', () => {
-      const router = new WizardRouter(Program.SelfDriving);
-      const view = confirmed(); // integrate null, postHogPresent unset
-      expect(router.resolve(view)).toBe(SelfDrivingScreenId.IntegrationCheck);
-    });
-
-    it('skips the question when PostHog is already detected', () => {
-      const router = new WizardRouter(Program.SelfDriving);
-      const view = confirmed();
-      view.session.frameworkContext.postHogPresent = true;
-      expect(router.resolve(view)).toBe(ScreenId.HealthCheck);
-    });
-
-    it('skips the question when --integrate pre-decided it', () => {
-      const router = new WizardRouter(Program.SelfDriving);
-      const view = confirmed();
-      view.integrate = true;
-      expect(router.resolve(view)).toBe(ScreenId.HealthCheck);
-    });
-
-    function readyToIntegrate() {
-      const view = confirmed();
-      view.integrate = true;
-      view.session.readinessResult = {
-        decision: WizardReadiness.Yes,
-        health: {} as never,
-        reasons: [],
-      };
-      view.session.credentials = {
-        accessToken: 'tok',
-        projectApiKey: 'pk',
-        host: HostResolution.fromApiHost('https://app.posthog.com'),
-        projectId: 1,
-      };
-      return view;
-    }
-
-    it('goes to the integration run after login, with no picker of its own', () => {
-      const router = new WizardRouter(Program.SelfDriving);
-      // integrate-run shares the 'run' screen; the phase hasn't completed yet.
-      expect(router.resolve(readyToIntegrate())).toBe(ScreenId.Run);
-    });
-
-    it('shows the shared project picker once the run offers several projects', () => {
-      const router = new WizardRouter(Program.SelfDriving);
-      const view = readyToIntegrate();
-      view.projectSelection = {
-        selection: {
-          repoType: 'monorepo',
-          projects: [],
-          selectedProjectPath: '.',
-          isDiscoveryComplete: true,
-        },
-        confirmedProjectPath: null,
-      };
-      expect(router.resolve(view)).toBe(ScreenId.ProjectPicker);
-    });
-
-    it('skips the integration once the picked project already has PostHog', () => {
-      const router = new WizardRouter(Program.SelfDriving);
-      const view = readyToIntegrate();
-      view.session.frameworkContext.postHogPresent = true;
-      expect(router.resolve(view)).toBe(SelfDrivingScreenId.Github);
     });
   });
 

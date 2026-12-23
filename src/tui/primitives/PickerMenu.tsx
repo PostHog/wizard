@@ -27,6 +27,8 @@ import {
 
 export interface PickerOption<T> {
   label: string;
+  /** Multi-select only: names the tick when two options can share a label. Unset: the label. */
+  id?: string;
   value: T;
   hint?: string;
   /**
@@ -546,6 +548,9 @@ const SinglePickerMenu = <T,>({
   );
 };
 
+const tickOf = <T,>(option: PickerOption<T>): string =>
+  option.id ?? option.label;
+
 /**
  * Custom multi-select with checkbox glyphs and accent highlight.
  *
@@ -627,7 +632,7 @@ const MultiPickerMenu = <T,>({
     // In `allOptions` order, so a pick made under one filter still submits
     // after the query moved on.
     const values = allOptions
-      .filter((option) => selected.has(option.label))
+      .filter((option) => selected.has(tickOf(option)))
       .map((option) => option.value);
     onSelect(values);
   };
@@ -701,26 +706,26 @@ const MultiPickerMenu = <T,>({
         // nothing under the cursor, and enter is the natural thing to try there.
         const option = options[focused];
         if (!option || option.disabled) return;
-        const label = option.label;
+        const tick = tickOf(option);
         setSelected((prev) => {
           const next = new Set(prev);
-          if (next.has(label)) {
-            next.delete(label);
+          if (next.has(tick)) {
+            next.delete(tick);
             return next;
           }
           // Enforce mutual exclusivity: an exclusive option clears every other
           // pick; any other option clears previously-picked exclusive ones.
           if (option.exclusive) {
-            return new Set([label]);
+            return new Set([tick]);
           }
           // Against `allOptions`: the pick being cleared may be off-screen
           // under the current query.
           for (const picked of next) {
-            if (allOptions.find((o) => o.label === picked)?.exclusive) {
+            if (allOptions.find((o) => tickOf(o) === picked)?.exclusive) {
               next.delete(picked);
             }
           }
-          next.add(label);
+          next.add(tick);
           return next;
         });
       },
@@ -769,7 +774,7 @@ const MultiPickerMenu = <T,>({
 
   const renderOption = (opt: PickerOption<T>, flatIdx: number) => {
     const isFocused = !onButton && flatIdx === focused;
-    const isSelected = selected.has(opt.label);
+    const isSelected = selected.has(tickOf(opt));
     const label = opt.hint ? `${opt.label} (${opt.hint})` : opt.label;
     const checkbox = isSelected ? Icons.squareFilled : Icons.squareOpen;
     return (

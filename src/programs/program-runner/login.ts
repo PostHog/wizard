@@ -1,8 +1,11 @@
 /** The invocation's login: the caller's, the store's, or a provider's, recorded in the store. */
+import type { Credentials } from '@shared/api';
+import { configureOAuthSession } from '@shared/oauth-session';
 import { analytics, groupsFromUser } from '@utils/analytics';
-import type {
-  CredentialsProvider,
-  ResolvedProgramCredentials,
+import {
+  rotateCredentials,
+  type CredentialsProvider,
+  type ResolvedProgramCredentials,
 } from './credentials';
 import type { SessionStore } from '@services/session';
 
@@ -59,4 +62,28 @@ export async function logIn(
     groupsFromUser(login.apiUser, login.posthog.host.apiHost),
   );
   return login;
+}
+
+/** Refresh this login's token as it nears expiry or meets a 401, recording each new token in the store. */
+export function keepLoginFresh(
+  store: SessionStore,
+  credentials: Credentials,
+): void {
+  configureOAuthSession(credentials, {
+    rotate: (held) => rotateCredentials(held, store.session.baseUrl),
+    onRefreshed: (refreshed) => {
+      const current = store.session.credentials;
+      // A refresh replaces only the token fields; the login keeps its host.
+      store.setAccessToken(
+        current
+          ? {
+              ...current,
+              accessToken: refreshed.accessToken,
+              refreshToken: refreshed.refreshToken,
+              expiresAt: refreshed.expiresAt,
+            }
+          : refreshed,
+      );
+    },
+  });
 }
