@@ -483,13 +483,12 @@ export class CodexMCPClient
   private async isPluginPresent(): Promise<boolean> {
     const command = this.findCodexCommand();
     if (!command) return false;
-    const result = await runCodex(command, [
-      'plugin',
-      'list',
-      '-m',
-      PLUGIN_MARKETPLACE,
-    ]);
+    const result = await this.listPlugin(command);
     return result.ok && listedAsInstalled(result.output);
+  }
+
+  private listPlugin(command: TrustedCommand) {
+    return runCodex(command, ['plugin', 'list', '-m', PLUGIN_MARKETPLACE]);
   }
 
   /**
@@ -524,8 +523,16 @@ export class CodexMCPClient
 
     // Both halves are removed, and either alone is enough to act on: a user
     // left with a registered marketplace and no plugin still needs it cleared.
+    // A listing that could not run says nothing about the plugin. Reading it as
+    // "not installed" would remove the marketplace under a plugin that is still
+    // there and report success, so stop before touching anything.
+    const listing = await this.listPlugin(command);
+    if (!listing.ok) {
+      return reportSpawnFailure('plugin uninstall', listing.output);
+    }
+
     const steps: string[][] = [];
-    if (await this.isPluginPresent())
+    if (listedAsInstalled(listing.output))
       steps.push(['plugin', 'remove', PLUGIN_REF]);
     if (this.isMarketplaceRegistered())
       steps.push(['plugin', 'marketplace', 'remove', PLUGIN_MARKETPLACE]);
