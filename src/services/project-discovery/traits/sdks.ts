@@ -113,6 +113,7 @@ export const SDK_FEATURE_MINIMUMS: {
     label: 'Error tracking',
     minimums: {
       'npm:posthog-node': '4.5.0',
+      'npm:@posthog/next': '1.2.0',
       'cargo:posthog-rs': '0.12.0',
       'cargo:posthog': '0.12.0',
       'pub:posthog_flutter': '5.7.0',

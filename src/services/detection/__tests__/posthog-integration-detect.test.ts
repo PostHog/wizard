@@ -59,6 +59,12 @@ describe('detectExistingPosthog', () => {
     expect(setPosthogSdkDetected).toHaveBeenCalledWith(true);
   });
 
+  it('reports true for @posthog/next in dependencies', () => {
+    writePackageJson(tmpDir, { dependencies: { '@posthog/next': '^1.0.0' } });
+    run(tmpDir);
+    expect(setPosthogSdkDetected).toHaveBeenCalledWith(true);
+  });
+
   it('reports true for a PostHog SDK in a nested monorepo package', () => {
     writePackageJson(tmpDir, { dependencies: {} });
     writePackageJson(path.join(tmpDir, 'apps', 'web'), {
