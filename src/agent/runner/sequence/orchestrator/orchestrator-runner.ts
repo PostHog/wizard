@@ -1233,6 +1233,7 @@ async function executeOrchestrator(
           metrics.recordAsk(Date.now());
           ringTerminalBell();
         },
+        mayReportKinds: () => config.reportDiscoveryTelemetry?.() ?? false,
       });
 
   const spinner = createEmitSpinner(emit);

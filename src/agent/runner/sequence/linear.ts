@@ -144,6 +144,7 @@ async function executeLinear(
     : createConnectSourcesAnswerer(interaction, {
         timeoutMs: LONGER_ASK_TIMEOUT_MS,
         beforeShow: ringTerminalBell,
+        mayReportKinds: () => config.reportDiscoveryTelemetry?.() ?? false,
       });
 
   const middleware = withTranscript(
