@@ -13,7 +13,7 @@ import {
   buildRegistry,
   type AgentPrompt,
 } from '../../../../agent-prompt-loader';
-import { planTaskGraph } from '../task-graph';
+import { planTaskGraph, skippedTaskTypes } from '../task-graph';
 import { CONTEXT_MILL_FIXTURES, bundledFlows } from './flow-prompts.no-jest';
 
 const menu = prepareSkillMenu(
@@ -108,6 +108,7 @@ describe("posthog-integration's bundled graph", () => {
     'capture',
     'dashboard',
     'error-tracking',
+    'http-logs',
     'identify',
     'init',
     'install',
@@ -145,6 +146,7 @@ describe("posthog-integration's bundled graph", () => {
       capture: ['install', 'init', 'identify', 'mcp-analytics'],
       'ai-observability': ['capture'],
       logs: ['ai-observability'],
+      'http-logs': ['capture'],
       dashboard: ['capture', 'mcp-analytics'],
       review: [
         'install',
@@ -155,6 +157,7 @@ describe("posthog-integration's bundled graph", () => {
         'capture',
         'ai-observability',
         'logs',
+        'http-logs',
       ],
       report: ['dashboard', 'review'],
     });
@@ -170,10 +173,22 @@ describe("posthog-integration's bundled graph", () => {
       'identify',
       'error-tracking',
       'capture',
+      'http-logs',
     ]);
   });
 
   it('leaves warehouse to the wizard', () => {
     expect(types([])).not.toContain('warehouse');
+  });
+
+  // The project's traits decide it: a run from the orchestrator needs no opt-in to queue it.
+  it.each([
+    ['queues http-logs on a project with a server hook', ['yes'], false],
+    ['skips http-logs on a project without one', ['no'], true],
+  ])('%s', (_, serverHttpHook, skipped) => {
+    const graph = buildRegistry(prompts, FLOW).graph;
+    expect(
+      skippedTaskTypes(graph, { serverHttpHook }).includes('http-logs'),
+    ).toBe(skipped);
   });
 });
