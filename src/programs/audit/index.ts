@@ -14,6 +14,7 @@ import {
 } from './types.js';
 import { AUDIT_SEED_CHECKS, seedAuditLedger } from './seed.js';
 import { config as eventsAudit } from './events/config.js';
+import { AUDIT_SUBAGENT_PROMPT } from './subagents/index.js';
 import { AUDIT_SCOPE_ADDITIONS } from './scopes.js';
 import { hasPostHog, NEEDS_POSTHOG } from '../shared/project-exclusions';
 
@@ -82,6 +83,7 @@ const audit: ProgramConfig = {
   exclusion: () => NEEDS_POSTHOG,
   run: auditRun,
   auditLedgerFile: AUDIT_CHECKS_FILE,
+  subagentPrompt: AUDIT_SUBAGENT_PROMPT,
   // Ledger tools are opt-in per program; pi matches on the short name.
   allowedTools: [
     'Agent',
@@ -118,3 +120,4 @@ export {
 } from './ledger-watcher.js';
 /** The checks every audit run starts from. */
 export { AUDIT_SEED_CHECKS } from './seed.js';
+export { AUDIT_SUBAGENT_PROMPT } from './subagents/index.js';

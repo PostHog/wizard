@@ -61,6 +61,15 @@ function dispatch(
   };
 }
 
+// Only an audit's subagent resolves checks, so no other program's agent may see the parameter.
+it('offers no checks to a program that defines no subagent for them', () => {
+  const tool = createDispatchAgentTool({} as SubagentContext);
+
+  expect(JSON.stringify([tool.parameters, tool.description])).not.toMatch(
+    /checks/,
+  );
+});
+
 // The parent's settings read no pi settings file, whose packages pi would install with its own npmCommand.
 it("hands the child the parent's pi settings", async () => {
   const { settingsManager, given, run } = dispatch(['Here are my findings.']);

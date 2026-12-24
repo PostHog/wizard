@@ -625,6 +625,7 @@ export const piBackend: AgentHarness = {
       const { createWizardPiTaskTools } = await import('./tasks');
       const { createDispatchAgentTool } = await import('./subagent');
       const { createSubagentPosthogTool } = await import('./subagent-posthog');
+      const { createCheckAssigner } = await import('./subagent-checks');
       const subagentPosthogTools = runConfig.subagentPosthogTools ?? [];
       const subagentExtraTools =
         subagentPosthog && subagentPosthogTools.length > 0
@@ -652,6 +653,32 @@ export const piBackend: AgentHarness = {
         'sequential',
       );
 
+      const wizardTools = createWizardPiTools({
+        workingDirectory: input.installDir,
+        skillsBaseUrl: boot.skillsBaseUrl,
+        triageProvider: boot.triageProvider,
+        matchKeys: boot.matchKeys,
+        emit,
+        programId: boot.programId,
+        handoffNotebook: boot.handoffNotebook,
+        handoffAppendix: boot.handoffAppendix,
+        detectPackageManager: config.detectPackageManager,
+        // The host ask bridge — lets interactive programs ask
+        // the user through pi. Threaded from the runner, same path as the
+        // anthropic harness. Absent in CI → the tool errors on call.
+        askBridge: inputs.askBridge,
+        connectSources: inputs.connectSources,
+        maxQuestions: config.maxQuestions,
+        onAskPendingChange: (pending) => {
+          askState.pending = pending;
+        },
+        // Skip wizard_ask when the program disallows it (bare pi tool names
+        // don't match the MCP-prefixed disallow list at the security gate).
+        disallowedTools: runConfig.disallowedTools,
+        allowedTools: runConfig.allowedTools,
+        deniedTools: runConfig.disallowedTools,
+      });
+
       const customTools = [
         // Built-ins re-registered explicitly. `noTools: 'builtin'` disables pi's
         // defaults so we can supply the env-scrubbed bash above; read/edit/write
@@ -667,31 +694,7 @@ export const piBackend: AgentHarness = {
         withMode(createLsToolDefinition(input.installDir), 'parallel'),
         withMode(createFindToolDefinition(input.installDir), 'parallel'),
         withMode(createGrepToolDefinition(input.installDir), 'parallel'),
-        ...createWizardPiTools({
-          workingDirectory: input.installDir,
-          skillsBaseUrl: boot.skillsBaseUrl,
-          triageProvider: boot.triageProvider,
-          matchKeys: boot.matchKeys,
-          emit,
-          programId: boot.programId,
-          handoffNotebook: boot.handoffNotebook,
-          handoffAppendix: boot.handoffAppendix,
-          detectPackageManager: config.detectPackageManager,
-          // The host ask bridge — lets interactive programs ask
-          // the user through pi. Threaded from the runner, same path as the
-          // anthropic harness. Absent in CI → the tool errors on call.
-          askBridge: inputs.askBridge,
-          connectSources: inputs.connectSources,
-          maxQuestions: config.maxQuestions,
-          onAskPendingChange: (pending) => {
-            askState.pending = pending;
-          },
-          // Skip wizard_ask when the program disallows it (bare pi tool names
-          // don't match the MCP-prefixed disallow list at the security gate).
-          disallowedTools: runConfig.disallowedTools,
-          allowedTools: runConfig.allowedTools,
-          deniedTools: runConfig.disallowedTools,
-        }),
+        ...wizardTools,
         // Task/todo tools (#526): render the todo list live in the TUI, parity
         // with the anthropic path.
         ...wizardTaskTools.tools,
@@ -705,6 +708,15 @@ export const piBackend: AgentHarness = {
           agentDir: getAgentDir(),
           settingsManager,
           securityFactory: security.subagentFactory,
+          securityState: security.state,
+          assignChecks:
+            runConfig.subagentPrompt === undefined
+              ? undefined
+              : createCheckAssigner({
+                  prompt: runConfig.subagentPrompt,
+                  cwd: input.installDir,
+                  tools: wizardTools,
+                }),
           bashTool: scrubbedBash,
           extraTools: subagentExtraTools,
           sdk: { createAgentSession, DefaultResourceLoader, SessionManager },

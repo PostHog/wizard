@@ -37,6 +37,16 @@ its program lists MCP tools in `subagentPosthogTools`. It then gets
 [`call_posthog_tool`](subagent-posthog.ts), which calls only those tools. The
 security gate scans what it sends, as it does for a published report.
 
+A program that sets `subagentPrompt`, as the audits do, defines the subagent
+that resolves its audit checks. `dispatch_agent` then takes check ids in
+`checks`, and [subagent-checks.ts](subagent-checks.ts) gives that subagent the
+program's prompt and `audit_resolve_checks` for those ids only. The call that
+leaves none of them pending ends its turn. If it stops earlier, it gets one
+reminder. If ids are still pending after that, the dispatch fails and names
+them. A refusal, a gateway failure, a cancel, a security violation or a spent
+tool-call cap ends it with no reminder. The audit ledger decides what is
+resolved, not what the subagent says.
+
 [commandments.ts](../../switchboard/commandments.ts) assembles runtime/tool
 guidance alongside flow/task context. The linear path also supplies MCP server
 instructions when available. This local guidance is separate from the required

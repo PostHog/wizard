@@ -744,6 +744,7 @@ async function invokeProgram(
             refuseTextAsks: planned.config.refuseTextAsks,
             subagentPosthogTools:
               planned.config.subagentPosthogTools?.(current),
+            subagentPrompt: planned.config.subagentPrompt,
             handoffNotebook:
               agentRun.handoffNotebook ?? planned.config.handoffNotebook,
             agentFlow: planned.config.agentFlow,
