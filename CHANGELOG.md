@@ -1,5 +1,29 @@
 # Changelog
 
+## [3.6.0](https://github.com/PostHog/wizard/compare/v3.5.1...v3.6.0) (2026-12-24)
+
+
+### Features
+
+* **error-tracking:** upload JVM sources for Java servers ([#1705](https://github.com/PostHog/wizard/issues/1705)) ([dcffdad](https://github.com/PostHog/wizard/commit/dcffdad9d7d0817739c945d3d1f4f34322e09ffc))
+* **frameworks:** detect Bun apps and upload their source maps ([#1706](https://github.com/PostHog/wizard/issues/1706)) ([8aba558](https://github.com/PostHog/wizard/commit/8aba55810a0fcf3c231d4ea63642a8fc1947459e))
+* **posthog-integration:** take Yes on the email offer to a test send in the same session ([#1716](https://github.com/PostHog/wizard/issues/1716)) ([4c5269c](https://github.com/PostHog/wizard/commit/4c5269c174a27e5ce6ff0d5b8d282dc8af4bd94f))
+* **self-driving:** set up Self-driving without an agent ([#1720](https://github.com/PostHog/wizard/issues/1720)) ([2586767](https://github.com/PostHog/wizard/commit/25867678ada8abc7f51145cda5581da3f8dfdb47))
+* **warehouse:** record how the connect sources screen ends ([#1718](https://github.com/PostHog/wizard/issues/1718)) ([df98892](https://github.com/PostHog/wizard/commit/df98892af3ded32c07e61640057bf86fcaa1427b))
+
+
+### Bug Fixes
+
+* **agent:** honor qualified Wizard tool denials in linear Pi runs ([#1717](https://github.com/PostHog/wizard/issues/1717)) ([d0ca762](https://github.com/PostHog/wizard/commit/d0ca762caca96a10de19f0051f482a5053e3d637))
+* **detection:** detect browser apps whose lockfile is at the workspace root ([#1710](https://github.com/PostHog/wizard/issues/1710)) ([789797b](https://github.com/PostHog/wizard/commit/789797b574ee0e9fee306982b63c8588ab0a1e1b))
+* **posthog-integration:** give the agent the Cloudflare Workers guide on Workers projects ([#1719](https://github.com/PostHog/wizard/issues/1719)) ([98ac6e3](https://github.com/PostHog/wizard/commit/98ac6e3afd83bca55acf24b87b9cdc9624226994))
+* **skills:** don't fail a run when Windows locks a skill the run already installed ([#1712](https://github.com/PostHog/wizard/issues/1712)) ([f01bb42](https://github.com/PostHog/wizard/commit/f01bb42b3e2adf281da63129a221fdd57804cde7))
+
+
+### Miscellaneous
+
+* remove the email provider offer flag ([#1713](https://github.com/PostHog/wizard/issues/1713)) ([ceb7c97](https://github.com/PostHog/wizard/commit/ceb7c976c698dca4723f357b70fd5f28ff7d1d42))
+
 ## [3.5.1](https://github.com/PostHog/wizard/compare/v3.5.0...v3.5.1) (2026-12-15)
 
 
