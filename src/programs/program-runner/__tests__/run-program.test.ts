@@ -452,6 +452,14 @@ describe('runProgram', () => {
     expect(agentConfig().subagentPosthogTools).toEqual(['batch-export-list']);
   });
 
+  it("hands the program's subagent prompt to the agent", async () => {
+    await runProgram(
+      'metrics',
+      input({ config: { run, subagentPrompt: 'You audit.' }, credentials }),
+    );
+    expect(agentConfig().subagentPrompt).toBe('You audit.');
+  });
+
   it('routes a program that declares no binding with the default one', async () => {
     await runProgram('not-registered', input({ credentials }));
     expect(agentConfig().routing.binding).toEqual(DEFAULT_BINDING);
