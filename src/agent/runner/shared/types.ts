@@ -220,6 +220,8 @@ export interface ResolvedRunConfig {
   refuseTextAsks?: boolean;
   /** PostHog MCP tools that a pi subagent may call through `call_posthog_tool`. Unset: subagents get no PostHog access. */
   subagentPosthogTools?: readonly string[];
+  /** The prompt of the subagent that resolves this program's audit checks. Unset: `dispatch_agent` takes no checks. */
+  subagentPrompt?: string;
   /** Context-mill flow the orchestrator loads. Defaults to `programId`. */
   agentFlow?: string;
   /** Orchestrator tasks see the account owner from the run's env in their project context. */

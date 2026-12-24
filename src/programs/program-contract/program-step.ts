@@ -378,6 +378,8 @@ export interface ProgramConfig {
   optionalPosthogTools?: (session: ProgramSession) => readonly string[];
   /** PostHog MCP tools that a pi subagent may call through `call_posthog_tool`. Unset: subagents get no PostHog access. */
   subagentPosthogTools?: (session: ProgramSession) => readonly string[];
+  /** The prompt of the subagent that resolves this program's audit checks, a file in its `subagents/`. */
+  subagentPrompt?: string;
   /**
    * Declares this program's place in the wizard CLI surface. See
    * `ProgramCliSurface` for semantics.
