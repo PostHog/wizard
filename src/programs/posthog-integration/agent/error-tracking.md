@@ -2,10 +2,6 @@
 type: error-tracking
 flow: integration-v2
 label: Add error tracking
-model_pi: openai/gpt-5.6-terra
-effort_pi: low
-model_sdk: claude-sonnet-5
-effort_sdk: high
 skills: [integration-error-tracking, posthog-best-practices]
 allowedTools: [Read, Write, Edit, Glob, Grep]
 disallowedTools: [enqueue_task]

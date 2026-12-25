@@ -14,7 +14,6 @@ import {
 
 const report: DiscoveryTestReport = {
   program: 'posthog-integration',
-  mode: 'one-project',
   runDir: '/repo/apps/web',
   rootDir: '/repo',
   runProject: 'apps/web',
@@ -67,7 +66,8 @@ const report: DiscoveryTestReport = {
   matchKeys: { framework: ['nextjs'] },
   decisions: {
     asked: false,
-    reason: 'no gateway token; set WIZARD_CI_GATEWAY_TOKEN_FILE to ask',
+    reason:
+      'no gateway token; pass --test-discovery-decisions with WIZARD_CI_GATEWAY_TOKEN_FILE set to ask',
   },
 };
 
@@ -130,7 +130,6 @@ describe('test discovery mode', () => {
 
   it('prints each trait with the value a run uses and what every source said', () => {
     const text = formatDiscoveryTest(report);
-    expect(text).toContain('wizard-project-discovery = one-project');
     expect(text).toContain('apps/web  <- run project');
     expect(text).toMatch(/Trait\s+Value\s+Source/);
     expect(text).toMatch(
@@ -175,7 +174,6 @@ describe('test discovery mode', () => {
       ...report,
       decisions: {
         asked: true,
-        use: 'traits',
         model: 'gpt-6-luna',
         answered: 2,
         total: 3,
@@ -190,12 +188,6 @@ describe('test discovery mode', () => {
     );
     expect(text).toMatch(/calls_llm_api\s+0\.91/);
     expect(text).toMatch(/framework\s+nextjs@0\.88/);
-  });
-
-  it('says the project selection is unused while the flag is off', () => {
-    expect(formatDiscoveryTest({ ...report, mode: 'off' })).toContain(
-      'not used while the flag is off',
-    );
   });
 });
 

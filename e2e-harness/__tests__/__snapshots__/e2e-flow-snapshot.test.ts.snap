@@ -156,104 +156,6 @@ exports[`e2e flow snapshot — posthog-integration > Node (no setup question) wa
 }
 `;
 
-exports[`e2e flow snapshot — self-driving > already-integrated (skips SDK setup) walks a stable path 1`] = `
-{
-  "program": "self-driving",
-  "trace": [
-    {
-      "action": "confirm_setup",
-      "screen": "self-driving-intro",
-    },
-    {
-      "action": "set_integrate",
-      "params": {
-        "integrate": false,
-      },
-      "screen": "self-driving-integration-check",
-    },
-    {
-      "action": "dismiss_outage",
-      "screen": "health-check",
-    },
-    {
-      "action": "(external)",
-      "screen": "auth",
-    },
-    {
-      "action": "(external)",
-      "screen": "self-driving-github",
-    },
-    {
-      "action": "(external)",
-      "screen": "run",
-    },
-    {
-      "action": "dismiss_outro",
-      "screen": "outro",
-    },
-  ],
-}
-`;
-
-exports[`e2e flow snapshot — self-driving > integration-first (no existing PostHog) walks a stable path 1`] = `
-{
-  "profile": {
-    "ask": "first",
-    "healthCheck": "dismiss",
-    "integrate": true,
-    "mcp": "skip",
-    "setup": "first",
-    "slack": "skip",
-  },
-  "program": "self-driving",
-  "trace": [
-    {
-      "action": "confirm_setup",
-      "screen": "self-driving-intro",
-    },
-    {
-      "action": "set_integrate",
-      "params": {
-        "integrate": true,
-      },
-      "screen": "self-driving-integration-check",
-    },
-    {
-      "action": "dismiss_outage",
-      "screen": "health-check",
-    },
-    {
-      "action": "(external)",
-      "screen": "auth",
-    },
-    {
-      "action": "(external)",
-      "screen": "self-driving-integration-detect",
-    },
-    {
-      "action": "(external)",
-      "screen": "run",
-    },
-    {
-      "action": "confirm_self_driving_handoff",
-      "screen": "self-driving-handoff",
-    },
-    {
-      "action": "(external)",
-      "screen": "self-driving-github",
-    },
-    {
-      "action": "(external)",
-      "screen": "run",
-    },
-    {
-      "action": "dismiss_outro",
-      "screen": "outro",
-    },
-  ],
-}
-`;
-
 exports[`e2e flow snapshot — upload-source-maps > walks a stable path 1`] = `
 {
   "profile": {
@@ -272,10 +174,6 @@ exports[`e2e flow snapshot — upload-source-maps > walks a stable path 1`] = `
     {
       "action": "(external)",
       "screen": "auth",
-    },
-    {
-      "action": "(external)",
-      "screen": "source-maps-detect",
     },
     {
       "action": "(external)",

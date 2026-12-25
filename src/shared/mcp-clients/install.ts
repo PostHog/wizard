@@ -8,6 +8,7 @@ import { ChatGptWebMCPClient } from './clients/chatgpt-web';
 import { VisualStudioCodeClient } from './clients/visual-studio-code';
 import { ZedClient } from './clients/zed';
 import { CodexMCPClient } from './clients/codex';
+import { CopilotCLIMCPClient } from './clients/copilot-cli';
 import { OpenCodeMCPClient } from './clients/opencode';
 import { isPluginCapable, PluginCapable } from './plugin-client';
 import { toClientResult, type McpClientResult } from './results';
@@ -18,6 +19,7 @@ export const getSupportedClients = async (): Promise<MCPClient[]> => {
     new ClaudeWebMCPClient(),
     new ChatGptWebMCPClient(),
     new CodexMCPClient(),
+    new CopilotCLIMCPClient(),
     new CursorMCPClient(),
     new VisualStudioCodeClient(),
     new ZedClient(),

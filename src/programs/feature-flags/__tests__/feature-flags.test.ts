@@ -16,13 +16,6 @@ vi.mock(import('@services/detection/context'), async (importOriginal) => ({
   ...(await importOriginal()),
   gatherFrameworkContext: vi.fn(),
 }));
-vi.mock('@services/detection/project-scope', async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import('@services/detection/project-scope')
-  >()),
-  scopeInstallDirToProject: vi.fn(),
-}));
-
 beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(analytics, 'setTag').mockImplementation(() => undefined);

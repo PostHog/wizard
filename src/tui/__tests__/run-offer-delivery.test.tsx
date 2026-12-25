@@ -118,13 +118,9 @@ async function startRun(run: (store: WizardStore) => Promise<unknown>) {
   vi.resetModules();
   mockTerminal();
   const programs = await import('@programs');
-  const { analytics } = await import('@utils/analytics');
   const { startTUI } = await import('@tui/start-tui');
   const { runTui } = await import('@tui/run');
   const { config } = await import('@programs/posthog-integration');
-  vi.spyOn(analytics, 'getCachedWizardFlags').mockReturnValue({
-    'wizard-email-provider-offer': 'true',
-  });
   const started = () =>
     vi.mocked(startTUI).mock.results[0]?.value as
       | ReturnType<typeof startTUI>
@@ -165,7 +161,7 @@ async function atTheQuestion(store: () => WizardStore): Promise<void> {
     );
   });
   await vi.waitFor(() =>
-    expect(terminal.app?.lastFrame()).toContain('Want to try it?'),
+    expect(terminal.app?.lastFrame()).toContain('Want to try sending'),
   );
 }
 
@@ -220,3 +216,33 @@ it('a Ctrl-C during the install still delivers the cancelled run when ingestion 
     received('setup wizard finished').map((e) => e.properties.status),
   ).toEqual(['cancelled']);
 }, 15_000);
+
+it('continues Yes in the selected app and offers a test or a migration without a new login', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    const { store, interrupt, exited } = await startRun(succeeded);
+    await atTheQuestion(store);
+    await vi.waitFor(() => {
+      if (!store().followUp) {
+        vi.setSystemTime(Date.now() + 1100);
+        terminal.app?.stdin.write(ENTER);
+      }
+      expect(store().followUp).toBeTypeOf('function');
+    });
+    await vi.waitFor(() =>
+      expect(terminal.app?.lastFrame()).toContain('Send myself a test email'),
+    );
+    expect(terminal.app?.lastFrame()).toContain('Move my emails to PostHog');
+    expect(terminal.app?.lastFrame()).toContain('Resend');
+    expect(store().session.outroData?.message).toBe('Done');
+    interrupt();
+    await expect(exited).resolves.toBe(130);
+    expect(
+      received('wizard: email provider offer answered').map(
+        (e) => e.properties.answer,
+      ),
+    ).toEqual(['yes']);
+  } finally {
+    vi.useRealTimers();
+  }
+});

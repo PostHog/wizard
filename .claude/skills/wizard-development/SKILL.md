@@ -26,15 +26,15 @@ infrastructure should consume those boundaries.
 | Tools: commands that run no agent                     | [tools](../../../src/tools/), entered through `@tools`, with their screens in [TUI tools](../../../src/tui/tools/)                                                                            |
 | Program screens, flows and decks                      | [TUI programs](../../../src/tui/programs/)                                                                                                                                                    |
 | Sequence, harness, model and effort selection         | [switchboard](../../../src/agent/runner/switchboard/)                                                                                                                       |
-| Local tool permissions and scanner adapters           | [agent-interface](../../../src/agent/agent-interface.ts), [YARA hooks](../../../src/agent/yara-hooks.ts), [Pi security](../../../src/agent/runner/harness/pi/security.ts) |
-| Scanner rules                                         | [warlock](https://github.com/PostHog/warlock)                                                                                                                                   |
+| Local tool permissions and scanner adapters           | [YARA hooks](../../../src/agent/yara-hooks.ts), [Pi security](../../../src/agent/runner/harness/pi/security.ts) |
+| Scanner rules                                         | [`@posthog/warlock`](https://www.npmjs.com/package/@posthog/warlock) (source in the internal `PostHog/warlock` repo)                                                           |
 | Token admission and budgets                           | [PostHog mint endpoint](https://github.com/PostHog/posthog/blob/master/posthog/llm/wizard_gateway_token.py) and [ai-gateway](https://github.com/PostHog/ai-gateway)             |
 | Screen resolution and rendering                       | [TUI](../../../src/tui/) through its [store](../../../src/tui/store.ts)                                                                                                                       |
 | Layer import boundaries                               | One tsconfig project per layer, checked by `pnpm typecheck`, and ESLint rules for the paths the compiler can't see; see [layer boundaries](references/ARCHITECTURE.md#layer-boundaries)       |
 
 ## Execution policy and model admission
 
-- **Pi is the default choice for new work.** Harness choice and model provider
+- **Pi is the sole agent harness.** Harness choice and model provider
   are separate: Pi supports gateway-backed Anthropic and OpenAI transports.
 - **Prefer orchestration.** A seed agent plans work, then task agents execute
   focused conversations. Start from
@@ -42,26 +42,27 @@ infrastructure should consume those boundaries.
 - **Linear is for very simple tasks and legacy support.** Composed program
   sub-runs are also structurally clamped to linear; orchestration cannot nest
   through that seam.
-- **The Anthropic Agent SDK harness is deprecated and unused.** No program
-  binds it and no run falls back to it. Its code is retained for a major Pi
-  vulnerability or missing support for a new Anthropic model; a development
-  build reaches it with `--harness anthropic`.
 
 [DEFAULT_BINDING](../../../src/agent/runner/switchboard/index.ts) selects
 Pi + linear for a program whose config sets no `binding`; flags and development
 overrides sit on top. Set new bindings explicitly. Migrating an existing program
 requires checking its flow, tasks, and lifecycle hooks; changing the default
-constant alone is insufficient. Both harnesses implement `run` and `runTask`.
+constant alone is insufficient. Pi implements `run` and `runTask`.
 
 Adding a model or effort is a cross-repository change:
 
-1. Define the Wizard model ID and capabilities in
-   [constants](../../../src/shared/constants.ts) and
-   [models](../../../src/agent/runner/switchboard/models.ts); select it
-   through the switchboard or supported context-mill stage metadata.
-2. Check the PostHog mint's `WIZARD_MODEL_ALLOWLIST` and allowed efforts. The
-   token's policy is enforced by the gateway; a local constant or CLI override
-   cannot authorize a model.
+1. A GPT 5+ or Claude model needs no wizard change: test it on
+   `wizard-model-overrides` (see
+   [model resolution](../../../src/agent/runner/switchboard/model-resolution.ts)).
+   Register it in [constants](../../../src/shared/constants.ts) and
+   [models](../../../src/agent/runner/switchboard/models.ts) to make it
+   `DEFAULT_RUN_MODEL`, give it its own effort, or set it in a prompt or
+   binding. A prompt or binding model is a deliberate exception, listed in
+   `coded-models.test.ts`. A new provider needs a transport.
+2. Add the model to the `wizard-gateway-allowlist` flag's `models`, and any new
+   effort to its `efforts`. The mint pins each token from that flag, and the
+   wizard rejects an override the flag doesn't list. A local constant or CLI
+   override cannot authorize a model.
 3. Check the gateway's provider/catalog support and **required Wizard
    system-prompt policy**, including the security-triage request shape. A model
    not supported by that infrastructure needs a coordinated gateway/mint change

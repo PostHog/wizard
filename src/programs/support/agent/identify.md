@@ -2,10 +2,6 @@
 type: identify
 flow: support
 label: Identify users for Support tickets
-model_pi: openai/gpt-6.1-terra
-effort_pi: medium
-model_sdk: claude-sonnet-5-5
-effort_sdk: high
 skills: [integration-identify, posthog-best-practices]
 allowedTools: [Read, Edit, Glob, Grep]
 disallowedTools: [enqueue_task]

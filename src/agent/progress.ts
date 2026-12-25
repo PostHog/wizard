@@ -7,8 +7,6 @@
  * injected answerer. The caller decides what each event looks like.
  */
 
-import type { SettingsConflict } from '@shared/claude-settings';
-
 // ── What the agent hands back and asks with ─────────────────────────
 
 import type { OutroData } from '@shared/outro';
@@ -27,7 +25,8 @@ export interface AskQuestion {
   /** Defaults to true */
   required?: boolean;
   /**
-   * Only meaningful for kind='text'. When true, the wizard-tools `wizard_ask`
+   * On any kind, the TUI neither copies the prompt's link nor shows the prompt
+   * in status updates. For kind='text', the wizard-tools `wizard_ask`
    * tool stores the user's answer in the session secret vault and returns
    * `{ secretRef }` to the agent instead of the plain string — so the value
    * never enters the LLM conversation. The TUI masks the input as it is typed
@@ -53,6 +52,24 @@ export interface TaskNotice {
   cancelLabel: string;
   prompt: string;
 }
+
+export type ConnectSourceLink = {
+  kind: string;
+  authMethod: 'oauth' | 'credentials';
+  connectUrl: string;
+};
+
+export type PendingConnect = {
+  id: string;
+  sources: ConnectSourceLink[];
+  indexUrl: string;
+  connected?: string[];
+};
+
+export type ConnectResult = {
+  outcome: 'done' | 'skipped';
+  opened: string[];
+};
 
 /** Map of question id → answer (string for single/text, string[] for multi). */
 export type AskAnswers = Record<string, string | string[]>;
@@ -109,29 +126,11 @@ export interface SpinnerHandle {
 
 /**
  * Context the agent attaches to a 401 so the caller can pick the right copy.
- *
- * `hasSettingsConflict` is true when a Claude Code settings file (project,
- * project-local, the user's global config, or managed) actually overrides the
- * LLM Gateway auth. `conflicts` carries the exact files and keys so the screen
- * can name them. When there is no conflict, the 401 has a different cause (bad
- * PAT prefix, missing scope, expired key, region mismatch) and we should not
- * advise the user to log out of Claude Code.
  */
 export interface AuthErrorDetail {
-  hasSettingsConflict: boolean;
-  conflicts?: SettingsConflict[];
-  /**
-   * True when the agent SDK authenticated from a stored Claude login
-   * (`apiKeySource: "/login managed key"`) instead of the wizard's gateway
-   * token — conflicting Anthropic credentials. Takes priority in the screen.
-   */
-  usingManagedLogin?: boolean;
-  /** Human-readable places a conflicting Anthropic credential may live. */
-  credentialPlaces?: string[];
   /**
    * True when a pre-run refresh already failed on a dead grant. The login is
-   * gone and re-running is the only fix, so this outranks every other branch —
-   * none of the usual advice (key type, scopes, region) applies.
+   * gone and re-running is the only fix, so this outranks the API key guidance.
    */
   sessionExpired?: boolean;
   logFilePath: string;
@@ -222,4 +221,13 @@ export interface AgentInteraction {
     notice: TaskNotice,
     context: { signal: AbortSignal },
   ) => Promise<boolean>;
+  connectSources?: (
+    request: PendingConnect,
+    context: {
+      signal: AbortSignal;
+      onConnectedChange?: (
+        listener: (connectedKinds: string[]) => void,
+      ) => () => void;
+    },
+  ) => Promise<ConnectResult>;
 }

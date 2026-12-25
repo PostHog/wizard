@@ -1,7 +1,9 @@
 import * as fs from 'node:fs';
+import { analytics } from '@utils/analytics';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { Integration } from '@shared/constants';
+import { ErrorCodes, WizardError } from '@shared/errors';
 import { DiscoveryConsent } from '@shared/run-state';
 
 vi.mock('@agent', async (importOriginal) => ({
@@ -23,8 +25,6 @@ import {
   DECISIONS_MAX_QUESTIONS_PER_CALL,
 } from '@services/detection/decisions/ask';
 import {
-  actionableAnswer,
-  questionFacts,
   DECISIONS_KEY,
   decisionsTransport,
   getDecisions,
@@ -41,11 +41,10 @@ import {
   DECISIONS_AGREE_PROBABILITY,
   routeIntegration,
 } from '@services/detection/decisions/framework';
-import { QUESTIONS } from '@services/detection/decisions/questions';
 import {
-  compareProjectReports,
-  detectProjectsWithDecisions,
+  describeMainApp,
   judgeProjects,
+  judgeRepoProjects,
 } from '@services/detection/decisions/projects';
 import type {
   DecisionAnswer,
@@ -309,8 +308,8 @@ describe('runProgramDecisions', () => {
       installDir: project({
         'package.json': JSON.stringify({ dependencies: { next: '15' } }),
       }),
-      // The run's flag lets Decisions ask.
-      frameworkContext: { decisionsUse: 'traits' },
+      // The runner cleared the run to ask.
+      frameworkContext: { decisionsUse: true },
       credentials: { gateway: GATEWAY.gateway },
       discoveryConsent: DiscoveryConsent.Granted,
       noTelemetry: false,
@@ -339,15 +338,25 @@ describe('runProgramDecisions', () => {
     { ...predicate('market'), shared: true as const },
   ];
 
-  it('stores shadow answers that programs may not act on', async () => {
-    const sess = session();
-    await runDecisionSpecs(specs, ctx(sess, fakeGateway()));
-    expect(getDecisions(sess)?.mode).toBe('shadow');
-    expect(getDecisions(sess)?.answers.uses_x).toBeDefined();
-    expect(actionableAnswer(sess, 'uses_x')).toBeUndefined();
+  it('stores the answers and reports them once on the event', async () => {
+    const capture = vi
+      .spyOn(analytics, 'wizardCapture')
+      .mockImplementation(() => undefined);
+    try {
+      const sess = session();
+      await runDecisionSpecs(specs, ctx(sess, fakeGateway()));
+      expect(getDecisions(sess)?.answers.uses_x).toBeDefined();
+      const completed = capture.mock.calls.filter(
+        ([event]) => event === 'decisions detection completed',
+      );
+      expect(completed).toHaveLength(1);
+      expect(completed[0][1]).toMatchObject({ mode: 'traits' });
+    } finally {
+      capture.mockRestore();
+    }
   });
 
-  it('asks nothing and stores nothing while the flag leaves Decisions off', async () => {
+  it('asks nothing and stores nothing before the runner clears the run to ask', async () => {
     const fetchImpl = fakeGateway();
     const sess = session({ frameworkContext: {} });
     expect(await runDecisionSpecs(specs, ctx(sess, fetchImpl))).toBeNull();
@@ -549,7 +558,7 @@ describe('judgeProjects', () => {
     });
   });
 
-  it('returns null when the call fails, so the caller keeps its agent scan', async () => {
+  it('returns null when the call fails', async () => {
     const snapshot = walkRepo(project({ 'go.mod': 'module x' }));
     expect(
       await judgeProjects(snapshot, GATEWAY, {
@@ -558,23 +567,46 @@ describe('judgeProjects', () => {
       }),
     ).toBeNull();
   });
+});
 
-  it('compares reports by path and target', () => {
-    const agent = {
-      repoType: 'single' as const,
-      projects: [
-        {
-          path: '.',
-          framework: 'Next.js',
-          targetId: 'nextjs',
-          hasPostHog: false,
-        },
-      ],
-    };
-    expect(compareProjectReports(agent, agent)).toMatchObject({
-      projects_agree: true,
-      repo_type_agree: true,
+describe('the folders a project judgment asks about', () => {
+  // More folders than one call takes, with the app sorting after every package.
+  const files: Record<string, string> = {
+    'services/web/package.json': JSON.stringify({
+      dependencies: { next: '15' },
+    }),
+  };
+  for (let i = 0; i < 35; i++) {
+    const name = `packages/p${String(i).padStart(2, '0')}/package.json`;
+    files[name] = JSON.stringify({ dependencies: {} });
+  }
+  const asked = async (first?: string[]): Promise<GatewayBody> => {
+    const fetchImpl = fakeGateway();
+    await judgeProjects(walkRepo(project(files)), GATEWAY, {
+      targets: [{ id: 'nextjs', name: 'Next.js' }],
+      recommend: true,
+      first,
+      fetchImpl,
     });
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    return JSON.parse(
+      String((fetchImpl.mock.calls[0][1] as Parameters<typeof fetch>[1])?.body),
+    ) as GatewayBody;
+  };
+
+  it('fills one call, and takes the folders named first before the cap', async () => {
+    const body = await asked(['services/web']);
+    expect(Object.keys(body.questions)).toHaveLength(32);
+    expect(Object.keys(body.questions.primary_app.criteria ?? {})[0]).toBe(
+      'services/web',
+    );
+  });
+
+  it('leaves out a late folder nobody named first', async () => {
+    const body = await asked();
+    expect(
+      Object.keys(body.questions.primary_app.criteria ?? {}),
+    ).not.toContain('services/web');
   });
 });
 
@@ -656,7 +688,7 @@ describe('ranking projects as a trait source', () => {
   function ranking(installDir: string, context: Record<string, unknown> = {}) {
     const session = {
       installDir,
-      frameworkContext: { decisionsUse: 'traits', ...context },
+      frameworkContext: { decisionsUse: true, ...context },
       credentials: { gateway: GATEWAY.gateway },
       discoveryConsent: DiscoveryConsent.Granted,
       noTelemetry: false,
@@ -725,13 +757,13 @@ describe('ranking projects as a trait source', () => {
   it('ranks the whole workspace when the run started in one member of it', async () => {
     const root = monorepo();
     const { session, sink, claims } = ranking(path.join(root, 'apps/web'), {
-      // What discovery leaves with the flag on: the walk of the workspace root.
+      // What discovery leaves: the walk of the workspace root.
       discovery: {
         rootDir: root,
         files: walkRepo(root),
-        mode: 'one-project',
         runProject: 'apps/web',
         detected: {},
+        tools: { tools: [], complete: true },
         projects: { workspaces: [] },
       },
     });
@@ -748,10 +780,46 @@ describe('ranking projects as a trait source', () => {
     expect(claims('apps/web')?.mainApp).toBeUndefined();
   });
 
+  it('reports a refused token for a program that asks no questions, and only a refusal', async () => {
+    const { session, sink } = ranking(monorepo());
+    session.credentials = {
+      accessToken: 'pha_oauth',
+      host: { region: 'us', apiHost: 'https://us.posthog.com' },
+    } as ProgramSession['credentials'];
+    vi.mocked(gatewayAuth)
+      .mockRejectedValueOnce(
+        new WizardError(
+          'Try again next week.',
+          undefined,
+          ErrorCodes.GatewayRunLimit,
+        ),
+      )
+      .mockRejectedValueOnce(new Error('could not reach the gateway'));
+    const fetchImpl = fakeGateway({ choices: ANSWERS });
+    const onRanked = vi.fn();
+    const source = {
+      session,
+      setFrameworkContext: () => undefined,
+      programId: 'feature-flags',
+      sink,
+      fetchImpl,
+      onRanked,
+    };
+
+    await runDecisionsSource([], source);
+    await runDecisionsSource([], source);
+
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(onRanked.mock.calls).toEqual([
+      [{ mintRefused: ErrorCodes.GatewayRunLimit }],
+      ['unanswered'],
+    ]);
+  });
+
   it('asks the same question of the same walk once in a run', async () => {
     const dir = monorepo();
     const { session } = ranking(dir);
-    // One walk, as a run holds: the trait source and the agent scan's comparison both judge it.
+    // One walk, as a run holds, judged twice with the same question.
     const scan = walkRepo(dir);
     const gateway = fakeGateway({ choices: ANSWERS });
     vi.stubGlobal('fetch', gateway);
@@ -761,10 +829,10 @@ describe('ranking projects as a trait source', () => {
         programId: 'posthog-integration',
         recommend: true,
       };
-      const first = await detectProjectsWithDecisions(session, options, scan);
-      const second = await detectProjectsWithDecisions(session, options, scan);
-      expect(first).not.toBeNull();
-      expect(second).toBe(first);
+      const first = await judgeRepoProjects(session, options, scan);
+      const second = await judgeRepoProjects(session, options, scan);
+      expect(first.judged).not.toBeNull();
+      expect(second.judged).toBe(first.judged);
       expect(gateway).toHaveBeenCalledTimes(1);
     } finally {
       vi.unstubAllGlobals();
@@ -800,58 +868,6 @@ describe('judgeProjects with one folder', () => {
   });
 });
 
-describe('questionFacts', () => {
-  function answered(
-    mode: 'shadow' | 'primary',
-    answers: Record<string, DecisionAnswer>,
-  ): ProgramSession {
-    return {
-      frameworkContext: { [DECISIONS_KEY]: { mode, answers } },
-    } as unknown as ProgramSession;
-  }
-  const keys = [
-    'product_category',
-    'calls_llm_api',
-    'structured_logging',
-    'otel_exporter',
-  ] as const;
-
-  it('renders the declared facts for confident primary answers only', () => {
-    const session = answered('primary', {
-      product_category: {
-        kind: 'choice',
-        choice: 'ecommerce',
-        probability: 0.9,
-        probabilities: {},
-      },
-      calls_llm_api: { kind: 'predicate', probability: 0.95 },
-      structured_logging: { kind: 'predicate', probability: 0.05 },
-      otel_exporter: { kind: 'predicate', probability: 0.4 },
-    });
-    expect(questionFacts(session, keys)).toEqual([
-      'Product category: ecommerce. Shape the event plan around it.',
-      QUESTIONS.calls_llm_api.facts?.likely,
-      QUESTIONS.structured_logging.facts?.unlikely,
-    ]);
-  });
-
-  it('gives no facts in shadow mode or for an "other" choice', () => {
-    const answers: Record<string, DecisionAnswer> = {
-      product_category: {
-        kind: 'choice',
-        choice: 'other',
-        probability: 0.99,
-        probabilities: {},
-      },
-      calls_llm_api: { kind: 'predicate', probability: 0.95 },
-    };
-    expect(questionFacts(answered('shadow', answers), keys)).toEqual([]);
-    expect(
-      questionFacts(answered('primary', answers), ['product_category']),
-    ).toEqual([]);
-  });
-});
-
 describe('decisionsTransport', () => {
   const login = {
     accessToken: 'pha_oauth',
@@ -862,7 +878,7 @@ describe('decisionsTransport', () => {
     vi.mocked(gatewayAuth).mockReset();
   });
 
-  const ON = { frameworkContext: { decisionsUse: 'compare' } };
+  const ON = { frameworkContext: { decisionsUse: true } };
 
   it("uses the run's pre-issued key without minting", async () => {
     const session = {
@@ -873,8 +889,8 @@ describe('decisionsTransport', () => {
     expect(gatewayAuth).not.toHaveBeenCalled();
   });
 
-  it('gives no transport, and so sends nothing, while the flag leaves Decisions off', async () => {
-    for (const frameworkContext of [{}, { decisionsUse: 'off' }]) {
+  it('gives no transport, and so sends nothing, before the runner clears the run to ask', async () => {
+    for (const frameworkContext of [{}, { decisionsUse: false }]) {
       const session = {
         frameworkContext,
         credentials: { ...login, gateway: GATEWAY.gateway },
@@ -925,5 +941,40 @@ describe('decisionsTransport', () => {
     vi.mocked(gatewayAuth).mockRejectedValue(new Error('mint refused'));
     const session = { ...ON, credentials: login } as unknown as ProgramSession;
     expect(await decisionsTransport(session, 'metrics')).toBeNull();
+  });
+});
+
+describe('describeMainApp', () => {
+  const project = (projectPath: string, recommended = false) => ({
+    path: projectPath,
+    framework: 'Next.js',
+    targetId: 'nextjs',
+    hasPostHog: false,
+    recommended,
+  });
+
+  it('names the main app, then the likeliest others', () => {
+    expect(
+      describeMainApp(
+        {
+          'apps/app': 0.82,
+          'apps/web': 0.1,
+          docs: 0.05,
+          'apps/api': 0.02,
+          a: 0.01,
+          b: 0,
+        },
+        [project('apps/app', true), project('apps/web')],
+      ),
+    ).toBe(
+      'apps/app (0.82) · apps/web 0.10 · docs 0.05 · apps/api 0.02 · a 0.01 · 1 more',
+    );
+  });
+
+  it('says when no project cleared the bar, or when the main app was not asked', () => {
+    expect(describeMainApp({ 'apps/app': 0.4, 'apps/web': 0.35 }, [])).toBe(
+      'none at or above 0.6 · apps/app 0.40 · apps/web 0.35',
+    );
+    expect(describeMainApp({}, [])).toBe('not asked');
   });
 });

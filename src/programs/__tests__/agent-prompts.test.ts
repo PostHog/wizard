@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { PROGRAM_REGISTRY } from '@programs/program-runner/program-registry';
 import { Sequence } from '@shared/constants';
 import { TRAITS } from '@services/project-discovery';
+import { withFragments } from '@programs/shared/prompt-fragments';
 
 const PROGRAMS = path.resolve(__dirname, '..');
 // Every program that bundles prompts.
@@ -26,7 +27,7 @@ function readPrompts(dir: string): Record<string, string> {
       .filter((file) => file.endsWith('.md'))
       .map((file) => [
         file.replace(/\.md$/, ''),
-        fs.readFileSync(path.join(dir, file), 'utf8'),
+        withFragments(fs.readFileSync(path.join(dir, file), 'utf8')),
       ]),
   );
 }
@@ -54,6 +55,14 @@ describe.each(BUNDLES)('%s agent prompts', (program, config) => {
 
   it('imports every prompt in its agent folder', async () => {
     expect(await config.agentPrompts?.()).toEqual(own);
+  });
+
+  it('fills in every shared fragment a prompt names', async () => {
+    const bundled = Object.entries((await config.agentPrompts?.()) ?? {});
+
+    const unfilled = bundled.filter(([, text]) => /\{\{> \w+\}\}/.test(text));
+
+    expect(unfilled.map(([type]) => type)).toEqual([]);
   });
 
   // The parser reads a prompt with no frontmatter as a task with no dependencies, and any flag but `true` as false.

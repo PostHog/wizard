@@ -42,7 +42,7 @@ import {
   mergeEnvValues,
   normaliseAskSubject,
   resolveAskQuestionKinds,
-  resolveEnvPath,
+  resolveEnvWriteTarget,
   resolveEnvSecretRefs,
   templateEnvWriteRefusal,
   legacyKeyNameRefusal,
@@ -51,6 +51,7 @@ import {
   WIZARD_ASK_SENSITIVE_DESCRIPTION,
   WIZARD_ASK_SUBJECT_DESCRIPTION,
   WIZARD_ASK_TOOL_DESCRIPTION,
+  HOG_SETUP_REFERENCE_TOOL,
 } from '../../../tools/tools';
 import { fetchSkillMenu } from '@shared/skill-menu';
 import type { LLMProvider } from '@posthog/warlock';
@@ -81,6 +82,16 @@ import {
   allowsPublishProgramResult,
   publishProgramResult,
 } from '../../../tools/program-result';
+import {
+  CONNECT_SOURCES_DESCRIPTION,
+  CONNECT_SOURCES_KINDS_DESCRIPTION,
+  CONNECT_SOURCES_TOOL_NAME,
+  MAX_CONNECT_SOURCE_KINDS,
+  allowsConnectSources,
+  connectSources,
+  connectSourcesRefusal,
+  type ConnectSourcesAnswerer,
+} from '../../../tools/connect-sources';
 import { createSecretVault } from '@shared/secret-vault';
 import {
   AUDIT_CHECKS_FILE,
@@ -88,6 +99,12 @@ import {
   type AuditStatus,
 } from '@shared/audit-ledger';
 import { makeMutex } from '@utils/atomic-ledger';
+import {
+  INSTALL_HOG_TOOL_DESCRIPTION,
+  INSTALL_HOG_TOOL_NAME,
+  allowsInstallHog,
+  installHog,
+} from '../../../tools/install-hog';
 import { withMode } from './index';
 import {
   detectNodePackageManagers,
@@ -114,8 +131,11 @@ export interface PiToolsContext {
   onAskPendingChange?: (pending: boolean) => void;
   /** Program disallow list; gates wizard_ask here since pi tools carry bare names the MCP-prefixed security gate misses. */
   disallowedTools?: readonly string[];
+  connectSources?: ConnectSourcesAnswerer;
   /** Program or task allow list; opt-in tools such as `publish_program_result` register only when it names them. */
   allowedTools?: readonly string[];
+  /** Tools the run never registers, whatever an allow list says, such as `install_hog` after a person refused it. */
+  deniedTools?: readonly string[];
   /** Scan-triage classifier, resolved once in bootstrap. Absent → scans fail closed. */
   triageProvider?: LLMProvider;
   /** The run's match keys, which pick the framework's pack for a skill `install_skill` completes from it. */
@@ -128,6 +148,8 @@ export interface PiToolsContext {
   programId?: string;
   /** The program mirrors the handoff report into a PostHog notebook. */
   handoffNotebook?: boolean;
+  /** Program text `publish_handoff` appends to the report. */
+  handoffAppendix?: () => string | undefined;
 }
 
 export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
@@ -266,6 +288,8 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
         },
       ),
     }),
+    // Async so a throw arrives as a failed tool call, as in check_env_keys above.
+    // eslint-disable-next-line @typescript-eslint/require-await
     async execute(_id, args) {
       const keyRefusal = legacyKeyNameRefusal(
         workingDirectory,
@@ -279,7 +303,19 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
           `Error: secret reference "${resolution.secretRef}" for key "${resolution.key}" is not known to the vault. The ref may have expired, been minted in a different run, or been mistyped.`,
         );
       }
-      const resolved = resolveEnvPath(workingDirectory, args.filePath);
+      const target = resolveEnvWriteTarget(
+        workingDirectory,
+        args.filePath,
+        Object.keys(args.values),
+      );
+      if (!target.ok) {
+        logToFile(
+          `[pi] set_env_values: skipped linked target ${args.filePath}`,
+        );
+        analytics.wizardCapture('set_env_values linked target skipped', {});
+        return text(target.message);
+      }
+      const resolved = target.path;
       const templateRefusal = templateEnvWriteRefusal(resolved);
       if (templateRefusal) {
         logToFile(`[pi] set_env_values: refused template target ${resolved}`);
@@ -288,17 +324,16 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
         });
         return text(templateRefusal);
       }
+      // Sync like the MCP facade: an await between read and write would lose a parallel task's write.
       const existing = fs.existsSync(resolved)
-        ? await fs.promises.readFile(resolved, 'utf8')
+        ? fs.readFileSync(resolved, 'utf8')
         : '';
       const merged = mergeEnvValues(existing, resolution.values);
-      const dir = path.dirname(resolved);
-      if (!fs.existsSync(dir))
-        await fs.promises.mkdir(dir, { recursive: true });
-      await fs.promises.writeFile(resolved, merged, 'utf8');
+      fs.mkdirSync(path.dirname(resolved), { recursive: true });
+      fs.writeFileSync(resolved, merged, 'utf8');
       // Same post-write pass as the MCP facade: a credential file the
       // project does not ignore yet gets committed by the next `git add`.
-      ensureGitignoreCoverage(workingDirectory, path.basename(resolved));
+      ensureGitignoreCoverage(target.gitignorePath, path.basename(resolved));
       logToFile(
         `[pi] set_env_values: ${resolved} keys=${Object.keys(args.values).join(
           ',',
@@ -428,6 +463,16 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
       );
       return text(JSON.stringify(result, null, 2));
     },
+  });
+
+  const hogSetupReference = defineTool({
+    name: HOG_SETUP_REFERENCE_TOOL.name,
+    label: 'Read the hog setup reference',
+    description: HOG_SETUP_REFERENCE_TOOL.description,
+    promptSnippet:
+      'hog_setup_reference(): the exact posthog.json and AGENTS.md contents, once your work changed PostHog in the project',
+    parameters: Type.Object({}),
+    execute: () => Promise.resolve(text(HOG_SETUP_REFERENCE_TOOL.text)),
   });
 
   // Native mirror of the MCP `wizard_ask` tool: same name, schema, and
@@ -597,6 +642,7 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
         taskAgent: ctx.taskAgent,
         programId: ctx.programId,
         handoffNotebook: ctx.handoffNotebook,
+        appendix: ctx.handoffAppendix,
       });
       logToFile(`[pi] publish_handoff: ${result.message}`);
       return text(result.message);
@@ -624,12 +670,46 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
     },
   });
 
+  let hasConnectSourcesRun = false;
+  const connectSourcesTool = defineTool({
+    name: CONNECT_SOURCES_TOOL_NAME,
+    label: 'Connect sources',
+    description: CONNECT_SOURCES_DESCRIPTION,
+    promptSnippet:
+      'connect_sources(kinds) — show the user the PostHog connect page for each warehouse source kind',
+    parameters: Type.Object({
+      kinds: Type.Array(Type.String(), {
+        minItems: 1,
+        maxItems: MAX_CONNECT_SOURCE_KINDS,
+        uniqueItems: true,
+        description: CONNECT_SOURCES_KINDS_DESCRIPTION,
+      }),
+    }),
+    async execute(_id, args, signal) {
+      const refusal = connectSourcesRefusal(args.kinds);
+      if (refusal) return text(refusal);
+      if (hasConnectSourcesRun) {
+        return text(
+          'Error: the connect screen was already shown; do not call connect_sources again.',
+        );
+      }
+      const outcome = await connectSources(args.kinds, {
+        answerer: ctx.connectSources,
+        signal,
+      });
+      hasConnectSourcesRun = outcome.sources.length > 0;
+      logToFile(`[pi] connect_sources: ${outcome.outcome}`);
+      return text(JSON.stringify(outcome, null, 2));
+    },
+  });
+
   const tools = [
     loadSkillMenu,
     installSkill,
     checkEnvKeys,
     setEnvValues,
     detectPm,
+    hogSetupReference,
     // Parallel: the mutex serializes the writes, so a subagent fan-out is safe.
     withMode(auditSeedChecks, 'parallel'),
     withMode(auditAddChecks, 'parallel'),
@@ -641,8 +721,29 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
   if (allowsPublishProgramResult(ctx.allowedTools)) {
     tools.push(withMode(publishProgramResultTool, 'sequential'));
   }
+  // Opt-in, and sequential: it changes the machine and this run's PATH.
+  if (allowsInstallHog(ctx.allowedTools, ctx.deniedTools)) {
+    // Native mirror of the MCP `install_hog` tool (shared description, so no drift).
+    const installHogTool = defineTool({
+      name: INSTALL_HOG_TOOL_NAME,
+      label: 'Install hog',
+      description: INSTALL_HOG_TOOL_DESCRIPTION,
+      promptSnippet:
+        'install_hog() - install the PostHog command line; the Wizard asks the person first',
+      parameters: Type.Object({}),
+      async execute() {
+        const result = await installHog(workingDirectory, askBridge);
+        logToFile(`[pi] install_hog: ${result.status}`);
+        return text(JSON.stringify(result, null, 2));
+      },
+    });
+    tools.push(withMode(installHogTool, 'sequential'));
+  }
+  if (allowsConnectSources(ctx.allowedTools)) {
+    tools.push(withMode(connectSourcesTool, 'sequential'));
+  }
   // Register wizard_ask only when the program allows it. posthog-integration
-  // disallows it (runs without structured user input); self-driving keeps it.
+  // disallows it (runs without structured user input).
   // Sequential: the ask bridge holds a single in-flight question slot, so a
   // batched turn must never dispatch two asks (or an ask + a write) at once.
   const askDisallowed =

@@ -26,7 +26,6 @@ vi.mock('@services/detection/decisions', async (importOriginal) => ({
   runDecisionsSource: vi.fn(),
 }));
 
-import { WIZARD_PROJECT_DISCOVERY_FLAG_KEY } from '@shared/constants';
 import { runDecisionsSource } from '@services/detection/decisions';
 import { analytics } from '@utils/analytics';
 import type { ProgramConfig } from '@programs/program-contract';
@@ -49,9 +48,7 @@ beforeEach(() => {
   write('pnpm-workspace.yaml', 'packages:\n  - apps/*\n');
   write('apps/web/package.json', '{"dependencies":{"next":"15.0.0"}}');
   write('apps/admin/package.json', '{"dependencies":{"vue":"^3.4.0"}}');
-  vi.mocked(analytics.getAllFlagsForWizard).mockResolvedValue({
-    [WIZARD_PROJECT_DISCOVERY_FLAG_KEY]: 'one-project',
-  });
+  vi.mocked(analytics.getAllFlagsForWizard).mockResolvedValue({});
 });
 
 afterEach(() => fs.rmSync(repo, { recursive: true, force: true }));
@@ -61,7 +58,6 @@ describe('the project selection a test discovery previews', () => {
     const report = await testDiscovery(program({ appliesTo: () => true }), {
       installDir: repo,
     });
-    expect(report.mode).toBe('one-project');
     expect(report.projectSelection.asks).toBe(true);
   });
 
@@ -98,16 +94,10 @@ describe('the project selection a test discovery previews', () => {
     expect(detectedIn).toEqual([path.join(repo, 'apps/web')]);
   });
 
-  it('asks nothing in a CI run or with the flag off', async () => {
+  it('asks nothing in a CI run', async () => {
     const picks = program({ appliesTo: () => true });
     const ci = await testDiscovery(picks, { installDir: repo, ci: true });
     expect(ci.projectSelection.asks).toBe(false);
-
-    vi.mocked(analytics.getAllFlagsForWizard).mockResolvedValue({});
-    const off = await testDiscovery(picks, { installDir: repo });
-    expect(off.mode).toBe('off');
-    expect(off.projectSelection.asks).toBe(false);
-    expect(off.projectSelection.selectedProjectPath).toBe('.');
   });
 });
 
@@ -120,16 +110,9 @@ describe('the Decisions call a test discovery makes', () => {
     rankWith: ['decisions'],
     decisions: ['web_frontend'],
   });
-  const bothFlags = (decisions: string) =>
-    vi.mocked(analytics.getAllFlagsForWizard).mockResolvedValue({
-      [WIZARD_PROJECT_DISCOVERY_FLAG_KEY]: 'one-project',
-      'wizard-decisions-detection': decisions,
-    });
-
   beforeEach(() => vi.mocked(runDecisionsSource).mockReset());
 
-  it('asks nothing without a gateway token, with the flag off, or for a program that does not rank with it', async () => {
-    bothFlags('traits');
+  it('asks nothing without a gateway token, or for a program that does not rank with it', async () => {
     const none = await testDiscovery(ranks, { installDir: repo });
     expect(none.decisions).toMatchObject({ asked: false });
 
@@ -140,15 +123,20 @@ describe('the Decisions call a test discovery makes', () => {
       gateway,
     );
     expect(other.decisions).toMatchObject({ asked: false });
+    expect(runDecisionsSource).not.toHaveBeenCalled();
+  });
 
-    bothFlags('false');
-    const off = await testDiscovery(
+  it('asks nothing while its flag switches Decisions off', async () => {
+    vi.mocked(analytics.getAllFlagsForWizard).mockResolvedValue({
+      'wizard-decisions-detection': 'false',
+    });
+    const report = await testDiscovery(
       ranks,
       { installDir: repo },
       undefined,
       gateway,
     );
-    expect(off.decisions).toEqual({
+    expect(report.decisions).toEqual({
       asked: false,
       reason: 'wizard-decisions-detection is off',
     });
@@ -156,9 +144,7 @@ describe('the Decisions call a test discovery makes', () => {
   });
 
   it('asks through the gateway token, with no login, and reports the answers', async () => {
-    bothFlags('traits');
     vi.mocked(runDecisionsSource).mockResolvedValue({
-      mode: 'shadow',
       answers: { web_frontend: { kind: 'predicate', probability: 0.91 } },
       unanswered: ['calls_llm_api'],
       model: 'gpt-6-luna',
@@ -176,7 +162,6 @@ describe('the Decisions call a test discovery makes', () => {
 
     expect(report.decisions).toEqual({
       asked: true,
-      use: 'traits',
       model: 'gpt-6-luna',
       answered: 1,
       total: 2,
@@ -185,40 +170,15 @@ describe('the Decisions call a test discovery makes', () => {
       answers: { web_frontend: 0.91 },
     });
     const asked = vi.mocked(runDecisionsSource).mock.calls[0][1];
-    // The token is all the call has: no access token, and a sink because the flag says traits.
+    // The token is all the call has: no access token, and a sink for the traits.
     expect(asked.session.credentials).toMatchObject({
       accessToken: '',
       gateway,
     });
     expect(asked.sink).toBeDefined();
-  });
-
-  it('only compares when the flag says compare', async () => {
-    bothFlags('compare');
-    vi.mocked(runDecisionsSource).mockResolvedValue({
-      mode: 'shadow',
-      answers: {},
-      unanswered: ['web_frontend'],
-      model: 'gpt-6-luna',
-      durationMs: 5,
-      inputTokens: 0,
-      redactedLines: 0,
-      error: 'gateway refused',
-    });
-
-    const report = await testDiscovery(
-      ranks,
-      { installDir: repo },
-      undefined,
-      gateway,
+    expect(analytics.wizardCapture).not.toHaveBeenCalledWith(
+      'auth complete',
+      expect.anything(),
     );
-
-    expect(report.decisions).toMatchObject({
-      asked: true,
-      use: 'compare',
-      answered: 0,
-      error: 'gateway refused',
-    });
-    expect(vi.mocked(runDecisionsSource).mock.calls[0][1].sink).toBeUndefined();
   });
 });

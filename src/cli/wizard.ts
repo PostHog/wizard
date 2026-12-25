@@ -1,8 +1,7 @@
 import yargs from 'yargs';
-import { hideBin } from 'yargs/helpers';
 import type { Argv } from 'yargs';
 import { IS_PRODUCTION_BUILD } from '@env';
-import { Harness, Sequence } from '@shared/constants';
+import { Sequence } from '@shared/constants';
 import { regionOption } from '@shared/headless-mode';
 import {
   initLocalDev,
@@ -14,7 +13,13 @@ import {
   parseContextMillVersion,
 } from '@shared/context-mill-version';
 import { configureLogFile } from '@utils/debug';
-import { toCommandModule, type Command } from './commands/command';
+import { setTelemetryOptOut } from '@shared/telemetry-opt-out';
+import { resolveNoTelemetry } from './runners/resolve-no-telemetry';
+import { getLauncher, wizardCommand } from '@shared/launcher';
+import { VERSION } from '@shared/version';
+import { commandKeys, toCommandModule, type Command } from './commands/command';
+import type { CommandGrammar } from '@shared/command-line';
+import { endWith, RunEnded } from './runners/signals';
 import { ErrorCodes } from '@shared/errors';
 import { emitWizardError } from '@shared/errors';
 
@@ -41,8 +46,14 @@ export const GLOBAL_OPTIONS = {
   telemetry: {
     default: true,
     describe:
-      'Send wizard run state to PostHog (pass --no-telemetry to disable)\nenv: POSTHOG_WIZARD_TELEMETRY',
+      'Send usage analytics, errors and run state to PostHog, and request feature flags. Pass --no-telemetry to do none of it\nenv: POSTHOG_WIZARD_NO_TELEMETRY, DO_NOT_TRACK',
     type: 'boolean' as const,
+  },
+  // yargs reads POSTHOG_WIZARD_NO_TELEMETRY and --noTelemetry as this option; resolveNoTelemetry honors both.
+  'no-telemetry': {
+    describe: 'Read from POSTHOG_WIZARD_NO_TELEMETRY; see --telemetry',
+    type: 'string' as const,
+    hidden: true,
   },
   'api-key': {
     describe:
@@ -54,10 +65,23 @@ export const GLOBAL_OPTIONS = {
       'PostHog project ID to use (optional; when not set, uses default from API key or OAuth)\nenv: POSTHOG_WIZARD_PROJECT_ID',
     type: 'string' as const,
   },
-  // Hidden while `wizard-project-discovery` rolls out.
+  // Hidden: a caller's option, for runs with nobody to ask.
   project: {
     describe:
       'The project a non-interactive run works in, as a path from the workspace root (e.g. apps/web)\nenv: POSTHOG_WIZARD_PROJECT',
+    type: 'string' as const,
+    hidden: true,
+  },
+  // Hidden: a caller's mode. The run stops once its project selection is built and prints it.
+  'discovery-only': {
+    describe:
+      'With a non-interactive run: do what the run does up to its project selection, print the selection on a `phw-discovery:` line, and exit. No agent runs and no file changes.\nenv: POSTHOG_WIZARD_DISCOVERY_ONLY',
+    type: 'boolean' as const,
+    hidden: true,
+  },
+  'discovery-out': {
+    describe:
+      'With --discovery-only: save the discovery result as JSON to this file instead of printing it\nenv: POSTHOG_WIZARD_DISCOVERY_OUT',
     type: 'string' as const,
     hidden: true,
   },
@@ -101,13 +125,19 @@ export const GLOBAL_OPTIONS = {
 
 export class Wizard {
   private cli: Argv;
+  private readonly commandNames: string[] = [];
+  private readonly commandOptions: string[] = [];
 
-  private constructor() {
+  private constructor(private readonly args: readonly string[]) {
     // An empty variable would read as a bare `--test-discovery`, which turns a run into a printout.
     if (process.env.POSTHOG_WIZARD_TEST_DISCOVERY === '') {
       delete process.env.POSTHOG_WIZARD_TEST_DISCOVERY;
     }
-    let cli: Argv = yargs(hideBin(process.argv))
+    // An empty variable would read as a bare `--noTelemetry`, which opts out; empty means unset.
+    if (process.env.POSTHOG_WIZARD_NO_TELEMETRY === '') {
+      delete process.env.POSTHOG_WIZARD_NO_TELEMETRY;
+    }
+    let cli: Argv = yargs([...args])
       .env('POSTHOG_WIZARD')
       .options(GLOBAL_OPTIONS);
 
@@ -131,13 +161,6 @@ export class Wizard {
           hidden: true,
         })
         // Runner overrides — dev/test only, same lifecycle as --ci.
-        .option('harness', {
-          describe:
-            'Override the agent harness (pi | anthropic, deprecated). Wins over the PostHog runner flag.\nenv: POSTHOG_WIZARD_HARNESS',
-          choices: Object.values(Harness),
-          type: 'string',
-          hidden: true,
-        })
         .option('sequence', {
           describe:
             "Override the runner sequence (linear | orchestrator). Wins over the program's binding.\nenv: POSTHOG_WIZARD_SEQUENCE",
@@ -163,6 +186,11 @@ export class Wizard {
             'Test discovery mode: print the projects, traits and project selection a run finds before login, then exit. Pass json for JSON.',
           type: 'string',
           choices: ['', 'text', 'json'],
+        })
+        .option('test-discovery-decisions', {
+          describe:
+            'With --test-discovery and WIZARD_CI_GATEWAY_TOKEN_FILE set: also ask Decisions, which sends a summary of the repo to the gateway.',
+          type: 'boolean',
         })
         .option('test-discovery-out', {
           describe:
@@ -206,6 +234,9 @@ export class Wizard {
         });
     }
 
+    const launcher = getLauncher();
+    if (launcher) cli = cli.scriptName(launcher.command);
+
     this.cli = cli
       // Middleware rather than an argv scan so the env path is covered too,
       // and it runs before any TUI takes the terminal.
@@ -217,6 +248,9 @@ export class Wizard {
         // getLocalDev().
         initLocalDev(argv);
         initContextMillVersion(argv.contextMillVersion);
+        // `run` scanned the command line and the environment before yargs;
+        // this catches any other form of the opt-out yargs accepts.
+        if (resolveNoTelemetry(argv)) setTelemetryOptOut(true);
 
         // Temporary.
         const notice = localMcpSkillsNotice({
@@ -247,34 +281,69 @@ export class Wizard {
       // Print a concise error and point to `--help`, instead of yargs' default
       // of dumping the entire usage screen under every failure.
       .fail((msg, err) => {
+        // A handler that ended the run already said why.
+        if (err instanceof RunEnded) throw err;
         const text = msg || (err && err.message) || 'Invalid arguments';
         process.stderr.write(
           `\n\x1b[1;91m✖ ${text}\x1b[0m\n` +
-            `  Run \`wizard --help\` to see available commands and options.\n\n`,
+            `  Run \`${wizardCommand()} --help\` to see available commands and options.\n\n`,
         );
         emitWizardError({ code: ErrorCodes.CliBadArgs, message: text });
-        process.exit(1);
+        endWith(1);
       })
+      // `--help` and `--version` end through the run's code, not the process.
+      .exitProcess(false)
       .help()
       .alias('help', 'h')
-      .version()
+      .version(VERSION)
       .alias('version', 'v');
   }
 
-  /** Start a chain; equivalent to `new Wizard().use(...cmds)`. */
-  static use(...cmds: Command[]): Wizard {
-    return new Wizard().use(...cmds);
+  /** Start a chain for one command line; `args` excludes the program and script. */
+  static for(args: readonly string[]): Wizard {
+    return new Wizard(args);
+  }
+
+  /** The declared command and option names, aliases included, that analytics may report. */
+  grammar(): CommandGrammar {
+    // @types/yargs 16 leaves out getOptions, which yargs 16 has.
+    const {
+      boolean: flags,
+      alias,
+      key,
+    } = (
+      this.cli as unknown as {
+        getOptions(): {
+          boolean: string[];
+          alias: Record<string, string[]>;
+          key: Record<string, unknown>;
+        };
+      }
+    ).getOptions();
+    const withAliases = (name: string) => [name, ...(alias[name] ?? [])];
+    return {
+      flags: new Set(flags.flatMap(withAliases)),
+      options: new Set([
+        ...Object.keys(key).flatMap(withAliases),
+        ...this.commandOptions,
+      ]),
+      commands: new Set(this.commandNames),
+    };
   }
 
   /** Register one or more commands with yargs. */
   use(...cmds: Command[]): this {
     for (const cmd of cmds) {
+      this.commandNames.push(
+        ...commandKeys(cmd.name).filter((name) => name !== '$0'),
+      );
+      this.commandOptions.push(...declaredOptionNames(cmd));
       this.cli = this.cli.command(toCommandModule(cmd, []));
     }
     return this;
   }
 
-  /** Parse argv and dispatch to the matching registered command. */
+  /** Parse the command line and dispatch to the matching registered command. */
   init(): void {
     // In published builds, `--ci` is undeclared, so yargs would reject it as
     // an unknown argument — accurate but unhelpful, since --help doesn't list
@@ -282,7 +351,7 @@ export class Wizard {
     // no-ops for the same reason (yargs only resolves env vars for declared
     // options). Detect both up front and exit with a message that explains why.
     if (IS_PRODUCTION_BUILD) {
-      const args = process.argv.slice(2);
+      const args = this.args;
       const argvHasCI = args.some(
         (a) => a === '--ci' || a === '--no-ci' || a.startsWith('--ci='),
       );
@@ -297,16 +366,14 @@ export class Wizard {
           code: ErrorCodes.CliFlagUnavailable,
           message: 'CI mode is not supported in published builds.',
         });
-        process.exit(1);
+        endWith(1);
       }
 
-      // --harness / --sequence / --model / --capture-aio are dev/test-only.
+      // --sequence / --model / --capture-aio are dev/test-only.
       // In published builds the env vars would silently no-op, so reject them
       // explicitly instead.
       const argvHasOverride = args.some(
         (a) =>
-          a === '--harness' ||
-          a.startsWith('--harness=') ||
           a === '--sequence' ||
           a.startsWith('--sequence=') ||
           a === '--model' ||
@@ -316,8 +383,6 @@ export class Wizard {
           a.startsWith('--capture-aio='),
       );
       const envHasOverride =
-        (process.env.POSTHOG_WIZARD_HARNESS != null &&
-          process.env.POSTHOG_WIZARD_HARNESS !== '') ||
         (process.env.POSTHOG_WIZARD_SEQUENCE != null &&
           process.env.POSTHOG_WIZARD_SEQUENCE !== '') ||
         (process.env.POSTHOG_WIZARD_MODEL != null &&
@@ -326,14 +391,14 @@ export class Wizard {
           process.env.POSTHOG_WIZARD_CAPTURE_AIO !== '');
       if (argvHasOverride || envHasOverride) {
         process.stderr.write(
-          `\n\x1b[1;91m✖ The --harness, --sequence, --model, and --capture-aio overrides are not available in published builds.\x1b[0m\n\n`,
+          `\n\x1b[1;91m✖ The --sequence, --model, and --capture-aio overrides are not available in published builds.\x1b[0m\n\n`,
         );
         emitWizardError({
           code: ErrorCodes.CliFlagUnavailable,
           message:
-            'The --harness, --sequence, --model, and --capture-aio overrides are not available in published builds.',
+            'The --sequence, --model, and --capture-aio overrides are not available in published builds.',
         });
-        process.exit(1);
+        endWith(1);
       }
 
       // `--local-mcp` used to be declared unconditionally, so published builds
@@ -356,11 +421,10 @@ export class Wizard {
           message:
             'The --local-dev, --local-context-mill, --local-mcp, and --local-posthog targets are not available in published builds.',
         });
-        process.exit(1);
+        endWith(1);
       }
     }
-    void this.cli.wrap(process.stdout.isTTY ? this.cli.terminalWidth() : 80)
-      .argv;
+    this.cli.wrap(process.stdout.isTTY ? this.cli.terminalWidth() : 80).parse();
   }
 }
 
@@ -378,3 +442,14 @@ const LOCAL_TARGET_ENV_VARS = [
   'POSTHOG_WIZARD_LOCAL_MCP',
   'POSTHOG_WIZARD_LOCAL_POSTHOG',
 ] as const;
+
+/** A command's option names and aliases, its subcommands' included. */
+function declaredOptionNames(cmd: Command): string[] {
+  return [
+    ...Object.entries(cmd.options ?? {}).flatMap(([name, option]) => [
+      name,
+      ...[option.alias ?? []].flat(),
+    ]),
+    ...(cmd.children ?? []).flatMap(declaredOptionNames),
+  ];
+}

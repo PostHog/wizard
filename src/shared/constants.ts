@@ -7,7 +7,7 @@ import { VERSION } from './version';
 // ── Models ──────────────────────────────────────────────────────────
 // Coordinate IDs/efforts with the mint allowlists and gateway transport/required prompt policy; see agent/runner/README.md.
 
-/** Next sonnet generation (a `MODEL_FLAG_VARIANTS` key in the switchboard). */
+/** Next sonnet generation. */
 export const SONNET_5_MODEL = 'claude-sonnet-5';
 
 /**
@@ -16,20 +16,24 @@ export const SONNET_5_MODEL = 'claude-sonnet-5';
  */
 export const DEFAULT_AGENT_MODEL = SONNET_5_MODEL;
 
-/** Undated haiku, for scan triage. The alias tracks the current 4.5 release rather than pinning one. */
-export const HAIKU_TRIAGE_MODEL = 'claude-haiku-4-5';
-
 /**
  * Cheaper, faster model for mechanical agent work (e.g. repo classification
  * during source-map detection). Passed via AgentConfig.modelOverride.
  */
-export const HAIKU_MODEL = HAIKU_TRIAGE_MODEL;
+export const HAIKU_MODEL = 'claude-haiku-4-5';
 
 // Locally supported OpenAI models; constants alone do not authorize gateway use.
 export const GPT5_6_LUNA_MODEL = 'openai/gpt-5.6-luna';
 export const GPT5_6_TERRA_MODEL = 'openai/gpt-5.6-terra';
 export const GPT5_6_SOL_MODEL = 'openai/gpt-5.6-sol';
 export const GPT6_SOL_MODEL = 'openai/gpt-6-sol';
+export const GPT6_1_TERRA_MODEL = 'openai/gpt-6.1-terra';
+export const GPT6_2_SOL_MODEL = 'openai/gpt-6.2-sol';
+export const SONNET_5_5_MODEL = 'claude-sonnet-5-5';
+
+/** The model and effort a task runs on when no flag entry, prompt or binding sets one. */
+export const DEFAULT_RUN_MODEL = SONNET_5_5_MODEL;
+export const DEFAULT_RUN_EFFORT = 'high' as const;
 
 // ── Agent runner routing axes ────────────────────────────────────────
 
@@ -44,8 +48,6 @@ export const GPT6_SOL_MODEL = 'openai/gpt-6-sol';
  * and `src/agent/runner/sequence/`.
  */
 export enum Harness {
-  /** Deprecated and unused for now: no program binds it and no run falls back to it. */
-  anthropic = 'anthropic',
   pi = 'pi',
 }
 
@@ -316,30 +318,23 @@ export const WIZARD_INTERACTION_EVENT_NAME = 'wizard interaction';
 export const WIZARD_REMARK_EVENT_NAME = 'wizard remark';
 /** Multivariate flag: `wizard-run` publishes to WizardRun, anything else to WizardSession. */
 export const WIZARD_RUN_SYNC_FLAG_KEY = 'wizard-run-sync';
-/** Multivariate flag: per-stage orchestrator overrides ride each variant's JSON payload (`{stage: {model?, effort?}}`). */
-export const WIZARD_ORCHESTRATOR_OVERRIDE_FLAG_KEY =
-  'wizard-orchestrator-override';
-/** Boolean flag: on → pi for self-driving. Payload carries `{model, effort?, harness?, sequence?}` (model = a `MODEL_FLAG_VARIANTS` key); missing/invalid payload keeps the non-flagged default. */
-export const WIZARD_SELF_DRIVING_USE_PI_HARNESS_FLAG_KEY =
-  'wizard-self-driving-use-pi-harness';
-/** Boolean flag: agentic project scoping for non-interactive basic-integration runs. */
-export const WIZARD_BASIC_INTEGRATION_AGENTIC_DETECTION_FLAG_KEY =
-  'wizard-basic-integration-agentic-detection';
+/** Multivariate flag: each variant's JSON payload sets models and efforts for the whole wizard, a program or one task (see `switchboard/flags/model-overrides.ts`). */
+export const WIZARD_MODEL_OVERRIDES_FLAG_KEY = 'wizard-model-overrides';
+/** Boolean flag read by posthog's mint: its payload lists the models, efforts and programs each gateway token admits. The wizard reads it to reject overrides the gateway would refuse. */
+export const WIZARD_GATEWAY_ALLOWLIST_FLAG_KEY = 'wizard-gateway-allowlist';
 /** Kill switch over a shipped default: ONLY an explicit 'false' excludes the AI Observability and Logs tasks from default integration runs — absent or fetch-failed means include, so the default never vanishes on a network hiccup. */
 export const WIZARD_DEFAULT_AIO_LOGS_FLAG_KEY = 'wizard-default-aio-logs';
 /** Launch flag: ONLY an explicit 'true' includes the MCP analytics task in default integration runs — absent or fetch-failed means exclude. */
 export const WIZARD_DEFAULT_MCP_ANALYTICS_FLAG_KEY =
   'wizard-default-mcp-analytics';
-/** Multivariate flag for the Decisions service. `compare`, or `true`, asks and only logs the answers. `traits` also writes them as traits when project discovery is on. Anything else, a failed read included, makes no request. */
+/** Kill switch for the Decisions service: ONLY 'false' or 'off' stops every Decisions request — absent, fetch-failed or unread under a telemetry opt-out means ask. Serve only 'traits' or 'off'; see src/services/README.md. */
 export const WIZARD_DECISIONS_DETECTION_FLAG_KEY = 'wizard-decisions-detection';
 /** Boolean flag: true lets the warehouse-destination program run. */
 export const WIZARD_WAREHOUSE_DESTINATIONS_FLAG_KEY =
   'wizard-warehouse-destinations';
-/** Multivariate flag: `one-project` or `run-lists` turns project discovery on; anything else is `off`. */
-export const WIZARD_PROJECT_DISCOVERY_FLAG_KEY = 'wizard-project-discovery';
-/** Boolean flag: ONLY an explicit 'true' asks the email provider question after a successful interactive install. */
-export const WIZARD_EMAIL_PROVIDER_OFFER_FLAG_KEY =
-  'wizard-email-provider-offer';
+/** Boolean flag: ONLY an explicit 'true' offers to describe the imported tables from the project's code. Read before login, so it sees no person or organization. */
+export const WIZARD_WAREHOUSE_CATALOG_HINTS_FLAG_KEY =
+  'wizard-warehouse-catalog-hints';
 /** Boolean flag: ONLY an explicit 'true' reads declared PostHog SDK majors as traits and loads the matching SDK skill. */
 export const WIZARD_VERSIONED_SDK_SKILLS_FLAG_KEY =
   'wizard-versioned-sdk-skills';
@@ -347,15 +342,13 @@ export const WIZARD_VERSIONED_SDK_SKILLS_FLAG_KEY =
 // `wizard-` prefix anyone can name into — decides what a run evaluates. Test-pinned exhaustive.
 export const WIZARD_FLAG_KEYS = [
   WIZARD_RUN_SYNC_FLAG_KEY,
-  WIZARD_ORCHESTRATOR_OVERRIDE_FLAG_KEY,
-  WIZARD_SELF_DRIVING_USE_PI_HARNESS_FLAG_KEY,
-  WIZARD_BASIC_INTEGRATION_AGENTIC_DETECTION_FLAG_KEY,
+  WIZARD_MODEL_OVERRIDES_FLAG_KEY,
+  WIZARD_GATEWAY_ALLOWLIST_FLAG_KEY,
   WIZARD_DEFAULT_AIO_LOGS_FLAG_KEY,
   WIZARD_DEFAULT_MCP_ANALYTICS_FLAG_KEY,
   WIZARD_DECISIONS_DETECTION_FLAG_KEY,
   WIZARD_WAREHOUSE_DESTINATIONS_FLAG_KEY,
-  WIZARD_PROJECT_DISCOVERY_FLAG_KEY,
-  WIZARD_EMAIL_PROVIDER_OFFER_FLAG_KEY,
+  WIZARD_WAREHOUSE_CATALOG_HINTS_FLAG_KEY,
   WIZARD_VERSIONED_SDK_SKILLS_FLAG_KEY,
 ] as const;
 /** User-Agent for wizard HTTP requests and MCP server identification. */
@@ -363,8 +356,8 @@ export const WIZARD_USER_AGENT = `posthog/wizard; version: ${VERSION}`;
 
 /**
  * User-Agent for a specific program's MCP calls, tagged with `program: <id>` so the
- * backend can attribute work per program (e.g. the `self-driving` program's warehouse
- * sources are recorded as `created_via=self_driving` rather than plain `wizard`). The
+ * backend can attribute work per program (`program: self-driving` work is recorded as
+ * `created_via=self_driving` rather than plain `wizard`). The
  * base `posthog/wizard` token is preserved, so anything keying only on that still matches.
  */
 export function wizardUserAgentForProgram(programId?: string): string {

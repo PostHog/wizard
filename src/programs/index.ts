@@ -2,6 +2,7 @@
 export type * from './types';
 export { runProgram, TASK_OUTCOMES_KEY } from './program-runner/run-program';
 export { testDiscovery } from './program-runner/discovery-test';
+export { buildDiscoveryResult } from '@services/project-discovery';
 export { scopeToProject } from './program-runner/detect-program';
 export {
   buildProjectSelection,
@@ -13,7 +14,8 @@ export {
 } from '@services/project-discovery';
 /** How a run ended; `ProgramRunOutcome.outcome` holds one. */
 export { RunOutcome } from '@shared/run-state';
-export { ProgramAbort } from '@programs/program-contract';
+export { nothingToSetUp, ProgramAbort } from '@programs/program-contract';
+export { noFrameworkOutro } from './shared/abort-no-framework';
 export { buildSession } from '@services/session';
 export { SessionStore, applyAgentProgress } from '@services/session';
 export { storeInteraction } from '@services/session';
@@ -21,7 +23,7 @@ export { createFileDestination } from '@services/session';
 export { createWizardRunSync } from '@services/session';
 export { PostHogDestination } from '@services/session';
 export { TaskStreamPush } from '@services/session';
-export { logIn } from './program-runner/login';
+export { keepLoginFresh, logIn } from './program-runner/login';
 /** The login's tokens: scope checks, the client id and the refresh grant. */
 export {
   getOAuthClientId,
@@ -62,5 +64,6 @@ export function loadDecisionsService(): Promise<
 export { createSkillProgram } from './shared/skill-program';
 /** The audit ledger's checks as the session holds them, for a host's task stream. */
 export { getAuditChecks } from '@services/session';
+export { getDetectedWarehouseSources } from '@services/warehouse-sources';
 /** The scan a downloaded skill goes through, for the TUI's spellbook: the TUI cannot import the agent. */
 export { scanInstalledSkill } from '@agent';

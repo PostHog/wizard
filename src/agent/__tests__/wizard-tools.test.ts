@@ -207,6 +207,25 @@ describe('checkEnvKeys', () => {
       expect(CHECK_ENV_KEYS_DESCRIPTION).toMatch(/would publish it/);
     });
 
+    it.each(['KEY=', 'KEY=""', 'export KEY= '])(
+      'does not call a key present when a real file assigns it no value (%s)',
+      (line) => {
+        // A copied .env.example leaves the key blank, and the app then starts with an empty token.
+        writeEnv('.env.example', 'KEY=\n');
+        writeEnv('.env.local', `${line}\n`);
+
+        expect(checkEnvKeys(tmpDir, ['KEY'])).toEqual({
+          KEY: {
+            status: 'missing',
+            foundIn: expect.arrayContaining(['.env.example', '.env.local']),
+          },
+        });
+        expect(checkEnvKeys(tmpDir, ['KEY'], '.env.local').KEY.status).toBe(
+          'missing',
+        );
+      },
+    );
+
     it('is present when a real file sets a key the template also declares', () => {
       writeEnv('.env.example', 'DATABASE_URL=\n');
       writeEnv('.env', 'DATABASE_URL=postgres://u:pw@h/db\n');
@@ -460,24 +479,24 @@ describe('ensureGitignoreCoverage', () => {
   afterEach(() => cleanup(tmpDir));
 
   it('creates or appends missing entries and does not duplicate trimmed matches', () => {
-    ensureGitignoreCoverage(tmpDir, '.env.local');
+    ensureGitignoreCoverage(path.join(tmpDir, '.gitignore'), '.env.local');
     expect(fs.readFileSync(path.join(tmpDir, '.gitignore'), 'utf8')).toBe(
       '.env.local\n',
     );
 
-    ensureGitignoreCoverage(tmpDir, '.env.local');
+    ensureGitignoreCoverage(path.join(tmpDir, '.gitignore'), '.env.local');
     expect(fs.readFileSync(path.join(tmpDir, '.gitignore'), 'utf8')).toBe(
       '.env.local\n',
     );
 
     fs.writeFileSync(path.join(tmpDir, '.gitignore'), 'node_modules');
-    ensureGitignoreCoverage(tmpDir, '.env');
+    ensureGitignoreCoverage(path.join(tmpDir, '.gitignore'), '.env');
     expect(fs.readFileSync(path.join(tmpDir, '.gitignore'), 'utf8')).toBe(
       'node_modules\n.env\n',
     );
 
     fs.writeFileSync(path.join(tmpDir, '.gitignore'), '  .env.local  \n');
-    ensureGitignoreCoverage(tmpDir, '.env.local');
+    ensureGitignoreCoverage(path.join(tmpDir, '.gitignore'), '.env.local');
     expect(fs.readFileSync(path.join(tmpDir, '.gitignore'), 'utf8')).toBe(
       '  .env.local  \n',
     );

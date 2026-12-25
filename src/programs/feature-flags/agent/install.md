@@ -2,10 +2,6 @@
 type: install
 flow: feature-flags
 label: Add the PostHog SDKs to the manifest
-model_pi: openai/gpt-5.6-terra
-effort_pi: low
-model_sdk: claude-sonnet-5
-effort_sdk: medium
 skills: [integration-install]
 allowedTools: [Read, Edit, Glob, Grep, Bash]
 disallowedTools: [enqueue_task]

@@ -105,6 +105,38 @@ describe('buildGatewayModel', () => {
   });
 });
 
+describe('buildGatewayModel for Claude', () => {
+  it('sends the effort through adaptive thinking', async () => {
+    const { completeSimple } = await import('@earendil-works/pi-ai/compat');
+    const model = buildGatewayModel({
+      gatewayUrl: 'https://ai-gateway.us.posthog.com',
+      accessToken: 'phe_x',
+      wizardMetadata: {},
+      wizardFlags: {},
+      modelId: 'claude-sonnet-5-5',
+    });
+    let payload:
+      | { thinking?: { type: string }; output_config?: { effort: string } }
+      | undefined;
+
+    await completeSimple(
+      model,
+      { messages: [{ role: 'user', content: 'hi', timestamp: 0 }] },
+      {
+        apiKey: 'phe_x',
+        reasoning: 'medium',
+        onPayload: (request) => {
+          payload = request as typeof payload;
+          throw new Error('captured');
+        },
+      },
+    );
+
+    expect(payload?.thinking?.type).toBe('adaptive');
+    expect(payload?.output_config?.effort).toBe('medium');
+  });
+});
+
 describe('buildGatewayHeaders', () => {
   it('carries one properties blob and no per-key or bedrock headers', () => {
     const headers = buildGatewayHeaders(

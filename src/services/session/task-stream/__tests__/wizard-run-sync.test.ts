@@ -547,3 +547,22 @@ it('sends the first WizardSession snapshot as Create after flags load', async ()
   await stream.shutdown(2000, 'completed');
   expect(legacy.send.mock.calls[0][0]).toBe('CREATE');
 });
+
+it('completes the row of a run that found nothing to set up, and opens no row for one that never started an agent', async () => {
+  const open = setup();
+  open.sync.capture([task()]);
+  await vi.runAllTimersAsync();
+  const closing = open.sync.shutdown('nothing_to_set_up', 2000);
+  await vi.runAllTimersAsync();
+  await closing;
+  expect(open.writes().at(-1)).toMatchObject({
+    url: `https://eu.posthog.com/api/projects/42/wizard/runs/${ID}/`,
+    method: 'PATCH',
+    body: { status: 'completed' },
+  });
+
+  const unopened = setup();
+  unopened.session.runPhase = RunPhase.Error;
+  await unopened.sync.shutdown('nothing_to_set_up', 2000);
+  expect(unopened.fetchImpl).not.toHaveBeenCalled();
+});

@@ -2,9 +2,6 @@
 type: install
 flow: error-tracking
 label: Add the PostHog SDK to the manifest
-model_pi: openai/gpt-5.6-terra
-effort_pi: medium
-model_sdk: claude-haiku-4-5
 skills: [integration-install]
 allowedTools: [Read, Edit, Glob, Grep, Bash]
 disallowedTools: [enqueue_task]

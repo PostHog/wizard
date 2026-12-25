@@ -1,17 +1,19 @@
 /** TuiState: what only the TUI's screens read and write, kept in its store beside the shared session. */
 
 import type { AuthErrorDetail } from '@agent/types';
-import type { SettingsConflict } from '@shared/claude-settings';
 import type { McpOutcome } from '@shared/run-state';
+import type { BlockedKind } from '@utils/terminal-status';
 import type { ProjectSelection, WizardSession } from '@programs/types';
+import type { HogInstallOutcome, HogInstallPlan } from '@shared/hog-install';
 
 /** The launch choices only the TUI takes. */
 export type TuiLaunchChoices = {
   /** `mcp add --features`: the features to preselect. */
   mcpFeatures?: string[];
-  /** `--integrate`: integrate PostHog without asking. */
-  integrate?: boolean;
 };
+
+/** An input on screen that waits for the user's answer, and what it asks. */
+export type AnswerWait = { kind: BlockedKind; msg?: string };
 
 export type TuiState = {
   /** `mcp add --features`: the features to preselect. */
@@ -28,6 +30,8 @@ export type TuiState = {
   loginUrl: string | null;
   /** Direct PostHog authorize URL, shown in the manual-paste modal for remote shells. */
   authorizeUrl: string | null;
+  /** The input on screen that waits for the user, from `useAwaitsAnswer`. */
+  awaitingAnswer: AnswerWait | null;
 
   // Screen completion
   mcpComplete: boolean;
@@ -36,6 +40,8 @@ export type TuiState = {
   mcpLoginCommands: string[];
   /** The editors the MCP step installed into, for the suggested-prompts screen. */
   mcpInstalledClients: string[];
+  /** The editors the MCP step failed to change. */
+  mcpFailedClients: string[];
   mcpSuggestedPromptsDismissed: boolean;
   /** True once the user has acted on (opened or skipped) the Connect-Slack step. */
   slackStepDismissed: boolean;
@@ -43,27 +49,29 @@ export type TuiState = {
   slackConnected: boolean | null;
   outroDismissed: boolean;
   emailProviderOfferDone: boolean;
-  /** The email setup the user said yes to, echoed at exit because the alternate screen is wiped. */
-  emailSetup: { lead: string; command: string; workflowsUrl: string } | null;
-
+  followUp: ((signal: AbortSignal) => Promise<void>) | null;
+  emailMigrationReport: string | null;
+  /** True once the person installed hog, skipped it, or nothing here could install it. */
+  hogInstallDone: boolean;
   /**
-   * Self-driving only: whether to integrate PostHog as part of this run.
-   * `null` until decided; `--integrate` pre-sets it to `true`.
+   * The hog install the person started, and its outcome once it ends. The
+   * project picker can cover the install screen mid-install, so the install
+   * lives here rather than in the screen.
    */
-  integrate: boolean | null;
-  /** Ids of composed run steps that have completed, e.g. self-driving's `integrate-run`. */
+  hogInstall: {
+    plan: HogInstallPlan;
+    outcome: HogInstallOutcome | null;
+  } | null;
+
+  /** Ids of composed run steps that have completed. */
   completedRuns: string[];
-  /** Self-driving only: the user confirmed the handoff after the integration run. */
-  selfDrivingHandoffConfirmed: boolean;
   /** Self-driving only: whether the PostHog GitHub App is connected; `null` until checked. */
   githubConnected: boolean | null;
-  /** Self-driving only: the user can't connect GitHub now, so the run is skipped. */
+  /** Self-driving only: the user can't connect GitHub now, so setup ends. */
   githubDeclined: boolean;
 
   // Overlays
   outageDismissed: boolean;
-  settingsOverrideKeys: string[] | null;
-  settingsConflicts: SettingsConflict[] | null;
   authErrorDetail: AuthErrorDetail | null;
   portConflictProcess: {
     command: string;
@@ -75,6 +83,7 @@ export type TuiState = {
   spellbook: { path: string; skillsIncluded: boolean } | null;
   /** How the user left the mint-failure screen; null until then. */
   mintHandoff: 'continue' | 'exit' | null;
+  connectOpened: { requestId: string; kinds: string[] } | null;
   /** The project picker's state; null until the run offers several projects. */
   projectSelection: ProjectPickerView | null;
 };
@@ -82,8 +91,6 @@ export type TuiState = {
 /** What the project picker shows: the projects offered, and the person's pick once they confirm. */
 export type ProjectPickerView = {
   selection: ProjectSelection;
-  /** A model source is still answering, so the main app is not marked yet. */
-  ranking: boolean;
   /** The project the person confirmed; null until they do. */
   confirmedProjectPath: string | null;
 };
@@ -102,30 +109,30 @@ export function initialTuiState(
     setupConfirmed: false,
     loginUrl: null,
     authorizeUrl: null,
+    awaitingAnswer: null,
     mcpComplete: false,
     mcpOutcome: null,
     mcpLoginCommands: [],
     mcpInstalledClients: [],
+    mcpFailedClients: [],
     mcpSuggestedPromptsDismissed: false,
     slackStepDismissed: false,
     slackConnected: null,
     outroDismissed: false,
     emailProviderOfferDone: false,
-    emailSetup: null,
-    // `--integrate` forces integration (skip the question); otherwise the
-    // integration-check screen resolves it from null.
-    integrate: choices.integrate === true ? true : null,
+    followUp: null,
+    emailMigrationReport: null,
+    hogInstallDone: false,
+    hogInstall: null,
     completedRuns: [],
-    selfDrivingHandoffConfirmed: false,
     githubConnected: null,
     githubDeclined: false,
     outageDismissed: false,
-    settingsOverrideKeys: null,
-    settingsConflicts: null,
     authErrorDetail: null,
     portConflictProcess: null,
     spellbook: null,
     mintHandoff: null,
+    connectOpened: null,
     projectSelection: null,
   };
 }

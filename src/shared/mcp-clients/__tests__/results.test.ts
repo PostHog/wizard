@@ -99,6 +99,45 @@ describe('redactSecrets', () => {
     expect(out).toContain('github.com/PostHog/ai-plugin.git');
   });
 
+  it('masks a passphrase, a connection string and a DSN, and a mysql password attached to -p', () => {
+    const logged = [
+      '{\\"passphrase\\": \\"keyphrase-0001\\"}',
+      'CONNECTION_STRING=Server=db;Uid=app;Pwd=connstr-0002',
+      'DATABASE_DSN=Driver={ODBC Driver 18};Server=db;PWD=dsnvalue-0003\n',
+      'mysql -h db -P 3306 -u root -pmysqlpass-0004 app',
+      JSON.stringify({ command: `mysqldump -u root -p'quoted"0005' app` }),
+      'GO_DSN = "app:dsnpass-0006@tcp(db)/app"',
+    ].join(' ');
+    const out = redactSecrets(logged);
+    for (const secret of ['0001', '0002', '0003', '0004', '0005', '0006']) {
+      expect(out).not.toContain(secret);
+    }
+    expect(out).toContain('-P 3306');
+  });
+
+  it.each([
+    [
+      JSON.stringify({
+        text: 'DATABASE_DSN=postgres://app@db/app\nDB_PASSWORD="s3cret value"\n',
+      }),
+      String.raw`{"text":"DATABASE_DSN=[redacted]\nDB_PASSWORD=[redacted]\n"}`,
+    ],
+    ['DB_DSN=app@db DB_PASSWORD="hunter22 value"', 'DB_DSN=[redacted]'],
+    [
+      JSON.stringify({ text: 'dsn: app@db\npassword: "hunter22 value"' }),
+      String.raw`{"text":"dsn: [redacted]\npassword: [redacted]"}`,
+    ],
+    [
+      'connect failed: DSN=host=db user=app password=pw123 dbname=app',
+      'connect failed: DSN=[redacted]',
+    ],
+  ])(
+    'masks a quoted secret after a DSN and the DSN to its line end: %s',
+    (logged, masked) => {
+      expect(redactSecrets(logged)).toBe(masked);
+    },
+  );
+
   it('masks the password in a database connection string', () => {
     const out = redactSecrets(
       'connect failed for postgresql://app:s3cretpass@db.example.com:5432/app',

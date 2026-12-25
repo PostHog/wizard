@@ -7,18 +7,22 @@ export enum OutroKind {
   Success = 'success',
   Error = 'error',
   Cancel = 'cancel',
+  /** The run found no project it can work in: an ending that is not an error. */
+  NothingToSetUp = 'nothing-to-set-up',
 }
 
 export interface OutroData {
   kind: OutroKind;
   /** Main headline (green check for Success, red X for Error, etc.) */
   message?: string;
-  /** Error-only: the primary recovery instruction, above the supporting body. */
+  /** Error and nothing-to-set-up: the primary recovery instruction, above the supporting body. */
   instruction?: string;
   /** Free-form body text shown under the headline. Use \n for paragraph breaks. */
   body?: string;
   /** Success-only: bulleted list of "what the agent did" */
   changes?: string[];
+  /** Success-only: no agent ran, so the outro does not credit one or ask for a review of its edits. */
+  agentless?: boolean;
   /**
    * Success-only: a prominent, labeled link to where the user should go
    * next (e.g. an inbox the program just configured). Rendered right under

@@ -23,6 +23,18 @@ export const ERROR_CATALOG: Record<ErrorCode, ErrorCatalogEntry> = {
     description:
       'The command requires an interactive terminal and has no non-interactive fallback.',
   },
+  [ErrorCodes.CliAgentUseHog]: {
+    group: 'cli',
+    retry: 'no',
+    description:
+      'A coding agent started an interactive setup. Agents set up PostHog with `hog setup`.',
+  },
+  [ErrorCodes.CliNeedsClaudeCode]: {
+    group: 'cli',
+    retry: 'no',
+    description:
+      'No longer emitted. The command required Claude Code in a launcher build, before the MCP tutorial moved to Pi.',
+  },
   [ErrorCodes.ArgsMissingApiKey]: {
     group: 'args',
     retry: 'no',
@@ -74,13 +86,14 @@ export const ERROR_CATALOG: Record<ErrorCode, ErrorCatalogEntry> = {
   [ErrorCodes.AuthSettingsConflict]: {
     group: 'auth',
     retry: 'no',
-    description: 'A Claude settings file overrides the gateway credential.',
+    description:
+      'No longer emitted. A Claude settings file overrode the gateway credential before the Claude Agent SDK was removed.',
   },
   [ErrorCodes.AuthStoredLoginConflict]: {
     group: 'auth',
     retry: 'no',
     description:
-      'The agent SDK used a stored Claude login instead of the gateway token.',
+      'No longer emitted. The Claude Agent SDK used a stored Claude login instead of the gateway token before it was removed.',
   },
   [ErrorCodes.AuthProjectFetchFailed]: {
     group: 'auth',
@@ -118,7 +131,8 @@ export const ERROR_CATALOG: Record<ErrorCode, ErrorCatalogEntry> = {
   [ErrorCodes.DetectNoFramework]: {
     group: 'detect',
     retry: 'no',
-    description: 'Framework auto-detection found no supported framework.',
+    description:
+      'No longer emitted. Framework auto-detection found no supported framework, before that became a nothing-to-set-up ending.',
   },
   [ErrorCodes.DetectUnsupportedVersion]: {
     group: 'detect',
@@ -175,6 +189,19 @@ export const ERROR_CATALOG: Record<ErrorCode, ErrorCatalogEntry> = {
     // only burn budget — fail closed rather than inheriting `internal`'s 'yes'.
     retry: 'no',
     description: 'A detect step failed with a kind absent from the catalog.',
+  },
+  [ErrorCodes.DetectNothingToSetUp]: {
+    group: 'detect',
+    // Not a failure: a retry on the same repo ends the same way.
+    retry: 'no',
+    description:
+      'The run found no project it can work in. Not a failure; `detail.reason` says why.',
+  },
+  [ErrorCodes.DetectIncomplete]: {
+    group: 'detect',
+    retry: 'no',
+    description:
+      'No project to work in was found, and discovery could not check the whole repo.',
   },
   [ErrorCodes.SkillMenuFetchFailed]: {
     group: 'skill',
@@ -283,10 +310,17 @@ export const ERROR_CATALOG: Record<ErrorCode, ErrorCatalogEntry> = {
   },
   [ErrorCodes.GatewayMintRefused]: {
     group: 'gateway',
-    // 429 clears with the daily window, 401 with a fresh login, 403 never.
+    // 401 clears with a fresh login, 403 never.
     retry: 'case-by-case',
     description:
       'The PostHog backend refused to mint a gateway token for this run.',
+  },
+  [ErrorCodes.GatewayRunLimit]: {
+    group: 'gateway',
+    // Clears when the account's run window resets, not on an immediate re-run.
+    retry: 'no',
+    description:
+      'The PostHog backend refused to mint a gateway token because the account has used its Wizard runs for now.',
   },
   [ErrorCodes.GatewayMintFailed]: {
     group: 'gateway',
@@ -298,7 +332,7 @@ export const ERROR_CATALOG: Record<ErrorCode, ErrorCatalogEntry> = {
     group: 'settings',
     retry: 'no',
     description:
-      'A Claude settings conflict cannot be neutralized automatically.',
+      'No longer emitted. A Claude settings conflict could not be neutralized automatically before the Claude Agent SDK was removed.',
   },
   [ErrorCodes.InternalUnhandled]: {
     group: 'internal',

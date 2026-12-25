@@ -4,7 +4,6 @@ import {
   maySendDiscovery,
   type EmailProviderKind,
 } from '@services/project-discovery';
-import { WIZARD_EMAIL_PROVIDER_OFFER_FLAG_KEY } from '@shared/constants';
 import { OutroKind } from '@shared/outro';
 import { analytics } from '@utils/analytics';
 import type { ProgramSession } from '@programs/program-contract';
@@ -19,10 +18,6 @@ export enum EmailProviderOfferAnswer {
 export type EmailProviderOffer = {
   providers: [EmailProviderKind, ...EmailProviderKind[]];
   workflowsUrl: string;
-  projectId: number;
-  installDir: string;
-  baseUrl?: string;
-  migrateCommand?: string;
 };
 
 type OfferSession = Pick<
@@ -35,12 +30,7 @@ type OfferSession = Pick<
   | 'apiUser'
   | 'frameworkContext'
   | 'runProject'
-  | 'installDir'
-  | 'baseUrl'
 >;
-
-const MIGRATE_COMMANDS: Readonly<Partial<Record<EmailProviderKind, string>>> =
-  {};
 
 /** Only a web page can be the link. Parsing drops line breaks and percent-encodes control characters, and clearing the user and password drops credentials, so the link is safe to print. */
 function workflowsUrl(appHost: string, projectId: number): string | undefined {
@@ -63,9 +53,7 @@ function mayAsk(session: OfferSession): boolean {
     !session.ci &&
     session.apiUser !== null &&
     maySendDiscovery(session) &&
-    session.outroData?.kind === OutroKind.Success &&
-    analytics.getCachedWizardFlags()?.[WIZARD_EMAIL_PROVIDER_OFFER_FLAG_KEY] ===
-      'true'
+    session.outroData?.kind === OutroKind.Success
   );
 }
 
@@ -84,11 +72,6 @@ export function emailProviderOffer(
   return {
     providers: [first.kind, ...others.map((provider) => provider.kind)],
     workflowsUrl: link,
-    projectId: credentials.projectId,
-    installDir: session.installDir,
-    // Host resolution trims it too, so a blank `--base-url` pins nothing.
-    baseUrl: session.baseUrl?.trim() || undefined,
-    migrateCommand: MIGRATE_COMMANDS[first.kind],
   };
 }
 

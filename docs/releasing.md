@@ -19,14 +19,13 @@ Update this table in the PR that fixes or breaks an eval.
 | `feature-flags/django/django3-saas`, `feature-flags/next-js/15-app-router-saas` | The flags API returns 403, so no report is written                | [Run 36743514167](https://github.com/PostHog/wizard-workbench/actions/runs/36743514167) |
 | `audit/*`                                                                       | Audit is read-only, so there is no diff and no PR to open         | [#1062](https://github.com/PostHog/wizard/issues/1062)                                  |
 | `migrate/triplex`                                                               | Wizard CI never passes the required `--product` flag              |                                                                                         |
-| `self-driving/*`                                                                | Self-driving cannot run in CI mode                                |                                                                                         |
 | `basic-integration/flutter/localsend`                                           | The app is a git submodule, so nothing gets committed             |                                                                                         |
 | `mcp-stub-drift` job                                                            | A stubbed MCP tool is missing a scope                             | [Run 36743514167](https://github.com/PostHog/wizard-workbench/actions/runs/36743514167) |
 
 Snapshot CI has gaps too:
 
-- The test key lacks the scopes for warehouse sources, Replay Vision,
-  self-driving, and audit live data. The sweep passes those programs without
+- The test key lacks the scopes for warehouse sources, Replay Vision
+  and audit live data. The sweep passes those programs without
   running them. See [#1328](https://github.com/PostHog/wizard/issues/1328).
 - A failed run can hang or mislabel frames. See
   [#1333](https://github.com/PostHog/wizard/issues/1333).

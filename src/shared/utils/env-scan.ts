@@ -17,6 +17,7 @@
  * returned, logged, or retained. Do not add a code path that does.
  */
 
+import fs from 'fs';
 import path from 'path';
 import { minimatch } from 'minimatch';
 import { walkProjectFiles, safeReadFile } from './bounded-fs';
@@ -46,6 +47,79 @@ export const TEMPLATE_ENV_FILE_NAMES: readonly string[] = [
 /** {@link isEnvFileName} for access guards: APFS and NTFS open `.ENV` as `.env`. */
 export function isEnvFileNameAnyCase(name: string): boolean {
   return isEnvFileName(name.toLowerCase());
+}
+
+const CLAUDE_SETTINGS_FILE_NAMES = new Set([
+  'settings.json',
+  'settings.local.json',
+  'settings',
+]);
+
+const CLAUDE_SETTINGS_GLOB_TARGETS = [
+  '.claude/settings.json',
+  '.claude/settings.local.json',
+  '.claude/settings',
+];
+
+function matchesClaudeSettingsSegments(targetPath: string): boolean {
+  const segments = targetPath
+    .split(/[\\/]+/)
+    .filter((segment) => segment !== '' && segment !== '.');
+  if (segments.length < 2) return false;
+  const file = segments[segments.length - 1].toLowerCase();
+  const parent = segments[segments.length - 2].toLowerCase();
+  return parent === '.claude' && CLAUDE_SETTINGS_FILE_NAMES.has(file);
+}
+
+/** Resolve symlinks along `target`, falling back to its deepest existing ancestor when the tail does not exist yet. */
+function resolveRealPath(target: string): string {
+  try {
+    return fs.realpathSync(target);
+  } catch {
+    const missing: string[] = [];
+    for (let cur = target; ; cur = path.dirname(cur)) {
+      const parent = path.dirname(cur);
+      if (parent === cur) return target;
+      missing.unshift(path.basename(cur));
+      try {
+        return path.join(fs.realpathSync(parent), ...missing);
+      } catch {
+        // continue walking up
+      }
+    }
+  }
+}
+
+/**
+ * True when `filePath` names (or resolves through symlinks to) a Claude Code
+ * settings file (`.claude/settings.json`, `.claude/settings.local.json`, or
+ * `.claude/settings`), matched case-insensitively on normalized segments.
+ */
+export function isClaudeSettingsPath(
+  filePath: string,
+  workingDirectory?: string,
+): boolean {
+  if (!filePath) return false;
+  if (matchesClaudeSettingsSegments(path.normalize(filePath))) return true;
+  const resolved = workingDirectory
+    ? path.resolve(workingDirectory, filePath)
+    : path.resolve(filePath);
+  return matchesClaudeSettingsSegments(resolveRealPath(resolved));
+}
+
+/** True when `targetPath` names or resolves through symlinks to a `.claude` directory. */
+export function isClaudeDirPath(
+  targetPath: string,
+  workingDirectory?: string,
+): boolean {
+  if (!targetPath) return false;
+  const resolved = workingDirectory
+    ? path.resolve(workingDirectory, targetPath)
+    : path.resolve(targetPath);
+  return (
+    path.basename(resolved).toLowerCase() === '.claude' ||
+    path.basename(resolveRealPath(resolved)).toLowerCase() === '.claude'
+  );
 }
 
 /** Stage words that follow `.env.` in real projects; used only to test globs that start with a wildcard. */
@@ -144,6 +218,17 @@ function globAlternativeCanSelectEnvFile(
   return existingEnvFiles().some((file) => globMatchesFile(glob, file));
 }
 
+/** Unwrap single-alternative `{x}` groups, which ripgrep expands but minimatch treats as literal. */
+function unwrapSingleBraces(glob: string): string {
+  let prev: string;
+  let next = glob;
+  do {
+    prev = next;
+    next = next.replace(/\{([^{},]*)\}/g, '$1');
+  } while (next !== prev);
+  return next;
+}
+
 /**
  * True when a ripgrep `--glob` can select a `.env*` file. Such a glob overrides
  * `.gitignore`, and ripgrep's `*` matches dotfiles. The glob's last segment is
@@ -163,10 +248,47 @@ export function globCanSelectEnvFile(
   const existingEnvFiles = () =>
     (listed ??= searchRoot ? listProjectEnvFiles(searchRoot) : []);
   return minimatch
-    .braceExpand(glob)
+    .braceExpand(unwrapSingleBraces(glob))
     .some((alternative) =>
       globAlternativeCanSelectEnvFile(alternative, existingEnvFiles),
     );
+}
+
+/** True when a ripgrep `--glob` can select a `.claude/settings*` file. */
+export function globCanSelectClaudeSettings(glob: string): boolean {
+  if (glob.startsWith('!')) return false;
+  return minimatch
+    .braceExpand(unwrapSingleBraces(glob))
+    .some((alternative) =>
+      CLAUDE_SETTINGS_GLOB_TARGETS.some((target) =>
+        globMatchesFile(alternative, target),
+      ),
+    );
+}
+
+/**
+ * Merge an optional negative ripgrep `--glob` (leading `!`) with default
+ * excludes. Unslashed branches get a recursive prefix so ripgrep does not
+ * anchor them when merged alongside slashed exclude paths.
+ */
+export function mergeGrepExcludeGlob(
+  glob: string | undefined,
+  excludes: readonly string[],
+): string {
+  const fallback = `!{${excludes.join(',')}}`;
+  if (!glob || !glob.startsWith('!')) return fallback;
+  const raw = unwrapSingleBraces(glob.slice(1));
+  if (!raw.trim() || (raw.match(/\{/g)?.length ?? 0) > 4) return fallback;
+  const branches = minimatch.braceExpand(raw).filter(Boolean);
+  if (
+    branches.length === 0 ||
+    branches.length > 64 ||
+    branches.some((b) => /[{},]/.test(b))
+  ) {
+    return fallback;
+  }
+  const normalized = branches.map((b) => (b.includes('/') ? b : `**/${b}`));
+  return `!{${[...normalized, ...excludes].join(',')}}`;
 }
 
 /**
@@ -185,63 +307,165 @@ export function isTemplateEnvFileName(name: string): boolean {
   return TEMPLATE_ENV_FILE_NAMES.includes(name);
 }
 
-/** Whether an odd run of backslashes ends just before `index`, which escapes the character there. */
-function isEscaped(text: string, index: number): boolean {
-  let backslashes = 0;
-  for (let i = index - 1; i >= 0 && text[i] === '\\'; i -= 1) {
-    backslashes += 1;
-  }
-  return backslashes % 2 === 1;
+/** The names `parseEnvAssignments` returns; callers quote them into prompts. */
+const ENV_STYLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/** An assignment as dotenv reads one: `KEY=value`, `export KEY=value` or `KEY: value`. */
+const ASSIGNMENT = /^(?:export\s+)?([\w.-]+)(\s*=|:(?=\s|$))\s*(.*)$/;
+/** An assignment whose line holds only its value's opening quote, such as `KEY="`. */
+const OPENS_EMPTY_QUOTED_VALUE =
+  /^(?:export\s+)?[\w.-]+(?:\s*=|:\s)\s*(["'`])\s*(?:#.*)?$/;
+/** `KEY=`, `KEY=""` or `KEY="" # note`. */
+const EMPTY_VALUE = /^(?:""|''|``)?(?:\s+#.*)?$/;
+/** What dotenv lets follow a closing quote on its line, matched from `lastIndex`. */
+const AFTER_CLOSING_QUOTE = /\s*(?:#.*)?$/y;
+const QUOTES = new Set(['"', "'", '`']);
+
+type QuotePosition = { line: number; at: number };
+
+/** Whether only blanks or a comment follow the quote at `at` in `text`. */
+function closesValue(text: string, at: number): boolean {
+  AFTER_CLOSING_QUOTE.lastIndex = at + 1;
+  return AFTER_CLOSING_QUOTE.test(text);
 }
 
-/** The index of the first `quote` in `text` at or after `from` that closes a value, or -1. A backslash escapes only inside double quotes, as dotenv reads it. */
-function closingQuoteIndex(text: string, quote: string, from: number): number {
-  for (
-    let i = text.indexOf(quote, from);
-    i !== -1;
-    i = text.indexOf(quote, i + 1)
-  ) {
-    if (quote !== '"' || !isEscaped(text, i)) return i;
+/** The first `quote` from `from` on line `start` with no backslash before it; each one with a backslash before it goes to `escaped`. */
+function firstUnescapedQuote(
+  lines: readonly string[],
+  start: number,
+  from: number,
+  quote: string,
+  escaped: QuotePosition[],
+): QuotePosition | null {
+  for (let line = start; line < lines.length; line += 1) {
+    const text = lines[line];
+    for (
+      let at = text.indexOf(quote, line === start ? from : 0);
+      at !== -1;
+      at = text.indexOf(quote, at + 1)
+    ) {
+      if (text[at - 1] !== '\\') return { line, at };
+      escaped.push({ line, at });
+    }
   }
-  return -1;
+  return null;
+}
+
+/** Where dotenv closes a `quote` value whose text starts at `from` on line `start`, or null when it reads no quoted value there. */
+function closingQuote(
+  lines: readonly string[],
+  start: number,
+  from: number,
+  quote: string,
+): QuotePosition | null {
+  // A quote after a backslash may be escaped: dotenv tries the first quote with none before it, then the escaped ones before that, latest first.
+  const escaped: QuotePosition[] = [];
+  const first = firstUnescapedQuote(lines, start, from, quote, escaped);
+  if (first && closesValue(lines[first.line], first.at)) return first;
+  for (let k = escaped.length - 1; k >= 0; k -= 1) {
+    if (closesValue(lines[escaped[k].line], escaped[k].at)) return escaped[k];
+  }
+  return null;
+}
+
+/** The last line of a `quote` value whose text starts at `from` on line `start`, or -1 when dotenv reads no quoted value there. */
+function quotedValueEnd(
+  lines: readonly string[],
+  start: number,
+  from: number,
+  quote: string,
+): number {
+  let opened = start;
+  let close = closingQuote(lines, start, from, quote);
+  if (!close) return -1;
+  // A closing line such as `KEY="` could open the next value instead, so the value runs on through that one.
+  while (
+    close.line > opened &&
+    lines[close.line].match(OPENS_EMPTY_QUOTED_VALUE)?.[1] === quote
+  ) {
+    const next = closingQuote(lines, close.line, close.at + 1, quote);
+    if (!next) break;
+    opened = close.line;
+    close = next;
+  }
+  return close.line;
+}
+
+/** The last line of the value assigned on line `i`, and whether it is empty. */
+function readValue(
+  lines: readonly string[],
+  i: number,
+  value: string,
+  colon: boolean,
+): { end: number; empty: boolean } {
+  if (value) {
+    const end = QUOTES.has(value[0])
+      ? quotedValueEnd(lines, i, lines[i].length - value.length + 1, value[0])
+      : -1;
+    return { end: Math.max(end, i), empty: EMPTY_VALUE.test(value) };
+  }
+  // With nothing after the separator, dotenv reads a quoted value that opens on the next line that is not blank.
+  let next = i + 1;
+  while (next < lines.length && !lines[next]) next += 1;
+  const quote = lines[next]?.[0];
+  const end =
+    quote && QUOTES.has(quote) ? quotedValueEnd(lines, next, 1, quote) : -1;
+  if (end !== -1) return { end, empty: EMPTY_VALUE.test(lines[next]) };
+  // `KEY:` takes the next line as its value even unquoted.
+  return { end: colon && lines[i + 1] ? i + 1 : i, empty: true };
+}
+
+/** One assignment in a dotenv file: the key NAME, and whether the value is empty. */
+export interface EnvAssignment {
+  name: string;
+  /** `KEY=`, `KEY=""` or `KEY="" # note`: the line names the key without setting it. */
+  empty: boolean;
 }
 
 /**
- * Extract KEY NAMES from a dotenv file's content. Values are intentionally
- * discarded — the right-hand side of `=` is never captured.
+ * Extract the assignments from a dotenv file's content. Values are
+ * intentionally discarded — only whether one is empty is kept.
  *
  * Handles the `export KEY=value` form, skips comments and blank lines, and
  * tolerates whitespace around the key. A quoted value can run over several
  * lines, as a private key does. None of those lines is a key, even one that
  * looks like `name=`, so no part of a value is ever returned as a name.
+ *
+ * Values end where dotenv ends them. A quoted value closes at the first
+ * matching quote with no backslash before it when nothing but blanks or a
+ * comment follows that quote, else at the latest backslashed quote before it
+ * that they follow, and is one line otherwise. With nothing after `=`, a
+ * quoted value can open on the next line that is not blank. A closing line
+ * that could also open a value, such as `KEY="`, runs on through that value
+ * too. A dotted or dashed name, such as `service.credential`, and a
+ * `KEY: value` line are read the same way but not returned.
  */
-export function parseEnvKeyNames(content: string): string[] {
-  const keys: string[] = [];
-  const lines = content.split('\n');
-  // Quote characters no later line holds, so each is searched for once.
-  const absent = new Set<string>();
+export function parseEnvAssignments(content: string): EnvAssignment[] {
+  const assignments: EnvAssignment[] = [];
+  // dotenv reads `\r\n` and `\r` as line breaks.
+  const lines = content
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line) => line.trim());
   for (let i = 0; i < lines.length; i += 1) {
-    const trimmed = lines[i].trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    const match = trimmed.match(
-      /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/,
-    );
+    const line = lines[i];
+    if (!line || line.startsWith('#')) continue;
+    const match = ASSIGNMENT.exec(line);
     if (!match) continue;
-    keys.push(match[1]);
-    const value = match[2];
-    const quote = value[0];
-    if (quote !== '"' && quote !== "'" && quote !== '`') continue;
-    if (closingQuoteIndex(value, quote, 1) !== -1 || absent.has(quote))
-      continue;
-    // The value runs to the line that closes its quote. With no such line it is one line, as dotenv reads it.
-    let end = -1;
-    for (let j = i + 1; j < lines.length && end === -1; j += 1) {
-      if (closingQuoteIndex(lines[j], quote, 0) !== -1) end = j;
+    const [, name, separator, value] = match;
+    const colon = separator.trim() === ':';
+    const { end, empty } = readValue(lines, i, value, colon);
+    // Only an env-style `KEY=` name is returned; `set_env_values` rewrites only that form.
+    if (!colon && ENV_STYLE_NAME.test(name)) {
+      assignments.push({ name, empty });
     }
-    if (end === -1) absent.add(quote);
-    else i = end;
+    i = end;
   }
-  return keys;
+  return assignments;
+}
+
+/** The key NAMES a dotenv file assigns, empty or not; see {@link parseEnvAssignments}. */
+export function parseEnvKeyNames(content: string): string[] {
+  return parseEnvAssignments(content).map((assignment) => assignment.name);
 }
 
 /**
@@ -349,6 +573,8 @@ export interface EnvKeyDefinition {
    * not count it.
    */
   template: boolean;
+  /** The declaration assigns no value, as in `KEY=`, so it does not set the key either. */
+  empty: boolean;
 }
 
 /** Key name → the env files that declare it, in walk order. */
@@ -373,14 +599,13 @@ export function collectProjectEnvKeys(rootDir: string): EnvKeyLocations {
       const content = safeReadFile(fullPath);
       if (content === null) return;
 
-      const definition: EnvKeyDefinition = {
-        file: toPromptSafeRelativePath(rootDir, fullPath),
-        template: isTemplateEnvFileName(name),
-      };
-      for (const key of parseEnvKeyNames(content)) {
+      const file = toPromptSafeRelativePath(rootDir, fullPath);
+      const template = isTemplateEnvFileName(name);
+      for (const { name: key, empty } of parseEnvAssignments(content)) {
+        const definition: EnvKeyDefinition = { file, template, empty };
         const existing = locations.get(key);
         if (existing) {
-          if (!existing.some((d) => d.file === definition.file)) {
+          if (!existing.some((d) => d.file === file)) {
             existing.push(definition);
           }
         } else if (locations.size < MAX_ENV_KEY_SET) {

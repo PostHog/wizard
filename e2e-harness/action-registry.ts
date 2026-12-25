@@ -34,17 +34,12 @@ import {
   type WizardStore,
 } from '@tui';
 import { McpOutcome } from '@shared/run-state';
-import { OutroKind } from '@shared/outro';
 import type { AskAnswers } from '@agent/types';
 import {
-  SOURCE_MAPS_CONTEXT_KEYS,
-  VARIANT_DISPLAY_NAME,
-} from '@programs/error-tracking-upload-source-maps';
+  CATALOG_HINTS_CHOICE_KEY,
+  getCatalogHints,
+} from '@programs/warehouse-source';
 import { CHOSEN_WAREHOUSE_DESTINATION_KEY } from '@programs/warehouse-destination';
-import {
-  GITHUB_REQUIRED_BODY,
-  GITHUB_REQUIRED_MESSAGE,
-} from '@programs/self-driving';
 
 /** One commit action legal on a given screen. */
 export interface DriverAction {
@@ -81,6 +76,16 @@ function requireString(
   return v;
 }
 
+/** Act when detection is done, as a screen does that shows Continue only then. */
+function onceDetected(store: WizardStore, act: () => void): void {
+  if (store.session.detectionComplete) return act();
+  const unsubscribe = store.subscribe(() => {
+    if (!store.session.detectionComplete) return;
+    unsubscribe();
+    act();
+  });
+}
+
 /**
  * Screens the driver does not commit an action on, listed explicitly so the
  * exhaustiveness test can tell "intentionally empty" from "forgotten". Two
@@ -88,7 +93,7 @@ function requireString(
  *   - the runner or agent advances them: auth (runner sets credentials), run
  *     (agent sets runPhase), ai-opt-in (org approval / ci auto-consent), exit,
  *     and the no-dismiss terminal overlays.
- *   - screens of programs the integration e2e profile never enters (doctor).
+ *   - screens of tools the integration e2e profile never enters (doctor, self-driving).
  */
 export const NO_ACTION_SCREENS: ReadonlySet<string> = new Set<string>([
   ScreenId.Auth,
@@ -98,14 +103,7 @@ export const NO_ACTION_SCREENS: ReadonlySet<string> = new Set<string>([
   // The agent advances the audit run, the same way it advances `run`.
   AuditScreenId.Run,
   PosthogDoctorScreenId.Report,
-  // The detector + picker are interactive; no headless e2e drives this screen.
-  SelfDrivingScreenId.IntegrationDetect,
-  SelfDrivingScreenId.IntegrationCheck,
-  SelfDrivingScreenId.IntegrationDetect,
-  SelfDrivingScreenId.Handoff,
-  // The e2e host injects the pick, as it does for self-driving's detect screen.
-  ErrorTrackingScreenId.Detect,
-  Overlay.ManagedSettings,
+  SelfDrivingScreenId.Setup,
   Overlay.AuthError,
   Overlay.SessionTimeout,
 ]);
@@ -135,7 +133,23 @@ export const ACTION_REGISTRY: Partial<Record<string, DriverAction[]>> = {
   [FeatureFlagsScreenId.Intro]: [confirmSetupAction],
   [AuditScreenId.Intro]: [confirmSetupAction],
   [PosthogDoctorScreenId.Intro]: [confirmSetupAction],
-  [WarehouseSourceScreenId.Intro]: [confirmSetupAction],
+  [WarehouseSourceScreenId.Intro]: [
+    {
+      ...confirmSetupAction,
+      apply: (store) => onceDetected(store, () => store.completeSetup()),
+    },
+    {
+      id: 'describe_tables',
+      description:
+        'Answer yes to the question about table descriptions, which lets the agent write to the data catalog, and continue.',
+      apply: (store) =>
+        onceDetected(store, () => {
+          if (getCatalogHints(store.session)?.offered)
+            store.setFrameworkContext(CATALOG_HINTS_CHOICE_KEY, 'describe');
+          store.completeSetup();
+        }),
+    },
+  ],
   [SelfDrivingScreenId.Intro]: [confirmSetupAction],
   [WarehouseDestinationScreenId.Intro]: [
     {
@@ -156,59 +170,7 @@ export const ACTION_REGISTRY: Partial<Record<string, DriverAction[]>> = {
     },
   ],
 
-  // ── Self-driving integration check ────────────────────────────────────
-  [SelfDrivingScreenId.IntegrationCheck]: [
-    {
-      id: 'set_integrate',
-      description:
-        'Answer the self-driving integration check. integrate=true sets up ' +
-        'the PostHog SDK first; false goes straight to Self-driving.',
-      params: { integrate: 'boolean (default false)' },
-      apply: (store, params) => store.setIntegrate(params.integrate === true),
-    },
-  ],
-
-  // ── Self-driving handoff (after the integration run) ───────────────────
-  [SelfDrivingScreenId.Handoff]: [
-    {
-      id: 'confirm_self_driving_handoff',
-      description:
-        'Acknowledge the post-integration handoff and start the Self-driving run.',
-      apply: (store) => store.confirmSelfDrivingHandoff(),
-    },
-  ],
-
-  // ── Source-maps project pick + outro ───────────────────────────────────
-  [SourceMapsScreenId.Detect]: [
-    {
-      id: 'pick_source_maps_project',
-      description:
-        'Commit the project to wire source-map upload for, as the detect ' +
-        "screen's picker would. The candidate list lives in the screen's " +
-        'agentic report, so the caller supplies the pick.',
-      params: {
-        variant: 'skill variant (e.g. "node", "nextjs")',
-        path: 'project path relative to the repo root ("." = root)',
-      },
-      apply: (store, params) => {
-        const variant = requireString(
-          'pick_source_maps_project',
-          params,
-          'variant',
-        );
-        const path = requireString('pick_source_maps_project', params, 'path');
-        store.setFrameworkContext(
-          SOURCE_MAPS_CONTEXT_KEYS.selectedVariant,
-          variant,
-        );
-        store.setFrameworkContext(
-          SOURCE_MAPS_CONTEXT_KEYS.selectedDisplayName,
-          (VARIANT_DISPLAY_NAME as Record<string, string>)[variant] ?? variant,
-        );
-        store.setFrameworkContext(SOURCE_MAPS_CONTEXT_KEYS.selectedPath, path);
-      },
-    },
-  ],
+  // ── Source-maps outro ──────────────────────────────────────────────────
   [SourceMapsScreenId.Outro]: [
     {
       id: 'dismiss_outro',
@@ -237,10 +199,8 @@ export const ACTION_REGISTRY: Partial<Record<string, DriverAction[]>> = {
       apply: (store, params) => {
         const project = requireString('pick_project', params, 'project');
         const picker = store.projectSelection;
-        if (!picker || picker.ranking) {
-          throw new Error(
-            'pick_project: the project picker is still ranking projects',
-          );
+        if (!picker) {
+          throw new Error('pick_project: the project picker is not open');
         }
         if (
           !picker.selection.projects.some(
@@ -361,27 +321,15 @@ export const ACTION_REGISTRY: Partial<Record<string, DriverAction[]>> = {
       apply: (store) => store.setEmailProviderOfferDone(),
     },
   ],
-
-  // ── Slack ─────────────────────────────────────────────────────────────
-  [SelfDrivingScreenId.Github]: [
+  [ScreenId.HogInstall]: [
     {
-      id: 'set_github_connected',
-      description: 'Resolve the GitHub App connection check',
-      params: { connected: 'boolean' },
-      apply: (store, params) =>
-        store.setGithubConnected(params.connected !== false),
-    },
-    {
-      id: 'decline_github',
-      description: 'Answer "I can\'t connect right now" and end the run',
-      apply: (store) =>
-        store.declineGithub({
-          kind: OutroKind.Cancel,
-          message: GITHUB_REQUIRED_MESSAGE,
-          body: GITHUB_REQUIRED_BODY,
-        }),
+      id: 'dismiss_hog_install',
+      description: 'Leave the hog install offer without installing.',
+      apply: (store) => store.setHogInstallDone(),
     },
   ],
+
+  // ── Slack ─────────────────────────────────────────────────────────────
   [ScreenId.SlackConnect]: [
     {
       id: 'dismiss_slack',
@@ -398,6 +346,26 @@ export const ACTION_REGISTRY: Partial<Record<string, DriverAction[]>> = {
   ],
 
   // ── Overlays ──────────────────────────────────────────────────────────
+  [Overlay.ConnectSources]: [
+    {
+      id: 'finish_connect',
+      description:
+        'Finish the connect-sources screen, naming the source kinds whose ' +
+        'connect page was opened. See read_state.pendingConnect.',
+      params: { opened: 'string[] (source kinds)' },
+      apply: (store, params) =>
+        store.resolvePendingConnect({
+          outcome: 'done',
+          opened: Array.isArray(params.opened) ? params.opened.map(String) : [],
+        }),
+    },
+    {
+      id: 'skip_connect',
+      description: 'Skip the connect-sources screen without opening a page.',
+      apply: (store) =>
+        store.resolvePendingConnect({ outcome: 'skipped', opened: [] }),
+    },
+  ],
   [Overlay.WizardAsk]: [
     {
       id: 'answer_question',
@@ -425,15 +393,6 @@ export const ACTION_REGISTRY: Partial<Record<string, DriverAction[]>> = {
         'read_state.taskNotice.',
       params: { keep: 'boolean (default true)' },
       apply: (store, params) => store.resolveTaskNotice(params.keep !== false),
-    },
-  ],
-  [Overlay.SettingsOverride]: [
-    {
-      id: 'backup_and_fix',
-      description: 'Back up and fix conflicting .claude/settings.json.',
-      apply: (store) => {
-        store.backupAndFixSettingsOverride();
-      },
     },
   ],
   [Overlay.PortConflict]: [

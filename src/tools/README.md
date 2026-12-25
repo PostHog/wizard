@@ -1,7 +1,7 @@
 # Tools
 
 A tool is a command that does its job without an agent run: `mcp add`,
-`mcp remove`, `mcp tutorial`, `slack`, `doctor`, `cli add` and `skill list`. No tool goes through `runProgram`, and no program imports a tool.
+`mcp remove`, `mcp tutorial`, `slack`, `doctor`, `self-driving`, `cli add` and `skill list`. No tool goes through `runProgram`, and no program imports a tool.
 
 Every tool runner resolves an exit code and never exits: the CLI exits with the
 code. A runner flushes its analytics events before it resolves.
@@ -20,7 +20,7 @@ code. A runner flushes its analytics events before it resolves.
 
 A tool with screens has a `ToolConfig` in `TOOL_REGISTRY`: its id, its command
 words and its help line. Its id (`mcp-add`, `mcp-remove`, `mcp-tutorial`,
-`slack`, `posthog-doctor`) is the flow the TUI shows, the `program_id` analytics
+`slack`, `posthog-doctor`, `self-driving`) is the flow the TUI shows, the `program_id` analytics
 tag and the gateway cost attribution.
 
 ## How the CLI runs each tool
@@ -30,14 +30,19 @@ tag and the gateway cost attribution.
 | `mcp add`, `mcp remove` | The TUI's `runTuiTool`. `--headless`, or a terminal with no raw mode, runs `addMCPServerToClientsStep` or `removeMCPServerFromClientsStep` and prints the outcome instead |
 | `mcp tutorial`, `slack` | `runTuiTool`                                                                                                                                  |
 | `doctor`                | `runTuiTool`. `--ci` runs `runDoctorReport`: an API-key login and the active health issues, printed                                           |
+| `self-driving`          | `runTuiTool`. `--ci` is refused: the setup asks for GitHub access and whether to open draft PRs                                               |
 | `cli add`               | `runCliAdd`                                                                                                                                   |
 | `skill list`            | `listSkills`                                                                                                                                  |
 
 `runTuiTool` ([`src/tui/run-tool.ts`](../tui/run-tool.ts)) mounts the TUI for
 the tool's id, runs its `start`, and resolves with the code of the first screen
 exit request, or 130 or 143 on a signal. It runs no program, and records no task
-stream and no WizardRun. The posthog-integration intro lists doctor too, and
-hands off to its screens in the same process.
+stream and no WizardRun. The posthog-integration intro lists doctor and
+self-driving too, and hands off to their screens in the same process.
+
+A tool whose API calls need more than the base OAuth scopes sets
+`scopeAdditions` on its TUI entry, and `logIn` requests them. Self-driving
+widens the grant this way.
 
 `addMCPServerToClientsStep` resolves 1 when any client fails or none ends up with the server,
 since a scripted caller has no screen to read. The console runners print through

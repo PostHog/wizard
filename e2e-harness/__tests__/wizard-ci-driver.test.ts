@@ -15,23 +15,21 @@ import { HostResolution } from '@shared/host-resolution';
 import { Integration } from '@shared/constants';
 import { WizardReadiness } from '@shared/health-checks/readiness';
 import { buildSession, FRAMEWORK_REGISTRY, Program } from '@programs';
-import { SOURCE_MAPS_CONTEXT_KEYS } from '@programs/error-tracking-upload-source-maps';
 import {
   createTuiStore,
   Overlay,
   PostHogIntegrationScreenId,
   ScreenId,
-  SelfDrivingScreenId,
-  SourceMapsScreenId,
   tuiScreenIds,
+  WarehouseSourceScreenId,
   type WizardStore,
 } from '@tui';
-import { WizardCiDriver, UnknownActionError } from '../wizard-ci-driver';
 import {
-  ACTION_REGISTRY,
-  actionsForScreen,
-  NO_ACTION_SCREENS,
-} from '../action-registry';
+  CATALOG_HINTS_CHOICE_KEY,
+  CATALOG_HINTS_KEY,
+} from '@programs/warehouse-source';
+import { WizardCiDriver, UnknownActionError } from '../wizard-ci-driver';
+import { ACTION_REGISTRY, NO_ACTION_SCREENS } from '../action-registry';
 
 async function freshStore(): Promise<WizardStore> {
   // Headless: a real store, no Ink render.
@@ -51,6 +49,38 @@ const cleanReadiness = {
   health: {} as never,
   reasons: [] as string[],
 };
+
+describe('WizardCiDriver — warehouse intro', () => {
+  it.each([
+    ['confirm_setup', undefined],
+    ['describe_tables', 'describe'],
+  ])(
+    '%s leaves the table descriptions answer at %s',
+    async (action, answer) => {
+      const store = await createTuiStore(Program.WarehouseSource);
+      store.session = {
+        ...buildSession({ installDir: '/tmp/ci-driver-test', ci: true }),
+        detectionComplete: true,
+        frameworkContext: {
+          [CATALOG_HINTS_KEY]: { signals: [], offered: true },
+        },
+      };
+
+      const driver = new WizardCiDriver(store);
+      expect(driver.readState().currentScreen).toBe(
+        WarehouseSourceScreenId.Intro,
+      );
+      driver.performAction(action);
+
+      expect(driver.readState().currentScreen).not.toBe(
+        WarehouseSourceScreenId.Intro,
+      );
+      expect(store.session.frameworkContext[CATALOG_HINTS_CHOICE_KEY]).toBe(
+        answer,
+      );
+    },
+  );
+});
 
 describe('WizardCiDriver — full integration flow', () => {
   it('lets a failed run exit or continue to MCP', async () => {
@@ -196,53 +226,61 @@ describe('WizardCiDriver — wizard_ask overlay', () => {
   });
 });
 
-describe('WizardCiDriver — self-driving integration check', () => {
-  async function selfDrivingStore(): Promise<WizardStore> {
-    const store = await createTuiStore(Program.SelfDriving);
-    store.session = buildSession({ installDir: '/tmp/ci-driver-sd', ci: true });
-    return store;
-  }
+describe('WizardCiDriver — connect-sources overlay', () => {
+  const connectRequest = {
+    id: 'c1',
+    sources: [
+      {
+        kind: 'Stripe',
+        authMethod: 'oauth' as const,
+        connectUrl:
+          'https://us.posthog.com/project/1/data-warehouse/new-source?kind=Stripe',
+      },
+    ],
+    indexUrl: 'https://us.posthog.com/project/1/data-warehouse/new-source',
+  };
 
-  it('exposes the integration check and commits set_integrate', async () => {
-    const store = await selfDrivingStore();
+  it('finishes the screen through the driver, resolving the agent promise', async () => {
+    const store = await freshStore();
     const driver = new WizardCiDriver(store);
+    const connectPromise = store.requestConnect(connectRequest);
 
-    // Intro → integration-check.
-    store.completeSetup();
     const state = driver.readState();
-    expect(state.currentScreen).toBe(SelfDrivingScreenId.IntegrationCheck);
-    expect(state.session.integrate).toBeNull();
-    expect(state.actions.map((a) => a.id)).toContain('set_integrate');
+    expect(state.currentScreen).toBe(Overlay.ConnectSources);
+    expect(state.pendingConnect?.sources[0].kind).toBe('Stripe');
 
-    // Answer "no, set it up first" → integrate=true, advances off the screen.
-    const next = driver.performAction('set_integrate', { integrate: true });
-    expect(next.session.integrate).toBe(true);
-    expect(next.currentScreen).not.toBe(SelfDrivingScreenId.IntegrationCheck);
+    driver.performAction('finish_connect', { opened: ['Stripe'] });
+
+    await expect(connectPromise).resolves.toEqual({
+      outcome: 'done',
+      opened: ['Stripe'],
+    });
+    expect(driver.readState().currentScreen).not.toBe(Overlay.ConnectSources);
+    expect(driver.readState().pendingConnect).toBeNull();
   });
 
-  it('skips the integration check when --integrate pre-resolved it', async () => {
-    const store = await selfDrivingStore();
-    store.launch(buildSession({ installDir: '/tmp/ci-driver-sd' }), {
-      integrate: true,
-    });
+  it('skips the screen through the driver with nothing opened', async () => {
+    const store = await freshStore();
     const driver = new WizardCiDriver(store);
+    const connectPromise = store.requestConnect(connectRequest);
 
-    store.completeSetup();
-    expect(driver.readState().currentScreen).not.toBe(
-      SelfDrivingScreenId.IntegrationCheck,
-    );
+    driver.performAction('skip_connect', {});
+
+    await expect(connectPromise).resolves.toEqual({
+      outcome: 'skipped',
+      opened: [],
+    });
+    expect(driver.readState().currentScreen).not.toBe(Overlay.ConnectSources);
   });
 });
 
-describe('WizardCiDriver — source-maps project pick', () => {
-  async function sourceMapsStore(): Promise<WizardStore> {
+describe('WizardCiDriver — source-maps flow', () => {
+  it('goes from login to the run with no picker of its own', async () => {
     const store = await createTuiStore(Program.ErrorTrackingUploadSourceMaps);
     store.session = buildSession({ installDir: '/tmp/ci-driver-sm', ci: true });
-    return store;
-  }
+    const driver = new WizardCiDriver(store);
 
-  function toDetectScreen(store: WizardStore): void {
-    // Intro → auth → detect.
+    // Intro → auth → run: the shared project picker shows only when a run offers several projects.
     store.completeSetup();
     store.setCredentials({
       accessToken: 'phx_x',
@@ -250,38 +288,7 @@ describe('WizardCiDriver — source-maps project pick', () => {
       host: HostResolution.fromApiHost('https://us.posthog.com'),
       projectId: 1,
     });
-  }
-
-  it('commits the pick the way the detect screen would and advances', async () => {
-    const store = await sourceMapsStore();
-    const driver = new WizardCiDriver(store);
-
-    toDetectScreen(store);
-    const state = driver.readState();
-    expect(state.currentScreen).toBe(SourceMapsScreenId.Detect);
-    expect(state.actions.map((a) => a.id)).toContain(
-      'pick_source_maps_project',
-    );
-
-    const next = driver.performAction('pick_source_maps_project', {
-      variant: 'node',
-      path: '.',
-    });
-    const ctx = store.session.frameworkContext;
-    expect(ctx[SOURCE_MAPS_CONTEXT_KEYS.selectedVariant]).toBe('node');
-    expect(ctx[SOURCE_MAPS_CONTEXT_KEYS.selectedDisplayName]).toBe('Node.js');
-    expect(ctx[SOURCE_MAPS_CONTEXT_KEYS.selectedPath]).toBe('.');
-    expect(next.currentScreen).toBe(ScreenId.Run);
-  });
-
-  it('requires the variant and path params', async () => {
-    const store = await sourceMapsStore();
-    const driver = new WizardCiDriver(store);
-
-    toDetectScreen(store);
-    expect(() =>
-      driver.performAction('pick_source_maps_project', { variant: 'node' }),
-    ).toThrow('requires param "path"');
+    expect(driver.readState().currentScreen).toBe(ScreenId.Run);
   });
 });
 
@@ -338,17 +345,6 @@ describe('WizardCiDriver — task-notice overlay', () => {
     const driver = new WizardCiDriver(store);
     void store.showTaskNotice({ ...notice, items: undefined });
     expect(driver.readState().taskNotice?.items).toEqual([]);
-  });
-});
-
-describe('WizardCiDriver — self-driving GitHub gate', () => {
-  it('ends the self-driving run before the agent when GitHub is declined', async () => {
-    const store = await createTuiStore(Program.SelfDriving);
-    actionsForScreen(SelfDrivingScreenId.Github)
-      .find((a) => a.id === 'decline_github')
-      ?.apply(store, {});
-    expect(store.githubDeclined).toBe(true);
-    expect(store.session.outroData?.kind).toBe(OutroKind.Cancel);
   });
 });
 

@@ -2,26 +2,26 @@
 
  Cost (running): $0.00 · no agent turns yet                      Ctrl+T to hide
 
+ PostHog Self-driving
+ PostHog watches how people use your product, finds issues, and proposes fixes.
 
-                             ███ PostHog Wizard 🦔
+ The wizard will:
+   • Sign you in to PostHog
+   • Check that GitHub is connected
+   • Turn on the signal sources and scouts this project supports
+   • Start your first report
 
-      We'll use .env* file contents will not leave your machine.lf-driving.
+ About two minutes, with one or two questions. Nothing in this directory
+ changes. Self-driving uses the same credits as PostHog AI, billed to your
+ organization.
+
+ ▸ Continue
+   Cancel
 
 
-                       Let's set up PostHog Self-driving.
 
- PostHog watches how people really use your product, finds issues, and proposes
-  fixes.
 
-   An agent wAbout 10 minutes, with a few questions along the way.our scouts.
-               Self-driving uses the same credits as PostHog AI.
 
-                                Directory ✔ /app
-
-                            ▸ Continue
-                              More info
-                              Privacy & data
-                              Cancel
 
 
   ↑↓ navigate  enter select

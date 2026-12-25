@@ -11,8 +11,6 @@ const prompt = (
 ) => assembleCommandments({ program, sequence, harness, caps: CAPS });
 
 const COMBOS = [
-  ['anthropic', Harness.anthropic, Sequence.linear],
-  ['anthropic', Harness.anthropic, Sequence.orchestrator],
   ['pi', Harness.pi, Sequence.linear],
   ['pi', Harness.pi, Sequence.orchestrator],
 ] as const;
@@ -28,31 +26,19 @@ describe('commandments by axis', () => {
     });
   });
 
-  it('matches the published prompt for a program with its own guidance', () => {
-    expect(
-      prompt(Harness.pi, Sequence.linear, 'self-driving'),
-    ).toMatchSnapshot();
-  });
-
   // The bug this split fixes: task-list rules used to live in the global list,
   // so they reached orchestrator task sessions — which mount no Task tools on
   // either harness — and cost a "no task-management tool was available" remark.
   describe('task-list rules follow the sequence, not the harness', () => {
-    it.each([Harness.anthropic, Harness.pi])(
-      'reach a linear run on %s',
-      (harness) => {
-        expect(prompt(harness, Sequence.linear)).toMatch(/`TaskUpdate`/);
-      },
-    );
+    it('reach a linear run on pi', () => {
+      expect(prompt(Harness.pi, Sequence.linear)).toMatch(/`TaskUpdate`/);
+    });
 
-    it.each([Harness.anthropic, Harness.pi])(
-      'never reach an orchestrator task on %s',
-      (harness) => {
-        expect(prompt(harness, Sequence.orchestrator)).not.toMatch(
-          /TaskUpdate|TaskCreate|Task tools|task list/,
-        );
-      },
-    );
+    it('never reach an orchestrator task on pi', () => {
+      expect(prompt(Harness.pi, Sequence.orchestrator)).not.toMatch(
+        /TaskUpdate|TaskCreate|TaskGet|TaskList|Task tools|task list/i,
+      );
+    });
   });
 
   describe('axis scoping', () => {
@@ -62,20 +48,32 @@ describe('commandments by axis', () => {
       }
     });
 
-    it('adds program guidance only for the program that declares it', () => {
-      expect(prompt(Harness.pi, Sequence.linear, 'self-driving')).toMatch(
-        /custom-scout proposal/,
-      );
-      expect(prompt(Harness.pi, Sequence.linear)).not.toMatch(
-        /custom-scout proposal/,
+    it('tells every run that changes PostHog to record the project for hog, and to leave what hog wrote alone', () => {
+      for (const [, harness, sequence] of COMBOS) {
+        const text = prompt(harness, sequence);
+
+        expect(text).toContain('call the `hog_setup_reference` tool');
+        expect(text).toContain(
+          'Write in the project directory only, except for an existing `posthog.json` in a parent folder of the same repository',
+        );
+        expect(text).toContain(
+          'ask the person with `wizard_ask` before you switch it',
+        );
+        expect(text).toContain(
+          '`posthog:setup:start` / `posthog:setup:end` section, leave it alone',
+        );
+        expect(text).toContain('such as an audit or an analysis');
+      }
+    });
+
+    it('adds no guidance for a program that declares none', () => {
+      expect(prompt(Harness.pi, Sequence.linear, 'audit')).toBe(
+        prompt(Harness.pi, Sequence.linear),
       );
     });
 
-    it("adds a harness's runtime notes only for that harness", () => {
+    it("adds pi's runtime notes", () => {
       expect(prompt(Harness.pi, Sequence.linear)).toMatch(/## This runtime/);
-      expect(prompt(Harness.anthropic, Sequence.linear)).not.toMatch(
-        /## This runtime/,
-      );
     });
   });
   describe('wizard_ask correction rules', () => {

@@ -22,6 +22,7 @@ import { DiscoveredFeature } from '@shared/discovered-feature';
 import { OutroKind } from '@shared/outro';
 import {
   type AskAnswers,
+  type PendingConnect,
   type PendingQuestion,
   type TaskNotice,
 } from '@agent/types';
@@ -35,8 +36,8 @@ import { HostResolution } from '@shared/host-resolution';
 import { Integration } from '@shared/constants';
 import { FRAMEWORK_REGISTRY, buildSession, PROGRAM_REGISTRY } from '@programs';
 import { analytics } from '@utils/analytics';
-import type { SettingsConflict } from '@shared/claude-settings';
 import { PostHogIntegrationScreenId } from '@tui/programs/posthog-integration';
+import { HogInstallMethod, type HogInstallPlan } from '@shared/hog-install';
 
 vi.mock('@utils/analytics.js', () => ({
   analytics: {
@@ -45,9 +46,6 @@ vi.mock('@utils/analytics.js', () => ({
     captureException: vi.fn(),
     setTag: vi.fn(),
     shutdown: vi.fn().mockResolvedValue(undefined),
-    getCachedWizardFlags: vi.fn(() => ({
-      'wizard-email-provider-offer': 'true',
-    })),
   },
   sessionProperties: vi.fn(() => ({})),
 }));
@@ -67,6 +65,14 @@ vi.mock('@shared/health-checks/readiness.js', () => ({
   getBlockingServiceKeys: vi.fn(() => []),
 }));
 
+const HOG_PLAN: HogInstallPlan = {
+  method: HogInstallMethod.Homebrew,
+  command: 'brew install posthog/tap/hog',
+  executable: '/opt/homebrew/bin/brew',
+  args: ['install', 'posthog/tap/hog'],
+  env: {},
+};
+
 const wizardCaptureMock = analytics.wizardCapture as Mock;
 const setTagMock = analytics.setTag as Mock;
 
@@ -81,13 +87,6 @@ const CLEAN_READINESS = {
   decision: WizardReadiness.Yes,
   health: {} as never,
   reasons: [],
-};
-
-const SETTINGS_CONFLICT: SettingsConflict = {
-  source: 'project',
-  path: '/app/.claude/settings.json',
-  keys: ['ANTHROPIC_BASE_URL'],
-  writable: true,
 };
 
 const TASK_NOTICE: TaskNotice = {
@@ -105,6 +104,12 @@ const PENDING_QUESTION: PendingQuestion = {
 };
 
 const ANSWERS: AskAnswers = { a: 'yes' };
+
+const PENDING_CONNECT: PendingConnect = {
+  id: 'connect-1',
+  sources: [],
+  indexUrl: 'https://us.posthog.com/project/1/data-warehouse/sources',
+};
 
 const aiUser = (approved: boolean): WizardSession['apiUser'] =>
   ({ organization: { is_ai_data_processing_approved: approved } } as never);
@@ -223,19 +228,26 @@ const MUTATIONS: MutationCase[] = [
   },
   {
     name: 'showProjectPicker',
-    invoke: (s) => s.showProjectPicker(PLAN_OFFER, true),
-    emits: 1,
-  },
-  {
-    name: 'setProjectsRanked',
-    invoke: (s) => s.setProjectsRanked(PLAN_OFFER),
+    invoke: (s) => s.showProjectPicker(PLAN_OFFER),
     emits: 1,
   },
   {
     name: 'confirmProjectPick',
     invoke: (s) => {
-      s.showProjectPicker(PLAN_OFFER, false);
+      s.showProjectPicker(PLAN_OFFER);
       s.confirmProjectPick('.');
+    },
+    emits: 2,
+  },
+  {
+    name: 'markConnectSourceOpened',
+    invoke: (store) => {
+      void store.requestConnect({
+        id: 'connect-1',
+        indexUrl: 'https://us.posthog.com/project/1/data-warehouse',
+        sources: [],
+      });
+      store.markConnectSourceOpened('connect-1', 'Stripe');
     },
     emits: 2,
   },
@@ -266,16 +278,16 @@ const MUTATIONS: MutationCase[] = [
     emits: 1,
   },
   {
+    name: 'setAwaitingAnswer',
+    invoke: (s) => s.setAwaitingAnswer({ kind: 'question', msg: 'Pick one' }),
+    emits: 1,
+  },
+  {
     name: 'setReadinessResult',
     invoke: (s) => s.setReadinessResult(CLEAN_READINESS),
     emits: 1,
   },
   { name: 'dismissOutage', invoke: (s) => s.dismissOutage(), emits: 1 },
-  {
-    name: 'showSettingsOverride',
-    invoke: (s) => void s.showSettingsOverride([SETTINGS_CONFLICT], () => true),
-    emits: 1,
-  },
   {
     name: 'showPortConflict',
     invoke: (s) =>
@@ -357,16 +369,26 @@ const MUTATIONS: MutationCase[] = [
     emits: 1,
   },
   {
-    name: 'backupAndFixSettingsOverride',
-    prepare: (s) =>
-      void s.showSettingsOverride([SETTINGS_CONFLICT], () => true),
-    invoke: (s) => void s.backupAndFixSettingsOverride(),
+    name: 'requestConnect',
+    invoke: (store) => void store.requestConnect(PENDING_CONNECT),
+    emits: 1,
+  },
+  {
+    name: 'resolvePendingConnect',
+    prepare: (store) => void store.requestConnect(PENDING_CONNECT),
+    invoke: (store) =>
+      store.resolvePendingConnect({ outcome: 'done', opened: [] }),
+    emits: 1,
+  },
+  {
+    name: 'cancelPendingConnect',
+    prepare: (store) => void store.requestConnect(PENDING_CONNECT),
+    invoke: (store) => store.cancelPendingConnect(),
     emits: 1,
   },
   {
     name: 'showAuthError',
-    invoke: (s) =>
-      s.showAuthError({ hasSettingsConflict: false, logFilePath: '/tmp/log' }),
+    invoke: (s) => s.showAuthError({ logFilePath: '/tmp/log' }),
     emits: 1,
   },
   {
@@ -411,23 +433,13 @@ const MUTATIONS: MutationCase[] = [
     emits: 1,
   },
   {
-    name: 'setIntegrate',
-    invoke: (s) => s.setIntegrate(true, { via: 'screen' }),
-    emits: 1,
-  },
-  {
-    name: 'confirmSelfDrivingHandoff',
-    invoke: (s) => s.confirmSelfDrivingHandoff(),
-    emits: 1,
-  },
-  {
     name: 'launch',
-    invoke: (s) => s.launch(buildSession({}), { integrate: true }),
+    invoke: (s) => s.launch(buildSession({}), { mcpFeatures: [] }),
     emits: 1,
   },
   {
     name: 'completeRunStep',
-    invoke: (s) => s.completeRunStep('integrate-run'),
+    invoke: (s) => s.completeRunStep('run'),
     emits: 1,
   },
   { name: 'setOutroDismissed', invoke: (s) => s.setOutroDismissed(), emits: 1 },
@@ -437,13 +449,31 @@ const MUTATIONS: MutationCase[] = [
     emits: 1,
   },
   {
-    name: 'setEmailSetup',
-    invoke: (s) =>
-      s.setEmailSetup({
-        lead: 'Run this:',
-        command: 'npx @posthog/wizard@latest email',
-        workflowsUrl: 'https://us.posthog.com/project/1/workflows',
-      }),
+    name: 'setHogInstallDone',
+    invoke: (s) => s.setHogInstallDone(),
+    emits: 1,
+  },
+  {
+    name: 'startHogInstall',
+    invoke: (s) => s.startHogInstall(HOG_PLAN),
+    emits: 1,
+  },
+  {
+    name: 'finishHogInstall',
+    invoke: (s) => {
+      s.startHogInstall(HOG_PLAN);
+      s.finishHogInstall({ ok: false, output: '', hog: null });
+    },
+    emits: 2,
+  },
+  {
+    name: 'setFollowUp',
+    invoke: (s) => s.setFollowUp(() => Promise.resolve()),
+    emits: 1,
+  },
+  {
+    name: 'setEmailMigrationReport',
+    invoke: (s) => s.setEmailMigrationReport('report.md'),
     emits: 1,
   },
   {
@@ -560,6 +590,7 @@ const NON_MUTATING = [
   'sendFailureReport',
   'getSnapshot',
   'getVersion',
+  'connectOpenedKinds',
   'runInitHooks',
   'runReadyHooks',
   'getGate',
@@ -616,13 +647,6 @@ describe('store invariants', () => {
       );
     });
 
-    it('backupAndFixSettingsOverride with no pending fix notifies nothing', () => {
-      const store = createStore();
-      expect(
-        countEmissions(store, () => void store.backupAndFixSettingsOverride()),
-      ).toBe(0);
-    });
-
     it('updateTask on a missing index notifies nothing', () => {
       const store = createStore();
       expect(countEmissions(store, () => store.updateTask(3, true))).toBe(0);
@@ -665,19 +689,6 @@ describe('store invariants', () => {
       expect(countEmissions(store, () => store.setHandoffText('handoff'))).toBe(
         0,
       );
-    });
-  });
-
-  describe('the project picker', () => {
-    it('keeps a pick made while the sources still ranked', () => {
-      const s = createStore();
-      s.showProjectPicker(PLAN_OFFER, true);
-      s.confirmProjectPick('.');
-      s.setProjectsRanked(PLAN_OFFER);
-      expect(s.projectSelection).toMatchObject({
-        ranking: false,
-        confirmedProjectPath: '.',
-      });
     });
   });
 
@@ -836,19 +847,17 @@ describe('store invariants', () => {
       view.mcpComplete = flip();
       view.mcpOutcome = pick([null, ...Object.values(McpOutcome)]);
       view.slackStepDismissed = flip();
-      view.integrate = pick([null, true, false]);
       if (flip()) {
         view.session.integration = Integration.javascriptNode;
         view.session.frameworkConfig =
           FRAMEWORK_REGISTRY[Integration.javascriptNode];
       }
-      view.selfDrivingHandoffConfirmed = flip();
       view.githubConnected = pick([null, true, false]);
       view.githubDeclined = flip();
       view.session.readinessResult = flip() ? CLEAN_READINESS : null;
       view.outageDismissed = flip();
       if (flip()) view.session.frameworkContext = { postHogPresent: flip() };
-      view.completedRuns = flip() ? ['integrate-run'] : [];
+      view.completedRuns = flip() ? ['run'] : [];
       view.session.detectionComplete = flip();
       return view;
     }

@@ -4,13 +4,10 @@ import { OutroKind } from '@shared/outro';
 import { HostResolution } from '@shared/host-resolution';
 import { WizardReadiness } from '@shared/health-checks/readiness';
 import { WizardRouter, ScreenId, Overlay, Program } from '@tui/router';
-import { Integration } from '@shared/constants';
 import { ErrorCodes } from '@shared/errors';
-import { FRAMEWORK_REGISTRY, PROGRAM_REGISTRY } from '@programs';
-import { ErrorTrackingScreenId } from '@tui/programs/error-tracking';
+import { PROGRAM_REGISTRY } from '@programs';
 import { McpScreenId } from '@tui/tools/mcp';
 import { PostHogIntegrationScreenId } from '@tui/programs/posthog-integration';
-import { SelfDrivingScreenId } from '@tui/programs/self-driving';
 import { Tool, TOOL_REGISTRY } from '@tools';
 
 function baseView() {
@@ -127,7 +124,7 @@ describe('WizardRouter', () => {
   );
 
   it('continues a failed run through the post-run steps, then exits', () => {
-    const router = new WizardRouter(Program.SelfDriving);
+    const router = new WizardRouter(Program.Audit);
     const view = failedRunView();
     view.mintHandoff = 'continue';
     expect(router.resolve(view)).toBe(ScreenId.Mcp);
@@ -237,13 +234,13 @@ describe('WizardRouter', () => {
       const router = new WizardRouter(Program.PostHogIntegration);
       const view = baseView();
 
-      router.pushOverlay(Overlay.SettingsOverride);
+      router.pushOverlay(Overlay.PortConflict);
       router.pushOverlay(Overlay.AuthError);
 
       expect(router.resolve(view)).toBe(Overlay.AuthError);
 
       router.popOverlay();
-      expect(router.resolve(view)).toBe(Overlay.SettingsOverride);
+      expect(router.resolve(view)).toBe(Overlay.PortConflict);
     });
 
     it('shows the session-timeout overlay over the auth screen that never completes', () => {
@@ -276,9 +273,9 @@ describe('WizardRouter', () => {
     it('returns the top overlay when overlays are active', () => {
       const router = new WizardRouter(Program.PostHogIntegration);
 
-      router.pushOverlay(Overlay.ManagedSettings);
+      router.pushOverlay(Overlay.PortConflict);
 
-      expect(router.activeScreen).toBe(Overlay.ManagedSettings);
+      expect(router.activeScreen).toBe(Overlay.PortConflict);
     });
   });
 
@@ -307,69 +304,8 @@ describe('WizardRouter', () => {
     });
   });
 
-  describe('self-driving integration-check', () => {
-    function confirmed() {
-      const view = baseView();
-      view.setupConfirmed = true; // self-driving intro confirmed
-      return view;
-    }
-
-    it('asks "set up PostHog?" when none detected and undecided', () => {
-      const router = new WizardRouter(Program.SelfDriving);
-      const view = confirmed(); // integrate null, postHogPresent unset
-      expect(router.resolve(view)).toBe(SelfDrivingScreenId.IntegrationCheck);
-    });
-
-    it('skips the question when PostHog is already detected', () => {
-      const router = new WizardRouter(Program.SelfDriving);
-      const view = confirmed();
-      view.session.frameworkContext.postHogPresent = true;
-      expect(router.resolve(view)).toBe(ScreenId.HealthCheck);
-    });
-
-    it('skips the question when --integrate pre-decided it', () => {
-      const router = new WizardRouter(Program.SelfDriving);
-      const view = confirmed();
-      view.integrate = true;
-      expect(router.resolve(view)).toBe(ScreenId.HealthCheck);
-    });
-
-    function readyToIntegrate() {
-      const view = confirmed();
-      view.integrate = true;
-      view.session.readinessResult = {
-        decision: WizardReadiness.Yes,
-        health: {} as never,
-        reasons: [],
-      };
-      view.session.credentials = {
-        accessToken: 'tok',
-        projectApiKey: 'pk',
-        host: HostResolution.fromApiHost('https://app.posthog.com'),
-        projectId: 1,
-      };
-      return view;
-    }
-
-    it('shows the detect+pick screen after auth, before a project is picked', () => {
-      const router = new WizardRouter(Program.SelfDriving);
-      const view = readyToIntegrate(); // integration still null
-      expect(router.resolve(view)).toBe(SelfDrivingScreenId.IntegrationDetect);
-    });
-
-    it('advances to the integration run once a project is picked', () => {
-      const router = new WizardRouter(Program.SelfDriving);
-      const view = readyToIntegrate();
-      view.session.integration = Integration.javascriptNode; // picked
-      view.session.frameworkConfig =
-        FRAMEWORK_REGISTRY[Integration.javascriptNode];
-      // integrate-run shares the 'run' screen; the phase hasn't completed yet.
-      expect(router.resolve(view)).toBe(ScreenId.Run);
-    });
-  });
-
-  describe('error-tracking project picker', () => {
-    function loggedIn() {
+  describe('error-tracking flow', () => {
+    it('goes from login to the hog install offer and then the run, with no picker of its own', () => {
       const view = baseView();
       view.setupConfirmed = true;
       view.session.readinessResult = {
@@ -383,19 +319,12 @@ describe('WizardRouter', () => {
         host: HostResolution.fromApiHost('https://app.posthog.com'),
         projectId: 1,
       };
-      return view;
-    }
-
-    it('shows the project picker after login, before a project is picked', () => {
       const router = new WizardRouter(Program.ErrorTracking);
-      expect(router.resolve(loggedIn())).toBe(ErrorTrackingScreenId.Detect);
-    });
 
-    it('advances to the run once a project is picked', () => {
-      const router = new WizardRouter(Program.ErrorTracking);
-      const view = loggedIn();
-      view.session.integration = Integration.nextjs;
-      view.session.frameworkConfig = FRAMEWORK_REGISTRY[Integration.nextjs];
+      expect(router.resolve(view)).toBe(ScreenId.HogInstall);
+
+      view.hogInstallDone = true;
+
       expect(router.resolve(view)).toBe(ScreenId.Run);
     });
   });

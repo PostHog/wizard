@@ -4,7 +4,11 @@
  * "Add a program" in README.md in this folder, then import it here.
  */
 
-import type { ProgramConfig, ProgramId } from '@programs/program-contract';
+import type {
+  ProgramConfig,
+  ProgramId,
+  ProgramSession,
+} from '@programs/program-contract';
 import { WIZARD_OAUTH_SCOPES } from '@shared/constants';
 import { withScopeAdditions } from '@shared/oauth-scopes';
 import { config as posthogIntegration } from '@programs/posthog-integration';
@@ -18,7 +22,6 @@ import { config as migration } from '@programs/migration';
 import { config as revenueAnalytics } from '@programs/revenue-analytics';
 import { config as warehouseSource } from '@programs/warehouse-source';
 import { config as warehouseDestination } from '@programs/warehouse-destination';
-import { config as selfDriving } from '@programs/self-driving';
 import { config as sourceMaps } from '@programs/error-tracking-upload-source-maps';
 import { config as errorTracking } from '@programs/error-tracking';
 import { config as featureFlags } from '@programs/feature-flags';
@@ -42,7 +45,6 @@ export const PROGRAM_REGISTRY = [
   webAnalyticsDoctor,
   spendAudit,
   migration,
-  selfDriving,
   agentSkill,
   mcpAnalytics,
   replayVision,
@@ -70,7 +72,6 @@ export const Program = {
   EventsAudit: eventsAudit.id,
   WebAnalyticsDoctor: webAnalyticsDoctor.id,
   SpendAudit: spendAudit.id,
-  SelfDriving: selfDriving.id,
   AgentSkill: agentSkill.id,
   McpAnalytics: mcpAnalytics.id,
   ReplayVision: replayVision.id,
@@ -131,14 +132,17 @@ export function findProgramConfig(
 
 /**
  * The OAuth scopes a program's login asks for: `WIZARD_OAUTH_SCOPES` plus
- * the program's `oauthScopeAdditions`. A missing or unknown id gets the base
- * set unchanged.
+ * the program's `oauthScopeAdditions`, plus the scopes of the optional steps
+ * that the user chose in `session`. A missing or unknown id gets the base set
+ * unchanged.
  */
 export function getOAuthScopesForProgram(
   programId: ProgramId | null | undefined,
+  session?: ProgramSession,
 ): readonly string[] {
-  return withScopeAdditions(
-    WIZARD_OAUTH_SCOPES,
-    findProgramConfig(programId)?.oauthScopeAdditions,
-  );
+  const config = findProgramConfig(programId);
+  return withScopeAdditions(WIZARD_OAUTH_SCOPES, [
+    ...(config?.oauthScopeAdditions ?? []),
+    ...((session && config?.optionalScopeAdditions?.(session)) ?? []),
+  ]);
 }

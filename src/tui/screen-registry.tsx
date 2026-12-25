@@ -16,8 +16,6 @@ import { ScreenId, Overlay, type ScreenName } from './router.js';
 import { listFlowOwners } from './flow-owner.js';
 
 import { HealthCheckScreen } from './screens/health/HealthCheckScreen.js';
-import { SettingsOverrideScreen } from './screens/SettingsOverrideScreen.js';
-import { ManagedSettingsScreen } from './screens/ManagedSettingsScreen.js';
 import { PortConflictScreen } from './screens/PortConflictScreen.js';
 import { TaskNoticeScreen } from './screens/TaskNoticeScreen.js';
 import { ManualAuthCodeScreen } from './screens/ManualAuthCodeScreen.js';
@@ -38,8 +36,10 @@ import { ExitScreen } from './screens/ExitScreen.js';
 import { AuthErrorScreen } from './screens/AuthErrorScreen.js';
 import { SessionTimeoutScreen } from './screens/SessionTimeoutScreen.js';
 import { WizardAskScreen } from './screens/WizardAskScreen.js';
+import { ConnectSourcesScreen } from './screens/ConnectSourcesScreen.js';
 import { createMcpInstaller } from './services/mcp-installer.js';
 import type { McpInstaller } from './services/mcp-installer.js';
+import { HogInstallScreen } from './screens/HogInstallScreen.js';
 
 export interface ScreenServices extends MintFailureServices {
   mcpInstaller: McpInstaller;
@@ -71,14 +71,13 @@ export function createScreens(
   // Typed on the core ids, so a core screen without a mount fails to compile.
   const core: Record<ScreenId | Overlay, ReactNode> = {
     // Overlays
-    [Overlay.SettingsOverride]: <SettingsOverrideScreen store={store} />,
-    [Overlay.ManagedSettings]: <ManagedSettingsScreen store={store} />,
     [Overlay.PortConflict]: <PortConflictScreen store={store} />,
     [Overlay.TaskNotice]: <TaskNoticeScreen store={store} />,
     [Overlay.ManualAuthCode]: <ManualAuthCodeScreen store={store} />,
     [Overlay.AuthError]: <AuthErrorScreen store={store} />,
     [Overlay.SessionTimeout]: <SessionTimeoutScreen store={store} />,
     [Overlay.WizardAsk]: <WizardAskScreen store={store} />,
+    [Overlay.ConnectSources]: <ConnectSourcesScreen store={store} />,
 
     // Core flow screens
     [ScreenId.HealthCheck]: <HealthCheckScreen store={store} />,
@@ -91,6 +90,7 @@ export function createScreens(
       <McpScreen store={store} installer={services.mcpInstaller} />
     ),
     [ScreenId.SlackConnect]: <SlackConnectScreen store={store} />,
+    [ScreenId.HogInstall]: <HogInstallScreen store={store} />,
     [ScreenId.Outro]: <OutroScreen store={store} />,
     [ScreenId.MintFailure]: (
       <MintFailureScreen store={store} services={services} />

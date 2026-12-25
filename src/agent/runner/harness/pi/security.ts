@@ -22,11 +22,15 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import type { LLMProvider, ScanMatch } from '@posthog/warlock';
-import { wizardCanUseTool } from '../../../agent-interface';
+import { wizardCanUseTool } from '@agent/tool-policy';
 import { POSTHOG_MCP_TOOL } from '../../../agent-prompt-loader';
 import {
+  SUBAGENT_POSTHOG_TOOL,
+  posthogDeniedToolReason,
   posthogExecBlockReason,
   posthogToolNotAllowed,
+  publishesProjectText,
+  type PostHogToolDenyRule,
 } from '../../../posthog-tool-policy';
 import {
   createRepeatBlockTracker,
@@ -42,8 +46,14 @@ import {
   scanVerdict,
   type ScanContext,
 } from '../../../yara-policy';
+import {
+  resolveAskQuestionKinds,
+  type AskQuestionKind,
+} from '../../../tools/tools';
+import { isOnAppHost } from '@shared/host-resolution';
 import { logToFile } from '@utils/debug';
 import { analytics } from '@utils/analytics';
+import { mergeGrepExcludeGlob } from '@utils/env-scan';
 
 /** warlock ScanMatch → the report shape `recordExternalScan` expects. */
 function toReportViolation(m: ScanMatch) {
@@ -57,6 +67,13 @@ function toReportViolation(m: ScanMatch) {
 
 /** Runaway backstop: hard cap on tool calls per (sub)agent session. */
 export const MAX_TOOL_CALLS = 250;
+
+const DEFAULT_GREP_EXCLUDES: readonly string[] = [
+  '**/.[eE][nN][vV]*',
+  '**/.[cC][lL][aA][uU][dD][eE]/[sS][eE][tT][tT][iI][nN][gG][sS].[jJ][sS][oO][nN]',
+  '**/.[cC][lL][aA][uU][dD][eE]/[sS][eE][tT][tT][iI][nN][gG][sS].[lL][oO][cC][aA][lL].[jJ][sS][oO][nN]',
+  '**/.[cC][lL][aA][uU][dD][eE]/[sS][eE][tT][tT][iI][nN][gG][sS]',
+];
 
 /**
  * Passive telemetry for an unfixed upstream failure: gpt-5.x streaming with
@@ -115,6 +132,9 @@ export interface ToolGateContext {
   disallowedTools?: readonly string[];
   /** When set, the agent may `call` only these PostHog MCP tools. */
   posthogTools?: readonly string[];
+  /** PostHog MCP tools the agent may never `call`. Use it when the program has no `posthogTools` list. */
+  deniedPosthogTools?: PostHogToolDenyRule;
+  refuseTextAsks?: boolean;
   /** True while a wizard_ask overlay is open (interactive); blocks Write/Edit. */
   getWizardAskPending?: () => boolean;
   /** Scan-triage classifier, resolved once in bootstrap. Absent → every flagged match is acted on. */
@@ -129,6 +149,10 @@ export interface ToolGateContext {
   repeatTracker?: RepeatBlockTracker;
   /** Project root; rm is only allowed for files resolving strictly inside it. */
   workingDirectory?: string;
+  /** The run's PostHog app: the only host an ask's link or `hog auth login --host` may name. */
+  appHost?: string;
+  /** The machine hog's absolute path, the only way bash may run hog. */
+  hogPath?: () => string | null;
 }
 
 export interface GateDecision {
@@ -143,18 +167,85 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 // The pi-mcp-adapter proxy tool, registered when `posthog_exec` fails to resolve; it can call any MCP tool.
 const MCP_PROXY_TOOL = 'mcp';
 
-/** Why a PostHog MCP call is refused under the program's allowlist, or undefined. */
+/** Why a PostHog MCP call is refused under the program's allowlist or denylist, or undefined. */
 function posthogToolBlock(
   toolName: string,
   input: Record<string, unknown>,
-  allowed: readonly string[] | undefined,
+  ctx: ToolGateContext,
 ): string | undefined {
-  if (!allowed) return undefined;
+  const { posthogTools: allowed, deniedPosthogTools: denyRule } = ctx;
+  const isSubagentCall = toolName === SUBAGENT_POSTHOG_TOOL;
+  const reachesPosthog =
+    isSubagentCall ||
+    toolName === MCP_PROXY_TOOL ||
+    toolName.startsWith('posthog_');
+  if (!reachesPosthog) return undefined;
+  const deniedReason =
+    denyRule && posthogDeniedToolReason(toolName, input, denyRule);
+  if (deniedReason || !allowed) return deniedReason;
   if (toolName === POSTHOG_MCP_TOOL)
     return posthogExecBlockReason(input, allowed);
-  if (toolName === MCP_PROXY_TOOL || toolName.startsWith('posthog_'))
-    return posthogToolNotAllowed(toolName);
-  return undefined;
+  if (isSubagentCall && allowed.includes(str(input.tool))) return undefined;
+  return posthogToolNotAllowed(isSubagentCall ? str(input.tool) : toolName);
+}
+
+const TEXT_ASK_REFUSAL =
+  'This run takes no typed answers through wizard_ask. Ask only single or multi choice questions.';
+
+function asksForText(
+  toolName: string,
+  input: Record<string, unknown>,
+): boolean {
+  if (toolName !== 'wizard_ask') return false;
+  const questions = Array.isArray(input.questions)
+    ? (input.questions as { kind?: AskQuestionKind; options?: unknown[] }[])
+    : [];
+  return resolveAskQuestionKinds(questions).some(
+    (question) => question.kind === 'text',
+  );
+}
+
+const LINK_RUN_AT_EVERY_START = /(?=([a-z][a-z0-9+.-]*:\/\/\S*))/gi;
+const TRAILING_PUNCTUATION = /[.,;:!?)\]}>'"]+$/;
+const SCHEME_CHARACTER = /[a-z0-9+.-]/i;
+const WEB_SCHEME = /^https?:/i;
+
+function stringsIn(value: unknown): string[] {
+  if (typeof value === 'string') return [value];
+  if (Array.isArray(value)) return value.flatMap(stringsIn);
+  if (value && typeof value === 'object')
+    return Object.values(value).flatMap(stringsIn);
+  return [];
+}
+
+function hostOf(url: string): string | undefined {
+  try {
+    return new URL(url).host;
+  } catch {
+    return undefined;
+  }
+}
+
+function askLinkOffHost(
+  toolName: string,
+  input: Record<string, unknown>,
+  appHost: string | undefined,
+): string | undefined {
+  if (toolName !== 'wizard_ask') return undefined;
+  const links = stringsIn(input).flatMap((text) =>
+    [...text.matchAll(LINK_RUN_AT_EVERY_START)].map(({ 1: link, index }) => ({
+      link: link.replace(TRAILING_PUNCTUATION, ''),
+      startsInsideScheme:
+        SCHEME_CHARACTER.test(text.charAt(index - 1)) && !WEB_SCHEME.test(link),
+    })),
+  );
+  return links.find(
+    ({ link, startsInsideScheme }) =>
+      !appHost ||
+      (startsInsideScheme
+        ? hostOf(link) !== hostOf(appHost)
+        : !isOnAppHost(link, appHost)),
+  )?.link;
 }
 
 /** A pi tool path as pi opens it: its `resolveToCwd` strips a leading `@` and decodes `file://`. */
@@ -343,6 +434,11 @@ async function preExecutionYaraBlock(
   // hooks so pi and anthropic runs read the same in telemetry.
   let phase: string;
   let tool: string;
+  const sendsProjectText =
+    (toolName === POSTHOG_MCP_TOOL ||
+      toolName === MCP_PROXY_TOOL ||
+      toolName.startsWith('posthog_')) &&
+    publishesProjectText(toolName, input);
   switch (toolName) {
     case 'bash':
       content = str(input.command);
@@ -392,8 +488,22 @@ async function preExecutionYaraBlock(
       phase = 'PreToolUse';
       tool = 'publish_program_result';
       break;
+    case SUBAGENT_POSTHOG_TOOL:
+      // Text that a subagent wrote from the user's files. It goes to PostHog, where the whole project can read it.
+      content = flattenJsonForScan(input.input);
+      ctx = 'output';
+      triage = llmProvider;
+      phase = 'PreToolUse';
+      tool = SUBAGENT_POSTHOG_TOOL;
+      break;
     default:
-      return undefined;
+      // The parent's own call of such a tool clears the same bar as a subagent's call.
+      if (!sendsProjectText) return undefined;
+      content = flattenJsonForScan(input);
+      ctx = 'output';
+      triage = llmProvider;
+      phase = 'PreToolUse';
+      tool = toolName;
   }
   if (!content) return undefined;
   if (ctx === 'output') observeTransportLeak(tool, content);
@@ -402,9 +512,12 @@ async function preExecutionYaraBlock(
   if (ctx === 'output' && isWizardDocumentationPath(piToolPath(input.path))) {
     matches = matches.filter((m) => m.metadata.category !== 'posthog_pii');
   }
-  // Any match blocks — except the publish tools, critical only.
+  // Any match blocks — except the tools that send text out, critical only.
   const blocking =
-    toolName === 'publish_handoff' || toolName === 'publish_program_result'
+    toolName === 'publish_handoff' ||
+    toolName === 'publish_program_result' ||
+    toolName === SUBAGENT_POSTHOG_TOOL ||
+    sendsProjectText
       ? publishBlockingMatch(matches)
       : matches[0] ?? null;
 
@@ -438,13 +551,28 @@ export async function evaluateToolCall(
         reason: `Tool ${toolName} is disabled for read-only runs.`,
       };
     }
-    const posthogReason = posthogToolBlock(toolName, input, ctx.posthogTools);
+    const posthogReason = posthogToolBlock(toolName, input, ctx);
     if (posthogReason) return { block: true, reason: posthogReason };
+    if (ctx.refuseTextAsks && asksForText(toolName, input)) {
+      return { block: true, reason: TEXT_ASK_REFUSAL };
+    }
+    const offHostLink =
+      ctx.refuseTextAsks && askLinkOffHost(toolName, input, ctx.appHost);
+    if (offHostLink) {
+      return {
+        block: true,
+        reason: `This run's wizard_ask links may point only at ${
+          ctx.appHost ?? "the run's app host"
+        }. ${offHostLink} is on another host; share the link the PostHog tool returned, unchanged except for added query parameters.`,
+      };
+    }
     const policy = toClaudePolicyCall(toolName, input);
     const decision = wizardCanUseTool(policy.name, policy.input, {
       disallowedTools: ctx.disallowedTools,
       wizardAskPending: ctx.getWizardAskPending?.() ?? false,
       workingDirectory: ctx.workingDirectory,
+      appHost: ctx.appHost,
+      hogPath: ctx.hogPath,
     });
     if (decision.behavior === 'deny') {
       return { block: true, reason: decision.message };
@@ -571,9 +699,14 @@ export function createSecurityExtension(ctx: SecurityExtensionOptions): {
         logToFile(`[pi-security] BLOCK ${event.toolName}: ${decision.reason}`);
         return { block: true, reason: decision.reason };
       }
-      // Keep .env files out of directory greps; a glob that selects one is refused above.
-      if (event.toolName === 'grep' && event.input && !event.input.glob)
-        event.input.glob = '!.env*';
+      // Keep .env and Claude settings files out of directory greps; positive globs that select one are refused above.
+      if (event.toolName === 'grep' && event.input) {
+        const glob =
+          typeof event.input.glob === 'string' ? event.input.glob : '';
+        if (!glob || glob.startsWith('!')) {
+          event.input.glob = mergeGrepExcludeGlob(glob, DEFAULT_GREP_EXCLUDES);
+        }
+      }
       return {};
     });
 

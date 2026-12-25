@@ -2,10 +2,6 @@
 type: dashboard
 flow: integration-v2
 label: Create a starter dashboard
-model_pi: openai/gpt-5.6-terra
-effort_pi: low
-model_sdk: claude-sonnet-5
-effort_sdk: high
 skills: [integration-dashboard, integration-insight, integration-mcp]
 allowedTools: [Read, Glob, Grep, posthog_exec]
 disallowedTools: [Write, Edit, Bash, enqueue_task]

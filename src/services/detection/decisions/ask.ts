@@ -18,6 +18,8 @@ import type {
 export const DECISIONS_MAX_QUESTIONS_PER_CALL = 32;
 /** Per-attempt timeout; a transient failure is retried once. */
 const DECISIONS_TIMEOUT_MS = 8_000;
+/** A server that asks for a longer wait before the retry fails the call at once, so an outage can't hold a run. */
+const DECISIONS_MAX_RETRY_DELAY_MS = 2_000;
 
 export type AskOptions = {
   transport: DecisionsTransport;
@@ -112,6 +114,7 @@ export async function askDecisions(
         transport: options.transport,
         timeoutMs: options.timeoutMs ?? DECISIONS_TIMEOUT_MS,
         maxRetries: 1,
+        maxRetryDelayMs: DECISIONS_MAX_RETRY_DELAY_MS,
         fetch: options.fetchImpl,
       }),
     ),

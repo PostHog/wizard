@@ -1,4 +1,4 @@
-import { Harness, Sequence, DEFAULT_AGENT_MODEL } from '@shared/constants';
+import { Harness, Sequence } from '@shared/constants';
 import type { ProgramConfig } from '@programs/program-contract';
 import { WIZARD_TOOL_NAMES } from '@agent';
 import { SPEND_AUDIT_SCOPE_ADDITIONS } from './scopes.js';
@@ -23,12 +23,10 @@ export const config: ProgramConfig = {
   description:
     'Find savings in your PostHog setup and open a pull request with the fixes',
   id: 'spend-audit',
-  // Orchestrator on pi. The binding routes only; every stage's model and
-  // effort are pinned in each prompt's frontmatter.
+  // Orchestrator on pi. The binding routes only; models and efforts come from `DEFAULT_RUN_MODEL` unless `wizard-model-overrides` or a task's prompt sets one.
   binding: {
     sequence: Sequence.orchestrator,
     harness: Harness.pi,
-    model: DEFAULT_AGENT_MODEL,
   },
   // Explicit so renaming the program can't silently detach the flow.
   agentFlow: 'spend-audit',

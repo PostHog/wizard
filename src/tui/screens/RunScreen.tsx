@@ -59,7 +59,7 @@ export const RunScreen = ({ store }: RunScreenProps) => {
   }, [store, activeProgram]);
 
   // Program-supplied tips for the right pane; undefined falls back to
-  // DEFAULT_TIPS inside TipsCard, so non-self-driving programs are unaffected.
+  // DEFAULT_TIPS inside TipsCard.
   const programTips = flowOwner(activeProgram).tips?.(store);
 
   const leftPane = store.learnCardComplete ? (

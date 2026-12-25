@@ -7,6 +7,7 @@ import {
   isEnvFileName,
   isTemplateEnvFileName,
   MAX_REPORTED_PATH_LENGTH,
+  parseEnvAssignments,
   parseEnvKeyNames,
   sanitizeReportedPath,
   toPromptSafeRelativePath,
@@ -100,6 +101,109 @@ describe('parseEnvKeyNames', () => {
       'PRIVATE_KEY',
       'NOTE',
       'STRIPE_SECRET_KEY',
+    ]);
+  });
+
+  it('reads through the quoted value of a dotted or dashed name, and returns neither name', () => {
+    const keys = parseEnvKeyNames(
+      [
+        'service.credential="-----BEGIN KEY-----',
+        'QUJDRA==',
+        '-----END KEY-----"',
+        "my-token='first line",
+        'tail_of_base64=',
+        "last line'",
+        'API_KEY=abc',
+      ].join('\n'),
+    );
+    expect(keys).toEqual(['API_KEY']);
+  });
+
+  it('reads an assignment on its own when an unclosed quote above it would reach into its value', () => {
+    const keys = parseEnvKeyNames(
+      [
+        'service.credential="unclosed',
+        'PRIVATE_KEY="-----BEGIN KEY-----',
+        'QUJDRA==',
+        '-----END KEY-----"',
+        "TITLE='unclosed",
+        "NOTE='first line",
+        'tail_of_base64=',
+        "last line'",
+        'API_KEY=abc',
+      ].join('\n'),
+    );
+    expect(keys).toEqual(['PRIVATE_KEY', 'TITLE', 'NOTE', 'API_KEY']);
+  });
+
+  it('reads a multi-line value through a line inside it that looks like a quoted assignment', () => {
+    const keys = parseEnvKeyNames(
+      [
+        "CONFIG='first line",
+        'MODE="production"',
+        'c2VjcmV0X2tleV9tYXRlcmlhbA==',
+        "last line'",
+        'API_KEY=abc',
+      ].join('\n'),
+    );
+    expect(keys).toEqual(['CONFIG', 'API_KEY']);
+  });
+
+  it('reads on through a value that opens on the line closing an unclosed quote', () => {
+    const keys = parseEnvKeyNames(
+      [
+        'service.credential="unclosed',
+        'PRIVATE_KEY="',
+        'QUJDRA==',
+        '"',
+        'API_KEY=abc',
+      ].join('\n'),
+    );
+    expect(keys).toEqual(['API_KEY']);
+  });
+
+  it.each([
+    [
+      'an escaped single quote',
+      ["CONFIG='first line", 'c2VjcmV0X2tleV9tYXRlcmlhbA==', "don\\'t", "end'"],
+    ],
+    [
+      'an escaped quote that ends its opening line',
+      ["CONFIG='it\\'", 'c2VjcmV0X2tleV9tYXRlcmlhbA==', "'"],
+    ],
+    [
+      'an escaped backtick',
+      ['CONFIG=`first line', 'c2VjcmV0X2tleV9tYXRlcmlhbA==', 'x\\` y', 'end`'],
+    ],
+    [
+      'a double quote after two backslashes',
+      ['CONFIG="C:\\\\"', 'c2VjcmV0X2tleV9tYXRlcmlhbA==', '"'],
+    ],
+  ])('reads a multi-line value through %s, as dotenv does', (_, lines) => {
+    expect(parseEnvKeyNames([...lines, 'API_KEY=abc'].join('\n'))).toEqual([
+      'CONFIG',
+      'API_KEY',
+    ]);
+  });
+
+  it('reads no key name from a value that `KEY: value` or an empty `KEY=` opens', () => {
+    const assignments = parseEnvAssignments(
+      [
+        "CONFIG: 'first line",
+        'c2VjcmV0X2tleV9tYXRlcmlhbA==',
+        "last line'",
+        'PRIVATE_KEY=',
+        '"-----BEGIN KEY-----',
+        'QUJDRA==',
+        '-----END KEY-----"',
+        'NOTE:',
+        'c2VjcmV0X2tleV9tYXRlcmlhbA==',
+        'API_KEY=abc',
+      ].join('\r\n'),
+    );
+    expect(assignments).toEqual([
+      { name: 'PRIVATE_KEY', empty: false },
+      { name: 'API_KEY', empty: false },
     ]);
   });
 
@@ -252,6 +356,34 @@ describe('toPromptSafeRelativePath', () => {
   });
 });
 
+describe('parseEnvAssignments', () => {
+  it('marks an assignment with no value as empty', () => {
+    const assignments = parseEnvAssignments(
+      [
+        'BLANK=',
+        'export SPACED =   ',
+        'QUOTED=""',
+        "SINGLE='' # set me",
+        'SET=phc_live',
+        'HASH=#not-a-comment-to-python',
+        'MULTI="line one',
+        'line two"',
+        '',
+      ].join('\n'),
+    );
+
+    expect(assignments).toEqual([
+      { name: 'BLANK', empty: true },
+      { name: 'SPACED', empty: true },
+      { name: 'QUOTED', empty: true },
+      { name: 'SINGLE', empty: true },
+      { name: 'SET', empty: false },
+      { name: 'HASH', empty: false },
+      { name: 'MULTI', empty: false },
+    ]);
+  });
+});
+
 describe('collectProjectEnvKeys', () => {
   let tmpDir: string;
 
@@ -342,7 +474,7 @@ describe('collectProjectEnvKeys', () => {
     writeEnv(tmpDir, '.env.example', 'OPENAI_API_KEY=\n');
 
     expect(collectProjectEnvKeys(tmpDir).get('OPENAI_API_KEY')).toEqual([
-      { file: '.env.example', template: true },
+      { file: '.env.example', template: true, empty: true },
     ]);
   });
 
@@ -350,7 +482,7 @@ describe('collectProjectEnvKeys', () => {
     writeEnv(tmpDir, '.env.local', 'OPENAI_API_KEY=sk-live-secret\n');
 
     expect(collectProjectEnvKeys(tmpDir).get('OPENAI_API_KEY')).toEqual([
-      { file: '.env.local', template: false },
+      { file: '.env.local', template: false, empty: false },
     ]);
   });
 
@@ -361,8 +493,8 @@ describe('collectProjectEnvKeys', () => {
     const found = collectProjectEnvKeys(tmpDir).get('DATABASE_URL');
     expect(found).toEqual(
       expect.arrayContaining([
-        { file: '.env.example', template: true },
-        { file: '.env', template: false },
+        { file: '.env.example', template: true, empty: true },
+        { file: '.env', template: false, empty: false },
       ]),
     );
   });

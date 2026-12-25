@@ -242,7 +242,8 @@ describe('static detection in each project', () => {
         traits.framework !== undefined &&
         traits.posthogInstalled !== 'yes',
     );
-    expect(offered.map((project) => project.path)).toEqual(['apps/web']);
+    // The root's bare package.json reads as a JavaScript app, like any other project's.
+    expect(offered.map((project) => project.path)).toEqual(['.', 'apps/web']);
   });
 });
 

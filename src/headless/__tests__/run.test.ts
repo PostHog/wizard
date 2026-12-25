@@ -2,7 +2,7 @@
 import type { AgentProgress } from '@agent/types';
 import { RunOutcome, runProgram } from '@programs';
 import type { ProgramConfig, ProgramRunOutcome } from '@programs/types';
-import { Harness, Sequence } from '@shared/constants';
+import { Sequence } from '@shared/constants';
 import { ErrorCodes } from '@shared/errors';
 import { HostResolution } from '@shared/host-resolution';
 import { OutroKind } from '@shared/outro';
@@ -148,17 +148,14 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-it.each([
-  [Harness.pi, Sequence.linear],
-  [Harness.anthropic, Sequence.orchestrator],
-])(
-  'runs %s/%s: the launch overrides reach the run, one terminal event, then the stream settles',
-  async (harness, sequence) => {
+it.each([Sequence.linear, Sequence.orchestrator])(
+  'runs %s: the launch overrides reach the run, one terminal event, then the stream settles',
+  async (sequence) => {
     await expect(
       runHeadless(
         program(),
         launch({
-          session: { ...launch().session, harness, sequence },
+          session: { ...launch().session, sequence },
         }),
       ),
     ).resolves.toBe(0);
@@ -171,7 +168,7 @@ it.each([
     // runProgram routes the agent by the store's launch values (run-program.test.ts).
     const [programId, { store }] = vi.mocked(runProgram).mock.calls[0];
     expect(programId).toBe('metrics');
-    expect(store.session).toMatchObject({ harness, sequence, ci: true });
+    expect(store.session).toMatchObject({ sequence, ci: true });
     expect(lines).toContain('◇  Working');
     expect(lines).toContain('└  Done');
   },
@@ -250,7 +247,6 @@ it("prints the gateway's 401 guidance before it ends the run", async () => {
       code: ErrorCodes.AgentApiError,
       message: 'Authentication failed (401)',
       authErrorDetail: {
-        hasSettingsConflict: false,
         logFilePath: '/tmp/wizard.log',
       },
     }),
@@ -277,6 +273,31 @@ it('prints what a CI detection logs', async () => {
   await runHeadless(program(), launch({ mode: 'ci' }));
   expect(lines).toContain('│  Scanning the repo');
   expect(lines).toContain('▲  Scan failed');
+});
+
+it('ends a run with nothing to set up through the abort path, as an ending and not an error', async () => {
+  vi.mocked(runProgram).mockResolvedValue({
+    programId: 'metrics',
+    outcome: RunOutcome.Aborted,
+    runResults: [],
+    artifacts: {},
+    diagnostics: [],
+    failure: {
+      code: ErrorCodes.DetectNothingToSetUp,
+      message: 'Nothing to set up: PostHog is already installed',
+      detail: { reason: 'has-posthog' },
+    },
+  });
+
+  await runHeadless(program(), launch());
+
+  expect(wizardAbort).toHaveBeenCalledWith(
+    { present: printAbortOutro, exit: expect.anything() },
+    expect.objectContaining({
+      code: ErrorCodes.DetectNothingToSetUp,
+      detail: { reason: 'has-posthog' },
+    }),
+  );
 });
 
 it('keeps a run a success when its terminal analytics flush fails', async () => {
@@ -338,4 +359,85 @@ it('a signal that landed before the host subscribed ends the run without startin
     runHeadless(program(), launch({ signal: controller.signal })),
   ).resolves.toBe(143);
   expect(runProgram).not.toHaveBeenCalled();
+});
+
+describe('discovery only', () => {
+  it('hands the discovery result to the caller and exits 0, with no agent run and nothing streamed', async () => {
+    vi.mocked(runProgram).mockResolvedValue({
+      ...settled(RunOutcome.Success),
+      discovery: {
+        projectSelection: null,
+        rankedBy: null,
+        nothingToSetUp: null,
+      },
+    });
+    const discoveryOnly = vi.fn();
+
+    await expect(
+      runHeadless(program(), launch({ discoveryOnly, project: 'apps/web' })),
+    ).resolves.toBe(0);
+
+    expect(vi.mocked(runProgram).mock.calls[0][1]).toMatchObject({
+      discoveryOnly: true,
+      project: 'apps/web',
+    });
+    expect(discoveryOnly).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        program_id: 'metrics',
+        selection: null,
+        nothing_to_set_up: null,
+      }),
+      // The repo root, which the --discovery-out writer checks for links.
+      expect.any(String),
+    );
+    // The run that follows has the row and the session.
+    expect(stream.destinations).toHaveBeenCalledWith([]);
+    expect(analytics.setTag).toHaveBeenCalledWith('discovery_only', true);
+    expect(wizardAbort).not.toHaveBeenCalled();
+  });
+
+  it('exits 0 with the reason when the program stopped with nothing to set up', async () => {
+    vi.mocked(runProgram).mockResolvedValue({
+      ...settled(RunOutcome.Aborted, {
+        code: ErrorCodes.DetectNothingToSetUp,
+        message: 'Nothing to set up: PostHog is already installed',
+        detail: { reason: 'has-posthog' },
+      }),
+      discovery: {
+        projectSelection: null,
+        rankedBy: null,
+        nothingToSetUp: {
+          reason: 'has-posthog',
+          message: 'Nothing to set up: PostHog is already installed',
+        },
+      },
+    });
+    const discoveryOnly = vi.fn();
+
+    await expect(
+      runHeadless(program(), launch({ discoveryOnly })),
+    ).resolves.toBe(0);
+
+    expect(discoveryOnly.mock.calls[0][0].nothing_to_set_up).toEqual({
+      reason: 'has-posthog',
+      message: 'Nothing to set up: PostHog is already installed',
+    });
+    expect(analytics.shutdown).toHaveBeenCalledWith('nothing_to_set_up');
+    expect(wizardAbort).not.toHaveBeenCalled();
+  });
+
+  it('fails as a run does when the selection could not be built', async () => {
+    vi.mocked(runProgram).mockResolvedValue(
+      settled(RunOutcome.Failed, {
+        code: ErrorCodes.DetectIncomplete,
+        message: 'Could not check the whole repo.',
+      }),
+    );
+    const discoveryOnly = vi.fn();
+
+    await expect(
+      runHeadless(program(), launch({ discoveryOnly })),
+    ).resolves.not.toBe(0);
+    expect(discoveryOnly).not.toHaveBeenCalled();
+  });
 });

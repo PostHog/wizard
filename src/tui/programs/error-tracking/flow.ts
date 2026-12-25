@@ -1,24 +1,13 @@
 import type { FlowStep } from '@tui/flow';
 import { AGENT_SKILL_STEPS } from '@tui/programs/shared/skill-flow';
+import { HOG_INSTALL_BEFORE_RUN_STEP } from '@tui/programs/shared/hog-install-step';
 
-/**
- * After login, the scan lists the repo's projects and the user picks one, as in
- * the legacy upload-source-maps program. The pick sets the framework preflight
- * resolves task skills against, and the project path the run is scoped to.
- */
-const PICK_PROJECT_STEP: FlowStep = {
-  id: 'detect',
-  label: 'Detecting projects',
-  screenId: 'error-tracking-detect',
-  isComplete: ({ session }) => session.integration != null,
-};
-
+/** The skill flow behind error tracking's own intro, with the hog install offer before the run. The shared project picker follows login. */
 export const ERROR_TRACKING_FLOW: FlowStep[] = AGENT_SKILL_STEPS.flatMap(
-  (step): FlowStep[] => {
-    if (step.id === 'intro') {
+  (step) => {
+    if (step.id === 'intro')
       return [{ ...step, screenId: 'error-tracking-intro' }];
-    }
-    if (step.id === 'auth') return [step, PICK_PROJECT_STEP];
+    if (step.id === 'run') return [HOG_INSTALL_BEFORE_RUN_STEP, step];
     return [step];
   },
 );

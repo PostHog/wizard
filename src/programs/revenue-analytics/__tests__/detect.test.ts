@@ -45,11 +45,11 @@ describe('detectRevenuePrerequisites', () => {
     );
   });
 
-  it('errors when no package.json exists', () => {
+  it('errors when no manifest lists either SDK', () => {
     const session = buildSession({ installDir: tmpDir });
     detectRevenuePrerequisites(session, setCtx);
 
-    expect(ctx.detectError).toEqual({ kind: 'no-package-json' });
+    expect(ctx.detectError).toEqual({ kind: 'no-sdks', scannedCount: 0 });
   });
 
   it('errors when only one of PostHog/Stripe is found', () => {

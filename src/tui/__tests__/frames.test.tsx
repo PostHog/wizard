@@ -20,9 +20,6 @@ vi.mock('@utils/analytics', () => ({
     captureException: vi.fn(),
     setTag: vi.fn(),
     shutdown: vi.fn().mockResolvedValue(undefined),
-    getCachedWizardFlags: vi.fn(() => ({
-      'wizard-email-provider-offer': 'true',
-    })),
   },
   sessionProperties: vi.fn(() => ({})),
 }));
@@ -73,10 +70,6 @@ vi.mock('@shared/skill-menu', async (actual) => ({
   ...(await actual<Record<string, unknown>>()),
   fetchSkillMenu: vi.fn(pending),
 }));
-vi.mock(import('@programs/self-driving'), async (actual) => ({
-  ...(await actual()),
-  detectSelfDrivingIntegrationProjects: vi.fn(pending),
-}));
 vi.mock(import('@programs/error-tracking'), async (actual) => ({
   ...(await actual()),
   detectErrorTrackingProjects: vi.fn(pending),
@@ -90,6 +83,34 @@ vi.mock(
 );
 vi.mock(import('@tools'), async (actual) => ({
   ...(await actual()),
+  findProjectDoubt: vi.fn().mockResolvedValue(null),
+  fetchQuickSetupPlan: vi.fn().mockResolvedValue({
+    completed: false,
+    github_repository: 'connected',
+    ai_data_processing_approved: true,
+    billing_pause_detail: null,
+    sources: [
+      {
+        source_product: 'error_tracking',
+        source_type: 'issue_created',
+        label: 'Error tracking',
+      },
+      {
+        source_product: 'error_tracking',
+        source_type: 'issue_reopened',
+        label: 'Error tracking',
+      },
+      {
+        source_product: 'analytics',
+        source_type: 'anomaly_investigation',
+        label: 'Product analytics',
+      },
+    ],
+    scouts: [{ skill_name: 'signals-scout-general', display_name: 'General' }],
+    suggestions: [],
+    automatic_implementation_default: false,
+  }),
+  applyQuickSetup: vi.fn(pending),
   fetchHealthIssues: vi.fn().mockResolvedValue([
     {
       id: 'issue-1',
@@ -137,6 +158,7 @@ import {
 } from '@shared/health-checks/readiness';
 import { ServiceHealthStatus } from '@shared/health-checks/types';
 import { SOURCE_MAPS_CONTEXT_KEYS } from '@programs/error-tracking-upload-source-maps';
+import { HogInstallMethod, hogMachine } from '@shared/hog-install';
 import { AUDIT_CHECKS_KEY, AUDIT_SEED_CHECKS } from '@programs/audit';
 import type { McpInstaller } from '@tui/services/mcp-installer';
 import type { McpSuggestedPromptsServices } from '@tui/tools/mcp';
@@ -157,7 +179,7 @@ import { MigrationScreenId } from '@tui/programs/migration';
 import { PostHogIntegrationScreenId } from '@tui/programs/posthog-integration';
 import { PosthogDoctorScreenId } from '@tui/tools/doctor';
 import { RevenueAnalyticsScreenId } from '@tui/programs/revenue-analytics';
-import { SelfDrivingScreenId } from '@tui/programs/self-driving';
+import { SelfDrivingScreenId } from '@tui/tools/self-driving';
 import { SourceMapsScreenId } from '@tui/programs/error-tracking-upload-source-maps';
 import { WarehouseSourceScreenId } from '@tui/programs/warehouse-source';
 import { WarehouseDestinationScreenId } from '@tui/programs/warehouse-destination';
@@ -252,6 +274,19 @@ function makeStore(program: ProgramId): WizardStore {
   return store;
 }
 
+// hog isn't installed, so its offer shows; nothing here installs it.
+vi.spyOn(hogMachine, 'check').mockReturnValue({
+  hog: null,
+  plan: {
+    method: HogInstallMethod.InstallScript,
+    command: 'curl -fsSL https://posthog.com/install.sh | sh',
+    executable: '/bin/sh',
+    args: ['-c', 'curl -fsSL https://posthog.com/install.sh | sh'],
+    env: {},
+  },
+});
+vi.spyOn(hogMachine, 'install').mockImplementation(pending);
+
 function makeServices(store: WizardStore): ScreenServices {
   return {
     ...createServices(store),
@@ -286,6 +321,7 @@ const PLAN_OFFER: ProjectSelection = {
       path: '.',
       eligible: false,
       exclusionReason: 'workspace-root',
+      exclusionLabel: 'workspace root',
       isMainApp: false,
     },
     {
@@ -301,6 +337,7 @@ const PLAN_OFFER: ProjectSelection = {
       frameworkName: 'Vue',
       eligible: false,
       exclusionReason: 'has-posthog',
+      exclusionLabel: 'already has PostHog',
       isMainApp: false,
     },
     {
@@ -314,6 +351,7 @@ const PLAN_OFFER: ProjectSelection = {
       path: 'packages/ui',
       eligible: false,
       exclusionReason: 'library',
+      exclusionLabel: 'library',
       isMainApp: false,
     },
   ],
@@ -321,36 +359,6 @@ const PLAN_OFFER: ProjectSelection = {
 
 const FIXTURES: Record<string, Fixture> = {
   // ── Overlays ───────────────────────────────────────────────────
-  [Overlay.SettingsOverride]: {
-    program: Program.PostHogIntegration,
-    arrange: (s) =>
-      void s.showSettingsOverride(
-        [
-          {
-            source: 'project',
-            path: '/app/.claude/settings.json',
-            keys: ['ANTHROPIC_BASE_URL', 'apiKeyHelper'],
-            writable: true,
-          },
-        ],
-        () => true,
-      ),
-  },
-  [Overlay.ManagedSettings]: {
-    program: Program.PostHogIntegration,
-    arrange: (s) =>
-      void s.showSettingsOverride(
-        [
-          {
-            source: 'managed',
-            path: '/Library/Application Support/ClaudeCode/managed-settings.json',
-            keys: ['ANTHROPIC_BASE_URL'],
-            writable: false,
-          },
-        ],
-        () => true,
-      ),
-  },
   [Overlay.PortConflict]: {
     program: Program.PostHogIntegration,
     arrange: (s) =>
@@ -385,22 +393,44 @@ const FIXTURES: Record<string, Fixture> = {
     program: Program.PostHogIntegration,
     arrange: (s) =>
       s.showAuthError({
-        hasSettingsConflict: true,
-        conflicts: [
-          {
-            source: 'project',
-            path: '/app/.claude/settings.json',
-            keys: ['ANTHROPIC_BASE_URL'],
-            writable: true,
-          },
-        ],
-        credentialPlaces: ['ANTHROPIC_API_KEY in your shell profile'],
         logFilePath: '/tmp/posthog-wizard.log',
       }),
   },
   [Overlay.SessionTimeout]: {
     program: Program.PostHogIntegration,
     arrange: (s) => s.showSessionTimeout(),
+  },
+  [Overlay.ConnectSources]: {
+    program: Program.PostHogIntegration,
+    arrange: (store) => {
+      store.setFrameworkContext('detectedWarehouseSources', [
+        {
+          kind: 'Stripe',
+          label: 'Stripe',
+          mode: 'deep-link',
+          matchedSignal: 'found `STRIPE_SECRET_KEY` in `apps/api/.env`',
+        },
+      ]);
+      void store.requestConnect({
+        id: 'c1',
+        indexUrl:
+          'https://us.posthog.com/project/1/data-warehouse/sources?utm_source=wizard',
+        sources: [
+          {
+            kind: 'Postgres',
+            authMethod: 'credentials',
+            connectUrl:
+              'https://us.posthog.com/project/1/data-warehouse/connect/Postgres?utm_source=wizard&return_to=index',
+          },
+          {
+            kind: 'Stripe',
+            authMethod: 'oauth',
+            connectUrl:
+              'https://us.posthog.com/project/1/data-warehouse/connect/Stripe?utm_source=wizard&return_to=index',
+          },
+        ],
+      });
+    },
   },
   [Overlay.WizardAsk]: {
     program: Program.PostHogIntegration,
@@ -433,7 +463,10 @@ const FIXTURES: Record<string, Fixture> = {
     },
   },
   [RevenueAnalyticsScreenId.Intro]: { program: Program.RevenueAnalyticsSetup },
-  [WarehouseSourceScreenId.Intro]: { program: Program.WarehouseSource },
+  [WarehouseSourceScreenId.Intro]: {
+    program: Program.WarehouseSource,
+    arrange: (s) => s.setDetectionComplete(),
+  },
   [WarehouseDestinationScreenId.Intro]: {
     program: Program.WarehouseDestination,
     arrange: (s) => {
@@ -449,13 +482,6 @@ const FIXTURES: Record<string, Fixture> = {
   [SourceMapsScreenId.Intro]: {
     program: Program.ErrorTrackingUploadSourceMaps,
   },
-  [SourceMapsScreenId.Detect]: {
-    program: Program.ErrorTrackingUploadSourceMaps,
-    arrange: (s) => {
-      s.completeSetup();
-      s.setCredentials(CREDENTIALS);
-    },
-  },
   [SourceMapsScreenId.Outro]: {
     program: Program.ErrorTrackingUploadSourceMaps,
     arrange: (s) => {
@@ -463,6 +489,7 @@ const FIXTURES: Record<string, Fixture> = {
       s.setCredentials(CREDENTIALS);
       s.setFrameworkContext(SOURCE_MAPS_CONTEXT_KEYS.selectedVariant, 'node');
       s.setFrameworkContext(SOURCE_MAPS_CONTEXT_KEYS.selectedPath, '.');
+      s.setHogInstallDone();
       ranSuccessfully(s);
     },
   },
@@ -492,42 +519,6 @@ const FIXTURES: Record<string, Fixture> = {
       s.setDetectionComplete();
     },
   },
-  [ErrorTrackingScreenId.Detect]: {
-    program: Program.ErrorTracking,
-    arrange: authed,
-  },
-  [SelfDrivingScreenId.Intro]: { program: Program.SelfDriving },
-  [SelfDrivingScreenId.IntegrationCheck]: {
-    program: Program.SelfDriving,
-    arrange: (s) => s.completeSetup(),
-  },
-  [SelfDrivingScreenId.IntegrationDetect]: {
-    program: Program.SelfDriving,
-    arrange: (s) => {
-      s.setIntegrate(true);
-      authed(s);
-    },
-  },
-  [SelfDrivingScreenId.Handoff]: {
-    program: Program.SelfDriving,
-    arrange: (s) => {
-      s.setIntegrate(true);
-      authed(s);
-      s.setFrameworkConfig(Integration.nextjs, staticFrameworkConfig());
-      s.completeRunStep('integrate-run');
-    },
-  },
-  [SelfDrivingScreenId.Github]: {
-    program: Program.SelfDriving,
-    arrange: (s) => {
-      s.setIntegrate(true);
-      authed(s);
-      s.setFrameworkConfig(Integration.nextjs, staticFrameworkConfig());
-      s.completeRunStep('integrate-run');
-      s.confirmSelfDrivingHandoff();
-      s.setGithubConnected(false);
-    },
-  },
   [AuditScreenId.Intro]: { program: Program.Audit },
   [AuditScreenId.Run]: {
     program: Program.Audit,
@@ -552,6 +543,8 @@ const FIXTURES: Record<string, Fixture> = {
       s.setReadinessResult(OUTAGE);
     },
   },
+  [SelfDrivingScreenId.Intro]: { program: Tool.SelfDriving },
+  [SelfDrivingScreenId.Setup]: { program: Tool.SelfDriving, arrange: authed },
   [PosthogDoctorScreenId.Intro]: { program: Tool.PosthogDoctor },
   [PosthogDoctorScreenId.Report]: {
     program: Tool.PosthogDoctor,
@@ -584,7 +577,7 @@ const FIXTURES: Record<string, Fixture> = {
     program: Program.PostHogIntegration,
     arrange: (s) => {
       authed(s);
-      s.showProjectPicker(PLAN_OFFER, false);
+      s.showProjectPicker(PLAN_OFFER);
     },
   },
   [ScreenId.Run]: {
@@ -666,6 +659,16 @@ const FIXTURES: Record<string, Fixture> = {
       ranSuccessfully(s);
       s.setOutroDismissed();
       s.setMcpComplete();
+    },
+  },
+  [ScreenId.HogInstall]: {
+    program: Program.PostHogIntegration,
+    arrange: (s) => {
+      authed(s);
+      ranSuccessfully(s);
+      s.setOutroDismissed();
+      s.setMcpComplete();
+      s.setEmailProviderOfferDone();
     },
   },
   [ScreenId.MintFailure]: {

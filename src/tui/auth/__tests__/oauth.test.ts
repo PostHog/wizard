@@ -2,6 +2,7 @@ import {
   assertWizardCompletionScope,
   extractOAuthCode,
   isAuthorizationTimeout,
+  isPortUnavailableError,
 } from '../oauth';
 import { parseOAuthScopes, getOAuthScopesForProgram } from '@programs';
 import { WIZARD_OAUTH_SCOPES } from '@shared/constants';
@@ -53,6 +54,23 @@ describe('extractOAuthCode', () => {
   });
 });
 
+describe('isPortUnavailableError', () => {
+  const errnoError = (code: string) =>
+    Object.assign(new Error(`listen ${code}`), { code });
+
+  it.each(['EADDRINUSE', 'EACCES', 'EPERM'])(
+    'treats %s as unavailable',
+    (code) => {
+      expect(isPortUnavailableError(errnoError(code))).toBe(true);
+    },
+  );
+
+  it('returns false for other listen errors', () => {
+    expect(isPortUnavailableError(errnoError('EINVAL'))).toBe(false);
+    expect(isPortUnavailableError(new Error('boom'))).toBe(false);
+  });
+});
+
 describe('isAuthorizationTimeout', () => {
   it('matches the authorization timeout error', () => {
     expect(isAuthorizationTimeout(new Error('Authorization timed out'))).toBe(
@@ -89,16 +107,16 @@ describe('wizard OAuth scopes', () => {
     );
   });
 
-  it('grants self-driving the scanner scopes STEP 6c needs', () => {
-    const scopes = getOAuthScopesForProgram('self-driving');
+  it('grants replay-vision the scanner scopes it needs', () => {
+    const scopes = getOAuthScopesForProgram('replay-vision');
 
     // The scope OBJECT is `replay_scanner` — `vision-scanners-*` are MCP tool
-    // names, not scopes. Requesting the tool name grants nothing and STEP 6c
-    // 403s on every scanner call.
+    // names, not scopes. Requesting the tool name grants nothing and every
+    // scanner call 403s.
     expect(scopes).toContain('replay_scanner:read');
     expect(scopes).toContain('replay_scanner:write');
     // Creating/updating a scanner requires session_recording:read alongside
-    // replay_scanner:write (the API pairs them), so losing it breaks 6c too.
+    // replay_scanner:write (the API pairs them).
     expect(scopes).toContain('session_recording:read');
     // Base scopes are never dropped by an addition.
     expect(scopes).toEqual(expect.arrayContaining([...WIZARD_OAUTH_SCOPES]));

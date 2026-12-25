@@ -43,7 +43,7 @@ const WRITE_NO_FOLLOW =
   (fs.constants.O_NOFOLLOW ?? 0);
 
 /** Refuses a path below `boundary` that passes through a link there: a repo's files can hold a link to anywhere on the machine. */
-function refuseLinksBelow(boundary: string, file: string): void {
+function refuseLinksBelow(boundary: string, file: string, flag: string): void {
   const base = path.resolve(boundary);
   const below = path.relative(base, file).split(path.sep);
   // Elsewhere on the machine, or on another drive: not this boundary's to check.
@@ -55,7 +55,7 @@ function refuseLinksBelow(boundary: string, file: string): void {
     const found = fs.lstatSync(current, { throwIfNoEntry: false });
     if (found && !found.isDirectory()) {
       throw new Error(
-        `--test-discovery-out: ${current} is a link or not a folder, so the report was not saved to ${file}.`,
+        `${flag}: ${current} is a link or not a folder, so the report was not saved to ${file}.`,
       );
     }
   }
@@ -70,12 +70,14 @@ export function saveDiscoveryReport(
   file: string,
   text: string,
   boundaries: readonly string[],
+  /** The option that named the file, for the refusal's words. */
+  flag = '--test-discovery-out',
 ): void {
-  for (const boundary of boundaries) refuseLinksBelow(boundary, file);
+  for (const boundary of boundaries) refuseLinksBelow(boundary, file, flag);
   const found = fs.lstatSync(file, { throwIfNoEntry: false });
   if (found && !found.isFile()) {
     throw new Error(
-      `--test-discovery-out: ${file} is a link or not a plain file, so the report was not saved.`,
+      `${flag}: ${file} is a link or not a plain file, so the report was not saved.`,
     );
   }
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -173,11 +175,7 @@ function sourceLines(decisions: DiscoveryTestReport['decisions']): string[] {
     `  ${pad('Sources')} ${
       decisions.answered > 0 ? 'static and decisions' : 'static only'
     }`,
-    `  ${pad('Decisions')} ${decisions.model}, ${
-      decisions.use === 'traits'
-        ? 'written as traits'
-        : 'compared only, not written as traits'
-    }: ${outcome}`,
+    `  ${pad('Decisions')} ${decisions.model}, written as traits: ${outcome}`,
     agentic,
   ];
 }
@@ -200,7 +198,6 @@ export function formatDiscoveryTest(report: DiscoveryTestReport): string {
   const lines = [
     `Project discovery, test mode: ${report.program}`,
     '',
-    `  ${pad('Flag')} wizard-project-discovery = ${report.mode}`,
     `  ${pad('Run directory')} ${report.runDir}`,
     `  ${pad('Workspace root')} ${
       report.rootDir === report.runDir ? '(the run directory)' : report.rootDir
@@ -230,14 +227,8 @@ export function formatDiscoveryTest(report: DiscoveryTestReport): string {
     ...decisionLines(report.decisions),
     '',
     `Project selection for ${report.program}: ${
-      report.mode === 'off'
-        ? `not used while the flag is off; the run works in ${clean(
-            projectSelection.selectedProjectPath,
-          )}`
-        : `${
-            projectSelection.asks ? 'asks after login' : 'asks nothing'
-          }, picks ${clean(projectSelection.selectedProjectPath)}`
-    }`,
+      projectSelection.asks ? 'asks after login' : 'asks nothing'
+    }, picks ${clean(projectSelection.selectedProjectPath)}`,
     ...projectSelection.projects.map((project) => {
       const mark =
         project.path === projectSelection.selectedProjectPath ? '*' : ' ';
@@ -268,12 +259,14 @@ export function runDiscoveryTest(
     const { testDiscovery } = await import('@programs');
     // As the run would start: its real CI setting and the last `--project`.
     const project = [options.project].flat().at(-1) as string | undefined;
-    // A pre-issued gateway token lets the preview ask Decisions, with no PostHog login.
-    const gateway = runtimeEnv('WIZARD_CI_GATEWAY_TOKEN_FILE')
-      ? readCiGatewayCredential(
-          (options.region as CloudRegion | undefined) ?? 'us',
-        )
-      : undefined;
+    // Decisions sends a summary of the repo, so the preview asks it only when this run opts in, through a pre-issued gateway token.
+    const gateway =
+      options.testDiscoveryDecisions === true &&
+      runtimeEnv('WIZARD_CI_GATEWAY_TOKEN_FILE')
+        ? readCiGatewayCredential(
+            (options.region as CloudRegion | undefined) ?? 'us',
+          )
+        : undefined;
     const report = await testDiscovery(
       config,
       { ...tuiSessionArgs(options), ci: options.ci === true },

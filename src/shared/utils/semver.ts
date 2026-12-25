@@ -50,13 +50,18 @@ export function versionSatisfiesRange({
   return subset(userRange, acceptableVersions);
 }
 
+/** Semver's own limit on a version or range. */
+const MAX_VERSION_LENGTH = 256;
+
 /**
  * A manifest's version text normalized to a semver range, in npm, PEP 440,
  * Cargo, Go, Gradle, CocoaPods or SwiftPM notation. Undefined when it is no
  * version, such as a tag or a URL.
  */
 export function declaredRange(spec: string): string | undefined {
-  if (isNonSemverVersion(spec)) return undefined;
+  // Semver reads nothing longer, and the rewrites below are quadratic on long digit runs.
+  if (spec.length > MAX_VERSION_LENGTH || isNonSemverVersion(spec))
+    return undefined;
   const range = validRange(
     spec
       .replace(/!=[^,\s]*/g, '')

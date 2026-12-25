@@ -27,6 +27,7 @@ import {
   GO_SDK_MODULE,
   type SkillVariant,
 } from './detect.js';
+import { wizardCommand } from '@shared/launcher';
 
 export type { DetectEvent };
 
@@ -56,8 +57,8 @@ export type DetectionReport = {
  * keeps the EARLIEST matching target. React Native and Flutter both outrank
  * Android and iOS: their repos carry `android/` and `ios/` folders with real
  * Gradle and Xcode manifests inside them, and must not be misclassified as
- * plain native apps. JS ordering mirrors `pickJsVariant` in detect.ts:
- * opinionated frameworks → bundlers → bare React → Node → generic web.
+ * plain native apps. JS ordering:
+ * opinionated frameworks → bundlers → bare React → Bun → Node → generic web.
  */
 const VARIANT_PRECEDENCE: readonly SkillVariant[] = [
   'react-native',
@@ -71,6 +72,7 @@ const VARIANT_PRECEDENCE: readonly SkillVariant[] = [
   'webpack',
   'rollup',
   'react',
+  'bun',
   'node',
   // Native binaries: only chosen when no JS target matches the project, but
   // ahead of the generic web fallback so a go.mod / Cargo.toml project
@@ -81,6 +83,8 @@ const VARIANT_PRECEDENCE: readonly SkillVariant[] = [
   // subdirectory, which classifies as its own project).
   'go',
   'rust',
+  // A JVM server: a Gradle or Maven project that `android` didn't claim.
+  'java',
   'web',
 ];
 
@@ -105,6 +109,7 @@ const JS_RERANK_VARIANTS: readonly SkillVariant[] = [
   'webpack',
   'rollup',
   'react',
+  'bun',
   'node',
   'web',
 ];
@@ -403,7 +408,7 @@ function classifyProject(
     // The wizard's default flow can't install the Go/Rust SDKs, so don't
     // point users at it for those stacks.
     const install =
-      MANUAL_SDK_INSTALL[p.targetId] ?? 'run `npx @posthog/wizard` first';
+      MANUAL_SDK_INSTALL[p.targetId] ?? `run \`${wizardCommand()}\` first`;
     return {
       ...base,
       variant: p.targetId,

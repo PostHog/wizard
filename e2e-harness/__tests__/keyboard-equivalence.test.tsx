@@ -20,7 +20,6 @@ import {
 } from '@programs';
 import type { WizardSession } from '@programs/types';
 import { SOURCE_MAPS_CONTEXT_KEYS } from '@programs/error-tracking-upload-source-maps';
-import { SELF_DRIVING_INTEGRATE_PATH_KEY } from '@programs/self-driving';
 import {
   AuditScreenId,
   createTuiStore,
@@ -29,11 +28,11 @@ import {
   PostHogIntegrationScreenId,
   readTuiState,
   ScreenId,
-  SelfDrivingScreenId,
   SourceMapsScreenId,
   type McpInstaller,
   type WizardStore,
 } from '@tui';
+import { HogInstallMethod, hogMachine } from '@shared/hog-install';
 import { ACTION_REGISTRY } from '../action-registry';
 
 vi.mock('ink', () => vi.importActual('ink-actual'));
@@ -123,6 +122,23 @@ const fakeInstaller = {
     Promise.resolve(names.map((name) => ({ name, status: 'changed' }))),
   installPlugins: () => Promise.resolve([]),
 } as unknown as McpInstaller;
+
+// hog isn't installed, so its offer shows; nothing here installs it.
+vi.spyOn(hogMachine, 'check').mockReturnValue({
+  hog: null,
+  plan: {
+    method: HogInstallMethod.InstallScript,
+    command: 'curl -fsSL https://posthog.com/install.sh | sh',
+    executable: '/bin/sh',
+    args: [],
+    env: {},
+  },
+});
+vi.spyOn(hogMachine, 'install').mockResolvedValue({
+  ok: true,
+  output: '',
+  hog: null,
+});
 
 interface Pair {
   name: string;
@@ -237,43 +253,11 @@ const PAIRS: Pair[] = [
       authed(s);
       s.setFrameworkContext(SOURCE_MAPS_CONTEXT_KEYS.selectedVariant, 'node');
       s.setFrameworkContext(SOURCE_MAPS_CONTEXT_KEYS.selectedPath, '.');
+      s.setHogInstallDone();
       ran(s);
     },
     keys: [ENTER],
     action: 'dismiss_outro',
-  },
-  {
-    name: 'self-driving-integration-check: log me in vs set_integrate true',
-    program: Program.SelfDriving,
-    screen: SelfDrivingScreenId.IntegrationCheck,
-    arrange: (s) => {
-      s.setFrameworkContext('postHogPresent', false);
-      s.completeSetup();
-    },
-    keys: [ENTER],
-    action: 'set_integrate',
-    params: { integrate: true },
-  },
-  {
-    name: 'self-driving-handoff: enter vs confirm_self_driving_handoff',
-    program: Program.SelfDriving,
-    screen: SelfDrivingScreenId.Handoff,
-    arrange: (s) => {
-      s.setFrameworkContext('postHogPresent', false);
-      s.completeSetup();
-      s.setIntegrate(true);
-      s.setReadinessResult(clean);
-      authed(s);
-      s.setGithubConnected(false);
-      s.setFrameworkContext(SELF_DRIVING_INTEGRATE_PATH_KEY, '.');
-      s.setFrameworkConfig(
-        Integration.javascriptNode,
-        FRAMEWORK_REGISTRY[Integration.javascriptNode],
-      );
-      s.completeRunStep('integrate-run');
-    },
-    keys: [ENTER],
-    action: 'confirm_self_driving_handoff',
   },
   {
     name: 'wizard-ask: type answer and enter vs answer_question',

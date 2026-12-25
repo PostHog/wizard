@@ -1,10 +1,8 @@
 const {
-  mockCliAddInstallOrUpdatePostHogCli,
   mockCliAddInstallSteeringSnippet,
   mockCliAddWizardCapture,
   mockCliAddLog,
 } = vi.hoisted(() => ({
-  mockCliAddInstallOrUpdatePostHogCli: vi.fn(),
   mockCliAddInstallSteeringSnippet: vi.fn(),
   mockCliAddWizardCapture: vi.fn(),
   mockCliAddLog: {
@@ -29,6 +27,8 @@ vi.mock(import('@shared/install-cli-steering'), () => ({
       isDetected: () => true,
     },
   ],
+  STEERING_MARKERS: { start: '', end: '' },
+  STEERING_SECTION: '',
   detectTargets: vi.fn(),
   findTarget: vi.fn(() => ({
     id: 'codex',
@@ -36,7 +36,6 @@ vi.mock(import('@shared/install-cli-steering'), () => ({
     instructionsPath: () => '/home/user/.codex/AGENTS.md',
     isDetected: () => true,
   })),
-  installOrUpdatePostHogCli: mockCliAddInstallOrUpdatePostHogCli,
   installSteeringSnippet: mockCliAddInstallSteeringSnippet,
 }));
 vi.mock('@utils/analytics', () => ({
@@ -46,12 +45,31 @@ vi.mock('@utils/analytics', () => ({
   } as never,
 }));
 
+import {
+  HogInstallMethod,
+  hogMachine,
+  type HogInstallPlan,
+} from '@shared/hog-install';
 import { runCliAdd } from '..';
+
+const SCRIPT = 'curl -fsSL https://posthog.com/install.sh | sh';
+
+const PLAN: HogInstallPlan = {
+  method: HogInstallMethod.InstallScript,
+  command: SCRIPT,
+  executable: '/bin/sh',
+  args: ['-c', SCRIPT],
+  env: {},
+};
+
+const check = vi.spyOn(hogMachine, 'check');
+const install = vi.spyOn(hogMachine, 'install');
 
 describe('cli add', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockCliAddInstallOrUpdatePostHogCli.mockReturnValue({ success: true });
+    check.mockReturnValue({ hog: null, plan: PLAN });
+    install.mockResolvedValue({ ok: true, output: '', hog: null });
     mockCliAddInstallSteeringSnippet.mockReturnValue({
       success: true,
       filePath: '/home/user/.codex/AGENTS.md',
@@ -60,32 +78,53 @@ describe('cli add', () => {
 
   const run = () => runCliAdd({ agent: 'codex' }, { log: mockCliAddLog });
 
-  it('installs or updates the CLI before installing steering', async () => {
+  it('installs hog on the machine, showing the command first, before writing the instructions', async () => {
     const code = await run();
 
-    expect(mockCliAddInstallOrUpdatePostHogCli).toHaveBeenCalledTimes(1);
+    expect(mockCliAddLog.log.info).toHaveBeenCalledWith(
+      `Installing hog: ${SCRIPT}`,
+    );
+    expect(mockCliAddLog.log.info.mock.invocationCallOrder.at(-1)).toBeLessThan(
+      install.mock.invocationCallOrder[0],
+    );
+    expect(install.mock.invocationCallOrder[0]).toBeLessThan(
+      mockCliAddInstallSteeringSnippet.mock.invocationCallOrder[0],
+    );
     expect(mockCliAddInstallSteeringSnippet).toHaveBeenCalledWith(
       '/home/user/.codex/AGENTS.md',
-    );
-    expect(
-      mockCliAddInstallOrUpdatePostHogCli.mock.invocationCallOrder[0],
-    ).toBeLessThan(
-      mockCliAddInstallSteeringSnippet.mock.invocationCallOrder[0],
     );
     expect(code).toBe(0);
   });
 
-  it('does not install steering when the CLI install fails', async () => {
-    mockCliAddInstallOrUpdatePostHogCli.mockReturnValue({
-      success: false,
-      error: 'npm failed',
+  it('installs nothing when hog is there already', async () => {
+    check.mockReturnValue({
+      hog: {
+        path: '/usr/local/bin/hog',
+        binFolder: null,
+        command: { executable: '/usr/local/bin/hog', prefixArgs: [], env: {} },
+      },
+      plan: null,
+    });
+
+    const code = await run();
+
+    expect(install).not.toHaveBeenCalled();
+    expect(mockCliAddInstallSteeringSnippet).toHaveBeenCalledOnce();
+    expect(code).toBe(0);
+  });
+
+  it('writes no instructions when the install fails, and names the command to run by hand', async () => {
+    install.mockResolvedValue({
+      ok: false,
+      output: 'curl: (6) Could not resolve host',
+      hog: null,
     });
 
     const code = await run();
 
     expect(mockCliAddInstallSteeringSnippet).not.toHaveBeenCalled();
     expect(mockCliAddLog.log.error).toHaveBeenCalledWith(
-      'Failed to install or update PostHog CLI: npm failed',
+      `Could not install hog. To install it yourself, run: ${SCRIPT}\ncurl: (6) Could not resolve host`,
     );
     expect(code).toBe(1);
   });

@@ -1,3 +1,4 @@
+import { nothingToSetUp } from '@programs/program-contract';
 import type { ProgramConfig } from '@programs/program-contract';
 import type { ProgramRun } from '@programs/program-contract';
 import type { ProgramSession } from '@programs/program-contract';
@@ -10,59 +11,106 @@ import {
 import {
   SOURCE_MAPS_ABORT_CASES,
   SOURCE_MAPS_CONTEXT_KEYS,
-  VARIANTS_REQUIRING_POSTHOG_CLI,
+  VARIANTS_REQUIRING_HOG,
+  VARIANT_DISPLAY_NAME,
   type SkillVariant,
 } from './detect.js';
-import { preinstallPostHogCliOnce } from '../shared/posthog-cli-preinstall';
+import { detectSourceMapsProjects } from './detect-agentic.js';
+import { warnWithoutHog } from '../shared/hog-check';
+import { hogCiInputs } from '../shared/hog-ci';
+import { WIZARD_TOOL_NAMES } from '@agent';
+import {
+  NEEDS_POSTHOG,
+  UNSUPPORTED_PLATFORM,
+} from '../shared/project-exclusions';
 
 const REPORT_FILE = 'posthog-source-maps-report.md';
 const DOCS_URL = 'https://posthog.com/docs/error-tracking/upload-source-maps';
 
 /**
- * Pre-install posthog-cli for variants that need a machine-global copy
- * (`VARIANTS_REQUIRING_POSTHOG_CLI`). See `preinstallPostHogCliOnce` for the
- * once-per-process guard and the warn-don't-fail handling.
+ * Classify the project the selection picked for source-map upload, and keep
+ * the variant the prompt loads. The scan runs in that project, so its own
+ * entry is the root; a build target nested below it follows.
  */
-function ensurePostHogCli(
-  variant: SkillVariant,
+async function prepSourceMapsRun(
+  session: ProgramSession,
   log: RunnerContext['log'],
-): void {
-  preinstallPostHogCliOnce(
-    'source maps posthog-cli preinstall failed',
-    { variant },
-    log,
-  );
+): Promise<void> {
+  log.info('Checking how this project builds...');
+  const { projects } = await detectSourceMapsProjects(session);
+  const project =
+    projects.find((p) => p.path === '.' && p.instrumentable) ??
+    projects.find((p) => p.instrumentable);
+  // The picked project builds nothing the upload supports, and a folder below it does: say where the run works.
+  if (project?.variant && project.path !== '.') {
+    log.info(
+      `Source maps are set up in ./${project.path}, the build inside the project you picked.`,
+    );
+  }
+  if (!project?.variant) {
+    const blocked = projects.find((p) => p.path === '.') ?? projects[0];
+    // The project has a build the upload supports but no PostHog SDK, or no such build at all.
+    const exclusion =
+      blocked?.variant && !blocked.hasPostHog
+        ? NEEDS_POSTHOG
+        : UNSUPPORTED_PLATFORM;
+    throw nothingToSetUp({
+      ...exclusion,
+      help: {
+        message: `Nothing to set up: ${
+          blocked?.reason ??
+          'could not find a project here to set source-map upload up in'
+        }`,
+        docsLabel: 'Upload source maps manually:',
+        docsUrl: DOCS_URL,
+      },
+    });
+  }
+  const context = session.frameworkContext;
+  context[SOURCE_MAPS_CONTEXT_KEYS.selectedVariant] = project.variant;
+  context[SOURCE_MAPS_CONTEXT_KEYS.selectedDisplayName] =
+    VARIANT_DISPLAY_NAME[project.variant];
+  context[SOURCE_MAPS_CONTEXT_KEYS.selectedPath] = project.path;
 }
 
 export const config: ProgramConfig = {
-  rankWith: ['agentic', 'decisions'],
+  // An app that has PostHog, or whose manifests do not say either way.
+  appliesTo: (traits) =>
+    traits.projectRole === 'app' && traits.posthogInstalled !== 'no',
+  exclusion: (traits) =>
+    traits.projectRole === 'app' && traits.posthogInstalled === 'no'
+      ? NEEDS_POSTHOG
+      : undefined,
+  rankWith: ['decisions'],
   decisions: ['ships_minified_js', 'build_tool', 'deploy_platform'],
   command: 'upload-source-maps',
   description: 'Upload source maps to PostHog Error Tracking',
   id: 'error-tracking-upload-source-maps',
+  // The native CI step installs hog through the tool, once the person agreed.
+  allowedTools: [WIZARD_TOOL_NAMES.installHog],
   // No health-check screen in the TUI flow; the run skips the readiness check.
   healthCheck: false,
   reportFile: REPORT_FILE,
   requires: ['posthog-integration'],
+  // After the project selection, the prep classifies the picked project.
+  runSteps: { run: { onRunPrep: prepSourceMapsRun } },
 
   run: (
-    _session: ProgramSession,
+    session: ProgramSession,
     runner: RunnerContext,
   ): Promise<ProgramRun> => {
-    // Read the picked project LIVE at prompt-build time, not here: the picker
-    // screen runs AFTER this run config is resolved (post-auth), and the store
-    // forks the session reference, so the `session` passed in never sees the
-    // choice. The runner reads the live store session.
+    // The runner resolves this run again on the session its prep wrote to, so the variant is read from there.
     const readSelection = () => {
-      const variant = runner.getFrameworkContext(
-        SOURCE_MAPS_CONTEXT_KEYS.selectedVariant,
-      ) as SkillVariant | undefined;
-      const displayName = runner.getFrameworkContext(
-        SOURCE_MAPS_CONTEXT_KEYS.selectedDisplayName,
-      ) as string | undefined;
-      const projectPath = runner.getFrameworkContext(
-        SOURCE_MAPS_CONTEXT_KEYS.selectedPath,
-      ) as string | undefined;
+      const context = session.frameworkContext;
+      const variant = context[SOURCE_MAPS_CONTEXT_KEYS.selectedVariant] as
+        | SkillVariant
+        | undefined;
+      const displayName = context[
+        SOURCE_MAPS_CONTEXT_KEYS.selectedDisplayName
+      ] as string | undefined;
+      const projectPath = context[SOURCE_MAPS_CONTEXT_KEYS.selectedPath] as
+        | string
+        | undefined;
       const skillId = variant
         ? `error-tracking-upload-source-maps-${variant}`
         : undefined;
@@ -94,10 +142,16 @@ export const config: ProgramConfig = {
           return SOURCE_MAPS_DETECTION_FAILED_PROMPT;
         }
 
-        if (VARIANTS_REQUIRING_POSTHOG_CLI.has(variant))
-          ensurePostHogCli(variant, runner.log);
-
         const uiHost = ctx.host.appHost.replace(/\/$/, '');
+        const usesHog = VARIANTS_REQUIRING_HOG.has(variant);
+        if (usesHog) {
+          warnWithoutHog(
+            session,
+            'source maps hog missing',
+            { variant },
+            runner.log,
+          );
+        }
 
         return buildSourceMapsUploadPrompt({
           displayName,
@@ -109,6 +163,7 @@ export const config: ProgramConfig = {
           apiKeyUrl: `${uiHost}/source-maps-key`,
           uiHost,
           reportFile: REPORT_FILE,
+          hogCi: usesHog ? hogCiInputs(session, uiHost) : undefined,
         });
       },
 
@@ -136,11 +191,10 @@ export const config: ProgramConfig = {
 };
 
 export {
-  detectSourceMapsPrerequisites,
   SOURCE_MAPS_ABORT_CASES,
   SOURCE_MAPS_CONTEXT_KEYS,
   VARIANT_DISPLAY_NAME,
-  VARIANTS_REQUIRING_POSTHOG_CLI,
+  VARIANTS_REQUIRING_HOG,
   MANUAL_SDK_VARIANTS,
   type SkillVariant,
   type SourceMapsDetectError,

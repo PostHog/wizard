@@ -5,6 +5,7 @@ import { readApiKeyFromEnv } from '@utils/env-api-key';
 import { addMCPServerToClientsStep, Tool } from '@tools';
 import { exitWith, underSignals } from '@cli/runners';
 import type { Command } from '../command';
+import { resolveNoTelemetry } from '../../runners/resolve-no-telemetry';
 import { isTUIUnavailable } from './tui-availability';
 
 export const mcpAddCommand: Command = {
@@ -63,6 +64,7 @@ function runMcpAdd(argv: Arguments): void {
             mcpFeatures: features,
             apiKey,
             baseUrl: argv.baseUrl as string | undefined,
+            noTelemetry: resolveNoTelemetry(argv),
           },
           signal,
         }),

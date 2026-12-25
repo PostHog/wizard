@@ -20,16 +20,13 @@ import { EmailProviderOfferScreen } from '@tui/programs/posthog-integration/scre
 import { ScreenContainer } from '@tui/primitives/ScreenContainer';
 import { VIEWPORT_TOO_SMALL_MESSAGE } from '@tui/primitives/index';
 import { createScreens, createServices } from '@tui/screen-registry';
+import { hogMachine } from '@shared/hog-install';
 import { buildSession } from '@programs';
 
 vi.mock('ink', () => vi.importActual<typeof import('ink')>('ink-actual'));
 
 const ingestion = recordAnalyticsIngestion();
 
-const WORKFLOWS_URL =
-  'https://us.posthog.com/project/42/workflows?source=wizard_cli';
-const COMMAND =
-  'npx @posthog/wizard@latest email --project-id 42 --install-dir=.';
 const APP_DIR = path.join(process.cwd(), 'apps', 'web');
 const DOWN = '\u001B[B';
 const ENTER = '\r';
@@ -150,6 +147,15 @@ function setup(visible = true, run?: Run) {
 }
 
 function setupInContainer(store = storeAfterInstallWithResend()) {
+  // hog is installed already, so the hog offer after this screen completes at once.
+  vi.spyOn(hogMachine, 'check').mockReturnValue({
+    hog: {
+      path: '/usr/local/bin/hog',
+      binFolder: null,
+      command: { executable: '/usr/local/bin/hog', prefixArgs: [], env: {} },
+    },
+    plan: null,
+  });
   const app = render(
     <ScreenContainer
       store={store}
@@ -191,9 +197,6 @@ function setupInContainer(store = storeAfterInstallWithResend()) {
 
 beforeEach(() => {
   ingestion.events.length = 0;
-  vi.spyOn(analytics, 'getCachedWizardFlags').mockReturnValue({
-    'wizard-email-provider-offer': 'true',
-  });
   vi.useFakeTimers({ toFake: ['Date'] });
 });
 
@@ -213,7 +216,7 @@ describe('the email provider offer after install', () => {
       PostHogIntegrationScreenId.EmailProviderOffer,
     );
     expect(app.lastFrame()?.replace(/\s+/g, ' ')).toContain(
-      "PostHog can send this app's transactional emails directly from code, with delivery and engagement events next to your product analytics. Want to try it?",
+      "If your app's emails go through PostHog, their deliveries, opens and clicks can show up next to your product analytics, so you can see what your emails lead to. Want to try sending a transactional email through PostHog?",
     );
     expect(app.lastFrame()).toContain('Yes, show me how');
     expect(app.lastFrame()).toContain('Not now');
@@ -236,74 +239,21 @@ describe('the email provider offer after install', () => {
     await press(...keys);
 
     expect(await offerEvents()).toEqual([SHOWN, answered(answer)]);
-    expect(store.router.resolve(store)).toBe(ScreenId.Exit);
+    expect(store.router.resolve(store)).toBe(ScreenId.HogInstall);
   });
 
-  it('shows the email command and the Workflows link on yes, keeps them for the exit summary, and moves on at the next key', async () => {
-    const { store, app, press } = setup();
-
-    await press(ENTER);
-
+  it('hands off once without printing another command or exposing the host or directory', async () => {
+    const { store, app, press } = setup(true, {
+      installDir: path.join(process.cwd(), 'web\u001b[2J'),
+      baseUrl: 'https://user:secret@example.com',
+    });
+    await press(ENTER, ENTER);
     expect(await offerEvents()).toEqual([SHOWN, answered('yes')]);
-    expect(app.lastFrame()).toContain(
-      `Run this in ${path.join('apps', 'web')}:`,
-    );
-    expect(app.lastFrame()).toContain(`${COMMAND}\n`);
-    expect(app.lastFrame()).toContain(WORKFLOWS_URL);
-    expect(app.lastFrame()).toContain('Press any key to exit');
-    expect(store.router.resolve(store)).toBe(
-      PostHogIntegrationScreenId.EmailProviderOffer,
-    );
-
-    await press(ENTER);
-
-    expect(store.router.resolve(store)).toBe(ScreenId.Exit);
-    const exitLines = getExitLine(store).split('\n');
-    expect(exitLines).toContain(COMMAND);
-    expect(exitLines).toContain(WORKFLOWS_URL);
-    expect(exitLines.join('\n')).toContain(
-      `Run this in ${path.join('apps', 'web')}:`,
-    );
+    expect(store.followUp).not.toBeNull();
+    for (const shown of [app.lastFrame() ?? '', getExitLine(store)])
+      for (const leak of ['secret', 'web\u001b', '--install-dir'])
+        expect(shown).not.toContain(leak);
   });
-
-  it.each([
-    [
-      'a run pinned with --base-url',
-      { installDir: APP_DIR, baseUrl: 'https://user:secret@example.com' },
-      "Change into your app's directory, then run this, adding the --base-url this run used:",
-      'https://example.com/project/42/workflows?source=wizard_cli',
-      'secret',
-    ],
-    [
-      'an install directory whose name is not plain text',
-      { installDir: path.join(process.cwd(), 'web\u001b[2J') },
-      "Change into your app's directory, then run this:",
-      WORKFLOWS_URL,
-      '\u001b[2J',
-    ],
-  ])(
-    'shows the email command on yes for %s, and prints neither the credentials nor the directory',
-    async (_, run, lead, link, value) => {
-      const { store, app, press } = setup(true, run);
-
-      await press(ENTER);
-
-      const frame = app.lastFrame() ?? '';
-      const unwrapped = frame.replace(/\s+/g, ' ');
-      expect(unwrapped).toContain(lead);
-      expect(frame).toContain(`${COMMAND}\n`);
-      expect(frame).toContain(link);
-      expect(unwrapped).not.toContain('apps');
-      expect(frame).not.toContain(value);
-
-      await press(ENTER);
-
-      const exitLine = getExitLine(store);
-      expect(exitLine.split('\n')).toContain(COMMAND);
-      expect(exitLine).toContain(link);
-      expect(exitLine).not.toContain(value);
-    },
-  );
 
   it('sends one answer when the screen closes after an answer', async () => {
     const { app, press } = setup();
@@ -332,7 +282,7 @@ describe('the email provider offer after install', () => {
     await delay();
 
     expect(await offerEvents()).toEqual([SHOWN]);
-    expect(app.lastFrame()).toContain('Want to try it?');
+    expect(app.lastFrame()).toContain('Want to try sending');
 
     pause(1000);
     app.stdin.write(ENTER);
@@ -365,7 +315,7 @@ describe('the email provider offer after install', () => {
     }
 
     expect(await offerEvents()).toEqual([SHOWN]);
-    expect(app.lastFrame()).toContain('Want to try it?');
+    expect(app.lastFrame()).toContain('Want to try sending');
 
     pause();
     app.stdin.write(ENTER);
@@ -427,22 +377,26 @@ describe('the email provider offer after install', () => {
     expect(await offerEvents()).toEqual([SHOWN, answered('yes')]);
   });
 
-  it('keeps the setup lines after yes while a too-small terminal hides them', async () => {
+  it('preserves the handoff when resizing the terminal', async () => {
     const { store, app, grow, shrinkThenPress } = setupInContainer();
     await grow();
     pause();
     app.stdin.write(ENTER);
     await delay();
-    expect(app.lastFrame()).toContain(COMMAND);
+    await vi.waitFor(() =>
+      expect(app.lastFrame()).toContain('Getting your email setup ready'),
+    );
 
     await shrinkThenPress('x');
     expect(store.exitRequest).toBeNull();
 
     await grow();
-    expect(app.lastFrame()).toContain(COMMAND);
+    await vi.waitFor(() =>
+      expect(app.lastFrame()).toContain('Getting your email setup ready'),
+    );
     expect(store.exitRequest).toBeNull();
 
-    app.stdin.write('x');
+    store.setEmailProviderOfferDone();
     await vi.waitFor(() => expect(store.exitRequest).toBe(0));
   });
 

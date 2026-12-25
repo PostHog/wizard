@@ -2,10 +2,6 @@
 type: setup-error-tracking
 flow: error-tracking
 seed: true
-model_pi: openai/gpt-5.6-terra
-effort_pi: medium
-model_sdk: claude-sonnet-5
-effort_sdk: high
 skills: []
 allowedTools: [Read, Glob, Grep, posthog_exec]
 disallowedTools: [Write, Edit, Bash, complete_task]
@@ -27,16 +23,18 @@ First establish three facts from the repo:
 the dependency manifests, or a `posthog.init(...)` / snippet in the source.
 Check the project state for existing events if the repo is ambiguous.
 
-Integrated means the init runs, not that the package is listed. An init point
-is a pair: the call, and the key it is constructed from. A repo can carry the
-call while the key it names is defined nowhere — then the client is built from
-an empty string and captures nothing, however complete the manifest looks. So
-when you find an init that reads a variable, look for that same name in the
-repo's committed env template or its build config. Found, or the project state
-shows real events arriving: integrated. Named nowhere, or you cannot tell:
-**queue `init`**. It re-checks the pair itself and leaves a complete init
-alone, so queuing it when you are unsure costs one cheap task, while skipping
-it on a keyless init costs the whole run.
+Integrated means the init runs, not that the package is listed. An init point is
+a pair: the call, and the key it is constructed from. A repo can carry the call
+while the key it names is defined nowhere — then the client is built from an
+empty string and captures nothing, however complete the manifest looks. So when
+an init reads its key from an environment variable, **queue `init`**: it checks
+that variable in the env file the project loads, which you can't read, writes
+the value when it's missing and leaves a complete pair alone. Neither a
+committed template such as `.env.example`, which names the variable without a
+value, nor events in the project state, which can come from a deployed copy,
+show that the value is set in this checkout. Skip `init` only when the key is a
+literal in the source or in a committed config file the build reads. Queuing it
+costs one cheap task; skipping it on a keyless init costs the whole run.
 
 **2. Which uploader variant is this project — or none?** Read the manifests
 and pick at most one, by this precedence (first match wins):
@@ -49,8 +47,10 @@ and pick at most one, by this precedence (first match wins):
 - `pubspec.yaml` → `flutter`
 - an `.xcodeproj`, `Podfile`, or `Package.swift` → `ios`
 - a Gradle build file that applies `com.android.application` or
-  `com.android.library`, or an `AndroidManifest.xml` → `android`. A Gradle
-  project without these markers is a JVM server: keep reading.
+  `com.android.library`, or an `AndroidManifest.xml` → `android`.
+- a `pom.xml`, or a Gradle build file without the Android markers above → `java`
+  (a JVM server, such as Spring Boot or a plain `main`). Its upload sends the
+  Java and Kotlin sources, so stack traces show the code around each frame.
 - `go.mod` → `go`
 - `Cargo.toml` → `rust`
 - `astro` in `package.json` dependencies → **none**. Astro is not supported by
@@ -62,7 +62,8 @@ and pick at most one, by this precedence (first match wins):
   directory or in a package nested below it, first match wins: `nuxt build` →
   `nuxt`; `next build` → `nextjs`; `ng build` → `angular`; `vite build` or a
   CLI built on Vite (`react-router build`, `vp build`) → `vite`; `webpack` →
-  `webpack`; `rollup` → `rollup`; `tsc`, `nest build`, or esbuild on
+  `webpack`; `rollup` → `rollup`; `bun build`, including
+  `bun build --compile` → `bun`; `tsc`, `nest build`, or esbuild on
   server-only code → `node`. Only when the script names none of these, read
   `package.json` `dependencies` and `devDependencies`, first match wins:
   `nuxt` → `nuxt`; `next` → `nextjs`; `@angular/core` → `angular`; `vite` →
@@ -70,9 +71,9 @@ and pick at most one, by this precedence (first match wins):
   other browser JS → `web`. A test runner or dev server does not count: a
   `vite` that only runs vitest, or a `webpack` that only serves hot reload,
   builds nothing that ships. Server JavaScript that no build touches runs as
-  written: **none**.
+  written, including TypeScript that Bun runs directly: **none**.
 - **none** for platforms whose stack traces are already readable: plain
-  Python (Django, Flask, FastAPI), Ruby, PHP, Elixir, JVM servers, .NET.
+  Python (Django, Flask, FastAPI), Ruby, PHP, Elixir, .NET.
   Skip the whole upload subgraph for them — a skipped upload on such a
   platform is an outcome, not a gap. Fact 3 decides what Python, Ruby, and
   PHP get instead.
@@ -95,8 +96,8 @@ when the app itself is a server that runs Python, Ruby, or PHP source as is:
   a mobile app, or a `requirements.txt` for scripts beside a Node service. The
   mobile uploader variants (`react-native`, `flutter`, `ios`, `android`) always
   mean none here. Bundled and compiled platforms get their release from the
-  uploader, and Elixir, JVM servers, and .NET have no release-linking skill
-  yet.
+  uploader (the `java` upload names the release too), and Elixir and .NET
+  have no release-linking skill yet.
 
 When a variant matched, the skill id is
 `error-tracking-link-releases-<variant>`. Pass it to `link-releases` as
@@ -124,18 +125,23 @@ Then seed the graph:
 - When an uploader variant matched, add the upload subgraph:
   - `credentials`, no dependencies — it stops to ask the user for a personal
     API key, so keep it a root task: the prompt reaches the user early while
-    the code tasks run.
+    the code tasks run. Skip it for the native variants (iOS, Android, React
+    Native, Flutter, Go, Rust, Java): their upload runs hog, the PostHog command
+    line, which uses the person's login from `hog auth login` on their machine and
+    `hog ci setup` in CI, so nobody pastes a key.
   - `configure`, after `capture-exceptions` — build-config changes; it runs
     after the code edits so the two never fight over the same files.
-  - `wire-ci`, after `configure` and `credentials`.
+  - `wire-ci`, after `configure`, and after `credentials` when you queued it.
+    For the native variants, the wizard queues `trust-ci` after it, which asks
+    PostHog to trust the CI jobs that upload with hog, so they need no API key.
 - When a release-linking variant matched, `link-releases`, after
   `capture-exceptions` — and after `wire-ci` too when you queued the upload
   subgraph, because both edit the deploy pipeline. It changes production
   deploys only, needs nothing from the user during the run, and leaves local
   development as it is.
 - When you queued the upload subgraph, `verify`, after every other task that
-  edits code: `capture-exceptions`, `configure`, `credentials`, and
-  `link-releases` when you queued it. It builds the project once every edit is
+  edits code: `capture-exceptions`, `configure`, and `credentials` and
+  `link-releases` when you queued them. It builds the project once every edit is
   in, with the upload credentials in place, and fixes what broke. It does not
   wait for `wire-ci`: that task edits only CI files, which a local build never
   reads, so the two run side by side. A project without the upload subgraph

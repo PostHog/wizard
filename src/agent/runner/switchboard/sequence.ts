@@ -5,7 +5,6 @@
 import { IS_PRODUCTION_BUILD } from '@env';
 import { Sequence } from '@shared/constants';
 import { logToFile } from '@utils/debug';
-import { resolveFlagRoute } from './flags';
 import { getHarness, resolveHarness } from './harness';
 import type { SequenceResult, SequenceContext } from '../shared/types';
 import { runLinearProgram } from '../sequence/linear';
@@ -42,9 +41,8 @@ export function getSequence(name: Sequence): SequenceRunner {
 // ── Middleware + resolver ───────────────────────────────────────────────
 
 /**
- * A composed sub-run (integration inside self-driving) is structurally
- * linear: the orchestrator owns the full run lifecycle (queue, outro) and
- * cannot nest. Sits above every override, including CLI.
+ * A composed sub-run is structurally linear: the orchestrator owns the full
+ * run lifecycle (queue, outro) and cannot nest. Sits above every override, including CLI.
  */
 const composedClampMw: Middleware<Sequence> = (ctx, next) => {
   if (!ctx.composed) return next();
@@ -57,14 +55,6 @@ const cliSequenceMw: Middleware<Sequence> = (ctx, next) => {
   if (!ctx.cliSequence) return next();
   if (ctx.trace) ctx.trace.sequence = 'cli';
   return ctx.cliSequence;
-};
-
-/** A program's own flag route may pin the sequence, traced as 'payload'. */
-const flagRouteSequenceMw: Middleware<Sequence> = (ctx, next) => {
-  const route = resolveFlagRoute(ctx.program, ctx.flags, ctx.flagPayloads);
-  if (!route?.sequence) return next();
-  if (ctx.trace) ctx.trace.sequence = 'payload';
-  return route.sequence;
 };
 
 /**
@@ -81,16 +71,15 @@ const runTaskCapabilityClampMw: Middleware<Sequence> = (ctx, next) => {
   return Sequence.linear;
 };
 
-// Order = precedence: composed clamp > CLI > capability clamp > flag payload > binding.
+// Order = precedence: composed clamp > CLI > capability clamp > binding.
 // The prod spread collapses to [], dropping cliSequenceMw from the chain.
 const SEQUENCE_MIDDLEWARE: Middleware<Sequence>[] = [
   composedClampMw,
   ...(IS_PRODUCTION_BUILD ? [] : [cliSequenceMw]),
   runTaskCapabilityClampMw,
-  flagRouteSequenceMw,
 ];
 
-/** CLI wins over a program's flag payload, which wins over its binding. */
+/** CLI wins over the program's binding. */
 export function resolveSequence(ctx: SwitchboardCtx): Sequence {
   const sequence = runChain(SEQUENCE_MIDDLEWARE, ctx, () => {
     if (ctx.trace) ctx.trace.sequence = 'binding';

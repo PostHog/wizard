@@ -27,13 +27,15 @@ import {
 } from '@tui/tui-state';
 import {
   type OutroData,
+  type PendingConnect,
   type PendingQuestion,
   type AskAnswers,
+  type ConnectResult,
   type TaskNotice,
 } from '@agent/types';
 import { type DiscoveredFeature } from '@shared/discovered-feature';
 import { McpOutcome, RunPhase } from '@shared/run-state';
-import type { SettingsConflict } from '@shared/claude-settings';
+import type { HogInstallOutcome, HogInstallPlan } from '@shared/hog-install';
 import { type WizardReadinessResult } from '@shared/health-checks/readiness';
 import {
   WizardRouter,
@@ -117,6 +119,7 @@ export class WizardStore implements TuiView {
   /** The ask and notice the overlays last showed, to open and close them as the session changes. */
   private _shownQuestion: PendingQuestion | null = null;
   private _shownNotice: TaskNotice | null = null;
+  private _shownConnect: PendingConnect | null = null;
 
   /** Hooks run when transitioning onto a screen. */
   private _enterScreenHooks = new Map<ScreenName, (() => void)[]>();
@@ -129,10 +132,6 @@ export class WizardStore implements TuiView {
 
   /** Navigation router — resolves active screen from session state. */
   readonly router: WizardRouter;
-
-  /** Blocks agent execution until the settings-override overlay is dismissed. */
-  private _resolveSettingsOverride: (() => void) | null = null;
-  private _backupAndFixSettings: (() => boolean) | null = null;
 
   /** Blocks OAuth flow until the port-conflict overlay is dismissed. */
   private _resolvePortConflict: (() => void) | null = null;
@@ -149,6 +148,7 @@ export class WizardStore implements TuiView {
     this._initFromProgram(program);
     this._shownQuestion = sessions.session.pendingQuestion;
     this._shownNotice = sessions.session.taskNotice;
+    this._shownConnect = sessions.session.pendingConnect;
     sessions.subscribe(() => this._onSessionChange());
   }
 
@@ -180,19 +180,25 @@ export class WizardStore implements TuiView {
 
   /** Open or close the ask and notice overlays as the shared store's requests come and go. */
   private _onSessionChange(): void {
-    const { pendingQuestion, taskNotice } = this.session;
+    const { pendingQuestion, taskNotice, pendingConnect } = this.session;
     let closedOnly = false;
     if (pendingQuestion !== this._shownQuestion) {
-      if (this._shownQuestion) this.router.popOverlay();
+      if (this._shownQuestion) this.router.removeOverlay(Overlay.WizardAsk);
       if (pendingQuestion) this.router.pushOverlay(Overlay.WizardAsk);
       closedOnly = !pendingQuestion;
       this._shownQuestion = pendingQuestion;
     }
     if (taskNotice !== this._shownNotice) {
-      if (this._shownNotice) this.router.popOverlay();
+      if (this._shownNotice) this.router.removeOverlay(Overlay.TaskNotice);
       if (taskNotice) this.router.pushOverlay(Overlay.TaskNotice);
       closedOnly = !taskNotice;
       this._shownNotice = taskNotice;
+    }
+    if (pendingConnect !== this._shownConnect) {
+      if (this._shownConnect) this.router.removeOverlay(Overlay.ConnectSources);
+      if (pendingConnect) this.router.pushOverlay(Overlay.ConnectSources);
+      closedOnly = !pendingConnect;
+      this._shownConnect = pendingConnect;
     }
     this.emitChange();
     if (closedOnly) this.router._setDirection('pop');
@@ -363,12 +369,20 @@ export class WizardStore implements TuiView {
     return this.$tui.get().authorizeUrl;
   }
 
+  get awaitingAnswer(): TuiState['awaitingAnswer'] {
+    return this.$tui.get().awaitingAnswer;
+  }
+
   get mcpComplete(): TuiState['mcpComplete'] {
     return this.$tui.get().mcpComplete;
   }
 
   get mcpOutcome(): TuiState['mcpOutcome'] {
     return this.$tui.get().mcpOutcome;
+  }
+
+  get mcpFailedClients(): TuiState['mcpFailedClients'] {
+    return this.$tui.get().mcpFailedClients;
   }
 
   get mcpLoginCommands(): TuiState['mcpLoginCommands'] {
@@ -399,20 +413,24 @@ export class WizardStore implements TuiView {
     return this.$tui.get().emailProviderOfferDone;
   }
 
-  get emailSetup(): TuiState['emailSetup'] {
-    return this.$tui.get().emailSetup;
+  get followUp(): TuiState['followUp'] {
+    return this.$tui.get().followUp;
   }
 
-  get integrate(): TuiState['integrate'] {
-    return this.$tui.get().integrate;
+  get emailMigrationReport(): TuiState['emailMigrationReport'] {
+    return this.$tui.get().emailMigrationReport;
+  }
+
+  get hogInstallDone(): TuiState['hogInstallDone'] {
+    return this.$tui.get().hogInstallDone;
+  }
+
+  get hogInstall(): TuiState['hogInstall'] {
+    return this.$tui.get().hogInstall;
   }
 
   get completedRuns(): TuiState['completedRuns'] {
     return this.$tui.get().completedRuns;
-  }
-
-  get selfDrivingHandoffConfirmed(): TuiState['selfDrivingHandoffConfirmed'] {
-    return this.$tui.get().selfDrivingHandoffConfirmed;
   }
 
   get githubConnected(): TuiState['githubConnected'] {
@@ -427,14 +445,6 @@ export class WizardStore implements TuiView {
     return this.$tui.get().outageDismissed;
   }
 
-  get settingsOverrideKeys(): TuiState['settingsOverrideKeys'] {
-    return this.$tui.get().settingsOverrideKeys;
-  }
-
-  get settingsConflicts(): TuiState['settingsConflicts'] {
-    return this.$tui.get().settingsConflicts;
-  }
-
   get authErrorDetail(): TuiState['authErrorDetail'] {
     return this.$tui.get().authErrorDetail;
   }
@@ -447,6 +457,15 @@ export class WizardStore implements TuiView {
     return this.$tui.get().spellbook;
   }
 
+  get connectOpened(): TuiState['connectOpened'] {
+    return this.$tui.get().connectOpened;
+  }
+
+  connectOpenedKinds(requestId: string): readonly string[] {
+    if (this.connectOpened?.requestId !== requestId) return [];
+    return this.connectOpened.kinds;
+  }
+
   get mintHandoff(): TuiState['mintHandoff'] {
     return this.$tui.get().mintHandoff;
   }
@@ -455,20 +474,10 @@ export class WizardStore implements TuiView {
     return this.$tui.get().projectSelection;
   }
 
-  /** Open the project picker on the projects the run offers. `ranking` while a model source still answers. */
-  showProjectPicker(selection: ProjectSelection, ranking: boolean): void {
+  /** Open the project picker on the projects the run offers. */
+  showProjectPicker(selection: ProjectSelection): void {
     this._write({
-      projectSelection: { selection, ranking, confirmedProjectPath: null },
-    });
-  }
-
-  /** The model sources answered: the project picker takes their selection. */
-  setProjectsRanked(selection: ProjectSelection): void {
-    // A pick made while the sources still answered stands.
-    const confirmedProjectPath =
-      this.projectSelection?.confirmedProjectPath ?? null;
-    this._write({
-      projectSelection: { selection, ranking: false, confirmedProjectPath },
+      projectSelection: { selection, confirmedProjectPath: null },
     });
   }
 
@@ -623,10 +632,20 @@ export class WizardStore implements TuiView {
     this._write({ spellbook });
   }
 
+  markConnectSourceOpened(requestId: string, kind: string): void {
+    if (this.session.pendingConnect?.id !== requestId) return;
+    const openedKinds = this.connectOpenedKinds(requestId);
+    if (openedKinds.includes(kind)) return;
+    this._write({
+      connectOpened: { requestId, kinds: [...openedKinds, kind] },
+    });
+  }
+
   setMintHandoff(action: NonNullable<TuiState['mintHandoff']>): void {
-    // The parked agent may still hold a question or notice open.
+    // The parked agent may still hold a question, connect request or notice open.
     this._write({ mintHandoff: action }, () => {
       this.cancelPendingQuestion();
+      this.cancelPendingConnect();
       if (this.session.taskNotice) this.resolveTaskNotice(false);
     });
   }
@@ -658,6 +677,12 @@ export class WizardStore implements TuiView {
     this._write({ authorizeUrl: url });
   }
 
+  setAwaitingAnswer(wait: TuiState['awaitingAnswer']): void {
+    const current = this.awaitingAnswer;
+    if (current?.kind === wait?.kind && current?.msg === wait?.msg) return;
+    this._write({ awaitingAnswer: wait });
+  }
+
   setReadinessResult(result: WizardReadinessResult | null): void {
     this.sessions.setReadinessResult(result);
   }
@@ -666,32 +691,6 @@ export class WizardStore implements TuiView {
   dismissOutage(): void {
     logToFile('[health-checks] user dismissed outage screen, continuing');
     this._write({ outageDismissed: true });
-  }
-
-  /**
-   * Push the settings-override overlay and return a promise that blocks
-   * until the user dismisses it via backupAndFixSettingsOverride().
-   */
-  showSettingsOverride(
-    conflicts: SettingsConflict[],
-    backupAndFix: () => boolean,
-  ): Promise<void> {
-    this._backupAndFixSettings = backupAndFix;
-
-    const hasReadOnly = conflicts.some((c) => !c.writable);
-    if (hasReadOnly) {
-      this.router.pushOverlay(Overlay.ManagedSettings);
-    } else {
-      this.router.pushOverlay(Overlay.SettingsOverride);
-    }
-    this._write({
-      settingsOverrideKeys: conflicts.flatMap((c) => c.keys),
-      settingsConflicts: conflicts,
-    });
-
-    return new Promise((resolve) => {
-      this._resolveSettingsOverride = resolve;
-    });
   }
 
   /**
@@ -808,20 +807,16 @@ export class WizardStore implements TuiView {
     this.sessions.cancelPendingQuestion();
   }
 
-  /**
-   * Back up .claude/settings.json. Dismisses the overlay on success.
-   */
-  backupAndFixSettingsOverride(): boolean {
-    const ok = this._backupAndFixSettings?.() ?? false;
-    if (ok) {
-      this.router.popOverlay();
-      this._write({ settingsOverrideKeys: null, settingsConflicts: null });
-      this.router._setDirection('pop');
-      this._resolveSettingsOverride?.();
-      this._resolveSettingsOverride = null;
-      this._backupAndFixSettings = null;
-    }
-    return ok;
+  requestConnect(request: PendingConnect): Promise<ConnectResult> {
+    return this.sessions.requestConnect(request);
+  }
+
+  resolvePendingConnect(connectResult: ConnectResult): void {
+    this.sessions.resolvePendingConnect(connectResult);
+  }
+
+  cancelPendingConnect(): void {
+    this.sessions.cancelPendingConnect();
   }
 
   /** Push the auth-error overlay (no dismiss — user must exit). */
@@ -874,6 +869,7 @@ export class WizardStore implements TuiView {
     installedClients: string[] = [],
     featuresSelected?: 'all' | string[],
     loginCommands: string[] = [],
+    failedClients: string[] = [],
   ): void {
     this.reportMcpOutcome(outcome, installedClients, featuresSelected);
     this._write({
@@ -881,6 +877,7 @@ export class WizardStore implements TuiView {
       mcpOutcome: outcome,
       mcpLoginCommands: loginCommands,
       mcpInstalledClients: installedClients,
+      mcpFailedClients: failedClients,
     });
   }
 
@@ -912,33 +909,7 @@ export class WizardStore implements TuiView {
   }
 
   /**
-   * Self-driving integration-check answer. `true` → integrate the SDK as part
-   * of this run; `false` → PostHog is already set up, go straight to
-   * Self-driving. Resolves `store.integrate` from null.
-   */
-  setIntegrate(
-    integrate: boolean,
-    extra?: { via?: string; path?: string },
-  ): void {
-    analytics.wizardCapture('self-driving integration check', {
-      self_driving_integrate: integrate,
-      ...(extra?.via ? { self_driving_integrate_via: extra.via } : {}),
-      ...(extra?.path ? { self_driving_integrate_path: extra.path } : {}),
-      ...sessionProperties(this.session),
-    });
-    this._write({ integrate });
-  }
-
-  /**
-   * Self-driving handoff confirmed — the user acknowledged the post-integration
-   * screen, so the Self-driving run can begin. Gate resolves via _checkGates().
-   */
-  confirmSelfDrivingHandoff(): void {
-    this._write({ selfDrivingHandoffConfirmed: true });
-  }
-
-  /**
-   * Mark a composed run step complete (e.g. self-driving's `integrate-run`).
+   * Mark a composed run step complete.
    * Records the step id so its `isComplete` predicate holds, clears the task
    * list, and resets run phase to Idle so the next run step starts fresh.
    */
@@ -961,8 +932,26 @@ export class WizardStore implements TuiView {
     this._write({ emailProviderOfferDone: true });
   }
 
-  setEmailSetup(setup: NonNullable<TuiState['emailSetup']>): void {
-    this._write({ emailSetup: setup });
+  setFollowUp(setup: NonNullable<TuiState['followUp']>): void {
+    this._write({ followUp: setup });
+  }
+
+  setEmailMigrationReport(file: string): void {
+    this._write({ emailMigrationReport: file });
+  }
+
+  setHogInstallDone(): void {
+    this._write({ hogInstallDone: true });
+  }
+
+  startHogInstall(plan: HogInstallPlan): void {
+    this._write({ hogInstall: { plan, outcome: null } });
+  }
+
+  finishHogInstall(outcome: HogInstallOutcome): void {
+    const started = this.hogInstall;
+    if (!started) return;
+    this._write({ hogInstall: { ...started, outcome } });
   }
 
   setOutroData(data: OutroData): void {

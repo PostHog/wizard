@@ -80,6 +80,10 @@ export async function prepareRun(
     // minted for, rather than digging it back out of the metadata bag.
     programId,
     handoffNotebook: config.handoffNotebook,
+    // Read when the report is published, so it sees what the run detected.
+    handoffAppendix: config.hooks?.buildReportAppendix
+      ? () => config.hooks!.buildReportAppendix!(credentials)
+      : undefined,
     wizardFlags,
     wizardFlagPayloads,
     wizardMetadata,

@@ -1,6 +1,6 @@
 # Shared
 
-Library code every surface may import: constants, the API and host types, error codes, fetch retry, the skill menu, Claude settings handling, the secret vault, health checks and the utilities under `utils/`. Nothing here depends on the host layer, the agent, the programs, the TUI, headless or the CLI.
+Library code every surface may import: constants, the API and host types, error codes, fetch retry, the skill menu, the secret vault, health checks and the utilities under `utils/`. Nothing here depends on the host layer, the agent, the programs, the TUI, headless or the CLI.
 
 Shared also holds process-global state, one copy per process for every layer
 that imports it:
@@ -19,6 +19,17 @@ that imports it:
   (`initContextMillVersion`); unset follows the latest.
 - `@shared/fetch-retry`: the skills origin that last worked, which the next
   fetch tries first.
+- `@shared/telemetry-opt-out`: whether the run sends PostHog no analytics,
+  exceptions, feature flag requests or run state (`setTelemetryOptOut`), from
+  `--no-telemetry`, `POSTHOG_WIZARD_NO_TELEMETRY` or `DO_NOT_TRACK`.
+- `@shared/launcher`: the program that started the run in its own process, such
+  as hog (`setLauncher`), and `wizardCommand()`, the command text that tells a
+  person to run the Wizard.
+- `@shared/coding-agent`: `detectCodingAgent()`, whether a coding agent runs the
+  Wizard, copied from hog's detection so both tools agree.
+- `@shared/command-line`: the arguments the run parses (`setCommandLine`),
+  which are not `process.argv` when another program runs the Wizard in its
+  own process.
 
 ## Signatures
 
@@ -39,12 +50,12 @@ Modules callers reach most:
   skill into a project; `InstallSkillResult`, `isSkillInstallCommand`. Each
   install extracts and scans in a fresh sibling staging folder and replaces
   the target folder only after the scan passes, refusing an existing unmarked
-  folder unless `ownsSkillsRoot` is set. An entry whose id is not one plain
-  name is refused before a folder is made. `WIZARD_MARKER` is the file every
-  installed skill folder carries.
+  folder unless `ownsSkillsRoot` is set. A target that stays locked is kept
+  when this process installed it from the same URL. An entry whose id is not
+  one plain name is refused before a folder is made. `WIZARD_MARKER` is the
+  file every installed skill folder carries.
 - `@shared/ask-policy`: `shouldDisableAsk(flags)` and `LONGER_ASK_TIMEOUT_MS`,
   when `wizard_ask` may reach a human and how long an errand question waits.
-- `@shared/claude-settings`: settings conflict detection, backup and restore.
 - `@shared/secret-vault`: the session-scoped vault the tools resolve secret references through.
 - `@shared/health-checks`: `evaluateWizardReadiness`, `checkAllExternalServices` and the gateway and skills-origin endpoint checks.
 - `@shared/mcp-clients/install`: detect the supported MCP clients, and add,
@@ -70,6 +81,7 @@ Modules callers reach most:
 - `@utils/analytics`: the `analytics` client (`wizardCapture`, `captureException`, `setTag`, `flush`, `shutdown`).
   `@utils/flush-analytics`: `flushAnalytics()`, a flush that never fails the caller.
 - `@utils/telemetry`: `withProgress(step, fn)` tags analytics with the current step and runs `fn`.
+- `@utils/atomic-write`: `writeFileAtomic`, the write to use for any file in the user's project. It refuses a destination that is a link or other non-regular file and never follows a link at its temp name.
 - `@utils/package-manager`, `@utils/env-scan`, `@utils/bounded-fs`, `@utils/atomic-ledger`, `@utils/semver`, `@utils/urls`, `@utils/links`.
 
 Callback convention: a shared helper that needs to show something takes a sink or returns data. It never looks the UI up, and no shared module holds a sink.

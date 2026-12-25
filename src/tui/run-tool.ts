@@ -4,9 +4,10 @@
  * the signals and applies the exit code.
  */
 /* eslint-disable no-console */
-import { buildSession, logIn } from '@programs';
+import { buildSession, keepLoginFresh, logIn } from '@programs';
 import type { ToolId } from '@tools';
 import { classifyRunFailure, emitWizardError } from '@shared/errors';
+import { OutroKind } from '@shared/outro';
 import { checkLocalServices, getLocalDev } from '@shared/local-dev';
 import { VERSION } from '@shared/version';
 import { analytics } from '@utils/analytics';
@@ -94,6 +95,7 @@ export async function runTuiTool(
       if (stopping || exit.ended) return;
       stopping = true;
       logToFile('[run-wizard] FATAL:', error);
+      tui.store.requestExit(1);
       runCleanups();
       try {
         tui.unmount();
@@ -109,7 +111,8 @@ export async function runTuiTool(
 
 /**
  * Drive a tool's screens on a mounted store: run its `start`, and resolve with
- * the code the first screen exit request carries. Rejects when `start` does.
+ * the code the first screen exit request carries, or 1 when a 0 leaves an
+ * error outro. Rejects when `start` does.
  * The intro hands off to a tool through here too.
  */
 export function driveTuiTool(
@@ -122,7 +125,8 @@ export function driveTuiTool(
       const code = store.exitRequest;
       if (code === null) return;
       unsubscribe();
-      resolve(code);
+      const failed = store.session.outroData?.kind === OutroKind.Error;
+      resolve(code === 0 && failed ? 1 : code);
     };
     const unsubscribe = store.subscribe(settle);
     settle();
@@ -131,10 +135,11 @@ export function driveTuiTool(
         store,
         signal,
         logIn: async () => {
-          await logIn(toolId, store.sessions, {
-            provider: oauthCredentials(store),
+          const login = await logIn(toolId, store.sessions, {
+            provider: oauthCredentials(store, tool.scopeAdditions),
             signal,
           });
+          keepLoginFresh(store.sessions, login.posthog);
         },
       })
       .catch((error: unknown) => {

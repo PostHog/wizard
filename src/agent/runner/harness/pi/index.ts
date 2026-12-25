@@ -21,8 +21,8 @@ import {
   wizardUserAgentForProgram,
 } from '@shared/constants';
 import { analytics } from '@utils/analytics';
-import { AgentErrorType } from '../../../agent-interface';
 import {
+  AgentErrorType,
   AgentSignals,
   REMARK_INSTRUCTION,
   policyAbortReason,
@@ -38,6 +38,7 @@ import {
   withGatewayRemint,
   createGatewayRuntime,
 } from './gateway';
+import { createStreamStallWatcher } from './stream-stall';
 import { createAioCapture } from '../../../aio-capture';
 import type {
   AgentResult,
@@ -57,8 +58,12 @@ import {
   setupSignalFailure,
 } from './completion';
 import { bindPiCancellation } from './cancellation';
+import { loggedToolArgs } from './logged-tool-args';
 import { structuredOutputExtension } from './structured-output';
-import { classifyRunFailure, ErrorCodes } from '@shared/errors';
+import { wizardPiSettings } from './settings';
+import { classifyAuthFailure, classifyRunFailure } from '@shared/errors';
+import { isGrantRevoked } from '@shared/auth-session-state';
+import { machineHogPath } from '@shared/hog-install';
 
 /** Injects the MCP server `instructions` pi-mcp-adapter drops (project env, skill steer, tool domains) into the system prompt, falling back to a bootstrap-derived project block when the warm-connect captured none. */
 function piMcpContext(
@@ -268,6 +273,46 @@ function hasOpenTasks(store: TaskStore): boolean {
   return false;
 }
 
+function gatewayRegionFromUrl(
+  gatewayUrl: string,
+): 'us' | 'eu' | 'local' | undefined {
+  if (
+    gatewayUrl.includes('localhost') ||
+    gatewayUrl.includes('127.0.0.1') ||
+    gatewayUrl.includes('host.docker.internal')
+  ) {
+    return 'local';
+  }
+  if (gatewayUrl.includes('gateway.eu.')) return 'eu';
+  if (gatewayUrl.includes('gateway.us.')) return 'us';
+  return undefined;
+}
+
+export function piAuthFailure(
+  providerMessage: string,
+  host: BackendRunInputs['input']['host'],
+  gatewayUrl: string,
+): Extract<AgentResult, { kind: 'decided_failure' }> {
+  const sessionExpired = isGrantRevoked();
+  return {
+    kind: 'decided_failure',
+    failure: {
+      code: classifyAuthFailure({
+        sessionExpired,
+        apiKey: host.apiKey,
+        gatewayRegion: gatewayRegionFromUrl(gatewayUrl),
+        sessionRegion: host.region,
+      }),
+      message: 'Authentication failed (401)',
+      authErrorDetail: {
+        sessionExpired,
+        logFilePath: getLogFilePath(),
+      },
+      detail: { providerMessage },
+    },
+  };
+}
+
 export const piBackend: AgentHarness = {
   name: Harness.pi,
 
@@ -357,6 +402,7 @@ export const piBackend: AgentHarness = {
     let mcpCleanup: (() => void) | undefined;
     let aioFailed = true;
     let cancellation: ReturnType<typeof bindPiCancellation> | undefined;
+    let streamStall: ReturnType<typeof createStreamStallWatcher> | undefined;
     let timedOut = false;
     let timeoutAbort: Promise<void> | undefined;
     let abortReason: string | undefined;
@@ -395,6 +441,7 @@ export const piBackend: AgentHarness = {
         createAgentSession,
         DefaultResourceLoader,
         SessionManager,
+        SettingsManager,
         getAgentDir,
         createLsToolDefinition,
         createFindToolDefinition,
@@ -455,15 +502,20 @@ export const piBackend: AgentHarness = {
       const { createSecurityExtension, READ_ONLY_PI_TOOLS } = await import(
         './security'
       );
+      const { fenceDisallowList } = await import('./task');
       const security = createSecurityExtension({
         signal: inputs.signal,
         readOnly: config.readOnly,
-        disallowedTools: runConfig.disallowedTools,
+        disallowedTools: fenceDisallowList(runConfig.disallowedTools),
         posthogTools: runConfig.posthogTools,
+        deniedPosthogTools: runConfig.deniedPosthogTools,
+        refuseTextAsks: runConfig.refuseTextAsks,
+        appHost: boot.credentials.host.appHost,
         getWizardAskPending: () => askState.pending,
         triageProvider: boot.triageProvider,
         // Where pi's bash runs; the rm allowance is confined to this tree.
         workingDirectory: input.installDir,
+        hogPath: () => machineHogPath(input.installDir),
       });
       securityState = security.state;
 
@@ -486,12 +538,15 @@ export const piBackend: AgentHarness = {
       // not the intent — a hardcoded `true` told the agent to call a tool the
       // failed handshake never registered. `task.ts` has always done this.
       let posthogMcp = false;
-      if (!config.readOnly) {
+      // Set with the parent's MCP, so a subagent's PostHog calls go to the same server as the same program.
+      let subagentPosthog: { mcpUrl: string; userAgent: string } | undefined;
+      // An empty posthogTools allowlist means the program uses no PostHog MCP tools.
+      if (!config.readOnly && runConfig.posthogTools?.length !== 0) {
         try {
           const { setupPostHogMcp, fetchInstructions } = await import('./mcp');
           const mcpToken = await currentAccessToken(boot.credentials);
           // The backend reads the `program:` marker off this UA to attribute what the run
-          // creates (a self-driving run's warehouse sources become created_via=self_driving).
+          // creates, per program.
           // A plain WIZARD_USER_AGENT here records them as generic wizard work.
           const mcpUserAgent = wizardUserAgentForProgram(
             config.integrationLabel,
@@ -511,6 +566,10 @@ export const piBackend: AgentHarness = {
           mcpCleanup = mcp.cleanup;
           mcpInstructions = await instructionsPromise;
           posthogMcp = true;
+          subagentPosthog = {
+            mcpUrl: boot.credentials.host.mcpUrl,
+            userAgent: mcpUserAgent,
+          };
         } catch (err) {
           try {
             mcpCleanup?.();
@@ -533,9 +592,11 @@ export const piBackend: AgentHarness = {
         );
       }
 
+      const settingsManager = wizardPiSettings(SettingsManager);
       const resourceLoader = new DefaultResourceLoader({
         cwd: input.installDir,
         agentDir: getAgentDir(),
+        settingsManager,
         systemPrompt:
           assembleCommandments({
             program: runConfig.programId,
@@ -563,6 +624,18 @@ export const piBackend: AgentHarness = {
       const { createWizardPiTools } = await import('./tools');
       const { createWizardPiTaskTools } = await import('./tasks');
       const { createDispatchAgentTool } = await import('./subagent');
+      const { createSubagentPosthogTool } = await import('./subagent-posthog');
+      const subagentPosthogTools = runConfig.subagentPosthogTools ?? [];
+      const subagentExtraTools =
+        subagentPosthog && subagentPosthogTools.length > 0
+          ? [
+              createSubagentPosthogTool({
+                ...subagentPosthog,
+                accessToken: () => currentAccessToken(boot.credentials),
+                allowed: subagentPosthogTools,
+              }),
+            ]
+          : [];
       // Created once so the run loop can read the store for the completion guard.
       const wizardTaskTools = createWizardPiTaskTools((tasks) =>
         emit({ kind: 'tasks', tasks }),
@@ -602,11 +675,13 @@ export const piBackend: AgentHarness = {
           emit,
           programId: boot.programId,
           handoffNotebook: boot.handoffNotebook,
+          handoffAppendix: boot.handoffAppendix,
           detectPackageManager: config.detectPackageManager,
-          // The host ask bridge — lets interactive programs (self-driving) ask
+          // The host ask bridge — lets interactive programs ask
           // the user through pi. Threaded from the runner, same path as the
           // anthropic harness. Absent in CI → the tool errors on call.
           askBridge: inputs.askBridge,
+          connectSources: inputs.connectSources,
           maxQuestions: config.maxQuestions,
           onAskPendingChange: (pending) => {
             askState.pending = pending;
@@ -615,6 +690,7 @@ export const piBackend: AgentHarness = {
           // don't match the MCP-prefixed disallow list at the security gate).
           disallowedTools: runConfig.disallowedTools,
           allowedTools: runConfig.allowedTools,
+          deniedTools: runConfig.disallowedTools,
         }),
         // Task/todo tools (#526): render the todo list live in the TUI, parity
         // with the anthropic path.
@@ -627,8 +703,10 @@ export const piBackend: AgentHarness = {
           modelRuntime: registry,
           cwd: input.installDir,
           agentDir: getAgentDir(),
+          settingsManager,
           securityFactory: security.subagentFactory,
           bashTool: scrubbedBash,
+          extraTools: subagentExtraTools,
           sdk: { createAgentSession, DefaultResourceLoader, SessionManager },
         }),
       ].filter((tool) => !config.readOnly || READ_ONLY_PI_TOOLS.has(tool.name));
@@ -641,6 +719,7 @@ export const piBackend: AgentHarness = {
         thinkingLevel: caps.thinkingLevel,
         cwd: input.installDir,
         sessionManager: SessionManager.inMemory(input.installDir),
+        settingsManager,
         resourceLoader,
         // Disable the default built-in tools; `customTools` re-registers
         // read/edit/write + an env-scrubbed bash, so no subprocess inherits the
@@ -679,6 +758,13 @@ export const piBackend: AgentHarness = {
         },
       });
 
+      streamStall = createStreamStallWatcher({
+        sequence: Sequence.linear,
+        model: modelId,
+        effort: caps.thinkingLevel,
+        api,
+        tag: 'pi',
+      });
       // Map pi events onto the run spinner + the log file, mirroring the
       // anthropic path's log shape (assistant turns + tool I/O) and driving the
       // single run spinner with one stable status at a time (no overlap).
@@ -687,6 +773,7 @@ export const piBackend: AgentHarness = {
         // before the role guard so the module's own filter (assistant-only)
         // stays the single source of truth for what's captured.
         capture.captureFromPiMessageEndEvent(event);
+        streamStall?.onEvent(event);
 
         switch (event.type) {
           case 'message_end': {
@@ -726,7 +813,7 @@ export const piBackend: AgentHarness = {
           }
           case 'tool_execution_start': {
             toolCalls += 1;
-            const args = JSON.stringify(event.args ?? {}).slice(0, 200);
+            const args = loggedToolArgs(event.toolName, event.args);
             logToFile(`[pi] → ${event.toolName} ${args}`);
             if (structured) {
               inputs.middleware?.onMessage({
@@ -873,14 +960,7 @@ export const piBackend: AgentHarness = {
           policyAborted ? 'gateway_policy' : undefined,
         );
         if (terminal.status === 401) {
-          return {
-            kind: 'decided_failure',
-            failure: {
-              code: ErrorCodes.AuthInvalidOrExpired,
-              message: 'Authentication failed (401)',
-              detail: { providerMessage: terminal.message },
-            },
-          };
+          return piAuthFailure(terminal.message, input.host, auth.gatewayUrl);
         }
         return terminal.classification === AgentErrorType.ABORT
           ? {
@@ -995,6 +1075,7 @@ export const piBackend: AgentHarness = {
       if (timedOut && structured) return timedOutResult(structured.timeoutMs);
       const message = err instanceof Error ? err.message : String(err);
       logToFile(`[pi] run error: ${message}`);
+      streamStall?.noteTransportError(message);
       spinner.stop(config.errorMessage ?? `${config.integrationLabel} failed`);
       log.error(`pi backend error: ${message}`);
       const coded = classifyRunFailure(err);
@@ -1016,6 +1097,9 @@ export const piBackend: AgentHarness = {
     } finally {
       await cancellation?.settle();
       await timeoutAbort;
+      streamStall?.dispose({
+        cancelled: Boolean(inputs.signal?.aborted || timedOut),
+      });
       try {
         mcpCleanup?.();
       } catch {

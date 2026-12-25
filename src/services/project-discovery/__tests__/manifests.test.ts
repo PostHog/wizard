@@ -10,6 +10,7 @@ import {
   parsePubspecYaml,
   parsePackageSwift,
   parsePyprojectToml,
+  parseRequirementsTxt,
 } from '@services/project-discovery/manifests';
 
 describe('manifest parsers', () => {
@@ -29,6 +30,56 @@ unrelated = ["not-a-dependency"]`;
       'posthog',
       'openai',
     ]);
+  });
+
+  it('requirements.txt: a URL, path or archive file is no package, and a direct reference keeps its name and its file version', () => {
+    const content = [
+      'posthog>=7.40',
+      'git+https://user:secret@git.example.com/org/private.git',
+      'https://user:secret@pkgs.example.com/private-1.0-py3-none-any.whl',
+      './vendor/local-package',
+      'internal_tools-1.2.3-py3-none-any.whl',
+      'internal @ git+https://user:secret@git.example.com/org/internal.git',
+      'tools@https://user:secret@pkgs.example.com/tools-2.0.tar.gz',
+      'openai @ https://user:secret@pkgs.example.com/openai-0.28.1-py3-none-any.whl?token=secret',
+      'nightly @ https://pkgs.example.com/nightly-latest.tar.gz',
+    ].join('\n');
+    expect(parseRequirementsTxt(content)).toEqual({
+      posthog: '>=7.40',
+      internal: '',
+      tools: '==2.0',
+      openai: '==0.28.1',
+      nightly: '',
+    });
+  });
+
+  it('requirements.txt: a continued line is read whole, as pip reads it, without its options', () => {
+    const content = [
+      'https://user:\\',
+      'ghp_TOKEN123@pkgs.example.com/private-1.0-py3-none-any.whl',
+      'posthog==7.40.0 \\',
+      '    --hash=sha256:0123abcd',
+      '# a comment \\',
+      'openai>=1.0',
+    ].join('\n');
+    expect(parseRequirementsTxt(content)).toEqual({
+      posthog: '==7.40.0',
+      openai: '>=1.0',
+    });
+  });
+
+  it('requirements.txt: CRLF lines join, and a backslash on the last line keeps it', () => {
+    const content = [
+      'https://user:\\',
+      'ghp_TOKEN123@pkgs.example.com/private-1.0-py3-none-any.whl',
+      'posthog==7.40.0 \\',
+    ].join('\r\n');
+    expect(parseRequirementsTxt(content)).toEqual({ posthog: '==7.40.0' });
+  });
+
+  it('requirements.txt: a pin padded with spaces reads in linear time', () => {
+    const padded = `posthog${' '.repeat(200_000)}==1.0`;
+    expect(parseRequirementsTxt(padded)).toEqual({ posthog: '==1.0' });
   });
 
   it('pyproject.toml: a dependencies array that never closes is not read', () => {
@@ -152,27 +203,37 @@ end`;
     implementation(libs.posthog)
 }
 repositories { maven { url "https://jitpack.io" } }`;
-    expect(Object.keys(parseGradleBuild(content))).toEqual([
-      'io.sentry:sentry-android',
-      'com.mixpanel.android:mixpanel-android',
-      'com.amplitude:analytics-android',
-    ]);
+    expect(parseGradleBuild(content)).toEqual({
+      'io.sentry:sentry-android': '7.14.0',
+      'com.mixpanel.android:mixpanel-android': '7.+',
+      'com.amplitude:analytics-android': '1.16.0',
+    });
   });
 
-  it('libs.versions.toml: module, group and name, and plain coordinates', () => {
+  it('libs.versions.toml: module, group and name, and plain coordinates with versions', () => {
     const content = `[versions]
 sentry = "7.14.0"
+posthog = "3.55.2"
 
 [libraries]
 sentry = { module = "io.sentry:sentry-android", version.ref = "sentry" }
+posthog = { group = "com.posthog", name = "posthog-android", version.ref = "posthog" }
 amplitude = { group = "com.amplitude", name = "analytics-android", version = "1.16.0" }
 mixpanel = "com.mixpanel.android:mixpanel-android:7.5.2"
 `;
-    expect(Object.keys(parseGradleVersionCatalog(content))).toEqual([
-      'io.sentry:sentry-android',
-      'com.amplitude:analytics-android',
-      'com.mixpanel.android:mixpanel-android',
-    ]);
+    expect(parseGradleVersionCatalog(content)).toEqual({
+      'io.sentry:sentry-android': '7.14.0',
+      'com.posthog:posthog-android': '3.55.2',
+      'com.amplitude:analytics-android': '1.16.0',
+      'com.mixpanel.android:mixpanel-android': '7.5.2',
+    });
+  });
+
+  it('libs.versions.toml: parses adversarial U+2028 inline-table lines in linear time', () => {
+    const line = `posthog = {${'}#'.repeat(32_000)}\u2028`;
+    const started = Date.now();
+    expect(parseGradleVersionCatalog(line)).toEqual({});
+    expect(Date.now() - started).toBeLessThan(500);
   });
 
   it('pom.xml: groupId and artifactId per dependency', () => {

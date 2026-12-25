@@ -22,6 +22,7 @@ import {
   STRIPE_SDKS,
   type RevenueDetectError,
 } from '@programs/revenue-analytics';
+import { wizardCommand } from '@shared/launcher';
 
 interface RevenueIntroScreenProps {
   store: WizardStore;
@@ -186,17 +187,6 @@ const DetectErrorBody = ({ error }: { error: RevenueDetectError }) => {
       );
     }
 
-    case 'no-package-json':
-      return (
-        <>
-          <Text>No package.json found in this directory.</Text>
-          <Text dimColor>
-            Revenue analytics currently supports Node.js / TypeScript projects.
-          </Text>
-          <Text dimColor>Run this command from your project root.</Text>
-        </>
-      );
-
     case 'no-sdks':
       return (
         <>
@@ -217,8 +207,8 @@ const DetectErrorBody = ({ error }: { error: RevenueDetectError }) => {
           </Box>
           <Box marginTop={1}>
             <Text dimColor>
-              Install Stripe and run <Text bold>npx @posthog/wizard</Text> to
-              set up PostHog.
+              Install Stripe and run <Text bold>{wizardCommand()}</Text> to set
+              up PostHog.
             </Text>
           </Box>
         </>
@@ -232,7 +222,7 @@ const DetectErrorBody = ({ error }: { error: RevenueDetectError }) => {
           </Text>
           <Box marginTop={1}>
             <Text dimColor>
-              Run <Text bold>npx @posthog/wizard</Text> first to set up the base
+              Run <Text bold>{wizardCommand()}</Text> first to set up the base
               PostHog integration.
             </Text>
           </Box>

@@ -2,10 +2,6 @@
 type: ai-observability
 flow: integration-v2
 label: Add AI Observability
-model_pi: openai/gpt-5.6-terra
-effort_pi: high
-model_sdk: claude-sonnet-5
-effort_sdk: high
 skills: []
 skipWhen: [callsLlmApi:no]
 allowedTools: [Read, Write, Edit, Glob, Grep, load_skill_menu, install_skill]
@@ -16,8 +12,8 @@ optional: true
 
 ## Goal
 
-Add AI Observability to the LLM calls this project already makes. Read the
-upstream handoffs and inspect the call sites, not just the dependency names.
+Add AI Observability to the LLM calls this project already makes. Use the
+upstream handoffs already included below and inspect the call sites, not just the dependency names.
 If there are no LLM calls, complete as `not needed` with the reason and make no
 changes. Do not install a vendor SDK, add a demo call, or use manual capture to
 invent an AI feature in an app that has none.
@@ -33,9 +29,15 @@ Instrument what runs in production. Developer tooling that calls an LLM, such as
 benchmarks, evals and model comparison scripts, stays as it is even when it shares a
 module with the app: no edits and no env files for it, and name it in your handoff.
 
-For existing LLM calls, load the `ai-observability` skill menu and install the
-variant matching the calling code's language and provider or agent framework.
-Follow that skill's selection rules and instrumentation references. Manual
+For existing LLM calls, if an `ai-observability-*` skill is already listed in
+your task instructions above, read its `SKILL.md` and references directly and
+skip `load_skill_menu` and `install_skill` unless inspecting the call sites
+shows a different or additional variant (such as a gateway `baseURL` override,
+a framework wrapping the calls, additional provider paths, or an incompatible
+pinned dependency requiring `ai-observability-manual-capture`) applies.
+Otherwise, load the `ai-observability` skill menu and install the variant
+matching the calling code's language and provider or agent framework. Follow
+that skill's selection rules and instrumentation references. Manual
 capture is appropriate only for existing calls without a supported wrapper. Never replace the
 client or SDK the app already calls to make a wrapper fit, because that changes the requests it
 sends: a call on a provider's own SDK with no wrapper for that SDK gets manual capture.

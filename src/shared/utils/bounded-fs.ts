@@ -127,6 +127,8 @@ export interface BoundedGlobOptions {
   dot?: boolean;
   /** fast-glob `deep` — maximum directory depth. */
   deep?: number;
+  /** Called when the glob stops early: at `limit`, at the deadline, or on an error. */
+  onTruncated?: () => void;
 }
 
 /**
@@ -157,18 +159,18 @@ export async function boundedGlob(
       clearTimeout(timer);
       resolve(matches);
     };
-    const timer = setTimeout(() => {
+    const truncate = (): void => {
+      if (settled) return;
+      options.onTruncated?.();
       stream.destroy();
       finish();
-    }, GLOB_DEADLINE_MS);
+    };
+    const timer = setTimeout(truncate, GLOB_DEADLINE_MS);
     stream.on('data', (entry: string | Buffer) => {
       matches.push(String(entry));
-      if (matches.length >= limit) {
-        stream.destroy();
-        finish();
-      }
+      if (matches.length >= limit) truncate();
     });
-    stream.once('error', finish);
+    stream.once('error', truncate);
     stream.once('end', finish);
     stream.once('close', finish);
   });
@@ -183,6 +185,11 @@ export interface WalkOptions {
   followSymlinks?: boolean;
   /** A directory the walk does not enter, by full path. */
   skipDir?: (fullPath: string) => boolean;
+  /**
+   * Mark the walk incomplete (return `false`) when a non-ignored subdirectory
+   * is pruned because it exceeds `maxDepth`. Defaults to false.
+   */
+  incompleteOnDepthLimit?: boolean;
 }
 
 /**
@@ -201,7 +208,11 @@ export function walkProjectFiles(
   rootDir: string,
   onFile: (name: string, fullPath: string) => void,
   maxDepth = 3,
-  { followSymlinks = true, skipDir }: WalkOptions = {},
+  {
+    followSymlinks = true,
+    skipDir,
+    incompleteOnDepthLimit = false,
+  }: WalkOptions = {},
 ): boolean {
   const visited = new Set<string>();
   let filesSeen = 0;
@@ -273,7 +284,11 @@ export function walkProjectFiles(
         if (isDir) {
           if (entry.name.startsWith('.')) continue; // skip hidden directories
           if (skipDir?.(fullPath)) continue;
-          if (depth < maxDepth) stack.push({ dir: fullPath, depth: depth + 1 });
+          if (depth < maxDepth) {
+            stack.push({ dir: fullPath, depth: depth + 1 });
+          } else if (incompleteOnDepthLimit) {
+            complete = false;
+          }
         } else if (isFile) {
           filesSeen += 1;
           onFile(entry.name, fullPath);
@@ -299,7 +314,8 @@ export function readProjectFile(
   maxBytes = MAX_PROJECT_FILE_BYTES,
 ): string | null {
   try {
-    if (fs.statSync(filePath).size > maxBytes) return null;
+    const stat = fs.statSync(filePath);
+    if (!stat.isFile() || stat.size > maxBytes) return null;
     return fs.readFileSync(filePath, 'utf-8');
   } catch {
     return null;
@@ -330,12 +346,17 @@ export function safeReadFile(
 }
 
 /**
- * The first `bytes` of a file without materializing the rest.
+ * The first `bytes` of a regular file without materializing the rest.
  */
 export function readFileHead(filePath: string, bytes: number): string | null {
   try {
-    const fd = fs.openSync(filePath, 'r');
+    // Non-blocking so opening a FIFO with no writer cannot stall the event loop.
+    const fd = fs.openSync(
+      filePath,
+      fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0),
+    );
     try {
+      if (!fs.fstatSync(fd).isFile()) return null;
       const buffer = Buffer.alloc(bytes);
       const read = fs.readSync(fd, buffer, 0, bytes, 0);
       return buffer.toString('utf-8', 0, read);

@@ -2,7 +2,7 @@
 /** Console output with the wizard's glyphs, for commands and runs that print instead of drawing screens. */
 import { emitWizardError, sanitizeErrorDetail } from './errors';
 import type { ErrorCode } from './errors';
-import type { OutroData } from './outro';
+import { OutroKind, type OutroData } from './outro';
 
 /** Where a console command prints: an intro and outro line, and one line per log call. */
 export type ConsoleLog = {
@@ -39,9 +39,14 @@ export function printAbortOutro(
     detail?: Record<string, unknown>;
   },
 ): Promise<void> {
-  console.log(`✖  ${outro.message ?? 'Wizard aborted'}`);
+  // Nothing to set up is an ending, not an error, so it prints without the error glyph.
+  const glyph = outro.kind === OutroKind.NothingToSetUp ? '◇' : '✖';
+  console.log(`${glyph}  ${outro.message ?? 'Wizard aborted'}`);
+  if (outro.instruction) console.log(`│  ${outro.instruction}`);
   if (outro.body) console.log(`│  ${outro.body}`);
-  if (outro.docsUrl) console.log(`│  Docs: ${outro.docsUrl}`);
+  if (outro.docsUrl) {
+    console.log(`│  ${outro.docsLabel ?? 'Docs:'} ${outro.docsUrl}`);
+  }
   if (report.code) {
     emitWizardError({
       code: report.code,

@@ -2,10 +2,6 @@
 type: enable-support
 flow: support
 label: Turn on Support in PostHog
-model_pi: openai/gpt-6.1-terra
-effort_pi: low
-model_sdk: claude-sonnet-5-5
-effort_sdk: medium
 skills: [integration-mcp]
 allowedTools: [Read, posthog_exec]
 disallowedTools: [Write, Edit, Bash, enqueue_task]

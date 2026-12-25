@@ -3,8 +3,11 @@ import type { FrameworkConfig } from '@programs/program-contract';
 import { Integration } from '@shared/constants';
 import { tryGetPackageJson } from '@utils/setup-utils';
 import { detectNodePackageManagers } from '../../detection/package-manager';
+import { detectJavaScriptNodeRuntime, JavaScriptNodeRuntime } from './utils';
 
-type JavaScriptNodeContext = Record<string, unknown>;
+type JavaScriptNodeContext = {
+  runtime?: JavaScriptNodeRuntime;
+};
 
 export const JAVASCRIPT_NODE_AGENT_CONFIG: FrameworkConfig<JavaScriptNodeContext> =
   {
@@ -12,6 +15,12 @@ export const JAVASCRIPT_NODE_AGENT_CONFIG: FrameworkConfig<JavaScriptNodeContext
       name: 'Node.js',
       integration: Integration.javascriptNode,
       docsUrl: 'https://posthog.com/docs/libraries/node',
+      gatherContext: async (options) => ({
+        runtime: await detectJavaScriptNodeRuntime(options),
+      }),
+      getDetectedFrameworkLabel: (context) =>
+        context.runtime === JavaScriptNodeRuntime.BUN ? 'Bun' : undefined,
+      getVariant: (context) => context.runtime,
     },
 
     detection: {
@@ -35,14 +44,14 @@ export const JAVASCRIPT_NODE_AGENT_CONFIG: FrameworkConfig<JavaScriptNodeContext
     },
 
     analytics: {
-      getTags: () => ({}),
+      getTags: (context) => ({ runtime: context.runtime ?? 'node' }),
     },
 
     prompts: {
       projectTypeDetection:
         'This is a server-side Node.js project. Look for package.json and lockfiles to confirm.',
       packageInstallation:
-        'Use npm, yarn, pnpm, or bun based on the existing lockfile (package-lock.json, yarn.lock, pnpm-lock.yaml, bun.lockb). Install posthog-node as a regular dependency.',
+        'Use npm, yarn, pnpm, or bun based on the existing lockfile (package-lock.json, yarn.lock, pnpm-lock.yaml, bun.lock, bun.lockb). Install posthog-node as a regular dependency.',
       getAdditionalContextLines: () => [
         `Framework docs ID: javascript_node (use posthog://docs/frameworks/javascript_node for documentation)`,
       ],

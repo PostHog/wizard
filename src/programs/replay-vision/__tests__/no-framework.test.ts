@@ -11,10 +11,6 @@ import { ErrorCodes } from '@shared/errors';
 import { OutroKind } from '@shared/outro';
 import { Integration } from '@shared/constants';
 
-vi.mock('@services/detection/project-scope', () => ({
-  scopeInstallDirToProject: vi.fn().mockResolvedValue(undefined),
-}));
-
 vi.mock('@utils/analytics', () => ({
   analytics: {
     getAllFlagsForWizard: vi.fn().mockResolvedValue({}),
@@ -63,7 +59,7 @@ describe.each([
     program: replayVision,
     integration: Integration.nextjs,
     dependencies: { next: '^15.0.0' },
-    message: 'Could not find a Replay Vision compatible framework',
+    message: 'could not find a Replay Vision compatible framework',
   },
 ])(
   '$name framework detection',
@@ -85,10 +81,11 @@ describe.each([
 
       await expect(stopped).rejects.toBeInstanceOf(ProgramAbort);
       await expect(stopped).rejects.toMatchObject({
-        code: ErrorCodes.DetectNoFramework,
+        code: ErrorCodes.DetectNothingToSetUp,
+        detail: { reason: 'unsupported-framework' },
         message: expect.stringContaining(message),
         outroData: expect.objectContaining({
-          kind: OutroKind.Error,
+          kind: OutroKind.NothingToSetUp,
           instruction: expect.stringContaining('an app root directory'),
         }),
       });

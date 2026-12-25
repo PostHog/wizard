@@ -29,7 +29,12 @@ import { HostResolution } from '@shared/host-resolution';
 const VIEWS = ['slack-connect', 'outro'] as const;
 type View = (typeof VIEWS)[number];
 
-const OUTRO_KINDS = [OutroKind.Success, OutroKind.Error, OutroKind.Cancel];
+const OUTRO_KINDS = [
+  OutroKind.Success,
+  OutroKind.Error,
+  OutroKind.Cancel,
+  OutroKind.NothingToSetUp,
+];
 
 const OUTRO_FIXTURES: Record<OutroKind, OutroData> = {
   [OutroKind.Success]: {
@@ -54,6 +59,13 @@ const OUTRO_FIXTURES: Record<OutroKind, OutroData> = {
   [OutroKind.Cancel]: {
     kind: OutroKind.Cancel,
     message: 'Cancelled — no changes were made',
+  },
+  [OutroKind.NothingToSetUp]: {
+    kind: OutroKind.NothingToSetUp,
+    message: 'Nothing to set up: no supported framework was found',
+    instruction: 'Run the wizard from an app root directory.',
+    docsLabel: 'Supported frameworks and manual setup:',
+    docsUrl: 'https://posthog.com/docs/getting-started/install',
   },
 };
 

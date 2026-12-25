@@ -74,17 +74,6 @@ function mcpLoginBlock(store: WizardStore): string | null {
   );
 }
 
-/** The email setup the user said yes to; the command on its own line for triple-click. */
-function emailSetupBlock(store: WizardStore): string | null {
-  const setup = store.emailSetup;
-  if (!setup) return null;
-  return (
-    `${DIM}${setup.lead}${RESET_ATTRS}\n` +
-    `${setup.command}\n` +
-    `${DIM}Or set up email in Workflows:${RESET_ATTRS}\n${setup.workflowsUrl}`
-  );
-}
-
 /** The report's warning items, from the published handoff or else the report file. */
 function needsAttentionBlock(store: WizardStore): string | null {
   const reportFile = store.session.outroData?.reportFile;
@@ -109,8 +98,12 @@ export function getExitLine(store: WizardStore): string {
   const attention = isRunFailure(store.session, store.router.activeProgram)
     ? null
     : needsAttentionBlock(store);
-  const body = exitSummary(store);
-  return attention ? `${attention}\n\n${body}` : body;
+  const migration =
+    store.emailMigrationReport &&
+    `${DIM}Before deploying, review the email migration checklist in${RESET_ATTRS} ${store.emailMigrationReport}`;
+  return [attention, exitSummary(store), migration]
+    .filter(Boolean)
+    .join('\n\n');
 }
 
 function exitSummary(store: WizardStore): string {
@@ -175,12 +168,22 @@ function exitSummary(store: WizardStore): string {
       );
     }
 
-    const emailBlock = emailSetupBlock(store);
-    if (emailBlock) parts.push(emailBlock);
     if (loginBlock) parts.push(loginBlock);
     if (costLine) parts.push(costLine);
 
     return parts.join('\n\n');
+  }
+
+  if (outro?.kind === OutroKind.NothingToSetUp) {
+    // The alt-screen outro is wiped on exit, so the reason and the manual setup link are echoed here.
+    return [
+      outro.message ?? 'Nothing to set up.',
+      outro.instruction,
+      outro.docsUrl &&
+        `${DIM}${outro.docsLabel ?? 'Docs:'}${RESET_ATTRS}\n${outro.docsUrl}`,
+    ]
+      .filter(Boolean)
+      .join('\n\n');
   }
 
   const parts = loginBlock

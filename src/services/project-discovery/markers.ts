@@ -153,14 +153,20 @@ function parseGoWork(content: string): MarkerRead | null {
   return { tool: 'go', members };
 }
 
-function parseSettingsGradle(content: string): MarkerRead | null {
+/** Included subproject paths (relative to the settings file's directory) from `settings.gradle(.kts)`. */
+export function parseGradleIncludes(content: string): string[] {
   const members: string[] = [];
   for (const line of content.split('\n')) {
-    if (!/^\s*include\b/.test(line)) continue;
+    if (!/^[ \t]*include\b/.test(line)) continue;
     for (const project of quoted(line)) {
       members.push(project.replace(/^:/, '').replaceAll(':', '/'));
     }
   }
+  return members;
+}
+
+function parseSettingsGradle(content: string): MarkerRead | null {
+  const members = parseGradleIncludes(content);
   // A build with one module is one project, not a workspace.
   return members.length > 1 ? { tool: 'gradle', members } : null;
 }

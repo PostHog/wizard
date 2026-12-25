@@ -1,6 +1,8 @@
 import {
+  detectCloudflareTarget,
   detectMcpServer,
   detectPostHogIntegration,
+  fetchCloudflareReference,
   noteDiscoveredWarehouseSources,
 } from '@services/detection';
 import type { ProgramConfig } from '@programs/program-contract';
@@ -17,13 +19,12 @@ import {
 import { tryGetPackageJson, isUsingTypeScript } from '@utils/setup-utils';
 import { analytics } from '@utils/analytics';
 import { detectFramework } from '@services/detection';
-import { judgeMissingIntegration } from './decisions';
+import { RUN_SURFACE } from '@env';
 import { gatherFrameworkContext } from '@services/detection';
 import { noteDetectedFramework } from '@services/detection';
-import { scopeInstallDirToProject } from '@services/detection';
 import {
   getProject,
-  picksProject,
+  maySendDiscovery,
   sdkFeatureGaps,
 } from '@services/project-discovery';
 import { sdkUpgradeNextSteps } from '../shared/sdk-upgrade-steps';
@@ -35,7 +36,13 @@ import type {
 import { FRAMEWORK_REGISTRY } from '@services/frameworks';
 import { abortNoFrameworkDetected } from '../shared/abort-no-framework';
 import {
-  GPT5_6_SOL_MODEL,
+  frameworkExclusion,
+  HAS_POSTHOG,
+  hasPostHog,
+  isFrameworkApp,
+} from '../shared/project-exclusions';
+import {
+  getSkillsBaseUrl,
   Harness,
   SETUP_REPORT_FILE,
   Sequence,
@@ -48,7 +55,12 @@ import type { HostResolution } from '@shared/host-resolution';
 import { getDetectedWarehouseSources } from '@services/warehouse-sources';
 import { buildCodingAgentPrompt } from './handoff.js';
 import { EVENT_PLAN_FILE } from './constants.js';
-import { WAREHOUSE_SOURCE_SCOPE_ADDITIONS } from '../shared/program-scopes';
+import {
+  WAREHOUSE_SOURCE_POSTHOG_TOOLS,
+  WAREHOUSE_SOURCE_SCOPE_ADDITIONS,
+} from '../shared/program-scopes';
+import { detectUnambiguousAioSkill } from '../shared/detect-aio-skill';
+import { wizardCommand } from '@shared/launcher';
 
 const WAREHOUSE_SOURCES_DOCS_URL =
   'https://posthog.com/docs/data-warehouse/sources';
@@ -91,6 +103,20 @@ function mcpAnalyticsStepOn(
   );
 }
 
+/**
+ * The AI Observability and Logs steps run unless their kill switch reads an
+ * explicit 'false' or the run opted out of telemetry. An opted-out run asks for
+ * no flags, so it would otherwise always get them.
+ */
+function aioLogsStepsOn(
+  flags: Record<string, string>,
+  sess: Pick<ProgramSession, 'noTelemetry'>,
+): boolean {
+  return (
+    flags[WIZARD_DEFAULT_AIO_LOGS_FLAG_KEY] !== 'false' && !sess.noTelemetry
+  );
+}
+
 /** The scan's candidates as the fact the planner and the mcp-analytics task read. */
 function mcpServerFact(candidates: readonly string[]): string {
   const shown = candidates
@@ -101,6 +127,18 @@ function mcpServerFact(candidates: readonly string[]): string {
   return `MCP server candidates from the wizard's scan, examples last: ${shown}${
     more > 0 ? ` (and ${more} more)` : ''
   }`;
+}
+
+/** FrameworkContext key: context-mill's Cloudflare Workers reference, set when the project targets Workers. */
+const CLOUDFLARE_REFERENCE_KEY = 'cloudflareReference';
+
+/** The Workers reference as a fact, so every step of both sequences reads it. */
+function cloudflareFacts(sess: ProgramSession): string[] {
+  const reference = sess.frameworkContext[CLOUDFLARE_REFERENCE_KEY];
+  if (typeof reference !== 'string') return [];
+  return [
+    `The project targets Cloudflare Workers. Do everything the framework reference asks, server hooks included. Where the two differ on code that runs in a Worker (reading env vars, creating the client, sending events before the Worker stops), follow this one:\n\n${reference}`,
+  ];
 }
 
 /** Sources listed with their own link before the outro falls back to a summary line. */
@@ -137,13 +175,14 @@ function warehouseSourceUrl(
   host: HostResolution,
   projectId: number | string,
   kind: string,
+  utmContent = 'outro-warehouse',
 ): string {
   const path = `${
     host.appHost
   }/project/${projectId}/data-warehouse/new-source?kind=${encodeURIComponent(
     kind,
   )}`;
-  return withUtm(path, 'outro-warehouse');
+  return withUtm(path, utmContent);
 }
 
 /**
@@ -186,7 +225,7 @@ function buildWarehouseNextSteps(
   if (remaining > 0) {
     items.push(`And ${remaining} more we found in this project.`);
   }
-  items.push('Connect them all at once with: npx @posthog/wizard warehouse');
+  items.push(`Connect them all at once with: ${wizardCommand()} warehouse`);
 
   return { heading: 'Query your other data in PostHog:', items };
 }
@@ -207,6 +246,43 @@ function buildNextSteps(
 }
 
 /**
+ * The cloud run's report section for the detected data sources.
+ *
+ * A cloud run has nobody to answer a credential question, so it seeds no
+ * warehouse task, and its host shows the run report but not the outro. This
+ * section puts the outro's links in the report. Each link opens the source's
+ * form in the browser, so no credential passes through the sandbox. Undefined
+ * for every other run, which keeps the links in its outro.
+ */
+function cloudWarehouseReportSection(
+  sess: ProgramSession,
+  host: HostResolution,
+  projectId: number | string,
+): string | undefined {
+  if (RUN_SURFACE !== 'cloud' || !shouldDisableAsk(sess)) return undefined;
+  const sources = getDetectedWarehouseSources(sess);
+  if (sources.length === 0) return undefined;
+
+  return [
+    '## Connect your data sources',
+    '',
+    'We found these data sources in your project. Open a link to connect one to PostHog:',
+    '',
+    ...sources.map(
+      (s) =>
+        `- [${s.label}](${warehouseSourceUrl(
+          host,
+          projectId,
+          s.kind,
+          'cloud-handoff',
+        )})`,
+    ),
+    '',
+    'To connect them all from your terminal, run `npx @posthog/wizard warehouse`.',
+  ].join('\n');
+}
+
+/**
  * Prompt fragment asking the agent to note the detected data sources in the
  * setup report's checklist.
  *
@@ -221,7 +297,7 @@ function warehouseReportInstruction(sess: ProgramSession): string {
   if (sources.length === 0) return '';
 
   const labels = sources.map((s) => s.label).join(', ');
-  return `Finally: this project also contains data sources PostHog can import (${labels}). In the setup report's "Verify before merging" checklist, add one item noting these were found and that \`npx @posthog/wizard warehouse\` will connect them to PostHog's data warehouse. Do not attempt to set them up yourself in this run.`;
+  return `Finally: this project also contains data sources PostHog can import (${labels}). In the setup report's "Verify before merging" checklist, add one item noting these were found and that \`${wizardCommand()} warehouse\` will connect them to PostHog's data warehouse. Do not attempt to set them up yourself in this run.`;
 }
 
 /**
@@ -236,21 +312,25 @@ function warehouseReportInstruction(sess: ProgramSession): string {
  * by `seeded-deps.ts` once the planner has run) — this file only decides whether
  * the task belongs in the run at all.
  *
- * Empty when detection found no `in-cli` source, and in CI and any
+ * Empty when detection found no source, and in CI and any
  * other run where `wizard_ask` is disabled — a credential prompt nobody can
- * answer would burn the task's whole timeout and then fail the run. Capped at
+ * answer would burn the task's whole timeout and then fail the run. A cloud run
+ * gets the links in its report instead, from {@link cloudWarehouseReportSection}.
+ * Empty too when the login came back without the warehouse scopes: every source
+ * call would be refused, so the offer could only end blocked. Capped at
  * {@link WAREHOUSE_SEED_LIMIT} sources; {@link buildWarehouseNextSteps} hands
  * every detected source over as an outro link.
  */
 const warehouseSeedTasks: NonNullable<ProgramConfig['seedTasks']> = (sess) => {
   if (shouldDisableAsk(sess)) return [];
+  const missingScopes = sess.credentials?.missingScopes ?? [];
+  if (WAREHOUSE_SOURCE_SCOPE_ADDITIONS.some((s) => missingScopes.includes(s))) {
+    return [];
+  }
   const sources = getDetectedWarehouseSources(sess);
-  // A deep-link source has no credential to ask for, so the outro link is all
-  // the step could give it.
-  const connectable = sources.filter((s) => s.mode === 'in-cli');
-  if (connectable.length === 0) return [];
+  if (sources.length === 0) return [];
 
-  const offered = connectable.slice(0, WAREHOUSE_SEED_LIMIT);
+  const offered = sources.slice(0, WAREHOUSE_SEED_LIMIT);
   const deferred = sources.length - offered.length;
 
   // The task is queued either way. A decline withholds reporting, not the
@@ -272,7 +352,6 @@ const warehouseSeedTasks: NonNullable<ProgramConfig['seedTasks']> = (sess) => {
         sources: offered.map((s) => ({
           kind: s.kind,
           label: s.label,
-          mode: s.mode,
           matchedSignal: s.matchedSignal,
         })),
       },
@@ -283,7 +362,7 @@ const warehouseSeedTasks: NonNullable<ProgramConfig['seedTasks']> = (sess) => {
         // it, minutes later. So this must not read as "expect a prompt any
         // moment now", and equally must not read as "walk away for the run".
         body: [
-          'We detected some warehouse sources we can connect to enrich your PostHog data. Answer now, and we connect them at the end of the run, after your code changes. We will ask you for the credentials at that point, and beep when we do.',
+          'We detected some warehouse sources we can connect to enrich your PostHog data. Answer now, and we connect them at the end of the run, after your code changes. We will send you a secure PostHog link to connect them at that point, and beep when we do.',
           ...(deferred > 0
             ? [
                 `We found ${deferred} more we can connect. Those are listed with a link each at the end, so this step stays short.`,
@@ -310,22 +389,27 @@ export {
   reportEmailProviderOfferShown,
   type EmailProviderOffer,
 } from './email-provider-offer.js';
+export {
+  migrateEmail,
+  migrationReportBlocked,
+  migrationReportPath,
+  migrationReportVersion,
+  testEmail,
+  type TestEmailOutcome,
+} from './email-follow-up.js';
 
 export const config: ProgramConfig = {
   // An app with a supported framework that PostHog is not in yet.
-  appliesTo: (traits) =>
-    traits.projectRole === 'app' &&
-    traits.framework !== undefined &&
-    traits.posthogInstalled !== 'yes',
-  rankWith: ['agentic', 'decisions'],
+  appliesTo: (traits) => isFrameworkApp(traits) && !hasPostHog(traits),
+  exclusion: (traits) =>
+    hasPostHog(traits) ? HAS_POSTHOG : frameworkExclusion(traits),
+  rankWith: ['decisions'],
   description: 'Set up PostHog SDK integration',
   id: 'posthog-integration',
-  // Orchestrator on pi. Each stage's model and effort come from the flow's frontmatter; a composed sub-run is linear on this model.
+  // Orchestrator on pi; a composed sub-run is linear. The binding routes only; models and efforts come from `DEFAULT_RUN_MODEL` unless `wizard-model-overrides` or a task's prompt sets one.
   binding: {
     sequence: Sequence.orchestrator,
     harness: Harness.pi,
-    model: GPT5_6_SOL_MODEL,
-    thinkingLevel: 'medium',
   },
   agentFlow: 'integration-v2',
   agentPrompts: () => import('./agent-prompts').then((m) => m.AGENT_PROMPTS),
@@ -337,10 +421,14 @@ export const config: ProgramConfig = {
   // list to the general-purpose subagent as well, so dispatched subagents
   // can't reach around the parent and ask either.
   disallowedTools: [WIZARD_TOOL_NAMES.wizardAsk],
-  // When detection finds data sources, the orchestrator's warehouse task
-  // creates them through `external-data-sources-create`. Without the
-  // warehouse pair that call 403s on a token the user already granted.
+  // The orchestrator's warehouse task fetches connect links and lists sources; without the warehouse pair those calls 403.
   oauthScopeAdditions: [...WAREHOUSE_SOURCE_SCOPE_ADDITIONS],
+  // PostHog's connect page takes the credentials and creates the source, so every warehouse tool but the listing ones is refused.
+  deniedPosthogTools: {
+    deniedPrefixes: ['external-data-', 'data-warehouse-', 'warehouse-'],
+    allowed: WAREHOUSE_SOURCE_POSTHOG_TOOLS,
+  },
+  refuseTextAsks: true,
 
   seedTasks: warehouseSeedTasks,
   decisions: [
@@ -355,22 +443,23 @@ export const config: ProgramConfig = {
   ],
 
   // AI Observability and Logs are a kill switch over a shipped default: only an
-  // explicit 'false' excludes them. MCP analytics is a launch flag: it needs
-  // 'true', so a failed flag fetch leaves it out, and a server from the scan.
+  // explicit 'false' or the telemetry opt-out excludes them. MCP analytics is a
+  // launch flag: it needs 'true', so a failed flag fetch leaves it out, and a
+  // server from the scan.
   excludedTaskTypes: (flags, sess) => [
-    ...(flags[WIZARD_DEFAULT_AIO_LOGS_FLAG_KEY] === 'false'
-      ? ['ai-observability', 'logs']
-      : []),
+    ...(aioLogsStepsOn(flags, sess) ? [] : ['ai-observability', 'logs']),
     ...(mcpAnalyticsStepOn(flags, sess) ? [] : [MCP_ANALYTICS_TASK_TYPE]),
     ...SDK_FEATURE_TASKS.filter(([, feature]) =>
       sdkFeatureGaps(sess, [feature]).some((gap) => gap.blocking),
     ).map(([type]) => type),
   ],
-  // The fact exists only beside the task, so no other task acts on it alone.
-  detectedFacts: (flags, sess) =>
-    mcpAnalyticsStepOn(flags, sess)
+  // The MCP fact exists only beside its task, so no other task acts on it alone.
+  detectedFacts: (flags, sess) => [
+    ...(mcpAnalyticsStepOn(flags, sess)
       ? [mcpServerFact(sess.mcpServerCandidates)]
-      : [],
+      : []),
+    ...cloudflareFacts(sess),
+  ],
 
   // CI-mode prerequisite work: the headless equivalent of the detect step's
   // onReady hook. Auto-detect the framework, then gather context.
@@ -378,12 +467,6 @@ export const config: ProgramConfig = {
     session: ProgramSession,
     runner: CiRunnerContext,
   ): Promise<void> => {
-    // With project discovery on, this program's plan picks the project.
-    await scopeInstallDirToProject(
-      session,
-      runner,
-      picksProject(session, config),
-    );
     // The scan reads source files, so it runs beside framework detection.
     const mcpServer = detectMcpServer(
       {
@@ -394,9 +477,7 @@ export const config: ProgramConfig = {
       session.installDir,
     );
 
-    const integration =
-      (await detectFramework(session.installDir)) ??
-      (await judgeMissingIntegration(session, runner));
+    const integration = await detectFramework(session.installDir);
     if (!integration) {
       abortNoFrameworkDetected();
     }
@@ -468,16 +549,36 @@ export const config: ProgramConfig = {
       const versionBucket = config.detection.getVersionBucket(frameworkVersion);
       analytics.setTag(`${config.metadata.integration}-version`, versionBucket);
     }
+    const versionWarning = config.detection.getVersionWarning?.({
+      installDir: session.installDir,
+    });
+    if (versionWarning) runner.log.warn(versionWarning);
     // The same kill switch the orchestrator applies via excludedTaskTypes,
     // gated here for linear/composed runs, which assemble their own prompt —
     // without this, disabling the flag would not reach this path and the
     // prompt would still instruct installing the AIO and Logs skills. Only an
-    // explicit 'false' excludes, so a failed flag fetch keeps the default.
+    // explicit 'false' or the telemetry opt-out excludes, so a failed flag fetch
+    // keeps the default.
     const wizardFlags = await analytics.getAllFlagsForWizard();
-    const skillCategoryInstruction =
-      wizardFlags[WIZARD_DEFAULT_AIO_LOGS_FLAG_KEY] !== 'false'
-        ? `Choose a skill from the \`integration\` category that matches this project's framework. Start with this framework skill; load the AI Observability and Logs skills when its workflow calls for them, and follow each installed skill's own steps to completion — framework first, then AI Observability, then Logs — before verification and the setup report. Both are included by default where applicable; the skills define applicability and how to report skipped work. These three categories — \`integration\`, \`ai-observability\`, \`logs\` — are the only ones this run uses. Do NOT load or install skills from any other category (llm-analytics, error-tracking, feature-flags, audit, etc.) — those are handled separately. In particular, \`ai-observability\` is the category for AI Observability; do not substitute \`llm-analytics\`.`
-        : `Choose a skill from the \`integration\` category that matches this project's framework. The \`integration\` category is the ONLY one this run uses. Do NOT load or install skills from any other category (ai-observability, logs, llm-analytics, error-tracking, feature-flags, audit, etc.) — those are handled separately. If the installed skill's workflow contains an "AI Observability and Logs" section, skip that entire section: this run excludes both products.`;
+    const skillCategoryInstruction = aioLogsStepsOn(wizardFlags, session)
+      ? `Choose a skill from the \`integration\` category that matches this project's framework. Start with this framework skill; load the AI Observability and Logs skills when its workflow calls for them, and follow each installed skill's own steps to completion — framework first, then AI Observability, then Logs — before verification and the setup report. Both are included by default where applicable; the skills define applicability and how to report skipped work. These three categories — \`integration\`, \`ai-observability\`, \`logs\` — are the only ones this run uses. Do NOT load or install skills from any other category (llm-analytics, error-tracking, feature-flags, audit, etc.) — those are handled separately. In particular, \`ai-observability\` is the category for AI Observability; do not substitute \`llm-analytics\`.`
+      : `Choose a skill from the \`integration\` category that matches this project's framework. The \`integration\` category is the ONLY one this run uses. Do NOT load or install skills from any other category (ai-observability, logs, llm-analytics, error-tracking, feature-flags, audit, etc.) — those are handled separately. If the installed skill's workflow contains an "AI Observability and Logs" section, skip that entire section: this run excludes both products.`;
+
+    let analyticsTags: ProgramRun['analyticsTags'];
+    if (await detectCloudflareTarget(session.installDir)) {
+      const mayReport = maySendDiscovery(session);
+      const reference = await fetchCloudflareReference(
+        getSkillsBaseUrl(),
+        mayReport,
+      );
+      session.frameworkContext[CLOUDFLARE_REFERENCE_KEY] = reference;
+      if (mayReport) {
+        analyticsTags = {
+          cloudflare: 'true',
+          cloudflare_reference_loaded: String(reference !== null),
+        };
+      }
+    }
 
     const frameworkContext = session.frameworkContext;
     const contextTags = config.analytics.getTags(frameworkContext);
@@ -485,8 +586,17 @@ export const config: ProgramConfig = {
       analytics.setTag(key, value);
     });
 
+    const aioSkill =
+      wizardFlags[WIZARD_DEFAULT_AIO_LOGS_FLAG_KEY] !== 'false'
+        ? detectUnambiguousAioSkill(session.installDir)
+        : undefined;
+
     return {
       integrationLabel: config.metadata.integration,
+      analyticsTags,
+      ...(aioSkill && {
+        optionalTaskSkills: { 'ai-observability': [aioSkill] },
+      }),
       additionalMcpServers: config.metadata.additionalMcpServers,
       detectPackageManager: config.detection.detectPackageManager,
       spinnerMessage: SPINNER_MESSAGE,
@@ -495,10 +605,6 @@ export const config: ProgramConfig = {
       reportFile: SETUP_REPORT_FILE,
       docsUrl: config.metadata.docsUrl,
       errorMessage: 'Integration failed',
-      // The seeded warehouse task's fallback, when a user cannot hand over a
-      // credential, is to give them the pre-filled new-source URL. That only
-      // works if the overlay renders it as a link they can open or copy.
-      richLinks: true,
 
       customPrompt: (ctx) => {
         const additionalLines = config.prompts.getAdditionalContextLines
@@ -591,6 +697,13 @@ ${warehouseReportInstruction(session)}
 
       buildOutroNextSteps: (sess, credentials) =>
         buildNextSteps(sess, credentials.host, credentials.projectId),
+
+      buildReportAppendix: (sess, credentials) =>
+        cloudWarehouseReportSection(
+          sess,
+          credentials.host,
+          credentials.projectId,
+        ),
 
       buildOutroData: (sess, credentials) => {
         const envVars = config.environment.getEnvVars(
