@@ -54,7 +54,9 @@ describe('MCP_ANALYTICS_ABORT_CASES', () => {
     'go mcp server is not built on the official go-sdk',
     'go toolchain older than 1.25',
     'ruby mcp server is not built on the official mcp gem',
+    // Older context-mill releases still emit 3.0.
     'ruby older than 3.0',
+    'ruby older than 3.2',
     'ruby mcp gem older than 1.4',
     'rust mcp server is not built on rmcp',
     'rmcp older than 3.7',
@@ -92,6 +94,16 @@ describe('MCP_ANALYTICS_ABORT_CASES', () => {
     ]) {
       expect(copy).toContain(sdk);
     }
+  });
+
+  it.each([
+    ['ruby older than 3.0', '3.0'],
+    ['ruby older than 3.2', '3.2'],
+  ])('tells the "%s" stop to upgrade to Ruby %s', (reason, version) => {
+    const body = MCP_ANALYTICS_ABORT_CASES.find((c) =>
+      c.match.test(reason),
+    )?.body;
+    expect(body).toContain(`Ruby ${version} or later`);
   });
 
   it('names posthog::mcp and the posthog crate across Rust abort cases', () => {
