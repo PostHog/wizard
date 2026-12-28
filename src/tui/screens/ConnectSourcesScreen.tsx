@@ -142,6 +142,8 @@ const ConnectSourcesCard = ({
   const markFocusedOpened = () => {
     if (focusedSource) {
       store.markConnectSourceOpened(requestId, focusedSource.kind);
+    } else {
+      store.markAllConnectSourcesOpened(requestId);
     }
   };
   const openFocused = (url: string) =>
@@ -153,13 +155,11 @@ const ConnectSourcesCard = ({
       if (didCopy) markFocusedOpened();
     });
   const leave = () => {
-    const opened = rows
-      .map((row) => row.kind)
-      .filter((kind) => openedKinds.has(kind));
-    const hasProgress = opened.length > 0 || connectedSet.size > 0;
     store.resolvePendingConnect({
-      outcome: hasProgress ? 'done' : 'skipped',
-      opened,
+      opened: rows
+        .map((row) => row.kind)
+        .filter((kind) => openedKinds.has(kind)),
+      openedAllSources: store.hasOpenedAllConnectSources(requestId),
     });
   };
 

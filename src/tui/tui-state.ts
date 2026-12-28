@@ -83,7 +83,11 @@ export type TuiState = {
   spellbook: { path: string; skillsIncluded: boolean } | null;
   /** How the user left the mint-failure screen; null until then. */
   mintHandoff: 'continue' | 'exit' | null;
-  connectOpened: { requestId: string; kinds: string[] } | null;
+  connectOpened: {
+    requestId: string;
+    kinds: string[];
+    allSources: boolean;
+  } | null;
   /** The project picker's state; null until the run offers several projects. */
   projectSelection: ProjectPickerView | null;
 };

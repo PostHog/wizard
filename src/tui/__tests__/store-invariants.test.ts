@@ -240,6 +240,15 @@ const MUTATIONS: MutationCase[] = [
     emits: 2,
   },
   {
+    name: 'markAllConnectSourcesOpened',
+    prepare: (store) => void store.requestConnect(PENDING_CONNECT),
+    invoke: (store) => {
+      store.markAllConnectSourcesOpened(PENDING_CONNECT.id);
+      store.markAllConnectSourcesOpened(PENDING_CONNECT.id);
+    },
+    emits: 1,
+  },
+  {
     name: 'markConnectSourceOpened',
     invoke: (store) => {
       void store.requestConnect({
@@ -377,7 +386,7 @@ const MUTATIONS: MutationCase[] = [
     name: 'resolvePendingConnect',
     prepare: (store) => void store.requestConnect(PENDING_CONNECT),
     invoke: (store) =>
-      store.resolvePendingConnect({ outcome: 'done', opened: [] }),
+      store.resolvePendingConnect({ opened: [], openedAllSources: false }),
     emits: 1,
   },
   {
@@ -591,6 +600,7 @@ const NON_MUTATING = [
   'getSnapshot',
   'getVersion',
   'connectOpenedKinds',
+  'hasOpenedAllConnectSources',
   'runInitHooks',
   'runReadyHooks',
   'getGate',

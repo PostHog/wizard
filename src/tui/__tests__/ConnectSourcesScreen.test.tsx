@@ -73,9 +73,9 @@ it.each([
   },
 );
 
-it('opens and copies the all sources page without marking a source opened', async () => {
+it('reports the all sources page as opened without marking a source opened', async () => {
   const store = new WizardStore();
-  void requestStripeAndHubspot(store);
+  const finished = requestStripeAndHubspot(store);
   const screen = renderScreen(store);
   await settle();
 
@@ -83,13 +83,17 @@ it('opens and copies the all sources page without marking a source opened', asyn
 
   expect(openInBrowser).toHaveBeenCalledExactlyOnceWith(INDEX_URL);
   expect(copyToClipboard).toHaveBeenCalledExactlyOnceWith(INDEX_URL);
-  expect(store.connectOpenedKinds('connect-1')).toEqual([]);
+  await press(screen, DOWN, '\r');
+  await expect(finished).resolves.toEqual({
+    opened: [],
+    openedAllSources: true,
+  });
 });
 
 it.each([
   ['Continue', [UP, '\r']],
   ['esc', ['\u001b']],
-])('%s skips when nothing was opened', async (_name, keys) => {
+])('%s reports nothing opened', async (_name, keys) => {
   const store = new WizardStore();
   const finished = requestStripeAndHubspot(store);
   const screen = renderScreen(store);
@@ -97,7 +101,10 @@ it.each([
 
   await press(screen, ...keys);
 
-  await expect(finished).resolves.toEqual({ outcome: 'skipped', opened: [] });
+  await expect(finished).resolves.toEqual({
+    opened: [],
+    openedAllSources: false,
+  });
 });
 
 it('esc finishes with the opened sources', async () => {
@@ -109,8 +116,8 @@ it('esc finishes with the opened sources', async () => {
   await press(screen, '\r', '\u001b');
 
   await expect(finished).resolves.toEqual({
-    outcome: 'done',
     opened: ['Stripe'],
+    openedAllSources: false,
   });
 });
 
@@ -194,8 +201,8 @@ it('keeps a copied source opened after another overlay covers the screen and clo
   await press(secondMount, UP, '\r');
 
   await expect(finished).resolves.toEqual({
-    outcome: 'done',
     opened: ['Stripe'],
+    openedAllSources: false,
   });
 });
 
@@ -211,7 +218,7 @@ it('ignores a late open from an earlier connect request', () => {
     indexUrl: 'https://us.posthog.com/project/1/data-warehouse/sources',
     sources: [sourceFor('Stripe')],
   });
-  store.resolvePendingConnect({ outcome: 'skipped', opened: [] });
+  store.resolvePendingConnect({ opened: [], openedAllSources: false });
   void store.requestConnect({
     id: 'connect-2',
     indexUrl: 'https://us.posthog.com/project/1/data-warehouse/sources',
