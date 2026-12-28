@@ -1,5 +1,5 @@
 import { Box, Text } from 'ink';
-import { useState, useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { WizardStore } from '@tui/store';
 import {
   ModalOverlay,
@@ -7,20 +7,24 @@ import {
   truncateUrlLabel,
 } from '@tui/primitives/index';
 import { Colors, Icons } from '@tui/styles';
-import { KeyMatch, useKeyBindings } from '@tui/hooks/useKeyBindings';
+import {
+  KeyMatch,
+  useKeyBindings,
+  type KeyBinding,
+} from '@tui/hooks/useKeyBindings';
 import { copyToClipboard, openInBrowser } from '@utils/clipboard';
 import { getDetectedWarehouseSources, type DetectedSource } from '@programs';
 import type { ConnectSourceLink, PendingConnect } from '@agent/types';
 
-const CARD_WIDTH = 76;
-const CARD_TEXT_WIDTH = CARD_WIDTH - 8;
-const ALL_SOURCES_PREFIX = 'All sources: ';
+const CARD_WIDTH = 78;
+// The card's text area, less the indent that lines the link up with the row labels.
+const LINK_WIDTH = CARD_WIDTH - 8 - 3;
 
 interface ConnectSourcesScreenProps {
   store: WizardStore;
 }
 
-type ConnectRow = ConnectSourceLink & { label: string; signal: string };
+type ConnectRow = ConnectSourceLink & { label: string };
 
 function toConnectRows(
   pending: PendingConnect,
@@ -29,21 +33,10 @@ function toConnectRows(
   const detectedByKind = new Map(
     detected.map((source) => [source.kind, source]),
   );
-  return pending.sources.map((link) => {
-    const match = detectedByKind.get(link.kind);
-    return {
-      ...link,
-      label: match?.label ?? link.kind,
-      signal: match ? 'found' : '',
-    };
-  });
-}
-
-function connectTip(row: ConnectRow): string {
-  if (row.authMethod === 'oauth') {
-    return `sign in with ${row.label} on the PostHog page`;
-  }
-  return `enter the ${row.label} connection details on the PostHog page, never here`;
+  return pending.sources.map((link) => ({
+    ...link,
+    label: detectedByKind.get(link.kind)?.label ?? link.kind,
+  }));
 }
 
 export const ConnectSourcesScreen = ({ store }: ConnectSourcesScreenProps) => {
@@ -79,19 +72,53 @@ interface ConnectSourcesCardProps {
   connectedKinds: string[];
 }
 
-const RowStatus = ({
-  isConnected,
-  isOpened,
-}: {
-  isConnected: boolean;
-  isOpened: boolean;
-}) => {
+type RowStatus = { text: string; color: string };
+
+function sourceStatus(isConnected: boolean, isOpened: boolean): RowStatus {
   if (isConnected) {
-    return <Text color={Colors.success}>{Icons.check} connected</Text>;
+    return { text: `${Icons.check} connected`, color: Colors.success };
   }
-  if (isOpened) return <Text color={Colors.accent}>● opened</Text>;
-  return <Text color={Colors.accent}>○ to do</Text>;
-};
+  if (isOpened) return { text: '● waiting', color: Colors.accent };
+  return { text: '○ not connected', color: Colors.muted };
+}
+
+function totalStatus(connectedCount: number, total: number): RowStatus {
+  const isComplete = connectedCount === total;
+  return {
+    text: `${isComplete ? '●' : '○'} ${connectedCount}/${total} connected`,
+    color: isComplete ? Colors.success : Colors.muted,
+  };
+}
+
+const MenuRow = ({
+  isFocused,
+  label,
+  status,
+  children,
+}: {
+  isFocused: boolean;
+  label: string;
+  status?: RowStatus;
+  children?: ReactNode;
+}) => (
+  <Box
+    paddingX={1}
+    backgroundColor={isFocused ? Colors.accent : undefined}
+    justifyContent="space-between"
+  >
+    <Text color={isFocused ? Colors.titleColor : undefined} wrap="truncate-end">
+      {isFocused ? Icons.triangleSmallRight : ' '} <Text bold>{label}</Text>
+      {children}
+    </Text>
+    {status && (
+      <Box flexShrink={0} marginLeft={1}>
+        <Text bold color={isFocused ? Colors.titleColor : status.color}>
+          {status.text}
+        </Text>
+      </Box>
+    )}
+  </Box>
+);
 
 const ConnectSourcesCard = ({
   store,
@@ -100,155 +127,136 @@ const ConnectSourcesCard = ({
   indexUrl,
   connectedKinds,
 }: ConnectSourcesCardProps) => {
-  const [selectedIndex, setSelectedIndex] = useState(0);
+  const [focusedIndex, setFocusedIndex] = useState(0);
   const openedKinds = new Set(store.connectOpenedKinds(requestId));
   const connectedSet = new Set(connectedKinds);
-  const openedNotConnectedCount = rows.filter(
-    (row) => openedKinds.has(row.kind) && !connectedSet.has(row.kind),
-  ).length;
 
-  const selected = rows[selectedIndex];
-  const markOpened = (kind: string) =>
-    store.markConnectSourceOpened(requestId, kind);
-  const openedInRowOrder = () =>
-    rows.map((row) => row.kind).filter((kind) => openedKinds.has(kind));
+  const allSourcesIndex = rows.length;
+  const continueIndex = rows.length + 1;
+  const focusedSource = rows.at(focusedIndex);
+  const focusedUrl =
+    focusedSource?.connectUrl ??
+    (focusedIndex === allSourcesIndex ? indexUrl : undefined);
+
+  const markFocusedOpened = () => {
+    if (focusedSource) {
+      store.markConnectSourceOpened(requestId, focusedSource.kind);
+    }
+  };
+  const openFocused = (url: string) =>
+    void openInBrowser(url).then((didOpen) => {
+      if (didOpen) markFocusedOpened();
+    });
+  const copyFocused = (url: string) =>
+    void copyToClipboard(url).then((didCopy) => {
+      if (didCopy) markFocusedOpened();
+    });
+  const leave = () => {
+    const opened = rows
+      .map((row) => row.kind)
+      .filter((kind) => openedKinds.has(kind));
+    const hasProgress = opened.length > 0 || connectedSet.size > 0;
+    store.resolvePendingConnect({
+      outcome: hasProgress ? 'done' : 'skipped',
+      opened,
+    });
+  };
+
+  const rowBindings: KeyBinding[] = focusedUrl
+    ? [
+        {
+          match: [KeyMatch.Return, 'o'],
+          label: 'enter/o',
+          action: 'open',
+          priority: 1,
+          handler: () => openFocused(focusedUrl),
+        },
+        {
+          match: 'c',
+          label: 'c',
+          action: 'copy link',
+          priority: 2,
+          handler: () => copyFocused(focusedUrl),
+        },
+      ]
+    : [
+        {
+          match: KeyMatch.Return,
+          label: 'enter',
+          action: 'continue',
+          priority: 1,
+          handler: leave,
+        },
+      ];
 
   useKeyBindings('connect-sources', [
     {
       match: [KeyMatch.UpArrow, KeyMatch.DownArrow],
       label: '↑↓',
-      action: 'select',
+      action: 'move',
       priority: 0,
       handler: (_input, key) => {
         const step = key.upArrow ? -1 : 1;
-        setSelectedIndex(
-          (current) => (current + step + rows.length) % rows.length,
-        );
+        const count = continueIndex + 1;
+        setFocusedIndex((current) => (current + step + count) % count);
       },
     },
-    {
-      match: 'o',
-      label: 'o',
-      action: 'open',
-      priority: 1,
-      handler: () => {
-        void openInBrowser(selected.connectUrl).then((didOpen) => {
-          if (didOpen) markOpened(selected.kind);
-        });
-      },
-    },
-    {
-      match: 'c',
-      label: 'c',
-      action: 'copy link',
-      priority: 2,
-      handler: () => {
-        void copyToClipboard(selected.connectUrl).then((didCopy) => {
-          if (didCopy) markOpened(selected.kind);
-        });
-      },
-    },
-    {
-      match: 'a',
-      label: 'a',
-      action: 'all sources page',
-      priority: 3,
-      handler: () => void openInBrowser(indexUrl),
-    },
-    {
-      match: KeyMatch.Return,
-      label: 'enter',
-      action: 'done',
-      priority: 4,
-      handler: () =>
-        store.resolvePendingConnect({
-          outcome: 'done',
-          opened: openedInRowOrder(),
-        }),
-    },
+    ...rowBindings,
     {
       match: KeyMatch.Escape,
       label: 'esc',
-      action: 'skip',
-      priority: 5,
-      handler: () =>
-        store.resolvePendingConnect({
-          outcome: 'skipped',
-          opened: openedInRowOrder(),
-        }),
+      action: 'continue',
+      priority: 3,
+      handler: leave,
     },
   ]);
 
-  const labelWidth = Math.max(...rows.map((row) => row.label.length)) + 2;
+  const labelWidth = Math.max(...rows.map((row) => row.label.length)) + 4;
+  const isAllConnected = connectedSet.size === rows.length;
 
   return (
     <ModalOverlay
       borderColor={Colors.primary}
       title="Connect your data sources"
       width={CARD_WIDTH}
-      footer={
-        <Box flexDirection="column">
-          <Text>
-            <Text bold>{selected.label}</Text>
-            <Text dimColor>{'  tip: '}</Text>
-            {connectTip(selected)}
-          </Text>
-          <Text color={Colors.accent} underline wrap="wrap">
-            {osc8Hyperlink(selected.connectUrl)}
-          </Text>
-        </Box>
-      }
     >
-      <Box justifyContent="flex-end">
-        <Text dimColor>
-          {connectedSet.size} of {rows.length} connected ·{' '}
-          {openedNotConnectedCount} opened
-        </Text>
-      </Box>
-      <Text>Open each source in PostHog to finish connecting it.</Text>
-      <Text wrap="truncate-end">
-        <Text dimColor>{ALL_SOURCES_PREFIX}</Text>
-        <Text color={Colors.accent} underline>
-          {osc8Hyperlink(
-            indexUrl,
-            truncateUrlLabel(
-              indexUrl,
-              CARD_TEXT_WIDTH - ALL_SOURCES_PREFIX.length,
-            ),
-          )}
-        </Text>
+      <Text>
+        {isAllConnected
+          ? 'Your sources are connected.'
+          : 'Press enter to connect your data sources to PostHog.'}
       </Text>
       <Box flexDirection="column" marginTop={1}>
-        {rows.map((row, index) => {
-          const isSelected = index === selectedIndex;
-          const isOpened = openedKinds.has(row.kind);
-          return (
-            <Box key={row.kind}>
-              <Box width={2} flexShrink={0}>
-                <Text color={Colors.accent}>
-                  {isSelected ? Icons.triangleSmallRight : ' '}
-                </Text>
-              </Box>
-              <Box width={labelWidth} flexShrink={0}>
-                <Text bold color={isSelected ? Colors.accent : undefined}>
-                  {row.label}
-                </Text>
-              </Box>
-              <Box flexGrow={1} flexShrink={1}>
-                <Text dimColor wrap="truncate-end">
-                  {row.signal}
-                </Text>
-              </Box>
-              <Box flexShrink={0} marginLeft={1}>
-                <RowStatus
-                  isConnected={connectedSet.has(row.kind)}
-                  isOpened={isOpened}
-                />
-              </Box>
-            </Box>
-          );
-        })}
+        {rows.map((row, index) => (
+          <MenuRow
+            key={row.kind}
+            isFocused={index === focusedIndex}
+            label={row.label.padEnd(labelWidth)}
+            status={sourceStatus(
+              connectedSet.has(row.kind),
+              openedKinds.has(row.kind),
+            )}
+          >
+            <Text dimColor={index !== focusedIndex}>found</Text>
+          </MenuRow>
+        ))}
+        <MenuRow
+          isFocused={focusedIndex === allSourcesIndex}
+          label="All sources"
+          status={totalStatus(connectedSet.size, rows.length)}
+        />
       </Box>
+      {/* Keeps its row while Continue is focused, so the card does not jump. */}
+      <Box marginY={1} paddingLeft={3} height={1}>
+        {focusedUrl && (
+          <Text color={Colors.accent} underline wrap="truncate-end">
+            {osc8Hyperlink(
+              focusedUrl,
+              truncateUrlLabel(focusedUrl, LINK_WIDTH),
+            )}
+          </Text>
+        )}
+      </Box>
+      <MenuRow isFocused={focusedIndex === continueIndex} label="Continue" />
     </ModalOverlay>
   );
 };

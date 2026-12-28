@@ -47,7 +47,7 @@ it('keeps a copied source opened after another overlay covers the screen and clo
 
   const secondMount = renderScreen(store);
   await settle();
-  secondMount.stdin.write('\r');
+  secondMount.stdin.write('\u001b');
 
   await expect(finished).resolves.toEqual({
     outcome: 'done',
