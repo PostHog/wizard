@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.7.0](https://github.com/PostHog/wizard/compare/v3.6.0...v3.7.0) (2026-12-28)
+
+
+### Features
+
+* **warehouse:** make the connect sources screen a menu ([#1724](https://github.com/PostHog/wizard/issues/1724)) ([a4aa69d](https://github.com/PostHog/wizard/commit/a4aa69d173256e51ea10d8a6e181de44bee3b231))
+
 ## [3.6.0](https://github.com/PostHog/wizard/compare/v3.5.1...v3.6.0) (2026-12-24)
 
 
