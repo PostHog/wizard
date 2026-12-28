@@ -84,11 +84,10 @@ describe('connectSources', () => {
       },
     },
     {
-      name: 'leaves the sources out without consent',
+      name: 'leaves the sources and the outcome out without consent',
       mayReportKinds: false,
       answered: true,
       expected: {
-        outcome: 'done',
         timed_out: false,
       },
     },
@@ -97,7 +96,6 @@ describe('connectSources', () => {
       mayReportKinds: false,
       answered: false,
       expected: {
-        outcome: 'skipped',
         timed_out: true,
       },
     },
@@ -131,7 +129,10 @@ describe('connectSources', () => {
         connectSources: () => {
           if (!answered) return new Promise(() => undefined);
           listedSources = [{ id: 'source-1', source_type: 'Postgres' }];
-          return Promise.resolve({ outcome: 'done', opened: ['Postgres'] });
+          return Promise.resolve({
+            opened: ['Postgres'],
+            openedAllSources: false,
+          });
         },
       };
       const answerer = createConnectSourcesAnswerer(interaction, {
@@ -176,7 +177,10 @@ describe('connectSources', () => {
     const interaction: AgentInteraction = {
       connectSources: (request) => {
         shownRequests.push(request);
-        return Promise.resolve({ outcome: 'done', opened: ['Postgres'] });
+        return Promise.resolve({
+          opened: ['Postgres'],
+          openedAllSources: false,
+        });
       },
     };
     const answerer = createConnectSourcesAnswerer(interaction, {
@@ -249,7 +253,7 @@ describe('connectSources', () => {
           reportedConnectedKinds.push(connectedKinds),
         );
         return new Promise((resolve) => {
-          finishScreen = () => resolve({ outcome: 'done', opened: [] });
+          finishScreen = () => resolve({ opened: [], openedAllSources: false });
         });
       },
     };
@@ -278,5 +282,42 @@ describe('connectSources', () => {
       { kind: 'Postgres', opened: false, connected: false },
     ]);
     expect(outcome.connectedChecked).toBe(true);
+    expect(outcome.outcome).toBe('done');
   });
+
+  it.each([
+    { openedAllSources: true, savedOnClose: false, expected: 'done' },
+    { openedAllSources: false, savedOnClose: true, expected: 'done' },
+    { openedAllSources: false, savedOnClose: false, expected: 'skipped' },
+  ])(
+    'reports $expected with openedAllSources $openedAllSources and a source saved on close $savedOnClose',
+    async ({ openedAllSources, savedOnClose, expected }) => {
+      let listedSources: Array<{ id: string; source_type: string }> = [];
+      mockedAxios.get.mockImplementation((url) =>
+        Promise.resolve(
+          url.endsWith('/external_data_sources/')
+            ? { data: { results: listedSources } }
+            : connectLinkFor(
+                'Postgres',
+                `${appHost}/project/42/data-warehouse/connect/Postgres`,
+              ),
+        ),
+      );
+      const answerer = createConnectSourcesAnswerer(
+        {
+          connectSources: () => {
+            if (savedOnClose) {
+              listedSources = [{ id: 'source-1', source_type: 'Postgres' }];
+            }
+            return Promise.resolve({ opened: [], openedAllSources });
+          },
+        },
+        { timeoutMs: 60_000 },
+      );
+
+      const outcome = await connectSources(['Postgres'], { answerer });
+
+      expect(outcome.outcome).toBe(expected);
+    },
+  );
 });

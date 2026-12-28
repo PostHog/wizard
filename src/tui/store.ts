@@ -466,6 +466,13 @@ export class WizardStore implements TuiView {
     return this.connectOpened.kinds;
   }
 
+  hasOpenedAllConnectSources(requestId: string): boolean {
+    return (
+      this.connectOpened?.requestId === requestId &&
+      this.connectOpened.allSources
+    );
+  }
+
   get mintHandoff(): TuiState['mintHandoff'] {
     return this.$tui.get().mintHandoff;
   }
@@ -637,7 +644,23 @@ export class WizardStore implements TuiView {
     const openedKinds = this.connectOpenedKinds(requestId);
     if (openedKinds.includes(kind)) return;
     this._write({
-      connectOpened: { requestId, kinds: [...openedKinds, kind] },
+      connectOpened: {
+        requestId,
+        kinds: [...openedKinds, kind],
+        allSources: this.hasOpenedAllConnectSources(requestId),
+      },
+    });
+  }
+
+  markAllConnectSourcesOpened(requestId: string): void {
+    if (this.session.pendingConnect?.id !== requestId) return;
+    if (this.hasOpenedAllConnectSources(requestId)) return;
+    this._write({
+      connectOpened: {
+        requestId,
+        kinds: [...this.connectOpenedKinds(requestId)],
+        allSources: true,
+      },
     });
   }
 

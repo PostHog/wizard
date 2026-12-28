@@ -4,6 +4,7 @@ import { WizardStore } from '../store';
 import { ConnectSourcesScreen } from '../screens/ConnectSourcesScreen';
 import { KeyboardHintsProvider } from '../hooks/useKeyboardHints';
 import type { ConnectResult } from '@agent/types';
+import { copyToClipboard, openInBrowser } from '@utils/clipboard';
 
 vi.mock('ink', () => vi.importActual<typeof import('ink')>('ink-actual'));
 vi.mock('@utils/clipboard', () => ({
@@ -20,8 +21,158 @@ const renderScreen = (store: WizardStore) =>
     </KeyboardHintsProvider>,
   );
 
+const UP = '\u001b[A';
+const DOWN = '\u001b[B';
+const INDEX_URL = 'https://us.posthog.com/project/1/data-warehouse/connect';
+
+const requestStripeAndHubspot = (store: WizardStore): Promise<ConnectResult> =>
+  store.requestConnect({
+    id: 'connect-1',
+    indexUrl: INDEX_URL,
+    sources: ['Stripe', 'Hubspot'].map((kind) => ({
+      kind,
+      authMethod: 'oauth' as const,
+      connectUrl: `${INDEX_URL}/${kind}`,
+    })),
+  });
+
+const press = async (
+  screen: ReturnType<typeof renderScreen>,
+  ...keys: string[]
+) => {
+  for (const key of keys) {
+    screen.stdin.write(key);
+    await settle();
+  }
+};
+
 afterEach(() => {
   cleanup();
+  vi.clearAllMocks();
+});
+
+it.each([
+  ['enter', '\r'],
+  ['o', 'o'],
+])(
+  '%s opens the focused source and keeps the screen up',
+  async (_name, key) => {
+    const store = new WizardStore();
+    void requestStripeAndHubspot(store);
+    const screen = renderScreen(store);
+    await settle();
+
+    await press(screen, DOWN, key);
+
+    expect(openInBrowser).toHaveBeenCalledExactlyOnceWith(
+      `${INDEX_URL}/Hubspot`,
+    );
+    expect(store.connectOpenedKinds('connect-1')).toEqual(['Hubspot']);
+    expect(store.session.pendingConnect).not.toBeNull();
+    expect(screen.lastFrame()).toContain('● waiting');
+  },
+);
+
+it('reports the all sources page as opened without marking a source opened', async () => {
+  const store = new WizardStore();
+  const finished = requestStripeAndHubspot(store);
+  const screen = renderScreen(store);
+  await settle();
+
+  await press(screen, DOWN, DOWN, '\r', 'c');
+
+  expect(openInBrowser).toHaveBeenCalledExactlyOnceWith(INDEX_URL);
+  expect(copyToClipboard).toHaveBeenCalledExactlyOnceWith(INDEX_URL);
+  await press(screen, DOWN, '\r');
+  await expect(finished).resolves.toEqual({
+    opened: [],
+    openedAllSources: true,
+  });
+});
+
+it.each([
+  ['Continue', [UP, '\r']],
+  ['esc', ['\u001b']],
+])('%s reports nothing opened', async (_name, keys) => {
+  const store = new WizardStore();
+  const finished = requestStripeAndHubspot(store);
+  const screen = renderScreen(store);
+  await settle();
+
+  await press(screen, ...keys);
+
+  await expect(finished).resolves.toEqual({
+    opened: [],
+    openedAllSources: false,
+  });
+});
+
+it('esc finishes with the opened sources', async () => {
+  const store = new WizardStore();
+  const finished = requestStripeAndHubspot(store);
+  const screen = renderScreen(store);
+  await settle();
+
+  await press(screen, '\r', '\u001b');
+
+  await expect(finished).resolves.toEqual({
+    opened: ['Stripe'],
+    openedAllSources: false,
+  });
+});
+
+it('o does nothing on Continue', async () => {
+  const store = new WizardStore();
+  void requestStripeAndHubspot(store);
+  const screen = renderScreen(store);
+  await settle();
+
+  await press(screen, UP, 'o');
+
+  expect(openInBrowser).not.toHaveBeenCalled();
+  expect(store.session.pendingConnect).not.toBeNull();
+});
+
+it('marks only the sources the scan detected as found', async () => {
+  const store = new WizardStore();
+  store.setFrameworkContext('detectedWarehouseSources', [
+    {
+      kind: 'Stripe',
+      label: 'Stripe',
+      mode: 'deep-link',
+      matchedSignal: 'found `stripe` in `package.json`',
+    },
+  ]);
+  void requestStripeAndHubspot(store);
+  const screen = renderScreen(store);
+  await settle();
+
+  const rowFor = (label: string) =>
+    screen
+      .lastFrame()
+      ?.split('\n')
+      .find((line) => line.includes(`${label} `));
+  expect(rowFor('Stripe')).toContain('found');
+  expect(rowFor('Hubspot')).toContain('not connected');
+  expect(rowFor('Hubspot')).not.toContain('found');
+});
+
+it('fills the count once every source is connected', async () => {
+  const store = new WizardStore();
+  void requestStripeAndHubspot(store);
+  const screen = renderScreen(store);
+  await settle();
+
+  store.sessions.markConnectSourcesConnected('connect-1', ['Stripe']);
+  await settle();
+  expect(screen.lastFrame()).toContain('○ 1/2 connected');
+
+  store.sessions.markConnectSourcesConnected('connect-1', [
+    'Stripe',
+    'Hubspot',
+  ]);
+  await settle();
+  expect(screen.lastFrame()).toContain('● 2/2 connected');
 });
 
 it('keeps a copied source opened after another overlay covers the screen and closes', async () => {
@@ -47,11 +198,11 @@ it('keeps a copied source opened after another overlay covers the screen and clo
 
   const secondMount = renderScreen(store);
   await settle();
-  secondMount.stdin.write('\r');
+  await press(secondMount, UP, '\r');
 
   await expect(finished).resolves.toEqual({
-    outcome: 'done',
     opened: ['Stripe'],
+    openedAllSources: false,
   });
 });
 
@@ -67,7 +218,7 @@ it('ignores a late open from an earlier connect request', () => {
     indexUrl: 'https://us.posthog.com/project/1/data-warehouse/sources',
     sources: [sourceFor('Stripe')],
   });
-  store.resolvePendingConnect({ outcome: 'skipped', opened: [] });
+  store.resolvePendingConnect({ opened: [], openedAllSources: false });
   void store.requestConnect({
     id: 'connect-2',
     indexUrl: 'https://us.posthog.com/project/1/data-warehouse/sources',

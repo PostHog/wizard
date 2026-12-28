@@ -66,9 +66,10 @@ export type PendingConnect = {
   connected?: string[];
 };
 
+/** What the user did on the connect screen; the `connect_sources` tool derives the outcome. */
 export type ConnectResult = {
-  outcome: 'done' | 'skipped';
   opened: string[];
+  openedAllSources: boolean;
 };
 
 /** Map of question id → answer (string for single/text, string[] for multi). */

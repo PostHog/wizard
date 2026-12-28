@@ -252,8 +252,8 @@ describe('WizardCiDriver — connect-sources overlay', () => {
     driver.performAction('finish_connect', { opened: ['Stripe'] });
 
     await expect(connectPromise).resolves.toEqual({
-      outcome: 'done',
       opened: ['Stripe'],
+      openedAllSources: false,
     });
     expect(driver.readState().currentScreen).not.toBe(Overlay.ConnectSources);
     expect(driver.readState().pendingConnect).toBeNull();
@@ -267,8 +267,8 @@ describe('WizardCiDriver — connect-sources overlay', () => {
     driver.performAction('skip_connect', {});
 
     await expect(connectPromise).resolves.toEqual({
-      outcome: 'skipped',
       opened: [],
+      openedAllSources: false,
     });
     expect(driver.readState().currentScreen).not.toBe(Overlay.ConnectSources);
   });

@@ -604,7 +604,7 @@ export class SessionStore {
 
   cancelPendingConnect(): void {
     if (!this.session.pendingConnect) return;
-    this.resolvePendingConnect({ outcome: 'skipped', opened: [] });
+    this.resolvePendingConnect({ opened: [], openedAllSources: false });
   }
 
   /**

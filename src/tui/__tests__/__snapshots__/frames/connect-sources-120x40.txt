@@ -9,25 +9,23 @@
 
 
 
-                      ╭──────────────────────────────────────────────────────────────────────────╮
-                      │                                                                          │
-                      │                        Connect your data sources                         │
-                      │                                                                          │
-                      │                                            0 of 2 connected · 0 opened   │
-                      │   Open each source in PostHog to finish connecting it.                   │
-                      │   All sources: https://us.posthog.com/project/1/data-warehouse/source…   │
-                      │                                                                          │
-                      │   ▸ Postgres                                                   ○ to do   │
-                      │     Stripe    found                                            ○ to do   │
-                      │                                                                          │
-                      │   ────────────────────────────────────────────────────────────────────   │
-                      │                                                                          │
-                      │   Postgres  tip: enter the Postgres connection details on the PostHog    │
-                      │   page, never here                                                       │
-                      │   https://us.posthog.com/project/1/data-warehouse/connect/Postgres?utm   │
-                      │   _source=wizard&return_to=index                                         │
-                      │                                                                          │
-                      ╰──────────────────────────────────────────────────────────────────────────╯
+
+
+                     ╭────────────────────────────────────────────────────────────────────────────╮
+                     │                                                                            │
+                     │                         Connect your data sources                          │
+                     │                                                                            │
+                     │   Press enter to connect your data sources to PostHog.                     │
+                     │                                                                            │
+                     │    ▸ Postgres                                           ○ not connected    │
+                     │      Stripe      found                                  ○ not connected    │
+                     │      All sources                                        ○ 0/2 connected    │
+                     │                                                                            │
+                     │      https://us.posthog.com/project/1/data-warehouse/connect/Postgres?u…   │
+                     │                                                                            │
+                     │      Continue                                                              │
+                     │                                                                            │
+                     ╰────────────────────────────────────────────────────────────────────────────╯
 
 
 
@@ -36,4 +34,6 @@
 
 
 
-  ↑↓ select  o open  c copy link  a all sources page  enter done  esc skip
+
+
+  ↑↓ move  enter/o open  c copy link  esc continue

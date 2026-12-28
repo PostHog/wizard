@@ -42,7 +42,7 @@ export function allowsConnectSources(
 export const CONNECT_SOURCES_DESCRIPTION =
   'Show the user the PostHog page where each detected warehouse source is connected, and wait while they open them. ' +
   'Pass only the source kinds (PostHog source types such as "Postgres" or "Stripe"); the wizard fetches each link from PostHog and shows it, so you never see, write or repeat a URL. ' +
-  'The result says whether the user finished or skipped, which sources they opened, and which kinds failed and why. ' +
+  'The result says which sources the user opened, which kinds failed and why, and an outcome: "done" when they opened a source or the all-sources page or a source was connected, otherwise "skipped". ' +
   'Each source carries connected: true only when PostHog lists a new source of that kind created while the screen was open; opening a page does not mean it was saved, so call a source connected only when connected is true. ' +
   'When connectedChecked is false the wizard could not read the source list: check which sources exist in PostHog before reporting. ' +
   'An "unavailable" outcome means nobody can answer in this run: list the sources in your report instead.';
@@ -61,13 +61,16 @@ export type ConnectSourcesAnswerer = {
 };
 
 export type ConnectSourcesOutcome = {
-  outcome: ConnectResult['outcome'] | 'unavailable';
+  outcome: 'done' | 'skipped' | 'unavailable';
   sources: Array<{ kind: string; opened: boolean; connected: boolean }>;
   connectedChecked?: boolean;
   failed: Array<{ kind: string; reason: string }>;
 };
 
-const SKIPPED_ANSWER: ConnectResult = { outcome: 'skipped', opened: [] };
+const ABANDONED_ANSWER: ConnectResult = {
+  opened: [],
+  openedAllSources: false,
+};
 
 const SOURCE_POLL_INTERVAL_MS = 5000;
 
@@ -119,7 +122,7 @@ export function createConnectSourcesAnswerer(
     const abandoned = new Promise<ConnectResult>((resolve) => {
       controller.signal.addEventListener(
         'abort',
-        () => resolve(SKIPPED_ANSWER),
+        () => resolve(ABANDONED_ANSWER),
         { once: true },
       );
     });
@@ -276,8 +279,11 @@ export async function connectSources(
   const finalCheck = await watch.readFinal(signal);
   const connectedKinds = new Set(finalCheck.connectedKinds);
   const openedKinds = new Set(answer.opened);
+  const hasProgress =
+    openedKinds.size > 0 || answer.openedAllSources || connectedKinds.size > 0;
+  const outcome = hasProgress ? 'done' : 'skipped';
   logToFile(
-    `[connect_sources] ${answer.outcome}, opened ${openedKinds.size}, connected ${connectedKinds.size} of ${links.length}`,
+    `[connect_sources] ${outcome}, opened ${openedKinds.size}, connected ${connectedKinds.size} of ${links.length}`,
   );
   const sources = links.map((link) => ({
     kind: link.kind,
@@ -285,14 +291,14 @@ export async function connectSources(
     connected: connectedKinds.has(link.kind),
   }));
   captureScreenEnd(sources, {
-    outcome: answer.outcome,
+    outcome,
     timedOut: shown.timedOut,
     durationMs: Date.now() - shownAt,
     connectedChecked: finalCheck.isChecked,
     mayReportKinds: deps.answerer.mayReportKinds(),
   });
   return {
-    outcome: answer.outcome,
+    outcome,
     sources,
     connectedChecked: finalCheck.isChecked,
     failed,
@@ -302,7 +308,7 @@ export async function connectSources(
 function captureScreenEnd(
   sources: ConnectSourcesOutcome['sources'],
   end: {
-    outcome: ConnectResult['outcome'];
+    outcome: 'done' | 'skipped';
     timedOut: boolean;
     durationMs: number;
     connectedChecked: boolean;
@@ -314,13 +320,13 @@ function captureScreenEnd(
   const openedKinds = kindsWhere((source) => source.opened);
   const connectedKinds = kindsWhere((source) => source.connected);
   analytics.wizardCapture('connect sources finished', {
-    outcome: end.outcome,
     timed_out: end.timedOut,
     duration_ms: end.durationMs,
     connected_checked: end.connectedChecked,
     // What happened to each detected source is discovery data, so a user who declined sharing
-    // gets only the screen's own lifecycle.
+    // gets only the screen's own lifecycle. The outcome depends on opened and connected sources.
     ...(end.mayReportKinds && {
+      outcome: end.outcome,
       source_count: sources.length,
       opened_count: openedKinds.length,
       connected_count: connectedKinds.length,
