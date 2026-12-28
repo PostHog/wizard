@@ -126,6 +126,30 @@ it('o does nothing on Continue', async () => {
   expect(store.session.pendingConnect).not.toBeNull();
 });
 
+it('marks only the sources the scan detected as found', async () => {
+  const store = new WizardStore();
+  store.setFrameworkContext('detectedWarehouseSources', [
+    {
+      kind: 'Stripe',
+      label: 'Stripe',
+      mode: 'deep-link',
+      matchedSignal: 'found `stripe` in `package.json`',
+    },
+  ]);
+  void requestStripeAndHubspot(store);
+  const screen = renderScreen(store);
+  await settle();
+
+  const rowFor = (label: string) =>
+    screen
+      .lastFrame()
+      ?.split('\n')
+      .find((line) => line.includes(`${label} `));
+  expect(rowFor('Stripe')).toContain('found');
+  expect(rowFor('Hubspot')).toContain('not connected');
+  expect(rowFor('Hubspot')).not.toContain('found');
+});
+
 it('fills the count once every source is connected', async () => {
   const store = new WizardStore();
   void requestStripeAndHubspot(store);

@@ -17,7 +17,7 @@
                      │                                                                            │
                      │   Press enter to connect your data sources to PostHog.                     │
                      │                                                                            │
-                     │    ▸ Postgres    found                                  ○ not connected    │
+                     │    ▸ Postgres                                           ○ not connected    │
                      │      Stripe      found                                  ○ not connected    │
                      │      All sources                                        ○ 0/2 connected    │
                      │                                                                            │

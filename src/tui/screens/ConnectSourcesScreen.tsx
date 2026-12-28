@@ -24,7 +24,7 @@ interface ConnectSourcesScreenProps {
   store: WizardStore;
 }
 
-type ConnectRow = ConnectSourceLink & { label: string };
+type ConnectRow = ConnectSourceLink & { label: string; isDetected: boolean };
 
 function toConnectRows(
   pending: PendingConnect,
@@ -36,6 +36,7 @@ function toConnectRows(
   return pending.sources.map((link) => ({
     ...link,
     label: detectedByKind.get(link.kind)?.label ?? link.kind,
+    isDetected: detectedByKind.has(link.kind),
   }));
 }
 
@@ -236,7 +237,9 @@ const ConnectSourcesCard = ({
               openedKinds.has(row.kind),
             )}
           >
-            <Text dimColor={index !== focusedIndex}>found</Text>
+            {row.isDetected && (
+              <Text dimColor={index !== focusedIndex}>found</Text>
+            )}
           </MenuRow>
         ))}
         <MenuRow
