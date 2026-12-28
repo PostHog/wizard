@@ -84,11 +84,10 @@ describe('connectSources', () => {
       },
     },
     {
-      name: 'leaves the sources out without consent',
+      name: 'leaves the sources and the outcome out without consent',
       mayReportKinds: false,
       answered: true,
       expected: {
-        outcome: 'done',
         timed_out: false,
       },
     },
@@ -97,7 +96,6 @@ describe('connectSources', () => {
       mayReportKinds: false,
       answered: false,
       expected: {
-        outcome: 'skipped',
         timed_out: true,
       },
     },

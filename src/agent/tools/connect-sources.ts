@@ -314,13 +314,13 @@ function captureScreenEnd(
   const openedKinds = kindsWhere((source) => source.opened);
   const connectedKinds = kindsWhere((source) => source.connected);
   analytics.wizardCapture('connect sources finished', {
-    outcome: end.outcome,
     timed_out: end.timedOut,
     duration_ms: end.durationMs,
     connected_checked: end.connectedChecked,
     // What happened to each detected source is discovery data, so a user who declined sharing
-    // gets only the screen's own lifecycle.
+    // gets only the screen's own lifecycle. The outcome depends on opened and connected sources.
     ...(end.mayReportKinds && {
+      outcome: end.outcome,
       source_count: sources.length,
       opened_count: openedKinds.length,
       connected_count: connectedKinds.length,
