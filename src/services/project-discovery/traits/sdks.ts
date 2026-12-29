@@ -36,6 +36,7 @@ const POSTHOG_SDK_PACKAGES: ReadonlySet<string> = new Set([
   'com.posthog:posthog-android',
   'com.posthog:posthog-kmp',
   'com.posthog:posthog-server',
+  'com.posthog:posthog-spring-boot-starter',
   'github.com/posthog/posthog-ios',
   'posthog_flutter',
 ]);

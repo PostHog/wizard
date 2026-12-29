@@ -103,10 +103,14 @@ of it. `Bun.serve` is not one of them: posthog-node 6.9.0 and later
 captures what its handlers throw, with the request, so add no capture to its
 `error` hook. Spring Boot 3.5 and later is not one either:
 `posthog-spring-boot-starter` captures what controllers, filters, views,
-`@Async` and `@Scheduled` methods throw, also when the app's own handler
-answers with a 5xx. When the manifest has `posthog-server`, replace it with the
-starter, keep the client bean the app has with `captureUncaughtExceptions(true)`
-and `inAppIncludes` on it, and write no capture code. NestJS is one more layer up: its exception filters answer every request
+`@Async` and `@Scheduled` methods throw, and in Spring MVC also when the app's
+own handler answers with a 5xx. In WebFlux, call `captureException` in the
+app's own `@ExceptionHandler` where it answers with a 5xx. Write no other
+capture code. When the manifest has `posthog-server`, replace it with the
+starter and keep the client the app has, with `captureUncaughtExceptions(true)`
+and `inAppIncludes` on it. When that client is not a `PostHogInterface` bean,
+expose it as one. The bean must never be null: where it returns `null` without
+a token, return `new PostHog()`, which ignores every call. NestJS is one more layer up: its exception filters answer every request
 error before Express error middleware runs, so capture goes in a global filter
 (the app's existing `@Catch()` filter when it has one), not in
 `setupExpressErrorHandler`. A platform with no autocapture at all, such as Go,
@@ -131,8 +135,8 @@ and every PostHog library in the manifest is imported (the Spring Boot starter
 needs no import). No global error listener
 of your own sits beside the SDK's autocapture, and a capture you added in a server
 error hook carries the request's person, session, method and route pattern. The project builds as well as it
-did before your edits. You installed nothing but the server library your
-capture imports, and did not run tests, search outside the project, or read
+did before your edits. You installed nothing but the Spring Boot starter or the
+server library your capture imports, and did not run tests, search outside the project, or read
 through the whole app or hand-wrap individual components or routes. Your handoff names the files you changed, the capture mechanism, and
 the build command you ran with its result, so the report can explain it to the
 user.
