@@ -2,6 +2,17 @@ import { vi, it, expect, afterEach } from 'vitest';
 import { render, cleanup } from 'ink-testing-library';
 
 vi.mock('ink', () => vi.importActual<typeof import('ink')>('ink-actual'));
+// Screens capture events, and a test must never send them.
+vi.mock(import('@utils/analytics'), () => ({
+  analytics: {
+    capture: vi.fn(),
+    wizardCapture: vi.fn(),
+    captureException: vi.fn(),
+    setTag: vi.fn(),
+    shutdown: vi.fn().mockResolvedValue(undefined),
+  } as never,
+  sessionProperties: vi.fn(() => ({})),
+}));
 vi.mock('@utils/clipboard', () => ({
   copyToClipboard: vi.fn().mockResolvedValue(true),
 }));
