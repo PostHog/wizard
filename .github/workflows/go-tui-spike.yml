@@ -1,0 +1,45 @@
+name: Go TUI spike
+
+# Throwaway: checks that a Bubble Tea child process can own the terminal on every platform. Never merge.
+on:
+  push:
+    branches:
+      - test/go-tui-windows-spike
+
+permissions:
+  contents: read
+
+jobs:
+  spike:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: bash
+        working-directory: go-tui-spike
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22.22.0'
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.4'
+          cache-dependency-path: go-tui-spike/go.sum
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - run: npm install --no-audit --no-fund
+      - run: go build -trimpath -ldflags="-s -w" -o "ui$(go env GOEXE)" .
+        env:
+          CGO_ENABLED: '0'
+      - name: Under Node
+        run: node drive.mjs "$(node -p process.execPath)" node
+      - name: Under Bun
+        if: always()
+        run: node drive.mjs "$(bun -e 'console.log(process.execPath)')" bun
