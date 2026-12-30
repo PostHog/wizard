@@ -1,6 +1,7 @@
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import { vi, it, expect, beforeEach, afterEach } from 'vitest';
 import { render, cleanup } from 'ink-testing-library';
 
@@ -22,7 +23,9 @@ afterEach(() => {
 });
 
 const shown = (screen: ReturnType<typeof render>) =>
-  (screen.lastFrame() ?? '').split('\n').filter(Boolean);
+  stripVTControlCharacters(screen.lastFrame() ?? '')
+    .split('\n')
+    .filter(Boolean);
 
 it('shows the last lines that fit', async () => {
   writeFileSync(log, 'one\ntwo\nthree\nfour');
