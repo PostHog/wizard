@@ -20,10 +20,9 @@
 
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import type { LLMProvider, ScanMatch } from '@posthog/warlock';
-import { wizardCanUseTool } from '@agent/tool-policy';
 import { POSTHOG_MCP_TOOL } from '../../../agent-prompt-loader';
+import { piToolPath, policyDecision, subagentGateContext } from './policy-call';
 import {
   SUBAGENT_POSTHOG_TOOL,
   posthogDeniedToolReason,
@@ -149,6 +148,7 @@ export interface ToolGateContext {
   repeatTracker?: RepeatBlockTracker;
   /** Project root; rm is only allowed for files resolving strictly inside it. */
   workingDirectory?: string;
+  fileRoot?: string;
   /** The run's PostHog app: the only host an ask's link or `hog auth login --host` may name. */
   appHost?: string;
   /** The machine hog's absolute path, the only way bash may run hog. */
@@ -246,18 +246,6 @@ function askLinkOffHost(
         ? hostOf(link) !== hostOf(appHost)
         : !isOnAppHost(link, appHost)),
   )?.link;
-}
-
-/** A pi tool path as pi opens it: its `resolveToCwd` strips a leading `@` and decodes `file://`. */
-function piToolPath(v: unknown): string {
-  const raw = str(v);
-  const p = raw.startsWith('@') ? raw.slice(1) : raw;
-  if (!p.startsWith('file://')) return p;
-  try {
-    return fileURLToPath(p);
-  } catch {
-    return p; // pi fails to open it too
-  }
 }
 
 // Shell metacharacters that chain, substitute, or redirect. A command carrying
@@ -361,36 +349,6 @@ async function overwriteShrinkBlock(
     return undefined; // new file (ENOENT) or unreadable — nothing to preserve
   }
   return overwriteShrinkReason(existing, str(input.content));
-}
-
-/**
- * Translate a pi tool name to the claude-cased name + input the shared policy
- * expects. pi field names (from the live tool stream): bash{command},
- * read/edit/write{path}, write adds {content}, edit adds {edits}, grep{path}.
- */
-function toClaudePolicyCall(
-  toolName: string,
-  input: Record<string, unknown>,
-): { name: string; input: Record<string, unknown> } {
-  switch (toolName) {
-    case 'bash':
-      return { name: 'Bash', input: { command: str(input.command) } };
-    case 'read':
-      return { name: 'Read', input: { file_path: piToolPath(input.path) } };
-    case 'write':
-      return { name: 'Write', input: { file_path: piToolPath(input.path) } };
-    case 'edit':
-      return { name: 'Edit', input: { file_path: piToolPath(input.path) } };
-    case 'grep':
-      return {
-        name: 'Grep',
-        input: { path: piToolPath(input.path), glob: input.glob },
-      };
-    default:
-      // Custom tools (load_skill_menu, set_env_values, dispatch_agent, …) +
-      // find/ls: no path/command, policy allows (their own handlers are fenced).
-      return { name: toolName, input };
-  }
 }
 
 /**
@@ -566,14 +524,7 @@ export async function evaluateToolCall(
         }. ${offHostLink} is on another host; share the link the PostHog tool returned, unchanged except for added query parameters.`,
       };
     }
-    const policy = toClaudePolicyCall(toolName, input);
-    const decision = wizardCanUseTool(policy.name, policy.input, {
-      disallowedTools: ctx.disallowedTools,
-      wizardAskPending: ctx.getWizardAskPending?.() ?? false,
-      workingDirectory: ctx.workingDirectory,
-      appHost: ctx.appHost,
-      hogPath: ctx.hogPath,
-    });
+    const decision = policyDecision(toolName, input, ctx);
     if (decision.behavior === 'deny') {
       return { block: true, reason: decision.message };
     }
@@ -750,10 +701,7 @@ export function createSecurityExtension(ctx: SecurityExtensionOptions): {
     });
   };
 
-  const subagentCtx: ToolGateContext = {
-    ...gateCtx,
-    workingDirectory: undefined,
-  };
+  const subagentCtx = subagentGateContext(gateCtx);
   return {
     factory: (pi) => install(pi, gateCtx),
     subagentFactory: ((pi: PiExtensionApiLike) =>

@@ -17,10 +17,10 @@
  * returned, logged, or retained. Do not add a code path that does.
  */
 
-import fs from 'fs';
 import path from 'path';
 import { minimatch } from 'minimatch';
 import { walkProjectFiles, safeReadFile } from './bounded-fs';
+import { resolveRealPath } from './real-path';
 
 /**
  * Directory levels below the install dir that an env scan descends. Bounds the
@@ -69,25 +69,6 @@ function matchesClaudeSettingsSegments(targetPath: string): boolean {
   const file = segments[segments.length - 1].toLowerCase();
   const parent = segments[segments.length - 2].toLowerCase();
   return parent === '.claude' && CLAUDE_SETTINGS_FILE_NAMES.has(file);
-}
-
-/** Resolve symlinks along `target`, falling back to its deepest existing ancestor when the tail does not exist yet. */
-function resolveRealPath(target: string): string {
-  try {
-    return fs.realpathSync(target);
-  } catch {
-    const missing: string[] = [];
-    for (let cur = target; ; cur = path.dirname(cur)) {
-      const parent = path.dirname(cur);
-      if (parent === cur) return target;
-      missing.unshift(path.basename(cur));
-      try {
-        return path.join(fs.realpathSync(parent), ...missing);
-      } catch {
-        // continue walking up
-      }
-    }
-  }
 }
 
 /**

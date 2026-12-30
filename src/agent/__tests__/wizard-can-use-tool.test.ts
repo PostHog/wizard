@@ -23,6 +23,20 @@ describe('wizardCanUseTool — scoped rm inside the project', () => {
     fs.mkdirSync(root);
     fs.mkdirSync(path.join(base, 'outside'));
     fs.symlinkSync(path.join(base, 'outside'), path.join(root, 'docs'), 'dir');
+    fs.mkdirSync(path.join(root, 'src'));
+    fs.writeFileSync(path.join(root, 'src', 'app.ts'), 'export {};\n');
+    fs.writeFileSync(path.join(root, '.env'), 'SECRET=1\n');
+    fs.symlinkSync(path.join(root, '.env'), path.join(root, 'config.json'));
+    fs.writeFileSync(path.join(base, 'outside', 'notes.txt'), 'outside\n');
+    fs.symlinkSync(
+      path.join(base, 'outside', 'notes.txt'),
+      path.join(root, 'notes.txt'),
+    );
+    fs.symlinkSync(
+      path.join(base, 'outside', 'not-yet.txt'),
+      path.join(root, 'dangling.txt'),
+    );
+    fs.symlinkSync(path.join(root, '.env.local'), path.join(root, 'cfg.json'));
   });
   afterAll(() => fs.rmSync(base, { recursive: true, force: true }));
   beforeEach(() => capture.mockClear());
@@ -46,7 +60,51 @@ describe('wizardCanUseTool — scoped rm inside the project', () => {
     });
   });
 
-  it('denies rm through a symlinked directory that leaves the project', () => {
+  it('denies rm and file tools through paths that leave the project', () => {
+    const fileTool = (tool: string, input: Record<string, unknown>) =>
+      wizardCanUseTool(tool, input, { workingDirectory: root });
+    for (const tool of ['Read', 'Write', 'Edit']) {
+      for (const file_path of [
+        '/etc/passwd',
+        '/proc/self/environ',
+        path.join(base, 'outside', 'notes.txt'),
+        '../escaped.txt',
+        'src/../../escaped.txt',
+        'docs/notes.txt',
+        'docs/new-file.ts',
+        'notes.txt',
+        'dangling.txt',
+      ]) {
+        const denial = fileTool(tool, { file_path });
+        expect(denial.behavior === 'deny' && denial.message).toMatch(
+          /outside the project directory/,
+        );
+      }
+      for (const file_path of [
+        'src/app.ts',
+        './src/new-file.ts',
+        path.join(root, 'src', 'app.ts'),
+        fs.realpathSync(path.join(root, 'src', 'app.ts')),
+      ]) {
+        expect(fileTool(tool, { file_path }).behavior).toBe('allow');
+      }
+    }
+    for (const tool of ['Grep', 'find', 'ls']) {
+      for (const searchPath of ['/tmp', '..', '/', 'docs']) {
+        expect(fileTool(tool, { path: searchPath }).behavior).toBe('deny');
+      }
+      for (const searchPath of ['', '.', 'src', root]) {
+        expect(fileTool(tool, { path: searchPath }).behavior).toBe('allow');
+      }
+    }
+    expect(
+      wizardCanUseTool(
+        'Read',
+        { file_path: '/etc/passwd' },
+        { workingDirectory: root, readOnly: true },
+      ).behavior,
+    ).toBe('deny');
+
     expect(decide('rm docs/secret.txt')).toBe('deny');
     // bash follows `docs` before `..`, so this lands beside the project.
     expect(decide('rm docs/../project-sibling.txt')).toBe('deny');
@@ -80,6 +138,23 @@ describe('wizardCanUseTool — scoped rm inside the project', () => {
     ]) {
       expect(decide(c)).toBe('deny');
     }
+    for (const file_path of ['.env', 'config.json', 'cfg.json']) {
+      const denial = wizardCanUseTool(
+        'Read',
+        { file_path },
+        { workingDirectory: root },
+      );
+      expect(denial.behavior === 'deny' && denial.message).toMatch(
+        /wizard-tools MCP server/,
+      );
+    }
+    expect(
+      wizardCanUseTool(
+        'Grep',
+        { path: 'config.json' },
+        { workingDirectory: root },
+      ).behavior,
+    ).toBe('deny');
   });
 });
 

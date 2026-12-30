@@ -10,6 +10,7 @@ import {
   isTemplateEnvFileName,
 } from '@utils/env-scan';
 import { evaluateBashCommand } from './bash-fence';
+import { fileToolDenial } from './file-tool-access';
 
 export const READ_ONLY_TOOLS: readonly string[] = ['Read', 'Glob', 'Grep'];
 
@@ -35,6 +36,7 @@ export function wizardCanUseTool(
     onDebug?: (line: string) => void;
     /** Project root; the bash fence allows a plain `rm` of files inside it. */
     workingDirectory?: string;
+    fileRoot?: string;
     /** The run's PostHog app, the only host `hog auth login --host` may name. */
     appHost?: string;
     /** The machine hog's absolute path, the only way Bash may run hog. */
@@ -64,16 +66,8 @@ export function wizardCanUseTool(
     };
   }
 
-  if (
-    context.wizardAskPending &&
-    (toolName === 'Write' || toolName === 'Edit')
-  ) {
-    logToFile(`Denying ${toolName} while wizard_ask overlay is open`);
-    return {
-      behavior: 'deny',
-      message: `${toolName} is paused while a wizard_ask question is open. Wait for the user's answer to come back as a tool result before writing files.`,
-    };
-  }
+  const fileDenial = fileToolDenial(toolName, input, context);
+  if (fileDenial) return fileDenial;
 
   // Block direct reads/writes of real .env files — use wizard-tools MCP instead.
   // Example/template files (.env.example, .env.sample, .env.template, .env.dist)
