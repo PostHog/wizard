@@ -44,14 +44,16 @@ export function startTUI(
   const store = new WizardStore(program);
   store.version = version;
 
+  // Tagged before the first render, so events from the first screen's mount carry them too.
+  analytics.setTag('program_id', program);
+  analytics.setTag('tui_renderer', 'ink');
+
   const { unmount: inkUnmount, waitUntilExit } = render(
     createElement(App, { store }),
   );
 
   const stopStatus = reportProgramStatus(store);
 
-  analytics.setTag('program_id', program);
-  analytics.setTag('tui_renderer', 'ink');
   // The launch marker — the first event of every TUI run, captured under
   // the run's anonymous id and merged into the user once they log in.
   analytics.wizardCapture('started', {
