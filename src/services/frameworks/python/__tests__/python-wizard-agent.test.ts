@@ -220,3 +220,39 @@ describe('Python version check', () => {
     expect(await check()).toEqual({ supported: true });
   });
 });
+
+describe('Python detection', () => {
+  let project: string;
+  const write = (files: Record<string, string>) => {
+    for (const [name, content] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(project, name)), { recursive: true });
+      fs.writeFileSync(path.join(project, name), content);
+    }
+  };
+  const detect = () =>
+    PYTHON_AGENT_CONFIG.detection.detect({ installDir: project });
+
+  beforeEach(() => {
+    project = fs.mkdtempSync(path.join(os.tmpdir(), 'python-detect-'));
+  });
+
+  afterEach(() => {
+    fs.rmSync(project, { recursive: true, force: true });
+  });
+
+  it.each(['tests/browser/requirements.txt', 'test/requirements.txt'])(
+    'ignores a JavaScript app whose only Python manifest is %s',
+    async (manifest) => {
+      write({ 'package.json': '{"name":"app"}', [manifest]: 'pytest\n' });
+      expect(await detect()).toBe(false);
+    },
+  );
+
+  it.each(['requirements.txt', 'backend/requirements.txt'])(
+    'detects a project with %s',
+    async (manifest) => {
+      write({ [manifest]: 'requests\n' });
+      expect(await detect()).toBe(true);
+    },
+  );
+});
