@@ -9,8 +9,8 @@ headless but the kind of session store it builds. It owns:
   screen as the answerer (`storeInteraction`) and its screens as the workflow
   (`tuiWorkflow`): a run step waits until the flow reaches it, the AI opt-in
   waits on its screen, an outage stops the run, and project selection waits on
-  the project picker. When the intro hands off to a tool, such as doctor, it drives the
-  tool's screens instead and runs no program.
+  the project picker. When the intro hands off to a tool, such as doctor, it
+  drives the tool's screens instead and runs no program.
 - **`runTuiTool`**, the host for a tool's screens (`mcp add`, `slack`, `doctor`
   and the rest in [`src/tools`](../tools/README.md)): it runs the tool's `start`
   and ends on the first screen exit request, with no program run, no task stream
@@ -42,11 +42,11 @@ each program's and tool's screen ids) and the store helpers `tuiScreenIds`,
 declarations never reach React. Each function loads its module on first call, so
 importing the entry loads only the screen-id modules. The CLI imports it; the
 e2e harness imports it too, to host a real run and to drive and read its
-screens. `startTUI(version, flowId, onInterrupt)` in
-[`start-tui.ts`](start-tui.ts) creates the store and renders the app, and calls
-`onInterrupt` when Ink tears itself down on Ctrl+C. It throws
-`CliInteractiveRequired` first when stdin is not a TTY, since Ink needs raw
-mode: `runTuiTool` rejects with it, and `runTui` prints it and resolves 1.
+screens. `startTUI(version, flowId, onInterrupt, onCrash)` in
+[`start-tui.ts`](start-tui.ts) creates the store and shows its screens. It calls
+`onInterrupt` on Ctrl+C and `onCrash` when the Go TUI can't go on. It throws
+`CliInteractiveRequired` first when stdin is not a TTY, since the screens need
+raw mode: `runTuiTool` rejects with it, and `runTui` prints it and resolves 1.
 
 `runTui` logs in with `launch.credentials`, the browser OAuth login when it is
 absent. `launch.onStore` receives the run's store once it exists, which is how
@@ -57,9 +57,9 @@ program's flow steps, for walking a flow in tests.
 it. A screen ends the run with `store.requestExit(code)`: `runTui` unmounts,
 reports the run's end to analytics within two seconds and resolves it, and
 `runTuiTool` resolves it once the tool's analytics events flush, as 1 when a 0
-leaves an error outro. A decided
-failure ends it through `abortOnScreens`, or through `wizardAbort` with
-`printAbortOutro` before the TUI mounts; Ctrl+C or a signal ends it 130 or 143.
+leaves an error outro. A decided failure ends it through `abortOnScreens`, or
+through `wizardAbort` with `printAbortOutro` before the TUI mounts; Ctrl+C or a
+signal ends it 130 or 143.
 
 A flow id names a program or a tool. The core finds its flow, screens and deck
 through `flowOwner` ([`flow-owner.ts`](flow-owner.ts)): the tool's TUI if one
@@ -74,6 +74,25 @@ program folder adds its own `@programs/<id>`, a tool folder sees `@tools`, and
 neither reaches another folder. The entry, the registries and the playground see
 every folder's entry; the core can't import the entry. See
 [layer boundaries](../../.claude/skills/wizard-development/references/ARCHITECTURE.md#layer-boundaries).
+
+## Two renderers
+
+Ink draws every screen. The Go TUI in [`tui-go`](../../tui-go/README.md) draws a
+flow once each of its screens is also described as data, in the `views` of its
+program or tool. `startTUI` picks one for the run, from
+[`--tui`](../../docs/local-dev.md#choosing-the-tui); the hosts, the store and
+the router are the same for both.
+
+A view is a [`ScreenView`](screen-view.ts): text, gaps, one picker, and the keys
+it takes. Its `ScreenSource` holds the screen's work and answers its actions,
+with no React. `SourceScreen` draws a view with Ink; [`go/`](go/screens.ts)
+sends it to the Go process and applies what comes back. The picker's cursor and
+ticks stay in the renderer, and start afresh when the view's `id` changes.
+
+To let Go draw another screen, move its work into a `ScreenSource`, show that
+through `SourceScreen`, add it to `views`, and record its states in
+[`go-frames.test.tsx`](__tests__/go-frames.test.tsx). The Go picker neither
+pages nor filters, so a list that needs either needs it added there first.
 
 ## Where things live
 
@@ -90,6 +109,7 @@ every folder's entry; the core can't import the entry. See
 | The generic skill program                        | [`programs/shared/skill-program.tsx`](programs/shared/skill-program.tsx)                                      |
 | Screens, components, primitives and hooks        | [`screens`](screens), [`components`](components), [`primitives`](primitives/index.ts) and [`hooks`](hooks)    |
 | The login: browser OAuth                         | [`auth`](auth/login.ts)                                                                                       |
+| The Go TUI's process, messages and frames        | [`go`](go/screens.ts), with the Go side in [`tui-go`](../../tui-go/README.md)                                 |
 | Effects screens call, such as the MCP installer  | [`services`](services), over [`@shared/mcp-clients/install`](../shared/mcp-clients/install.ts)                |
 | Primitive demos (`pnpm try --playground`)        | [`playground`](playground/PlaygroundApp.tsx)                                                                  |
 

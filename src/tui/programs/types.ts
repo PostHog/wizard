@@ -12,12 +12,19 @@ import type { Tip } from '../components/TipsCard.js';
 import type { WizardStore } from '../store.js';
 import type { FlowStep } from '../flow.js';
 import type { ScreenServices } from '../screen-registry.js';
+import type { ScreenSource } from '../screen-view.js';
 
 /** Renders one screen for a store. */
 export type ScreenFactory = (
   store: WizardStore,
   services: ScreenServices,
 ) => ReactNode;
+
+/** One screen as data, for a TUI with no React. */
+export type ViewFactory = (
+  store: WizardStore,
+  services: ScreenServices,
+) => ScreenSource;
 
 export type TuiProgram = {
   /** The ordered screen flow. */
@@ -28,6 +35,8 @@ export type TuiProgram = {
   tips?: (store?: WizardStore) => Tip[];
   /** The screens this program owns, by screen id. */
   screens?: Readonly<Record<string, ScreenFactory>>;
+  /** Screens described as data, by screen id. The Go TUI can draw a flow once every screen in it is here. */
+  views?: Readonly<Record<string, ViewFactory>>;
 };
 
 /** A TUI program folder's entry: the TUI program for each program id it serves. */

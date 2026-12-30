@@ -59,16 +59,19 @@ func receive(r io.Reader, send func(tea.Msg)) {
 			send(tea.QuitMsg{})
 			return
 		}
-		var m message
-		if json.Unmarshal(line, &m) != nil {
+		var m struct{ Type, Data string }
+		if err := json.Unmarshal(line, &m); err != nil {
+			fmt.Fprintln(os.Stderr, "unreadable message:", err)
 			continue
 		}
 		switch m.Type {
 		case "frame":
 			var f frame
-			if json.Unmarshal(line, &f) == nil {
-				send(f)
+			if err := json.Unmarshal(line, &f); err != nil {
+				fmt.Fprintln(os.Stderr, "unreadable frame:", err)
+				continue
 			}
+			send(f)
 		case "raw":
 			send(tea.RawMsg{Msg: m.Data})
 		case "close":

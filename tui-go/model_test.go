@@ -62,6 +62,23 @@ func TestTellsTheWizardWhatWasChosen(t *testing.T) {
 	}
 }
 
+func TestReadsTheWizardsMessages(t *testing.T) {
+	var got []tea.Msg
+	receive(strings.NewReader(`{"type":"frame","version":"1","hud":null,"view":{"id":"a","blocks":[{"type":"gap"}],"keys":[]}}
+{"type":"raw","data":"\u001b]2;t\u001b\\"}
+{"type":"close"}
+`), func(m tea.Msg) { got = append(got, m) })
+	want := []tea.Msg{
+		frame{Version: "1", View: view{ID: "a", Blocks: []block{{Type: "gap"}}, Keys: []key{}}},
+		tea.RawMsg{Msg: "\x1b]2;t\x1b\\"},
+		tea.QuitMsg{},
+		tea.QuitMsg{}, // the end of the channel
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
 func TestTextCannotControlTheTerminal(t *testing.T) {
 	got := wrap([]run{{"a\x1b[2Jb\x1b]0;title\x07c\r\bd", plain}}, 20)
 	if want := []string{"abcd"}; !reflect.DeepEqual(got, want) {

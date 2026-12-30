@@ -4,13 +4,11 @@ package main
 // src/tui/go/protocol.ts, whenever either side stops understanding the other.
 const protocol = 1
 
-// message is any message but a frame, in either direction.
+// message is what the Wizard hears.
 type message struct {
 	Type string `json:"type"`
 	// ready
 	Protocol int `json:"protocol,omitempty"`
-	// raw
-	Data string `json:"data,omitempty"`
 	// act
 	View   string   `json:"view,omitempty"`
 	Action string   `json:"action,omitempty"`

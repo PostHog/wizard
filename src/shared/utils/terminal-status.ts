@@ -70,19 +70,24 @@ export type StatusTerminal = {
   restoreTitle(): void;
 };
 
-/** The terminal on stderr, written only when stderr is a TTY. */
-export const ttyStatusTerminal: StatusTerminal = {
+/** A status terminal that sends its sequences to `write`. */
+export const statusTerminal = (
+  write: (sequence: string) => void,
+): StatusTerminal => ({
   report: (report) => {
     const sequence = formatStatusReport(report);
-    if (sequence) writeTerminal(sequence);
+    if (sequence) write(sequence);
   },
   setTitle: (title) => {
     const line = oneLine(title);
-    if (line) writeTerminal(`\x1b]2;${line}\x1b\\`);
+    if (line) write(`\x1b]2;${line}\x1b\\`);
   },
-  saveTitle: () => writeTerminal('\x1b[22;2t'),
-  restoreTitle: () => writeTerminal('\x1b]2;\x1b\\\x1b[23;2t'),
-};
+  saveTitle: () => write('\x1b[22;2t'),
+  restoreTitle: () => write('\x1b]2;\x1b\\\x1b[23;2t'),
+});
+
+/** The terminal on stderr, written only when stderr is a TTY. */
+export const ttyStatusTerminal = statusTerminal(writeTerminal);
 
 /** Write to stderr when it is a TTY; Ink owns stdout and repaints whole frames. */
 function writeTerminal(sequence: string): void {
