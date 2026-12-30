@@ -5,12 +5,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { zipSync } from 'fflate';
 import { analytics } from '@utils/analytics';
-import {
-  __test,
-  downloadSkill,
-  listSkillFolders,
-  removeRunSkills,
-} from '@shared/skill-install';
+import { __test, downloadSkill, removeRunSkills } from '@shared/skill-install';
 
 function makeTmpDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'wizard-tools-'));
@@ -342,8 +337,9 @@ describe('downloadSkill and symlinks', () => {
     expect(fs.readdirSync(outside)).toEqual([]);
   });
 
-  it('refuses a symlinked .claude directory pointing outside installDir, and allows one inside installDir', async () => {
-    fs.symlinkSync(outside, path.join(installDir, '.claude'));
+  it('refuses a run folder that is a symlink, and leaves a .claude folder alone', async () => {
+    fs.symlinkSync(outside, path.join(installDir, '.posthog-wizard-cache'));
+    fs.mkdirSync(path.join(installDir, '.claude'));
 
     const blocked = await downloadSkill(entry, installDir, {
       scan: () => Promise.resolve(null),
@@ -352,27 +348,21 @@ describe('downloadSkill and symlinks', () => {
     expect(blocked.success).toBe(false);
     expect(fs.readdirSync(outside)).toEqual([]);
 
-    fs.rmSync(path.join(installDir, '.claude'));
-    const sharedSkills = path.join(installDir, 'shared-skills');
-    fs.mkdirSync(sharedSkills, { recursive: true });
-    fs.mkdirSync(path.join(installDir, '.claude'), { recursive: true });
-    fs.symlinkSync(sharedSkills, path.join(installDir, '.claude', 'skills'));
-
+    fs.rmSync(path.join(installDir, '.posthog-wizard-cache'));
     const allowed = await downloadSkill(entry, installDir, {
       scan: () => Promise.resolve(null),
     });
     expect(allowed.success).toBe(true);
-    expect(fs.existsSync(path.join(sharedSkills, 'dummy', 'SKILL.md'))).toBe(
-      true,
-    );
+    expect(fs.readdirSync(path.join(installDir, '.claude'))).toEqual([]);
   });
 
   it('refuses to replace an existing unmarked skill folder unless ownsSkillsRoot is true', async () => {
-    const skillDir = path.join(installDir, '.claude', 'skills', 'dummy');
+    const skillDir = path.join(installDir, 'my-skills', 'dummy');
     fs.mkdirSync(skillDir, { recursive: true });
     fs.writeFileSync(path.join(skillDir, 'USER.md'), 'keep me');
 
     const refused = await downloadSkill(entry, installDir, {
+      skillsRoot: 'my-skills',
       scan: () => Promise.resolve(null),
     });
     expect(refused.success).toBe(false);
@@ -381,6 +371,7 @@ describe('downloadSkill and symlinks', () => {
     );
 
     const owned = await downloadSkill(entry, installDir, {
+      skillsRoot: 'my-skills',
       ownsSkillsRoot: true,
       scan: () => Promise.resolve(null),
     });
@@ -389,7 +380,12 @@ describe('downloadSkill and symlinks', () => {
   });
 
   it('rejects intra-archive file/dir clashes and leaves existing skillDir untouched', async () => {
-    const skillDir = path.join(installDir, '.claude', 'skills', 'dummy');
+    const skillDir = path.join(
+      installDir,
+      '.posthog-wizard-cache',
+      'skills',
+      'dummy',
+    );
     fs.mkdirSync(skillDir, { recursive: true });
     fs.writeFileSync(path.join(skillDir, 'SKILL.md'), 'ORIGINAL');
     const clashingZip = zipSync({
@@ -413,7 +409,7 @@ describe('downloadSkill and symlinks', () => {
   });
 
   it('refuses a symlinked skill folder under the default root', async () => {
-    const skills = path.join(installDir, '.claude', 'skills');
+    const skills = path.join(installDir, '.posthog-wizard-cache', 'skills');
     fs.mkdirSync(skills, { recursive: true });
     fs.symlinkSync(outside, path.join(skills, 'dummy'));
 
@@ -426,7 +422,12 @@ describe('downloadSkill and symlinks', () => {
   });
 
   it('refuses a symlinked wizard marker file and leaves zero newly extracted files', async () => {
-    const skillDir = path.join(installDir, '.claude', 'skills', 'dummy');
+    const skillDir = path.join(
+      installDir,
+      '.posthog-wizard-cache',
+      'skills',
+      'dummy',
+    );
     fs.mkdirSync(skillDir, { recursive: true });
     const victim = path.join(outside, 'marker-target');
     fs.writeFileSync(victim, 'safe');
@@ -442,7 +443,12 @@ describe('downloadSkill and symlinks', () => {
   });
 
   it('refuses a hard-linked wizard marker file', async () => {
-    const skillDir = path.join(installDir, '.claude', 'skills', 'dummy');
+    const skillDir = path.join(
+      installDir,
+      '.posthog-wizard-cache',
+      'skills',
+      'dummy',
+    );
     fs.mkdirSync(skillDir, { recursive: true });
     const victim = path.join(outside, 'marker-hardlink');
     fs.writeFileSync(victim, 'safe');
@@ -484,7 +490,7 @@ describe('downloadSkill and symlinks', () => {
         fs.existsSync(
           path.join(
             installDir,
-            '.claude',
+            '.posthog-wizard-cache',
             'skills',
             'dummy',
             '.posthog-wizard',
@@ -498,7 +504,13 @@ describe('downloadSkill and symlinks', () => {
       expect(relInstall).toEqual({ success: true });
       expect(
         fs.existsSync(
-          path.join(webDir, '.claude', 'skills', 'dummy', 'SKILL.md'),
+          path.join(
+            webDir,
+            '.posthog-wizard-cache',
+            'skills',
+            'dummy',
+            'SKILL.md',
+          ),
         ),
       ).toBe(true);
 
@@ -553,7 +565,12 @@ describe('downloadSkill and symlinks', () => {
       success: true,
     });
 
-    const skillDir = path.join(installDir, '.claude', 'skills', 'dummy');
+    const skillDir = path.join(
+      installDir,
+      '.posthog-wizard-cache',
+      'skills',
+      'dummy',
+    );
     expect(fs.existsSync(path.join(skillDir, '.posthog-wizard'))).toBe(true);
   });
 
@@ -569,7 +586,9 @@ describe('downloadSkill and symlinks', () => {
 
     expect(result.success).toBe(false);
     expect(
-      fs.existsSync(path.join(installDir, '.claude', 'skills', 'dummy')),
+      fs.existsSync(
+        path.join(installDir, '.posthog-wizard-cache', 'skills', 'dummy'),
+      ),
     ).toBe(false);
   });
 
@@ -583,7 +602,13 @@ describe('downloadSkill and symlinks', () => {
       expect(result.success).toBe(true);
       expect(
         fs.existsSync(
-          path.join(installDir, '.claude', 'skills', 'dummy', 'SKILL.md'),
+          path.join(
+            installDir,
+            '.posthog-wizard-cache',
+            'skills',
+            'dummy',
+            'SKILL.md',
+          ),
         ),
       ).toBe(true);
     } finally {
@@ -699,7 +724,7 @@ describe('downloadSkill and a locked rename', () => {
     });
 
     expect(rename).toHaveBeenCalledTimes(2);
-    const skillsDir = path.join(installDir, '.claude', 'skills');
+    const skillsDir = path.join(installDir, '.posthog-wizard-cache', 'skills');
     expect(fs.readdirSync(skillsDir)).toEqual(['dummy']);
     expect(fs.existsSync(path.join(skillsDir, 'dummy', 'SKILL.md'))).toBe(true);
   });
@@ -715,7 +740,7 @@ describe('downloadSkill and a locked rename', () => {
     });
 
     expect(rename).toHaveBeenCalledTimes(3);
-    const skillsDir = path.join(installDir, '.claude', 'skills');
+    const skillsDir = path.join(installDir, '.posthog-wizard-cache', 'skills');
     expect(fs.readdirSync(skillsDir)).toEqual(['dummy']);
     expect(fs.existsSync(path.join(skillsDir, 'dummy', 'SKILL.md'))).toBe(true);
   });
@@ -724,7 +749,7 @@ describe('downloadSkill and a locked rename', () => {
     expect(await downloadSkill(entry, installDir, options)).toEqual({
       success: true,
     });
-    const skillsDir = path.join(installDir, '.claude', 'skills');
+    const skillsDir = path.join(installDir, '.posthog-wizard-cache', 'skills');
     const skillDir = path.join(skillsDir, 'dummy');
     const lockErr = () =>
       Object.assign(new Error('EPERM: operation not permitted'), {
@@ -753,7 +778,12 @@ describe('downloadSkill and a locked rename', () => {
   }, 10_000);
 
   it('fails when the locked folder is one an earlier run installed', async () => {
-    const skillDir = path.join(installDir, '.claude', 'skills', 'dummy');
+    const skillDir = path.join(
+      installDir,
+      '.posthog-wizard-cache',
+      'skills',
+      'dummy',
+    );
     fs.mkdirSync(skillDir, { recursive: true });
     fs.writeFileSync(path.join(skillDir, '.posthog-wizard'), '');
     lockRename(6);
@@ -928,7 +958,7 @@ describe('downloadSkill (e2e over HTTP)', () => {
   }
 
   const skillFile = () =>
-    path.join(tmpDir, '.claude', 'skills', 'dummy', 'SKILL.md');
+    path.join(tmpDir, '.posthog-wizard-cache', 'skills', 'dummy', 'SKILL.md');
 
   it('downloads and extracts a skill served by the mock server', async () => {
     const zip = dummyZip();
@@ -1122,12 +1152,10 @@ describe('downloadSkill (e2e over HTTP)', () => {
 
 describe('removeRunSkills', () => {
   let dir: string;
-  const skills = () => path.join(dir, '.claude', 'skills');
-  const addSkill = (id: string, marked: boolean) => {
-    fs.mkdirSync(path.join(skills(), id), { recursive: true });
-    fs.writeFileSync(path.join(skills(), id, 'SKILL.md'), '# skill');
-    if (marked)
-      fs.writeFileSync(path.join(skills(), id, '.posthog-wizard'), '');
+  const cache = () => path.join(dir, '.posthog-wizard-cache');
+  const addSkill = (root: string, id: string) => {
+    fs.mkdirSync(path.join(root, id), { recursive: true });
+    fs.writeFileSync(path.join(root, id, 'SKILL.md'), '# skill');
   };
 
   beforeEach(() => {
@@ -1137,161 +1165,43 @@ describe('removeRunSkills', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  it('removes the wizard skills a run added and keeps everything else', () => {
-    addSkill('kept-from-last-run', true);
-    addSkill('users-own', false);
-    const before = listSkillFolders(dir);
-    expect([...(before ?? [])].sort()).toEqual([
-      'kept-from-last-run',
-      'users-own',
-    ]);
+  it("removes the run's folder and keeps the project's skills", () => {
+    const projectSkills = path.join(dir, '.claude', 'skills');
+    addSkill(projectSkills, 'users-own');
+    addSkill(path.join(cache(), 'skills'), 'nextjs');
 
-    addSkill('nextjs', true);
-    addSkill('integration-nextjs', true);
+    removeRunSkills(dir);
 
-    expect(removeRunSkills(dir, before).sort()).toEqual([
-      'integration-nextjs',
-      'nextjs',
-    ]);
-    expect(fs.readdirSync(skills()).sort()).toEqual([
-      'kept-from-last-run',
-      'users-own',
-    ]);
+    expect(fs.existsSync(cache())).toBe(false);
+    expect(fs.readdirSync(projectSkills)).toEqual(['users-own']);
   });
 
-  it('removes the skills folder when the run left it empty', () => {
-    const before = listSkillFolders(dir);
-    addSkill('nextjs', true);
+  it("keeps the rest of the run's folder", () => {
+    addSkill(path.join(cache(), 'skills'), 'nextjs');
+    fs.writeFileSync(path.join(cache(), 'queue.json'), '{}');
 
-    removeRunSkills(dir, before);
+    removeRunSkills(dir);
 
-    expect(fs.existsSync(skills())).toBe(false);
+    expect(fs.readdirSync(cache())).toEqual(['queue.json']);
   });
 
-  it('does nothing when the project has no skills folder', () => {
-    expect(removeRunSkills(dir, new Set())).toEqual([]);
+  it('does nothing when the run installed no skill', () => {
+    expect(() => removeRunSkills(dir)).not.toThrow();
   });
 
-  it('deletes nothing and does not throw when the skills folder is unreadable', () => {
-    const before = listSkillFolders(dir);
-    // A file where the folder should be makes readdirSync throw (ENOTDIR).
-    fs.mkdirSync(path.dirname(skills()), { recursive: true });
-    fs.writeFileSync(skills(), '');
-
-    expect(listSkillFolders(dir)).toBeNull();
-    expect(removeRunSkills(dir, before)).toEqual([]);
-    expect(removeRunSkills(dir, null)).toEqual([]);
-    expect(fs.existsSync(skills())).toBe(true);
-  });
-
-  it('keeps an unmarked folder the run installed a same-named skill into', () => {
-    addSkill('integration-nextjs', false);
-    const before = listSkillFolders(dir);
-    fs.writeFileSync(
-      path.join(skills(), 'integration-nextjs', '.posthog-wizard'),
-      '',
-    );
-
-    expect(removeRunSkills(dir, before)).toEqual([]);
-    expect(fs.existsSync(path.join(skills(), 'integration-nextjs'))).toBe(true);
-  });
-
-  it('deletes nothing when the skills folder links outside the project', () => {
+  it.each([
+    ['the run folder', '.posthog-wizard-cache', 'skills/theirs'],
+    ['the skills folder', '.posthog-wizard-cache/skills', 'theirs'],
+  ])('never deletes through a link at %s', (_name, link, inside) => {
     const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'wizard-outside-'));
     try {
-      fs.mkdirSync(path.join(dir, '.claude'));
-      fs.symlinkSync(outside, skills());
-      const before = listSkillFolders(dir);
-      fs.mkdirSync(path.join(outside, 'metrics-nodejs'));
-      fs.writeFileSync(
-        path.join(outside, 'metrics-nodejs', '.posthog-wizard'),
-        '',
-      );
+      fs.mkdirSync(path.join(outside, inside), { recursive: true });
+      fs.mkdirSync(path.dirname(path.join(dir, link)), { recursive: true });
+      fs.symlinkSync(outside, path.join(dir, link));
 
-      expect(before).toBeNull();
-      expect(removeRunSkills(dir, new Set())).toEqual([]);
-      expect(fs.existsSync(path.join(outside, 'metrics-nodejs'))).toBe(true);
-    } finally {
-      fs.rmSync(outside, { recursive: true, force: true });
-    }
-  });
+      removeRunSkills(dir);
 
-  describe('with a skills folder linked inside the project', () => {
-    const target = () => path.join(dir, '.agents', 'skills');
-    const addSkill = (id: string, marked: boolean) => {
-      fs.mkdirSync(path.join(target(), id), { recursive: true });
-      if (marked) {
-        fs.writeFileSync(path.join(target(), id, '.posthog-wizard'), '');
-      }
-    };
-
-    beforeEach(() => {
-      fs.mkdirSync(path.join(dir, '.claude'));
-      fs.mkdirSync(target(), { recursive: true });
-      fs.symlinkSync('../.agents/skills', skills());
-    });
-
-    it('removes the marked folder this run added', () => {
-      const before = listSkillFolders(dir);
-      addSkill('integration-javascript_web', true);
-
-      expect(removeRunSkills(dir, before)).toEqual([
-        'integration-javascript_web',
-      ]);
-      expect(
-        fs.existsSync(path.join(target(), 'integration-javascript_web')),
-      ).toBe(false);
-    });
-
-    it('keeps the project skills, the folder and the link', () => {
-      addSkill('dev-env', false);
-      addSkill('marked-before-the-run', true);
-      const before = listSkillFolders(dir);
-      addSkill('unmarked-from-the-run', false);
-      addSkill('integration-javascript_web', true);
-
-      removeRunSkills(dir, before);
-
-      expect(fs.readdirSync(target()).sort()).toEqual([
-        'dev-env',
-        'marked-before-the-run',
-        'unmarked-from-the-run',
-      ]);
-      expect(fs.lstatSync(skills()).isSymbolicLink()).toBe(true);
-    });
-
-    it('keeps the link when the run empties the folder', () => {
-      const before = listSkillFolders(dir);
-      addSkill('integration-javascript_web', true);
-
-      removeRunSkills(dir, before);
-
-      expect(fs.lstatSync(skills()).isSymbolicLink()).toBe(true);
-      expect(fs.existsSync(target())).toBe(true);
-    });
-  });
-
-  it('deletes nothing when the skills folder links to the project root', () => {
-    fs.mkdirSync(path.join(dir, '.claude'));
-    fs.symlinkSync('..', skills());
-    fs.mkdirSync(path.join(dir, 'src'));
-    fs.writeFileSync(path.join(dir, 'src', '.posthog-wizard'), '');
-
-    expect(listSkillFolders(dir)).toBeNull();
-    expect(removeRunSkills(dir, new Set())).toEqual([]);
-    expect(fs.existsSync(path.join(dir, 'src'))).toBe(true);
-  });
-
-  it('leaves a symlinked skill entry and its target alone', () => {
-    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'wizard-outside-'));
-    try {
-      const before = listSkillFolders(dir);
-      fs.writeFileSync(path.join(outside, '.posthog-wizard'), '');
-      fs.mkdirSync(skills(), { recursive: true });
-      fs.symlinkSync(outside, path.join(skills(), 'linked'));
-
-      expect(removeRunSkills(dir, before)).toEqual([]);
-      expect(fs.existsSync(path.join(outside, '.posthog-wizard'))).toBe(true);
+      expect(fs.existsSync(path.join(outside, inside))).toBe(true);
     } finally {
       fs.rmSync(outside, { recursive: true, force: true });
     }

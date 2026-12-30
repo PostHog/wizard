@@ -20,7 +20,7 @@ import {
   WIZARD_VERSIONED_SDK_SKILLS_FLAG_KEY,
   type Integration,
 } from '@shared/constants';
-import { listSkillFolders, removeRunSkills } from '@shared/skill-install';
+import { removeRunSkills } from '@shared/skill-install';
 import { classifyRunFailure, ErrorCodes, type ErrorCode } from '@shared/errors';
 import {
   evaluateWizardReadiness,
@@ -694,8 +694,7 @@ async function invokeProgram(
       }
 
       // The skills a run installs are for its agent only; remove them when it ends, however it ends.
-      const skillsBefore = listSkillFolders(runDir);
-      const removeSkills = () => removeRunSkills(runDir, skillsBefore);
+      const removeSkills = () => removeRunSkills(runDir);
       const unregisterSkills = registerCleanup(removeSkills);
       try {
         // Not parked: a rotation spends the old refresh token, so the new one is kept before a cancel returns.

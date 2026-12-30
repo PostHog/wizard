@@ -5,6 +5,7 @@ import os from 'os';
 import path from 'path';
 import { completeSkillFromPack, skillFolder } from '@shared/skill-composition';
 import {
+  RUN_SKILLS_ROOT,
   WIZARD_MARKER,
   installSkillById,
   type InstallSkillResult,
@@ -24,19 +25,14 @@ const SKILL_FILE = 'SKILL.md';
 /** The skill family whose pick for a run is its framework's pack, which the menu ids as `integration-<variant>`. */
 export const FRAMEWORK_PACK_FAMILY = 'integration';
 
-/** Where a tool call installs a skill, relative to the install directory. */
-const TOOL_SKILLS_ROOT = path.join('.claude', 'skills');
-
 /** Where a skill unpacks inside the temp folder it is built in. */
 const STAGE_ROOT = 'skill';
 
 /** What one run gives the installer. */
 export type RepackagedSkillRun = {
   installDir: string;
-  /** Where task skills install, relative to `installDir`. */
+  /** Where task skills install, relative to `installDir`; the wizard's own folder, so one already there is replaced. */
   skillsRoot: string;
-  /** Whether every folder under `skillsRoot` is the wizard's own, so one already there may be replaced. */
-  ownsSkillsRoot: boolean;
   /** The framework's reference skill, relative to `installDir` or absolute; undefined when the run has none. */
   referencePath: string | undefined;
   /** Installs a menu skill under `dir`; an `ok` result's path is relative to `dir`. */
@@ -58,25 +54,13 @@ const installFailure = (
     ? `${result.kind}: ${result.message}`
     : result.kind;
 
-/** The folder a completed skill lands in; throws when one the wizard did not install is already there. */
-function landingFolder(skill: SkillEntry, run: RepackagedSkillRun): string {
-  const target = skillFolder(
+/** The folder a completed skill lands in; throws when a link stands on the way. */
+const landingFolder = (skill: SkillEntry, run: RepackagedSkillRun): string =>
+  skillFolder(
     path.join(run.installDir, run.skillsRoot),
     skill.id,
     run.installDir,
   );
-  const found = fs.lstatSync(target, { throwIfNoEntry: false });
-  if (!found || run.ownsSkillsRoot) return target;
-  const marker = fs.lstatSync(path.join(target, WIZARD_MARKER), {
-    throwIfNoEntry: false,
-  });
-  if (!found.isDirectory() || !marker?.isFile()) {
-    throw new Error(
-      `${run.skillsRoot}/${skill.id} is already there and the wizard did not install it`,
-    );
-  }
-  return target;
-}
 
 /** Install a skill and complete it from the framework's pack; throws the reason when the run cannot use it. */
 async function installCompleted(
@@ -219,9 +203,7 @@ export async function installToolSkill(
     }
     const complete = repackagedSkillInstaller({
       installDir: run.installDir,
-      skillsRoot: TOOL_SKILLS_ROOT,
-      // `.claude/skills` is the project's, so a folder there is replaced only when the wizard installed it.
-      ownsSkillsRoot: false,
+      skillsRoot: RUN_SKILLS_ROOT,
       referencePath: packInstall && path.join(scratch, packInstall.path),
       install: (id, dir) => install(id, dir, STAGE_ROOT),
       scanFile: run.scanFile,

@@ -13,14 +13,7 @@
 import { failed } from '../../shared/errors';
 import { RunOutcome } from '../../shared/types';
 import { randomUUID } from 'crypto';
-import {
-  cpSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from 'fs';
+import { existsSync, rmSync } from 'fs';
 import * as path from 'path';
 import { OutroKind } from '@shared/outro';
 import type { AgentProgress, TaskNotice } from '../../../progress';
@@ -30,7 +23,7 @@ import {
   WIZARD_CONTACT_EMAIL,
 } from '@shared/constants';
 import { missingSetupScopes } from '@shared/oauth-tokens';
-import { installSkillById } from '@shared/skill-install';
+import { installSkillById, RUN_SKILLS_ROOT } from '@shared/skill-install';
 import {
   formatYaraAbortMessage,
   scanInstalledSkill,
@@ -127,57 +120,6 @@ import {
   accountOwnerFromEnv,
 } from '../../../agent-prompt-loader';
 import { wizardCommand } from '@shared/launcher';
-
-/** Docs page (`django.md`, `nuxt-js-3-6.md`) — steps start with a digit, agent artifacts (`SKILL.md`, `EXAMPLE*`, `COMMANDMENTS.md`) have uppercase. */
-const isDocPage = (name: string): boolean =>
-  name.endsWith('.md') && name === name.toLowerCase() && !/^\d/.test(name);
-
-/** Copy only the framework docs pages out of the run cache into .claude/skills for the run's agents; `runProgram` removes it when the run ends. Never clobbers an existing install. */
-export function promoteReferenceSkill(
-  referenceDir: string,
-  claudeSkillsDir: string,
-  referenceSkillId: string,
-): void {
-  const target = path.join(claudeSkillsDir, referenceSkillId);
-  const refs = path.join(referenceDir, 'references');
-  if (!existsSync(refs) || existsSync(target)) return;
-  const docs = readdirSync(refs).filter(isDocPage);
-  if (docs.length === 0) return;
-  mkdirSync(path.join(target, 'references'), { recursive: true });
-  for (const f of docs) {
-    cpSync(path.join(refs, f), path.join(target, 'references', f));
-  }
-  writeFileSync(path.join(target, '.posthog-wizard'), '');
-}
-
-/**
- * Remove skills that task agents installed durably mid-run (load_skill):
- * wizard-marked, new this run, and not the framework reference docs.
- * User-authored and pre-existing skills stay.
- */
-export function sweepRunInstalledSkills(
-  claudeSkillsDir: string,
-  preexistingSkills: ReadonlySet<string>,
-  referenceSkillId: string | undefined,
-): void {
-  if (!existsSync(claudeSkillsDir)) return;
-  for (const id of readdirSync(claudeSkillsDir)) {
-    if (preexistingSkills.has(id) || id === referenceSkillId) continue;
-    if (!existsSync(path.join(claudeSkillsDir, id, '.posthog-wizard'))) {
-      continue;
-    }
-    rmSync(path.join(claudeSkillsDir, id), { recursive: true, force: true });
-    logToFile(`[orchestrator] removed run-installed skill ${id}`);
-  }
-}
-
-/** Whether another task is still running, and may still need a skill it installed. */
-export function hasRunningSibling(
-  tasks: readonly QueuedTask[],
-  taskId: string,
-): boolean {
-  return tasks.some((t) => t.id !== taskId && t.status === TaskStatus.Running);
-}
 
 function toTodoStatus(status: TaskStatus): string {
   switch (status) {
@@ -925,9 +867,8 @@ async function executeOrchestrator(
   });
 
   // Give task agents the framework's finished reference integration to match,
-  // the same EXAMPLE.md the linear flow uses. Install it under the run dir rather
-  // than .claude/skills so its "do everything" workflow is not auto-loaded as a
-  // skill — only the example file is read, when the agent's prompt points at it.
+  // the same EXAMPLE.md the linear flow uses. Only the example file is read, when
+  // the agent's prompt points at it.
   let examplePath: string | undefined;
   let commandmentsPath: string | undefined;
   let referenceInstallPath: string | undefined;
@@ -1413,13 +1354,10 @@ async function executeOrchestrator(
   // parallel, the seed's graph being the only schedule. Each task resolves to
   // its agent prompt (the WHAT) and the mini-skills it needs (the HOW), then
   // runs on its own model and tools.
-  const taskSkillsRoot = path.join(QUEUE_DIR_NAME, 'skills');
   // A skill written once for every framework is completed from the run's pack before a task reads it.
   const installCompletedSkill = repackagedSkillInstaller({
     installDir: input.installDir,
-    skillsRoot: taskSkillsRoot,
-    // The run's cache is the wizard's own, so a folder an earlier run left there is replaced.
-    ownsSkillsRoot: true,
+    skillsRoot: RUN_SKILLS_ROOT,
     referencePath: referenceInstallPath,
     install: (skillId, dir) =>
       installSkillById(skillId, dir, boot.skillsBaseUrl, {
@@ -1430,27 +1368,18 @@ async function executeOrchestrator(
     onUnavailable: (skill, reason) =>
       reportSkillUnavailable(skill, reason, framework),
   });
-  // Task agents can install durable skills mid-run (load_skill), and only the
-  // framework reference docs earn a place — snapshot what was already there so
-  // the sweeps remove exactly what this run added.
-  const claudeSkillsDir = path.join(input.installDir, '.claude', 'skills');
-  const preexistingSkills = new Set(
-    existsSync(claudeSkillsDir) ? readdirSync(claudeSkillsDir) : [],
-  );
   const runTask: RunTask = async (task) => {
     if (signal?.aborted) return;
     renderQueue();
 
     try {
       const resolved = resolveTask(registry, task, store);
-      // Task instructions are one-run scaffolding, not durable skills, so they
-      // install under the run dir rather than .claude/skills — the SDK must not
-      // auto-load them and they must never land in the project (or a CI PR).
-      // The prompt points the agent at them instead.
+      // Task instructions are one-run scaffolding, so they install in the run's
+      // folder, never among the project's skills. The prompt points at them.
       const skillPaths: string[] = [];
       const installTaskSkill = (variantId: string) =>
         installSkillById(variantId, input.installDir, boot.skillsBaseUrl, {
-          skillsRoot: taskSkillsRoot,
+          skillsRoot: RUN_SKILLS_ROOT,
           scan: (dir) => scanInstalledSkill(dir, boot.triageProvider),
         });
       for (const skillId of resolved.skills) {
@@ -1629,25 +1558,6 @@ async function executeOrchestrator(
       if (terminal)
         throw new RunTaskFatal(terminal.failure, terminal.outcome, task.type);
     } finally {
-      // Durable skills a task installed are irrelevant to later tasks — and
-      // the sdk harness auto-loads .claude/skills into every agent — so sweep
-      // as each task ends, not only at run end. Of tasks running together, the
-      // last to finish sweeps.
-      try {
-        if (!hasRunningSibling(store.list(), task.id)) {
-          sweepRunInstalledSkills(
-            claudeSkillsDir,
-            preexistingSkills,
-            referenceSkillId,
-          );
-        }
-      } catch (err) {
-        try {
-          logToFile('[orchestrator] per-task skill sweep failed:', err);
-        } catch {
-          // Cleanup logging must not replace the task result.
-        }
-      }
       try {
         renderQueue();
       } catch (err) {
@@ -1704,45 +1614,7 @@ async function executeOrchestrator(
         optional: t.optional === true,
       })) satisfies TaskOutcome[],
     );
-    try {
-      if (
-        (!signal?.aborted || deliveredFatal) &&
-        referenceSkillId &&
-        referenceInstallPath
-      ) {
-        promoteReferenceSkill(
-          path.join(input.installDir, referenceInstallPath),
-          claudeSkillsDir,
-          referenceSkillId,
-        );
-      }
-    } catch (err) {
-      try {
-        analytics.captureException(
-          err instanceof Error ? err : new Error(String(err)),
-          { step: 'orchestrator_reference_promote' },
-        );
-      } catch {
-        // Cleanup reporting must not replace the run result.
-      }
-    }
     cleanupQueue();
-    try {
-      sweepRunInstalledSkills(
-        claudeSkillsDir,
-        preexistingSkills,
-        referenceSkillId,
-      );
-    } catch (err) {
-      try {
-        analytics.captureException(
-          err instanceof Error ? err : new Error(String(err)),
-          { step: 'orchestrator_skill_sweep' },
-        );
-      } catch {
-        // Cleanup reporting must not replace the run result.
-      }
-    }
   }
 
   if (hostCancelled()) return cancelledRun();
