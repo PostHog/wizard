@@ -62,9 +62,6 @@ import {
 import { detectUnambiguousAioSkill } from '../shared/detect-aio-skill';
 import { wizardCommand } from '@shared/launcher';
 
-const WAREHOUSE_SOURCES_DOCS_URL =
-  'https://posthog.com/docs/data-warehouse/sources';
-
 /** Task type of the seeded step below, matched against the drain's result. */
 const WAREHOUSE_SEED_TASK_TYPE = 'warehouse';
 
@@ -300,6 +297,16 @@ function warehouseReportInstruction(sess: ProgramSession): string {
   return `Finally: this project also contains data sources PostHog can import (${labels}). In the setup report's "Verify before merging" checklist, add one item noting these were found and that \`${wizardCommand()} warehouse\` will connect them to PostHog's data warehouse. Do not attempt to set them up yourself in this run.`;
 }
 
+/** The task list's line under the connect step, so the menu that opens later is expected. */
+function warehouseTaskDetail(labels: string[]): string {
+  const last = labels[labels.length - 1];
+  const found =
+    labels.length > 1 ? `${labels.slice(0, -1).join(', ')} and ${last}` : last;
+  return `Found ${found}. You can connect ${
+    labels.length > 1 ? 'them' : 'it'
+  } in a few minutes.`;
+}
+
 /**
  * The orchestrator task that connects the data sources detection found in the
  * project — the one step of the flow that stops to ask the user for
@@ -307,10 +314,11 @@ function warehouseReportInstruction(sess: ProgramSession): string {
  * the run is a fact about the project the wizard already scanned, so a model
  * can neither invent it nor forget it.
  *
- * It runs at the end of the queue, not the start. Where exactly is the agent
- * prompt's business (`dependsOn` in the warehouse agent's frontmatter, resolved
- * by `seeded-deps.ts` once the planner has run) — this file only decides whether
- * the task belongs in the run at all.
+ * Its menu opens once event capture is done, while the dashboard and review
+ * steps carry on. Where exactly is the agent prompt's business (`dependsOn` in
+ * the warehouse agent's frontmatter, resolved by `seeded-deps.ts` once the
+ * planner has run) — this file only decides whether the task belongs in the run
+ * at all.
  *
  * Empty when detection found no source, and in CI and any
  * other run where `wizard_ask` is disabled — a credential prompt nobody can
@@ -331,7 +339,6 @@ const warehouseSeedTasks: NonNullable<ProgramConfig['seedTasks']> = (sess) => {
   if (sources.length === 0) return [];
 
   const offered = sources.slice(0, WAREHOUSE_SEED_LIMIT);
-  const deferred = sources.length - offered.length;
 
   // The task is queued either way. A decline withholds reporting, not the
   // feature. See the matching gate in reportWarehouseSourcesDetected.
@@ -349,34 +356,10 @@ const warehouseSeedTasks: NonNullable<ProgramConfig['seedTasks']> = (sess) => {
     {
       type: WAREHOUSE_SEED_TASK_TYPE,
       inputs: {
-        sources: offered.map((s) => ({
-          kind: s.kind,
-          label: s.label,
-          matchedSignal: s.matchedSignal,
-        })),
+        // Kinds and labels only: the menu opens before the user agrees to connect anything.
+        sources: offered.map((s) => ({ kind: s.kind, label: s.label })),
       },
-      notice: {
-        title: 'Connect your data sources',
-        // Two moments, and the copy has to name both. The answer is given here,
-        // at the start of the run. The credential questions arrive at the end of
-        // it, minutes later. So this must not read as "expect a prompt any
-        // moment now", and equally must not read as "walk away for the run".
-        body: [
-          'We detected some warehouse sources we can connect to enrich your PostHog data. Answer now, and we connect them at the end of the run, after your code changes. We will send you a secure PostHog link to connect them at that point, and beep when we do.',
-          ...(deferred > 0
-            ? [
-                `We found ${deferred} more we can connect. Those are listed with a link each at the end, so this step stays short.`,
-              ]
-            : []),
-          "You can select [Skip] if you'd like to do this later in PostHog.",
-        ],
-        items: offered.map((s) => s.label),
-        docsLabel: 'Learn more about warehouse sources',
-        docsUrl: WAREHOUSE_SOURCES_DOCS_URL,
-        prompt: 'Connect these during setup?',
-        confirmLabel: 'Continue [Enter]',
-        cancelLabel: 'Skip [Esc]',
-      },
+      detail: warehouseTaskDetail(offered.map((s) => s.label)),
     },
   ];
 };

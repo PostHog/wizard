@@ -30,7 +30,12 @@ const INITIAL_ITEMS: ProgressItem[] = [
     activeForm: 'Adding analytics provider',
     status: 'pending',
   },
-  { label: 'Verify setup', activeForm: 'Verifying setup', status: 'pending' },
+  {
+    label: 'Verify setup',
+    activeForm: 'Verifying setup',
+    detail: 'Runs once every other step is done.',
+    status: 'pending',
+  },
 ];
 
 export const ProgressDemo = () => {

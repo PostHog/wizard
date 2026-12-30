@@ -593,6 +593,8 @@ const NON_MUTATING = [
   'subscribe',
   // Forwards the ask bridge's timeout heartbeat; holds no session state.
   'noteAskProgress',
+  // Tells the connect answerer the screen was used; holds no session state.
+  'noteConnectUsed',
   // Captures the MCP outcome; holds no session state.
   'reportMcpOutcome',
   // Captures the failure report; holds no session state.

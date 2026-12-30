@@ -6,7 +6,7 @@ runnerSeeded: true
 skills: [integration-warehouse, integration-mcp]
 allowedTools: [Read, Glob, Grep, connect_sources, posthog_exec]
 disallowedTools: [Write, Edit, Bash, enqueue_task]
-dependsOn: []
+dependsOn: [install, init, identify, mcp-analytics, capture]
 ---
 
 ## Goal

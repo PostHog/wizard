@@ -289,6 +289,7 @@ export interface ProgramConfig {
     type: string;
     label?: string;
     inputs?: Record<string, unknown>;
+    detail?: string; // shown under the task in the task list while it is pending
     /**
      * Shown before the run starts, letting the user decline the task. The
      * program owns the words — the runner and the modal only carry them. A

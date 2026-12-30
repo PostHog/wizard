@@ -154,6 +154,40 @@ describe('connectSources', () => {
     },
   );
 
+  it.each([
+    ['closes an untouched screen after the short wait', false, 4_000],
+    ['waits the full time from the first open', true, 3_000 + 20_000],
+  ])('%s', async (_name, opens, closesAt) => {
+    vi.useFakeTimers();
+    try {
+      const interaction: AgentInteraction = {
+        connectSources: (_request, { onUsed }) => {
+          if (opens) setTimeout(() => onUsed?.(), 3_000);
+          return new Promise(() => undefined);
+        },
+      };
+      const answerer = createConnectSourcesAnswerer(interaction, {
+        timeoutMs: 20_000,
+        untouchedTimeoutMs: 4_000,
+      });
+      const settled = vi.fn();
+      void answerer
+        ?.show(
+          { id: 'connect-1', sources: [], indexUrl: appHost },
+          { signal: new AbortController().signal },
+        )
+        .then(settled);
+      await vi.advanceTimersByTimeAsync(closesAt - 1);
+      expect(settled).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(settled).toHaveBeenCalledWith(
+        expect.objectContaining({ timedOut: true }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('shows only app-host https links and returns no URL to the agent', async () => {
     mockedAxios.get.mockImplementation((url, config) => {
       if (url.endsWith('/external_data_sources/')) {
