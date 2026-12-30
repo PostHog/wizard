@@ -1,0 +1,57 @@
+{
+  "size": {
+    "columns": 135,
+    "rows": 40
+  },
+  "keys": [],
+  "frame": {
+    "type": "frame",
+    "version": "0.0.0-test",
+    "hud": null,
+    "view": {
+      "id": "done",
+      "blocks": [
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "Remove the PostHog MCP",
+              "tone": "accent",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "type": "gap"
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "Nothing to remove — the PostHog MCP server wasn't configured for any editor.",
+              "dim": true
+            }
+          ]
+        },
+        {
+          "type": "gap"
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "Press enter to continue ▶",
+              "tone": "primary"
+            }
+          ]
+        }
+      ],
+      "keys": [
+        {
+          "key": "enter",
+          "action": "continue"
+        }
+      ]
+    }
+  }
+}

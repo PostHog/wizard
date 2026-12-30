@@ -1,0 +1,27 @@
+[48;2;220;147;0m[38;2;61;40;0m PostHog Wizard v0.0.0-test                        Feedback: wizard@posthog.com [39m[49m
+
+ [2mAI assistants[22m
+ [1m[38;2;220;147;0mConnect PostHog to your AI assistants[39m[22m
+
+ Connect PostHog to your chat apps and AI assistants. Sign in to your account
+ and connect.
+
+   [32m✔[39m Claude Desktop/Web [32mOpened in your browser[39m
+ [2m    Sign in and click "Connect" to finish.[22m
+     [2mDidn't open? [22m[36mhttps://claude.ai/directory/connectors/posthog[39m
+
+   [31m✖[39m ChatGPT [31mCouldn't open[39m
+ [2m    EACCES: permission denied, open '/app/.cursor/mcp.json'. The file belongs [22m
+ [2mto another user, so change its owner and try again.[22m
+
+
+ [38;2;220;147;0m▸[39m [1m[38;2;220;147;0mExit[39m[22m
+
+
+
+
+
+
+
+
+  [1m[90m↑↓[39m[22m[2m navigate[22m  [1m[90mesc[39m[22m[2m skip[22m  [1m[90menter[39m[22m[2m select[22m

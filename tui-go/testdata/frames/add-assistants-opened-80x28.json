@@ -1,0 +1,147 @@
+{
+  "size": {
+    "columns": 80,
+    "rows": 28
+  },
+  "keys": [],
+  "frame": {
+    "type": "frame",
+    "version": "0.0.0-test",
+    "hud": null,
+    "view": {
+      "id": "assistants:Claude Desktop/Web,ChatGPT",
+      "blocks": [
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "AI assistants",
+              "dim": true
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "Connect PostHog to your AI assistants",
+              "tone": "accent",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "type": "gap"
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "Connect PostHog to your chat apps and AI assistants. Sign in to your account and connect."
+            }
+          ]
+        },
+        {
+          "type": "gap"
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "  "
+            },
+            {
+              "text": "✔",
+              "tone": "success"
+            },
+            {
+              "text": " Claude Desktop/Web "
+            },
+            {
+              "text": "Opened in your browser",
+              "tone": "success"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "    Sign in and click \"Connect\" to finish.",
+              "dim": true
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "    "
+            },
+            {
+              "text": "Didn't open? ",
+              "dim": true
+            },
+            {
+              "text": "https://claude.ai/directory/connectors/posthog",
+              "tone": "primary"
+            }
+          ]
+        },
+        {
+          "type": "gap"
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "  "
+            },
+            {
+              "text": "✖",
+              "tone": "error"
+            },
+            {
+              "text": " ChatGPT "
+            },
+            {
+              "text": "Couldn't open",
+              "tone": "error"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "    EACCES: permission denied, open '/app/.cursor/mcp.json'. The file belongs to another user, so change its owner and try again.",
+              "dim": true
+            }
+          ]
+        },
+        {
+          "type": "gap"
+        },
+        {
+          "type": "picker",
+          "mode": "single",
+          "action": "assistant",
+          "options": [
+            {
+              "label": "Exit",
+              "value": "\u0000continue",
+              "spaced": true
+            }
+          ]
+        }
+      ],
+      "keys": [
+        {
+          "key": "escape",
+          "action": "skip",
+          "hint": "skip"
+        }
+      ]
+    }
+  }
+}

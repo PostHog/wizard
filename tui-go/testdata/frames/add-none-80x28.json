@@ -1,0 +1,40 @@
+{
+  "size": {
+    "columns": 80,
+    "rows": 28
+  },
+  "keys": [],
+  "frame": {
+    "type": "frame",
+    "version": "0.0.0-test",
+    "hud": null,
+    "view": {
+      "id": "none",
+      "blocks": [
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "Adding the PostHog MCP to your coding agents",
+              "tone": "accent",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "type": "gap"
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "No supported coding agents detected. Skipping...",
+              "dim": true
+            }
+          ]
+        }
+      ],
+      "keys": []
+    }
+  }
+}

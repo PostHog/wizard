@@ -1,0 +1,129 @@
+{
+  "size": {
+    "columns": 80,
+    "rows": 28
+  },
+  "keys": [],
+  "frame": {
+    "type": "frame",
+    "version": "0.0.0-test",
+    "hud": null,
+    "view": {
+      "id": "done",
+      "blocks": [
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "Remove the PostHog MCP",
+              "tone": "accent",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "type": "gap"
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "✔ MCP server removed from:",
+              "tone": "success",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": " • Claude Code"
+            }
+          ]
+        },
+        {
+          "type": "gap"
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "✔ No PostHog entry left to remove for:",
+              "tone": "success",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": " • Cursor"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": " It was already gone, so nothing was changed.",
+              "dim": true
+            }
+          ]
+        },
+        {
+          "type": "gap"
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "✖ Couldn't remove from:",
+              "tone": "error",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": " • Visual Studio Code — EACCES: permission denied, open '/app/.cursor/mcp.json'. The file belongs to another user, so change its owner and try again."
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": " Run with --debug for the full output, or report it at github.com/PostHog/wizard/issues.",
+              "dim": true
+            }
+          ]
+        },
+        {
+          "type": "gap"
+        },
+        {
+          "type": "gap"
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "Press enter to continue ▶",
+              "tone": "primary"
+            }
+          ]
+        }
+      ],
+      "keys": [
+        {
+          "key": "enter",
+          "action": "continue"
+        }
+      ]
+    }
+  }
+}

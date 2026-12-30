@@ -18,7 +18,7 @@
       "@tui/tools/index": ["../../types/tui-tools.d.ts"]
     }
   },
-  "include": ["*.ts", "*.tsx", "auth", "components", "hooks", "primitives", "screens", "services", "programs/shared", "programs/types.ts", "tools/types.ts"],
+  "include": ["*.ts", "*.tsx", "auth", "components", "go", "hooks", "primitives", "screens", "services", "programs/shared", "programs/types.ts", "tools/types.ts"],
   "exclude": ["index.ts", "**/__tests__"],
   "references": [
     { "path": "../tsconfig.json" }, { "path": "../shared" }, { "path": "../host" },

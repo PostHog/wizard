@@ -33,7 +33,9 @@ interface TokenCostLineParts {
   breakdownPart: string;
 }
 
-function tokenCostLineParts(usage: TokenUsageSnapshot): TokenCostLineParts {
+export function tokenCostLineParts(
+  usage: TokenUsageSnapshot,
+): TokenCostLineParts {
   const label = usage.costIsFinal ? 'Final cost' : 'Cost (running)';
   const costPart = `${label}: ${formatCostUsd(usage.costUsd)}`;
 

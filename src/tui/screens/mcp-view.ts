@@ -220,7 +220,7 @@ function installed(
       text(
         dim('To remove it, exit and run '),
         { text: `${wizardCommand()} mcp remove`, dim: true, bold: true },
-        dim('.'),
+        '.',
       ),
     );
   }

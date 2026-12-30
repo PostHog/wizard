@@ -1,0 +1,114 @@
+{
+  "size": {
+    "columns": 60,
+    "rows": 15
+  },
+  "keys": [],
+  "frame": {
+    "type": "frame",
+    "version": "0.0.0-test",
+    "hud": {
+      "cost": "Cost (running): $0.00",
+      "breakdown": " · no agent turns yet"
+    },
+    "view": {
+      "id": "working",
+      "blocks": [
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "Adding the PostHog MCP to your coding agents",
+              "tone": "accent",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "type": "gap"
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "Found 3 coding agents. Setting each one up on this computer.",
+              "dim": true
+            }
+          ]
+        },
+        {
+          "type": "gap"
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "  "
+            },
+            {
+              "text": "✔",
+              "tone": "success"
+            },
+            {
+              "text": " Cursor               "
+            },
+            {
+              "text": "MCP             ",
+              "dim": true
+            },
+            {
+              "text": "Installed",
+              "tone": "success"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "  "
+            },
+            {
+              "spinner": true
+            },
+            {
+              "text": " Codex                "
+            },
+            {
+              "text": "plugin + MCP    ",
+              "dim": true
+            },
+            {
+              "text": "Installing…",
+              "tone": "accent"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "  "
+            },
+            {
+              "text": "·",
+              "dim": true
+            },
+            {
+              "text": " Visual Studio Code   "
+            },
+            {
+              "text": "MCP             ",
+              "dim": true
+            },
+            {
+              "text": "Waiting",
+              "dim": true
+            }
+          ]
+        }
+      ],
+      "keys": []
+    }
+  }
+}

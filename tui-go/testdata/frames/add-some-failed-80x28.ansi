@@ -1,0 +1,27 @@
+[48;2;220;147;0m[38;2;61;40;0m PostHog Wizard v0.0.0-test                        Feedback: wizard@posthog.com [39m[49m
+
+ [1m[38;2;220;147;0mThe PostHog MCP is ready in 2 of 3 coding agents[39m[22m
+   [31m✖[39m Cursor               [2mMCP             [22m[31mCouldn't install[39m
+ [2m                                         EACCES: permission denied, open [22m
+ [2m'/app/.cursor/mcp.json'. The file belongs to another user, so change its owner[22m
+ [2m and try again.[22m
+   [31m✖[39m Codex                [2mplugin + MCP    [22m[31mPartly installed[39m
+ [2m                                         EACCES: permission denied, open [22m
+ [2m'/app/.cursor/mcp.json'. The file belongs to another user, so change its owner[22m
+ [2m and try again.[22m
+   [32m✔[39m Visual Studio Code   [2mMCP             [22m[32mInstalled[39m
+ Open one and try a prompt like:
+   [36m▸[39m [2mWhich pages do people visit right before they sign up, and which ones do [22m
+ [2mthey leave from?[22m
+   [36m▸[39m [2mWhat were my top events last week?[22m
+   [36m▸[39m [2mAre there any new errors since my last deploy that affect people on the [22m
+ [2mcheckout page?[22m
+ [2mRun with --debug for the full output, or report it at [22m
+ [2mgithub.com/PostHog/wizard/issues.[22m
+ [2mTake the guided tour anytime with [1mnpx @posthog/wizard mcp tutorial[22m
+ [2mTo remove it, exit and run [1mnpx @posthog/wizard mcp remove[22m.
+ [2m [22m [2mExit[22m
+ [2m [22m [2mRetry Cursor[22m
+ [38;2;220;147;0m▸[39m [1m[38;2;220;147;0mRetry Codex[39m[22m
+
+  [1m[90m↑↓[39m[22m[2m navigate[22m  [1m[90menter[39m[22m[2m select[22m

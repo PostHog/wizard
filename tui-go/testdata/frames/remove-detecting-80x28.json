@@ -1,0 +1,40 @@
+{
+  "size": {
+    "columns": 80,
+    "rows": 28
+  },
+  "keys": [],
+  "frame": {
+    "type": "frame",
+    "version": "0.0.0-test",
+    "hud": null,
+    "view": {
+      "id": "detecting",
+      "blocks": [
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "Remove the PostHog MCP",
+              "tone": "accent",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "type": "gap"
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "Looking for coding agents with the PostHog MCP...",
+              "dim": true
+            }
+          ]
+        }
+      ],
+      "keys": []
+    }
+  }
+}

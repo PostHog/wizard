@@ -1,0 +1,264 @@
+{
+  "size": {
+    "columns": 135,
+    "rows": 40
+  },
+  "keys": [],
+  "frame": {
+    "type": "frame",
+    "version": "0.0.0-test",
+    "hud": null,
+    "view": {
+      "id": "done",
+      "blocks": [
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "The PostHog MCP is ready in 3 coding agents",
+              "tone": "accent",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "type": "gap"
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "  "
+            },
+            {
+              "text": "✔",
+              "tone": "success"
+            },
+            {
+              "text": " Claude Code   "
+            },
+            {
+              "text": "plugin + MCP    ",
+              "dim": true
+            },
+            {
+              "text": "Already installed",
+              "tone": "success"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "  "
+            },
+            {
+              "text": "✔",
+              "tone": "success"
+            },
+            {
+              "text": " Cursor        "
+            },
+            {
+              "text": "MCP             ",
+              "dim": true
+            },
+            {
+              "text": "Installed",
+              "tone": "success"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "  "
+            },
+            {
+              "text": "✔",
+              "tone": "success"
+            },
+            {
+              "text": " Codex         "
+            },
+            {
+              "text": "plugin + MCP    ",
+              "dim": true
+            },
+            {
+              "text": "Installed",
+              "tone": "success"
+            }
+          ]
+        },
+        {
+          "type": "gap"
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "Authenticate to finish (opens your browser):"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "  "
+            },
+            {
+              "text": "$ ",
+              "dim": true
+            },
+            {
+              "text": "claude mcp login plugin:posthog:posthog",
+              "tone": "primary",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "  "
+            },
+            {
+              "text": "$ ",
+              "dim": true
+            },
+            {
+              "text": "codex mcp login posthog",
+              "tone": "primary",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "type": "gap"
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "Open one and try a prompt like:"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "  "
+            },
+            {
+              "text": "▸",
+              "tone": "primary"
+            },
+            {
+              "text": " "
+            },
+            {
+              "text": "Which pages do people visit right before they sign up, and which ones do they leave from?",
+              "dim": true
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "  "
+            },
+            {
+              "text": "▸",
+              "tone": "primary"
+            },
+            {
+              "text": " "
+            },
+            {
+              "text": "What were my top events last week?",
+              "dim": true
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "  "
+            },
+            {
+              "text": "▸",
+              "tone": "primary"
+            },
+            {
+              "text": " "
+            },
+            {
+              "text": "Are there any new errors since my last deploy that affect people on the checkout page?",
+              "dim": true
+            }
+          ]
+        },
+        {
+          "type": "gap"
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "Take the guided tour anytime with ",
+              "dim": true
+            },
+            {
+              "text": "npx @posthog/wizard mcp tutorial",
+              "dim": true,
+              "bold": true
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "To remove it, exit and run ",
+              "dim": true
+            },
+            {
+              "text": "npx @posthog/wizard mcp remove",
+              "dim": true,
+              "bold": true
+            },
+            {
+              "text": "."
+            }
+          ]
+        },
+        {
+          "type": "gap"
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "Press enter to exit ▶",
+              "tone": "primary"
+            }
+          ]
+        }
+      ],
+      "keys": [
+        {
+          "key": "enter",
+          "action": "continue"
+        }
+      ]
+    }
+  }
+}
