@@ -52,6 +52,9 @@ let bundled: Record<string, string> | undefined;
 let ran: string[] = [];
 let models: Record<string, { model: string; effort?: string }> = {};
 let queue: QueueStore | undefined;
+let notice: { title: string } | undefined;
+let interaction: unknown;
+let emit = vi.fn();
 
 /** The fake harness: a planner queues install then report, and every task completes. */
 function harnessRun(raw: unknown) {
@@ -83,6 +86,9 @@ describe('queueing a flow from its frontmatter', () => {
     ran = [];
     models = {};
     queue = undefined;
+    notice = undefined;
+    interaction = undefined;
+    emit = vi.fn();
     vi.mocked(analytics.wizardCapture).mockClear();
     vi.mocked(analytics.setTag).mockClear();
     vi.mocked(analytics.captureException).mockClear();
@@ -114,7 +120,8 @@ describe('queueing a flow from its frontmatter', () => {
             bundleFails
               ? Promise.reject(new Error('Cannot find module'))
               : Promise.resolve(bundled)),
-        seedTasks: () => (seededTasks ? [{ type: 'warehouse' }] : []),
+        seedTasks: () =>
+          seededTasks ? [{ type: 'warehouse', ...(notice && { notice }) }] : [],
       },
       input: { installDir: dir, flags: { ci: true } },
       boot: {
@@ -129,8 +136,8 @@ describe('queueing a flow from its frontmatter', () => {
           },
         },
       },
-      emit: vi.fn(),
-      interaction: undefined,
+      emit,
+      interaction,
     } as unknown as SequenceContext);
 
   const seeded = () =>
@@ -308,6 +315,26 @@ describe('queueing a flow from its frontmatter', () => {
     expect(analytics.captureException).toHaveBeenCalledWith(expect.any(Error), {
       step: 'orchestrator_bundled_prompts',
     });
+  });
+
+  it('reports the first model request only once the user has answered a notice', async () => {
+    const order: string[] = [];
+    seededTasks = true;
+    notice = { title: 'Connect your data sources' };
+    emit = vi.fn((event: { kind: string }) => order.push(event.kind));
+    interaction = {
+      taskNotice: () => {
+        order.push('notice');
+        return Promise.resolve(true);
+      },
+    };
+
+    await run();
+
+    expect(order.filter((k) => k === 'notice' || k === 'inference')).toEqual([
+      'notice',
+      'inference',
+    ]);
   });
 
   it('fails a program that bundles no prompts with the same code', async () => {

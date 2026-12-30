@@ -47,6 +47,7 @@ vi.mock(import('@utils/analytics'), () => ({
     capture: vi.fn(),
     captureException: vi.fn(),
     setTag: vi.fn(),
+    setRunStage: vi.fn(),
     setGroups: vi.fn(),
     flush: vi.fn().mockResolvedValue(undefined),
     shutdown: vi.fn().mockResolvedValue(undefined),
@@ -554,6 +555,8 @@ it("hands the intro's switch to a tool over to its screens, with no program run"
   expect(streamShutdown).not.toHaveBeenCalled();
   expect(unmount).toHaveBeenCalledOnce();
   expect(analytics.flush).toHaveBeenCalled();
+  // A tool has no run stages to report.
+  expect(analytics.setRunStage).toHaveBeenLastCalledWith(undefined);
 });
 
 it('logs in with launch.credentials, not OAuth, for the run', async () => {

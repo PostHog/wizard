@@ -73,6 +73,7 @@ vi.mock(import('@utils/analytics'), () => ({
     wizardCapture: vi.fn(),
     captureException: vi.fn(),
     setTag: vi.fn(),
+    setRunStage: vi.fn(),
     identifyUser: vi.fn(),
     setGroups: vi.fn(),
     groupIdentify: vi.fn(),

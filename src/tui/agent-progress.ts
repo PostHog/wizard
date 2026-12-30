@@ -52,6 +52,7 @@ export function displayProgress(
       case 'completion':
       case 'activity':
       case 'binding':
+      case 'inference':
         return;
       default: {
         const unhandled: never = event;

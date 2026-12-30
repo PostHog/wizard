@@ -665,6 +665,20 @@ describe('Analytics', () => {
         status: 'success',
       });
     });
+
+    it('reports the stage the run ended in on the terminal event only', async () => {
+      analytics.setRunStage('login');
+      analytics.wizardCapture('started');
+      analytics.setRunStage('setup');
+      await analytics.shutdown('cancelled');
+
+      const [[started], [finished]] = mockPostHogInstance.capture.mock.calls;
+      expect(started.properties).not.toHaveProperty('stage');
+      expect(finished.properties).toMatchObject({
+        status: 'cancelled',
+        stage: 'setup',
+      });
+    });
   });
 
   describe('telemetry opt-out', () => {

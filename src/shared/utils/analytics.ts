@@ -120,6 +120,9 @@ function flagResponseValue(value: string): string | boolean {
   return value;
 }
 
+/** Where a program run is: `setup` is logged in with no agent started yet. */
+export type RunStage = 'before_login' | 'login' | 'setup' | 'run';
+
 export class Analytics {
   private client: PostHog;
   private programTags: Readonly<Record<string, string>> = {};
@@ -135,6 +138,7 @@ export class Analytics {
   private groups: Record<string, string> = {};
   private personProperties: Record<string, string> = {};
   private terminalEventSent = false;
+  private runStage: RunStage | undefined;
 
   constructor() {
     this.client = new PostHog(ANALYTICS_POSTHOG_PUBLIC_PROJECT_WRITE_KEY, {
@@ -318,6 +322,11 @@ export class Analytics {
     this.tags[key] = value;
   }
 
+  /** The stage `setup wizard finished` reports; `undefined` for a command with no run. */
+  setRunStage(stage: RunStage | undefined) {
+    this.runStage = stage;
+  }
+
   setGroups(groups: Record<string, string>) {
     this.groups = groups;
   }
@@ -495,6 +504,7 @@ export class Analytics {
         run_id: this._runId,
         ...(this.sessionId ? { $session_id: this.sessionId } : {}),
         status,
+        ...(this.runStage ? { stage: this.runStage } : {}),
         tags: { ...this.tags, ...this.programTags },
       },
     });

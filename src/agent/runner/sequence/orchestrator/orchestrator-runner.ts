@@ -1238,6 +1238,8 @@ async function executeOrchestrator(
 
   const spinner = createEmitSpinner(emit);
 
+  emit({ kind: 'inference' });
+
   // 1. Seed the queue with the orchestrator agent. It is itself an agent prompt
   // (the WHAT), so its model and tools come from its frontmatter. The seed
   // plans the graph, it is not a task. A flow with no planner prompt is queued

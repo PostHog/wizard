@@ -139,6 +139,7 @@ export async function runTui(
 
   const main = async (): Promise<void> => {
     // Ink handles Ctrl-C itself in raw mode; it arrives here as an interrupt.
+    analytics.setRunStage('before_login');
     tui = startTUI(VERSION, config.id, () => onSignal('SIGINT'));
     const activeTui = tui;
     const { store } = activeTui;
@@ -195,6 +196,8 @@ export async function runTui(
       const tool = getTuiTool(active);
       if (tool) {
         handedOff = true;
+        // A tool has no run stages.
+        analytics.setRunStage(undefined);
         const code = await driveTuiTool(store, tool, {
           toolId: active,
           signal: runAbort.signal,
