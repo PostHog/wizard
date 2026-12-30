@@ -1217,9 +1217,11 @@ describe('runProgram', () => {
     );
     vi.mocked(runAgent).mockImplementationOnce((_config, _input, options) => {
       order.push('runAgent');
-      // A second start of the same agent run is not another start.
       options?.onProgress?.({ kind: 'lifecycle', phase: 'started' });
-      options?.onProgress?.({ kind: 'lifecycle', phase: 'started' });
+      order.push('lifecycle started');
+      // A second first request of the same agent run is not another start.
+      options?.onProgress?.({ kind: 'inference' });
+      options?.onProgress?.({ kind: 'inference' });
       return Promise.resolve({ outcome: RunOutcome.Success, snapshot });
     });
     const flags = {
@@ -1269,6 +1271,7 @@ describe('runProgram', () => {
       'run step run',
       'refresh',
       'runAgent',
+      'lifecycle started',
       'stage run',
       'agent started',
     ]);
@@ -1285,6 +1288,25 @@ describe('runProgram', () => {
       wizardFlags: flags.flags,
       wizardFlagPayloads: flags.payloads,
     });
+  });
+
+  it('a run that ends before its first model request reports no agent start', async () => {
+    vi.mocked(runAgent).mockImplementationOnce((_config, _input, options) => {
+      options?.onProgress?.({ kind: 'lifecycle', phase: 'started' });
+      return Promise.resolve({
+        outcome: RunOutcome.Aborted,
+        failure: { code: ErrorCodes.AgentAbort, message: 'Cancelled.' },
+        snapshot,
+      });
+    });
+
+    await runProgram('metrics', input({ credentials }));
+
+    expect(analytics.wizardCapture).not.toHaveBeenCalledWith(
+      'agent started',
+      expect.anything(),
+    );
+    expect(analytics.setRunStage).toHaveBeenLastCalledWith('setup');
   });
 
   it("each agent run uses this run's login even when another is held", async () => {
@@ -2246,7 +2268,7 @@ describe('runProgram', () => {
         const host = picking('apps/api');
         vi.mocked(runAgent).mockImplementationOnce(
           (_config, _input, options) => {
-            options?.onProgress?.({ kind: 'lifecycle', phase: 'started' });
+            options?.onProgress?.({ kind: 'inference' });
             return Promise.resolve({ outcome: RunOutcome.Success, snapshot });
           },
         );

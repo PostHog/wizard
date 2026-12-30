@@ -715,6 +715,7 @@ export function applyAgentProgress(
       return;
     }
     case 'binding': // display-only: the agent reports its pick, no host reads it
+    case 'inference':
     case 'spinner':
     case 'log':
     case 'stage':

@@ -791,9 +791,7 @@ async function invokeProgram(
           {
             interaction: options.interaction,
             onProgress: (event) => {
-              if (event.kind === 'lifecycle' && event.phase === 'started') {
-                reportAgentStart();
-              }
+              if (event.kind === 'inference') reportAgentStart();
               observer.onEvent(event, () => applyAgentProgress(store, event));
             },
             signal: options.signal,

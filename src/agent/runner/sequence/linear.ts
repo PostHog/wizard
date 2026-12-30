@@ -182,6 +182,7 @@ async function executeLinear(
   // loop + model transport; everything around it (skill install, prompt, ask
   // bridge, error routing, outro) stays here so every harness shares it.
   const { harness, model, thinkingLevel } = config.binding;
+  emit({ kind: 'inference' });
   const agentResult = await getHarness(harness).run({
     config,
     input,

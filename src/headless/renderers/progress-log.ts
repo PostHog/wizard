@@ -36,6 +36,7 @@ export function logProgress(
       case 'handoff':
       case 'completion':
       case 'binding':
+      case 'inference':
         return;
       case 'activity':
         // Step lines belong to the caller that asked for them, not the run UI.

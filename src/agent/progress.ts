@@ -159,6 +159,8 @@ export type AgentProgress =
   | { kind: 'binding'; binding: ResolvedBinding }
   /** The run's main work has started. */
   | { kind: 'lifecycle'; phase: 'started' }
+  /** The agent is about to make its first model request; no question to the user comes before it. */
+  | { kind: 'inference' }
   /** The run finished and the caller may show its outro. */
   | { kind: 'lifecycle'; phase: 'completed'; message: string }
   /** The run spinner: start, stop or change its message. One per run. */

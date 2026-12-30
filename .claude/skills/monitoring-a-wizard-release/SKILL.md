@@ -62,12 +62,13 @@ Traps:
   `duration_ms` is task time, not run time. Never use it to count runs.
 - `wizard: agent started` fires after login, right before the agent's first
   model request, once per agent run. A program with follow-up runs sends one for
-  each. Versions up to 3.7.0 send it before login, so compare it only between
-  versions on the same side of that line.
+  each. Older versions send it before login. A version sends it after login when
+  its `setup wizard finished` events carry `stage`, so compare it only between
+  versions that both do, or both don't.
 - `stage` on `setup wizard finished` says where the run ended: `before_login`,
-  `login`, `setup` (logged in, agent not started) or `run`. Versions up to 3.7.0
-  don't send it. For those, treat a cancel as before the agent when the run has
-  no `wizard: orchestrator started`, `wizard: agent completed` or
+  `login`, `setup` (logged in, agent not started) or `run`. For a version that
+  doesn't send it, treat a cancel as before the agent when the run has no
+  `wizard: orchestrator started`, `wizard: agent completed` or
   `wizard: agent aborted`.
 - Runs that leave at login often send no `setup wizard finished`. Count login
   drop-off as runs with no `wizard: auth complete`.
@@ -87,14 +88,14 @@ Traps:
 
 ## Insights to build or reuse
 
-| Metric       | Build                                                                                                                                                                | Regression                                                       |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| Usage        | Trend, `wizard: started` total count, breakdown `program_id`, daily                                                                                                  | A program drops to near zero, or runs fall with no outside cause |
-| Completion   | `completion_pct` in the SQL below. As a chart: funnel `wizard: auth complete` → `setup wizard finished` where `status = success`, 2 hour window, breakdown `version` | It drops more than 3 points against the previous version         |
-| Outcomes     | Trend, `setup wizard finished` total count, breakdown `status`, then a second trend on `$exception` with breakdown `error_code`                                      | Error share rises, or a new `PHW_*` code shows up                |
-| Duration     | Trend on `wizard: orchestrator run finished`, p50 and p90 of `total_duration_ms`, breakdown `version`                                                                | p50 or p90 up more than 20%                                      |
-| Cost         | SQL below, or the [cost by program tile](https://us.posthog.com/project/2/insights/6yCE0nor)                                                                         | Cost per run up more than 20%                                    |
-| Orchestrator | Trend on `wizard: orchestrator task failed`, breakdown `type`                                                                                                        | One task type starts failing                                     |
+| Metric       | Build                                                                                                                                                                                                                                                                                              | Regression                                                       |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Usage        | Trend, `wizard: started` total count, breakdown `program_id`, daily                                                                                                                                                                                                                                | A program drops to near zero, or runs fall with no outside cause |
+| Completion   | `completion_pct` in the SQL below. As a chart: funnel `wizard: auth complete` → `setup wizard finished` where `status = success`, 2 hour window, breakdown `version`. The funnel keeps cancels in `setup` in its denominator, so it reads lower than `completion_pct`: compare it only with itself | Either drops more than 3 points against the previous version     |
+| Outcomes     | Trend, `setup wizard finished` total count, breakdown `status`, then a second trend on `$exception` with breakdown `error_code`                                                                                                                                                                    | Error share rises, or a new `PHW_*` code shows up                |
+| Duration     | Trend on `wizard: orchestrator run finished`, p50 and p90 of `total_duration_ms`, breakdown `version`                                                                                                                                                                                              | p50 or p90 up more than 20%                                      |
+| Cost         | SQL below, or the [cost by program tile](https://us.posthog.com/project/2/insights/6yCE0nor)                                                                                                                                                                                                       | Cost per run up more than 20%                                    |
+| Orchestrator | Trend on `wizard: orchestrator task failed`, breakdown `type`                                                                                                                                                                                                                                      | One task type starts failing                                     |
 
 One query covers runs, outcomes, and cost per version. Change the window and the
 program as needed:
