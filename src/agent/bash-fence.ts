@@ -19,12 +19,10 @@ import fs from 'fs';
 import path from 'path';
 import { LINTING_TOOLS } from './safe-tools';
 import {
-  DIRECTORY_FLAGS,
-  DIRECTORY_FLAG_ASSIGNMENT,
   NODE_MANAGERS,
   dangerousFlag,
-  directoryFlagValues,
   isPlainToolSpec,
+  nodeSubcommandIndex,
 } from './bash-fence-flags';
 import { shellWords, type ShellWord } from './shell-words';
 import { isClaudeSettingsPath, isEnvFileNameAnyCase } from '@utils/env-scan';
@@ -305,51 +303,9 @@ function isProjectDirectory(
   return real === root || real.startsWith(root + path.sep);
 }
 
-function nodeDecision(
-  parts: string[],
-  command: string,
-  options: BashFenceOptions,
-): BashFenceDecision {
+function nodeDecision(parts: string[], command: string): BashFenceDecision {
   const bin = parts[0];
-  if (
-    !directoryFlagValues(parts).every((dir) =>
-      isProjectDirectory(dir, options.projectRoot),
-    )
-  ) {
-    return denyCommand(
-      command,
-      `A directory flag needs a relative path inside the project, such as ${bin} --dir <path>.`,
-    );
-  }
-  let i = 1;
-  if (bin === 'yarn' && parts[i] === 'workspace' && parts[i + 1]) i += 2;
-  // Monorepo workspace-scoping flags may precede the subcommand.
-  for (;;) {
-    const t = parts[i];
-    if (t === '-r' || t === '--recursive') {
-      i++;
-    } else if (
-      t &&
-      (t.startsWith('--filter=') || t.startsWith('--workspace='))
-    ) {
-      i++;
-    } else if (
-      (t === '--filter' ||
-        t === '--workspace' ||
-        (t === '-w' && bin === 'npm')) &&
-      parts[i + 1]
-    ) {
-      i += 2;
-    } else if (t === '-w' && bin === 'pnpm') {
-      i++;
-    } else if (t && DIRECTORY_FLAGS.has(t) && parts[i + 1]) {
-      i += 2;
-    } else if (t && DIRECTORY_FLAG_ASSIGNMENT.test(t)) {
-      i++;
-    } else {
-      break;
-    }
-  }
+  const i = nodeSubcommandIndex(bin, parts);
   const sub = parts[i];
   const feedback = `Allowed ${bin} usage: ${bin} ${NODE_SUBCOMMANDS.join(
     '|',
@@ -470,7 +426,7 @@ function commandDecision(
   // anything else under `<venv>/bin/` stays denied (it would be arbitrary exec).
   const venvTool = raw === bin ? raw.match(VENV_TOOL)?.[1] : undefined;
   if (venvTool && isLintingTool(venvTool)) return { allowed: true };
-  if (NODE_MANAGERS.has(bin)) return nodeDecision(parts, command, options);
+  if (NODE_MANAGERS.has(bin)) return nodeDecision(parts, command);
   if (bin === 'npx') return npxDecision(parts, command);
   if (GRADLE_MANAGERS.has(bin)) return gradleDecision(parts, command);
   if (MAVEN_MANAGERS.has(bin)) return mavenDecision(parts, command);
@@ -696,8 +652,8 @@ export function evaluateBashCommand(
   // Strip harmless output-silencing redirects, then ban the rest: `>` writes
   // command output to any path, `<`/here-docs feed arbitrary files in.
   const normalized = command
-    .replace(/\s*\d*>&\d+\s*/g, ' ')
-    .replace(/\s*\d*>\s*\/dev\/null\s*/g, ' ')
+    .replace(/(^|[ \t])\d*>&\d+(?=[ \t|]|$)/g, '$1')
+    .replace(/(^|[ \t])\d*>[ \t]*\/dev\/null(?=[ \t|]|$)/g, '$1')
     .trim();
   if (/[<>]/.test(normalized)) {
     return deny(

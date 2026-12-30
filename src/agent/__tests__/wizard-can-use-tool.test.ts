@@ -602,6 +602,21 @@ describe('bash fence — attack corpus (one test per bypass vector)', () => {
     expect(allow('npx eslint@..')).toBe('deny');
     expect(allow('npm exec eslint {--package=other-pkg,}')).toBe('deny');
     expect(allow('npm exec eslint --package=other-pkg')).toBe('deny');
+    expect(allow('npm exec eslint ---package=other-pkg')).toBe('deny');
+    expect(allow('npm exec eslint -package=other-pkg')).toBe('deny');
+    expect(allow('npm exec eslint --no-package=other-pkg')).toBe('deny');
+    expect(allow('npm exec eslint --packag=other-pkg')).toBe('deny');
+    expect(allow('npm exec eslint --NO-package=other-pkg')).toBe('deny');
+    expect(allow('npm exec eslint --browser -- --package=x')).toBe('deny');
+    expect(allow('npm exec eslint -yc lint')).toBe('deny');
+    expect(allow('npm exec eslint --message=\v-- --package=x')).toBe('deny');
+    expect(allow('npm exec eslint --message=\u00a0-- --package=x')).toBe(
+      'deny',
+    );
+    expect(allow('npx eslint@other-1.0.0.tgz')).toBe('deny');
+    expect(allow('npx eslint@other.tar.gz')).toBe('deny');
+    expect(allow('npx eslint@8.57.0')).toBe('allow');
+    expect(allow('npm exec eslint -- --fix')).toBe('allow');
     expect(allow('npm exec eslint -p other-pkg')).toBe('deny');
     expect(allow("npm exec eslint -c 'node x.js'")).toBe('deny');
     expect(allow('npm exec eslint --call=node')).toBe('deny');
@@ -656,6 +671,10 @@ describe('bash fence — attack corpus (one test per bypass vector)', () => {
     // The sanctioned shapes still pass.
     expect(allow('npm install | tail -n 50')).toBe('allow');
     expect(allow('pnpm build >/dev/null 2>&1')).toBe('allow');
+    expect(allow('npm run build 2>&1')).toBe('allow');
+    expect(allow('npm ls \\>&1/x')).toBe('deny');
+    expect(allow('npm view x readme >&1/x')).toBe('deny');
+    expect(allow('npm ls 2>/dev/null/x')).toBe('deny');
   });
 
   it('deny feedback tells the agent what is valid', () => {

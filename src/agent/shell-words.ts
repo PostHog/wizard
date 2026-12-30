@@ -58,7 +58,7 @@ export function shellWords(command: string): ShellWord[] {
   let index = 0;
   while (index < command.length) {
     const char = command[index];
-    if (/\s/.test(char)) {
+    if (char === ' ' || char === '\t') {
       current = undefined;
       index++;
       continue;
