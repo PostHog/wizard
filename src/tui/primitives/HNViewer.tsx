@@ -9,6 +9,7 @@ import { Box, Text } from 'ink';
 import { useState, useEffect } from 'react';
 import { Colors } from '@tui/styles';
 import { useKeyBindings } from '@tui/hooks/useKeyBindings';
+import { openInBrowser } from '@utils/clipboard';
 
 const HN_API = 'https://hacker-news.firebaseio.com/v0';
 
@@ -113,8 +114,5 @@ function openStory(input: string, stories: HNStory[]): void {
   const story = stories[index];
   if (!story) return;
 
-  const url = `https://news.ycombinator.com/item?id=${story.id}`;
-  void import('child_process').then(({ exec }) => {
-    exec(`open "${url}" 2>/dev/null || xdg-open "${url}" 2>/dev/null`);
-  });
+  void openInBrowser(`https://news.ycombinator.com/item?id=${story.id}`);
 }

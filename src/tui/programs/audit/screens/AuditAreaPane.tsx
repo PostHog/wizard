@@ -15,8 +15,8 @@
 
 import { Fragment } from 'react';
 import { Box, Text, useInput } from 'ink';
-import { spawn } from 'node:child_process';
 import { Colors } from '@tui/styles';
+import { openInBrowser } from '@utils/clipboard';
 import { type AuditCheck } from '@programs/audit';
 import { AUDIT_AREA_SLIDES, type AreaSlide } from './slides/index.js';
 
@@ -35,17 +35,6 @@ const fallbackSlide = (area: string): AreaSlide => ({
   intro: [`Verifying ${area.toLowerCase()}…`],
   docsUrl: '',
 });
-
-const openLink = (url: string) => {
-  const cmd =
-    process.platform === 'darwin'
-      ? 'open'
-      : process.platform === 'win32'
-      ? 'cmd'
-      : 'xdg-open';
-  const args = process.platform === 'win32' ? ['/c', 'start', '', url] : [url];
-  spawn(cmd, args, { detached: true, stdio: 'ignore' }).unref();
-};
 
 // ── Component ────────────────────────────────────────────────────────
 
@@ -78,7 +67,7 @@ export const AuditAreaPane = ({
 
   useInput((input) => {
     if (input.toLowerCase() === 'o' && slide?.docsUrl) {
-      openLink(slide.docsUrl);
+      void openInBrowser(slide.docsUrl);
     }
   });
 
