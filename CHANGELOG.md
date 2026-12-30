@@ -1,5 +1,20 @@
 # Changelog
 
+## [3.8.0](https://github.com/PostHog/wizard/compare/v3.7.0...v3.8.0) (2026-12-30)
+
+
+### Features
+
+* **analytics:** record the OS, CPU and terminal of each run ([#1728](https://github.com/PostHog/wizard/issues/1728)) ([d93aac1](https://github.com/PostHog/wizard/commit/d93aac1b91810b54460312224838ca14ec9f8f32))
+* **analytics:** report the agent start after login and the stage a run ends in ([#1731](https://github.com/PostHog/wizard/issues/1731)) ([75c830c](https://github.com/PostHog/wizard/commit/75c830c05d55105375f4059eb8a22041234290aa))
+* **warehouse:** offer data sources during the run instead of before it ([#1733](https://github.com/PostHog/wizard/issues/1733)) ([d437459](https://github.com/PostHog/wizard/commit/d437459f59477c539b25d5e76a9f5cf23c3b927b))
+
+
+### Bug Fixes
+
+* **detection:** ignore test-folder manifests when detecting a Python project ([#1736](https://github.com/PostHog/wizard/issues/1736)) ([961f190](https://github.com/PostHog/wizard/commit/961f19088834f5a2a9d0e17c562dcb6dadbc880a))
+* **tui:** open Hacker News and audit doc links on every platform ([#1729](https://github.com/PostHog/wizard/issues/1729)) ([6254264](https://github.com/PostHog/wizard/commit/6254264dd181e27095a45f8ff22f11a2b2a02f2e))
+
 ## [3.7.0](https://github.com/PostHog/wizard/compare/v3.6.0...v3.7.0) (2026-12-28)
 
 
