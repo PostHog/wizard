@@ -18,7 +18,10 @@ const renderViewer = () =>
     </KeyboardHintsProvider>,
   );
 
+let storyIds: number[];
+
 beforeEach(() => {
+  storyIds = Array.from({ length: 12 }, (_, i) => 101 + i);
   vi.stubGlobal(
     'fetch',
     vi.fn((url: string) => {
@@ -33,7 +36,7 @@ beforeEach(() => {
                 time: 0,
                 score: 1,
               }
-            : Array.from({ length: 12 }, (_, i) => 101 + i),
+            : storyIds,
         ),
       );
     }),
@@ -59,5 +62,28 @@ it.each([
     expect(openInBrowser).toHaveBeenCalledExactlyOnceWith(
       `https://news.ycombinator.com/item?id=${id}`,
     ),
+  );
+});
+
+it('ignores a number with no story', async () => {
+  storyIds = [101, 102];
+  const screen = renderViewer();
+  await vi.waitFor(() => expect(screen.lastFrame()).toContain('Story 102'));
+
+  await press(screen, '3', '2');
+
+  await vi.waitFor(() =>
+    expect(openInBrowser).toHaveBeenCalledExactlyOnceWith(
+      'https://news.ycombinator.com/item?id=102',
+    ),
+  );
+});
+
+it('says so when the stories do not load', async () => {
+  vi.mocked(fetch).mockRejectedValue(new Error('offline'));
+  const screen = renderViewer();
+
+  await vi.waitFor(() =>
+    expect(screen.lastFrame()).toContain('Could not load Hacker News'),
   );
 });
