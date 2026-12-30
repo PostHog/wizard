@@ -90,6 +90,7 @@ async function main(
   const log = new LoggingUI();
   const abortHost = { present: printAbortOutro, exit };
   analytics.setTag('build', launch.mode);
+  analytics.setRunStage('before_login');
   // A discovery-only run sets nothing up, so every event it sends says so.
   if (launch.discoveryOnly) analytics.setTag('discovery_only', true);
 

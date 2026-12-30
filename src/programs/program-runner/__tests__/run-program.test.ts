@@ -86,6 +86,7 @@ vi.mock('@utils/analytics', async (importOriginal) => ({
     runId: 'analytics-run-id',
     build: 'test',
     setTag: vi.fn(),
+    setRunStage: vi.fn(),
     setProgramTags: vi.fn(),
     wizardCapture: vi.fn(),
     captureException: vi.fn(),
@@ -1195,7 +1196,7 @@ describe('runProgram', () => {
     expect(runAgent).not.toHaveBeenCalled();
   });
 
-  it('runs in order: readiness, agent started, credentials, approval, flags, the run step, refresh, agent', async () => {
+  it('runs in order: readiness, credentials, approval, flags, the run step, refresh, agent, agent started', async () => {
     const order: string[] = [];
     const answer = <T>(name: string, value: T) =>
       vi.fn(() => {
@@ -1208,12 +1209,19 @@ describe('runProgram', () => {
     vi.mocked(analytics.wizardCapture).mockImplementationOnce((event) => {
       order.push(event);
     });
+    vi.mocked(analytics.setRunStage).mockImplementation((stage) => {
+      order.push(`stage ${String(stage)}`);
+    });
     vi.mocked(refreshAccessToken).mockImplementationOnce(
       answer('refresh', refreshedToken),
     );
-    vi.mocked(runAgent).mockImplementationOnce(
-      answer('runAgent', { outcome: RunOutcome.Success, snapshot }),
-    );
+    vi.mocked(runAgent).mockImplementationOnce((_config, _input, options) => {
+      order.push('runAgent');
+      // A second start of the same agent run is not another start.
+      options?.onProgress?.({ kind: 'lifecycle', phase: 'started' });
+      options?.onProgress?.({ kind: 'lifecycle', phase: 'started' });
+      return Promise.resolve({ outcome: RunOutcome.Success, snapshot });
+    });
     const flags = {
       flags: { 'wizard-test-flag': 'on' },
       payloads: { 'wizard-test-flag': { variant: 'b' } },
@@ -1250,15 +1258,19 @@ describe('runProgram', () => {
     );
 
     expect(result.outcome).toBe(RunOutcome.Success);
+    vi.mocked(analytics.setRunStage).mockReset();
     expect(order).toEqual([
       'readiness',
-      'agent started',
+      'stage login',
       'credentials',
+      'stage setup',
       'ai-approval',
       'flags',
       'run step run',
       'refresh',
       'runAgent',
+      'stage run',
+      'agent started',
     ]);
     expect(analytics.setProgramTags).toHaveBeenCalledWith();
     expect(analytics.setProgramTags).toHaveBeenLastCalledWith({
@@ -2232,6 +2244,12 @@ describe('runProgram', () => {
 
       it('reaches the project picker, and runs in the app the person picks', async () => {
         const host = picking('apps/api');
+        vi.mocked(runAgent).mockImplementationOnce(
+          (_config, _input, options) => {
+            options?.onProgress?.({ kind: 'lifecycle', phase: 'started' });
+            return Promise.resolve({ outcome: RunOutcome.Success, snapshot });
+          },
+        );
         const s = pairStore();
         const result = await runProgram(
           'metrics',
