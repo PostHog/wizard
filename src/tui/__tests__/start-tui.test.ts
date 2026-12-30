@@ -2,6 +2,9 @@ import type { ReactElement } from 'react';
 import type { MockInstance } from 'vitest';
 import { buildSession } from '@programs';
 import { startTUI } from '@tui/start-tui';
+import { analytics } from '@utils/analytics';
+
+const calls = vi.hoisted(() => [] as string[]);
 
 vi.mock(import('ink'), async () => {
   const ink = await vi.importActual<typeof import('ink')>('ink-actual');
@@ -9,13 +12,15 @@ vi.mock(import('ink'), async () => {
   return {
     ...ink,
     // ink-testing-library renders through this mock too, with its own streams.
-    render: ((tree: ReactElement, options?: object) =>
+    render: ((tree: ReactElement, options?: object) => (
+      calls.push('render'),
       options
         ? ink.render(tree, options)
         : {
             ...testing.render(tree),
             waitUntilExit: () => new Promise<void>(() => undefined),
-          }) as never,
+          }
+    )) as never,
   };
 });
 vi.mock(import('@tui/terminal'), () => ({
@@ -26,7 +31,7 @@ vi.mock('@utils/analytics.js', () => ({
   analytics: {
     capture: vi.fn(),
     wizardCapture: vi.fn(),
-    setTag: vi.fn(),
+    setTag: vi.fn((key: string) => calls.push(`tag ${key}`)),
     shutdown: vi.fn().mockResolvedValue(undefined),
   },
   sessionProperties: vi.fn(() => ({})),
@@ -72,5 +77,33 @@ describe('startTUI', () => {
 
     expect(stderr).toHaveBeenLastCalledWith('\x1b]2;\x1b\\\x1b[23;2t');
     expect(stderr).toHaveBeenCalledWith('\x1b]7501;state=clear\x1b\\');
+  });
+
+  it('reports the terminal and renderer on the launch marker', () => {
+    vi.stubEnv('TERM_PROGRAM', 'ghostty');
+    const tui = startTUI('0.0.0', 'posthog-doctor', () => undefined);
+    tui.unmount();
+    vi.unstubAllEnvs();
+
+    expect(analytics.setTag).toHaveBeenCalledWith('tui_renderer', 'ink');
+    expect(analytics.wizardCapture).toHaveBeenCalledWith(
+      'started',
+      expect.objectContaining({
+        program_id: 'posthog-doctor',
+        terminal: 'ghostty',
+      }),
+    );
+  });
+
+  it('tags the run before the first screen renders', () => {
+    calls.length = 0;
+    const tui = startTUI('0.0.0', 'posthog-doctor', () => undefined);
+    tui.unmount();
+
+    expect(calls.slice(0, 3)).toEqual([
+      'tag program_id',
+      'tag tui_renderer',
+      'render',
+    ]);
   });
 });

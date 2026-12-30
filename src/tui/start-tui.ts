@@ -13,6 +13,7 @@ import { App } from './App.js';
 import { enterDarkTerminal, releaseTerminal } from './terminal.js';
 import { analytics } from '@utils/analytics';
 import { logToFile } from '@utils/debug';
+import { terminalName } from '@utils/terminal-name';
 import { getExitLine } from './exit-line.js';
 import { reportProgramStatus } from './program-status.js';
 import { ErrorCodes, WizardError } from '@shared/errors';
@@ -43,16 +44,24 @@ export function startTUI(
   const store = new WizardStore(program);
   store.version = version;
 
+  // Tagged before the first render, so events from the first screen's mount carry them too.
+  analytics.setTag('program_id', program);
+  analytics.setTag('tui_renderer', 'ink');
+
   const { unmount: inkUnmount, waitUntilExit } = render(
     createElement(App, { store }),
   );
 
   const stopStatus = reportProgramStatus(store);
 
-  analytics.setTag('program_id', program);
   // The launch marker — the first event of every TUI run, captured under
   // the run's anonymous id and merged into the user once they log in.
-  analytics.wizardCapture('started', { program_id: program });
+  analytics.wizardCapture('started', {
+    program_id: program,
+    terminal: terminalName(),
+    terminal_columns: process.stdout.columns,
+    terminal_rows: process.stdout.rows,
+  });
 
   // Fire the program steps' init work (e.g. the health-check pre-flight)
   // now that the screens are rendering — store construction alone must

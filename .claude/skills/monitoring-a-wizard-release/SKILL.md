@@ -41,11 +41,11 @@ when the release touches them.
 ## Key events
 
 All of these fired in the last 14 days. Every wizard event carries `run_id`,
-`version`, `build`, `run_surface`, `program_id`, and `command`.
+`version`, `build`, `run_surface`, `program_id`, `command`, `os`, and `arch`.
 
 | Event                               | Use it for                | Properties that matter                                                                                         |
 | ----------------------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `wizard: started`                   | Runs opened               | `program_id`, `version`, `run_id`                                                                              |
+| `wizard: started`                   | Runs opened               | `program_id`, `version`, `run_id`, `terminal`, `terminal_columns`, `terminal_rows`                             |
 | `wizard: auth complete`             | Runs past login           | `program_id`, `version`                                                                                        |
 | `wizard: switchboard resolved`      | Runner choice per run     | `harness` (`pi`, `anthropic`), `sequence` (`orchestrator`, `linear`), `model`                                  |
 | `setup wizard finished`             | The one terminal event    | `status` (`success`, `cancelled`, `error`), `stage`, `run_phase`                                               |
