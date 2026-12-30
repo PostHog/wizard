@@ -9,6 +9,7 @@ vi.mock(import('@utils/clipboard'), async (importOriginal) => {
 });
 
 import { openInBrowser } from '@utils/clipboard';
+import { press } from '@tui/__tests__/helpers/press.no-jest';
 import { AuditAreaPane } from '../screens/AuditAreaPane';
 
 const PENDING: AuditCheck = {
@@ -32,7 +33,7 @@ it('stays up when O finds no browser opener on the machine', async () => {
   );
   await vi.waitFor(() => expect(screen.lastFrame()).toContain('Learn more'));
 
-  screen.stdin.write('o');
+  await press(screen, 'o');
 
   await vi.waitFor(() => expect(openInBrowser).toHaveResolvedWith(false));
   expect(screen.lastFrame()).toContain('Verifying installation');

@@ -9,6 +9,7 @@ vi.mock('@utils/clipboard', () => ({
 import { openInBrowser } from '@utils/clipboard';
 import { KeyboardHintsProvider } from '../hooks/useKeyboardHints';
 import { HNViewer } from '../primitives/HNViewer';
+import { press } from './helpers/press.no-jest';
 
 const renderViewer = () =>
   render(
@@ -52,7 +53,7 @@ it.each([
   const screen = renderViewer();
   await vi.waitFor(() => expect(screen.lastFrame()).toContain('Story 110'));
 
-  screen.stdin.write(key);
+  await press(screen, key);
 
   await vi.waitFor(() =>
     expect(openInBrowser).toHaveBeenCalledExactlyOnceWith(
