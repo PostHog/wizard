@@ -230,3 +230,20 @@ it('ignores a late open from an earlier connect request', () => {
 
   expect(store.connectOpenedKinds('connect-2')).toEqual(['Hubspot']);
 });
+
+it('reports each page the user opens, so the screen stays open longer', () => {
+  const store = new WizardStore();
+  const onOpened = vi.fn();
+  void store.sessions.requestConnect(
+    { id: 'connect-1', sources: [], indexUrl: INDEX_URL },
+    onOpened,
+  );
+  store.markConnectSourceOpened('connect-1', 'Stripe');
+  store.markConnectSourceOpened('connect-1', 'Stripe');
+  store.markAllConnectSourcesOpened('connect-1');
+  expect(onOpened).toHaveBeenCalledTimes(2);
+
+  store.resolvePendingConnect({ opened: [], openedAllSources: false });
+  store.sessions.noteConnectOpened();
+  expect(onOpened).toHaveBeenCalledTimes(2);
+});

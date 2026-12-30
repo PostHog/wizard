@@ -643,6 +643,7 @@ export class WizardStore implements TuiView {
     if (this.session.pendingConnect?.id !== requestId) return;
     const openedKinds = this.connectOpenedKinds(requestId);
     if (openedKinds.includes(kind)) return;
+    this.sessions.noteConnectOpened();
     this._write({
       connectOpened: {
         requestId,
@@ -655,6 +656,7 @@ export class WizardStore implements TuiView {
   markAllConnectSourcesOpened(requestId: string): void {
     if (this.session.pendingConnect?.id !== requestId) return;
     if (this.hasOpenedAllConnectSources(requestId)) return;
+    this.sessions.noteConnectOpened();
     this._write({
       connectOpened: {
         requestId,
@@ -1196,6 +1198,7 @@ export class WizardStore implements TuiView {
       content: string;
       status: string;
       activeForm?: string;
+      detail?: string;
     }>,
   ): void {
     this.sessions.syncTodos(todos);

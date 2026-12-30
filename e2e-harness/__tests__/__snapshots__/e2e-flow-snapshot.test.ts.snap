@@ -76,7 +76,6 @@ exports[`e2e flow snapshot — posthog-integration > Next.js (with a setup quest
     "ask": "first",
     "healthCheck": "dismiss",
     "mcp": "skip",
-    "notice": "keep",
     "setup": "first",
     "slack": "skip",
   },
@@ -122,6 +121,41 @@ exports[`e2e flow snapshot — posthog-integration > Next.js (with a setup quest
 `;
 
 exports[`e2e flow snapshot — posthog-integration > Node (no setup question) walks a stable path 1`] = `
+{
+  "program": "posthog-integration",
+  "trace": [
+    {
+      "action": "confirm_setup",
+      "screen": "intro",
+    },
+    {
+      "action": "dismiss_outage",
+      "screen": "health-check",
+    },
+    {
+      "action": "(external)",
+      "screen": "auth",
+    },
+    {
+      "action": "(external)",
+      "screen": "run",
+    },
+    {
+      "action": "dismiss_outro",
+      "screen": "outro",
+    },
+    {
+      "action": "set_mcp_outcome",
+      "params": {
+        "outcome": "skipped",
+      },
+      "screen": "mcp",
+    },
+  ],
+}
+`;
+
+exports[`e2e flow snapshot — posthog-integration > Node (no setup question) walks a stable path 2`] = `
 {
   "program": "posthog-integration",
   "trace": [

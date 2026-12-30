@@ -113,7 +113,11 @@ import {
   reportSkillUnavailable,
 } from './repackaged-skills';
 import { queueTaskGraph, skippedTaskTypes, TaskGraphError } from './task-graph';
-import { LONGER_ASK_TIMEOUT_MS, shouldDisableAsk } from '@shared/ask-policy';
+import {
+  CONNECT_UNTOUCHED_TIMEOUT_MS,
+  LONGER_ASK_TIMEOUT_MS,
+  shouldDisableAsk,
+} from '@shared/ask-policy';
 import {
   agentRunTools,
   assembleSeedPrompt,
@@ -1082,6 +1086,7 @@ async function executeOrchestrator(
   // prompt's default, then the bare type.
   const labelFor = (t: { type: string; label?: string }) =>
     t.label ?? registry.get(t.type)?.label ?? t.type;
+  const seededDetails = new Map<string, string>(); // a seeded task's line for the task list, by task id
   const renderQueue = () =>
     emit({
       kind: 'tasks',
@@ -1093,6 +1098,7 @@ async function executeOrchestrator(
         content: labelFor(t),
         status: toTodoStatus(t.status),
         activeForm: labelFor(t),
+        detail: seededDetails.get(t.id),
       })),
     });
 
@@ -1128,10 +1134,8 @@ async function executeOrchestrator(
   // Each seeded task's answer to its notice, taken here and applied later.
   //
   // Consent belongs at seed time: the user is at the keyboard, watching the run
-  // start, and one keypress is all the question needs. The work does not — the
-  // warehouse step asks for credentials, and those questions belong after the
-  // autonomous coding, which is what `seeded-deps.ts` arranges. 2.63.0 collapsed
-  // the two onto one modal at the moment of execution, a median seven minutes
+  // start, and one keypress is all the question needs. The work does not: it runs
+  // where `seeded-deps.ts` places it. 2.63.0 collapsed the two onto one modal at the moment of execution, a median seven minutes
   // in, by which time the user had gone; the five-minute timeout then answered
   // for them, and it answers "skip".
   //
@@ -1159,6 +1163,7 @@ async function executeOrchestrator(
     });
     seededTypes.push(seeded.type);
     seededTasks.push(task);
+    if (seeded.detail) seededDetails.set(task.id, seeded.detail);
     if (seeded.notice) {
       // Awaited inside the loop, so at most one notice is ever on screen. The
       // store holds a single pending-notice slot: a second `showTaskNotice`
@@ -1213,9 +1218,8 @@ async function executeOrchestrator(
           // How late the first ask lands is the measure of this run shape: it
           // should follow the autonomous work, not interrupt it.
           metrics.recordAsk(Date.now());
-          // Consent is taken in the first seconds of the run and these questions
-          // arrive at the end of it, so the user who agreed may well be looking
-          // at another window by now. Nothing here waits on the bell — an
+          // These questions arrive minutes into the run, so the user may well be
+          // looking at another window by now. Nothing here waits on the bell — an
           // unanswered ask still times out into the deep-link fallback — it just
           // gives a person who stepped away a chance to come back first.
           ringTerminalBell();
@@ -1229,6 +1233,7 @@ async function executeOrchestrator(
     ? undefined
     : createConnectSourcesAnswerer(interaction, {
         timeoutMs: LONGER_ASK_TIMEOUT_MS,
+        untouchedTimeoutMs: CONNECT_UNTOUCHED_TIMEOUT_MS,
         beforeShow: () => {
           metrics.recordAsk(Date.now());
           ringTerminalBell();
@@ -1308,9 +1313,9 @@ async function executeOrchestrator(
 
   // Now that the graph exists, give each runner-seeded task the dependencies it
   // could not name when it was queued. Without this it sits at depth 0 and runs
-  // in the first tier — which for the warehouse step means its credential
-  // prompts arrive while the coding tasks are still writing files. Deferred, the
-  // one step that waits on a person waits until the autonomous work is done.
+  // in the first tier — which for the warehouse step means its menu opens before
+  // PostHog is set up. Its prompt's `dependsOn` places it after event capture,
+  // so it waits on the person while the remaining steps carry on.
   //
   // Before the sink check below on purpose: sinks are never added as
   // dependencies, so a planner that forgot to make its sink wait for a seeded

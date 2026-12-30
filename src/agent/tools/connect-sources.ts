@@ -105,6 +105,7 @@ export function createConnectSourcesAnswerer(
   interaction: AgentInteraction | undefined,
   options: {
     timeoutMs: number;
+    untouchedTimeoutMs?: number; // closes a screen no source was opened from; `timeoutMs` counts from the first open
     beforeShow?: () => void;
     mayReportKinds?: () => boolean;
   },
@@ -127,15 +128,28 @@ export function createConnectSourcesAnswerer(
       );
     });
     let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      abandon();
-    }, options.timeoutMs);
+    const closeAfter = (ms: number) =>
+      setTimeout(() => {
+        timedOut = true;
+        abandon();
+      }, ms);
+    let isUntouched = options.untouchedTimeoutMs !== undefined;
+    let timer = closeAfter(options.untouchedTimeoutMs ?? options.timeoutMs);
+    const onOpened = () => {
+      if (!isUntouched || controller.signal.aborted) return;
+      isUntouched = false;
+      clearTimeout(timer);
+      timer = closeAfter(options.timeoutMs);
+    };
     signal.addEventListener('abort', abandon, { once: true });
     if (signal.aborted) abandon();
     try {
       const answer = await Promise.race([
-        connect(request, { signal: controller.signal, onConnectedChange }),
+        connect(request, {
+          signal: controller.signal,
+          onConnectedChange,
+          onOpened,
+        }),
         abandoned,
       ]);
       return { answer, timedOut };

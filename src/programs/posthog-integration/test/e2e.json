@@ -6,8 +6,7 @@
     "healthCheck": "dismiss",
     "mcp": "skip",
     "slack": "skip",
-    "ask": "first",
-    "notice": "keep"
+    "ask": "first"
   },
   "variations": [
     {
@@ -41,12 +40,12 @@
     },
     { "screen": "auth", "auto": "(external) — the runner injects credentials" },
     {
-      "screen": "task-notice",
-      "auto": "keep — shown on the orchestrator sequence when detection seeded the warehouse task; keeping it runs that task at the end of the queue"
-    },
-    {
       "screen": "run",
       "auto": "(external) — the real agent integrates the SDK + instruments events"
+    },
+    {
+      "screen": "connect-sources",
+      "auto": "finish without opening a source — shown over the run after event capture, on the orchestrator sequence when detection seeded the warehouse task"
     },
     { "screen": "outro", "auto": "dismiss" },
     { "screen": "mcp", "auto": "skip — don't install the MCP server" }

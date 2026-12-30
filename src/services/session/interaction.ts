@@ -17,8 +17,8 @@ export function storeInteraction(store: SessionStore): AgentInteraction {
       dismissOnAbort(store.showTaskNotice(notice), signal, () =>
         store.resolveTaskNotice(false),
       ),
-    connectSources: (request, { signal, onConnectedChange }) => {
-      const shown = store.requestConnect(request);
+    connectSources: (request, { signal, onConnectedChange, onOpened }) => {
+      const shown = store.requestConnect(request, onOpened);
       const stopListening = onConnectedChange?.((connectedKinds) =>
         store.markConnectSourcesConnected(request.id, connectedKinds),
       );

@@ -144,6 +144,7 @@ export interface TaskSnapshot {
   content: string;
   status: string;
   activeForm?: string;
+  detail?: string; // a line shown under the task while it is pending
 }
 
 export type ProgressLogLevel = 'info' | 'warn' | 'error' | 'success' | 'step';
@@ -229,6 +230,8 @@ export interface AgentInteraction {
       onConnectedChange?: (
         listener: (connectedKinds: string[]) => void,
       ) => () => void;
+      /** The user opened a source's page, or the page for all of them. */
+      onOpened?: () => void;
     },
   ) => Promise<ConnectResult>;
 }
