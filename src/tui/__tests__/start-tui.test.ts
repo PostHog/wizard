@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 import type { MockInstance } from 'vitest';
 import { buildSession } from '@programs';
 import { startTUI } from '@tui/start-tui';
+import { analytics } from '@utils/analytics';
 
 vi.mock(import('ink'), async () => {
   const ink = await vi.importActual<typeof import('ink')>('ink-actual');
@@ -72,5 +73,21 @@ describe('startTUI', () => {
 
     expect(stderr).toHaveBeenLastCalledWith('\x1b]2;\x1b\\\x1b[23;2t');
     expect(stderr).toHaveBeenCalledWith('\x1b]7501;state=clear\x1b\\');
+  });
+
+  it('reports the terminal and renderer on the launch marker', () => {
+    vi.stubEnv('TERM_PROGRAM', 'ghostty');
+    const tui = startTUI('0.0.0', 'posthog-doctor', () => undefined);
+    tui.unmount();
+    vi.unstubAllEnvs();
+
+    expect(analytics.setTag).toHaveBeenCalledWith('tui_renderer', 'ink');
+    expect(analytics.wizardCapture).toHaveBeenCalledWith(
+      'started',
+      expect.objectContaining({
+        program_id: 'posthog-doctor',
+        terminal: 'ghostty',
+      }),
+    );
   });
 });

@@ -212,6 +212,9 @@ export class Analytics {
     // regression can be bounded to the versions that carry it.
     this.tags.version = VERSION;
 
+    this.tags.os = process.platform;
+    this.tags.arch = process.arch;
+
     // Cloud runs only: the task run that owns the sandbox. Without these the
     // wizard's events and the run that launched it are two unrelated streams,
     // since run_id above is minted per process and never leaves the wizard.
