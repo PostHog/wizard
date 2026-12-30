@@ -1,0 +1,68 @@
+{
+  "size": {
+    "columns": 135,
+    "rows": 40
+  },
+  "keys": [
+    "enter",
+    "down",
+    "enter",
+    "down",
+    "enter",
+    "enter",
+    "down"
+  ],
+  "frame": {
+    "type": "frame",
+    "version": "0.0.0-test",
+    "hud": null,
+    "view": {
+      "id": "ask",
+      "blocks": [
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "Remove the PostHog MCP",
+              "tone": "accent",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "type": "gap"
+        },
+        {
+          "type": "picker",
+          "mode": "multi",
+          "message": "Select the coding agents to remove the PostHog MCP from",
+          "action": "remove",
+          "options": [
+            {
+              "label": "Claude Code",
+              "value": "Claude Code",
+              "hint": "plugin + MCP"
+            },
+            {
+              "label": "Cursor",
+              "value": "Cursor",
+              "hint": "MCP"
+            },
+            {
+              "label": "Visual Studio Code",
+              "value": "Visual Studio Code",
+              "hint": "MCP"
+            }
+          ]
+        }
+      ],
+      "keys": [
+        {
+          "key": "escape",
+          "action": "cancel",
+          "hint": "cancel"
+        }
+      ]
+    }
+  }
+}

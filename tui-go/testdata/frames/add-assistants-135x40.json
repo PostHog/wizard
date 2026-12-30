@@ -1,0 +1,83 @@
+{
+  "size": {
+    "columns": 135,
+    "rows": 40
+  },
+  "keys": [
+    "down"
+  ],
+  "frame": {
+    "type": "frame",
+    "version": "0.0.0-test",
+    "hud": null,
+    "view": {
+      "id": "assistants:",
+      "blocks": [
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "Step 2 of 2 · AI assistants",
+              "dim": true
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "Connect PostHog to your AI assistants",
+              "tone": "accent",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "type": "gap"
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "Connect PostHog to your chat apps and AI assistants. Sign in to your account and connect."
+            }
+          ]
+        },
+        {
+          "type": "gap"
+        },
+        {
+          "type": "picker",
+          "mode": "single",
+          "action": "assistant",
+          "options": [
+            {
+              "label": "Claude Desktop/Web",
+              "value": "Claude Desktop/Web",
+              "hint": "opens in your browser",
+              "prominent": true
+            },
+            {
+              "label": "ChatGPT",
+              "value": "ChatGPT",
+              "hint": "opens in your browser",
+              "prominent": true
+            },
+            {
+              "label": "Exit",
+              "value": "\u0000continue",
+              "spaced": true
+            }
+          ]
+        }
+      ],
+      "keys": [
+        {
+          "key": "escape",
+          "action": "skip",
+          "hint": "skip"
+        }
+      ]
+    }
+  }
+}

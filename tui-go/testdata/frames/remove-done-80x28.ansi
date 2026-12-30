@@ -1,0 +1,27 @@
+[48;2;220;147;0m[38;2;61;40;0m PostHog Wizard v0.0.0-test                        Feedback: wizard@posthog.com [39m[49m
+
+ [1m[38;2;220;147;0mRemove the PostHog MCP[39m[22m
+
+ [1m[32m✔ MCP server removed from:[39m[22m
+  • Claude Code
+
+ [1m[32m✔ No PostHog entry left to remove for:[39m[22m
+  • Cursor
+ [2m It was already gone, so nothing was changed.[22m
+
+ [1m[31m✖ Couldn't remove from:[39m[22m
+  • Visual Studio Code — EACCES: permission denied, open
+ '/app/.cursor/mcp.json'. The file belongs to another user, so change its owner
+  and try again.
+ [2m Run with --debug for the full output, or report it at [22m
+ [2mgithub.com/PostHog/wizard/issues.[22m
+
+
+ [36mPress enter to continue ▶[39m
+
+
+
+
+
+
+

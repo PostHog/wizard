@@ -10,3 +10,30 @@
    ◻ Cursor (MCP)
 
      Confirm
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ↑↓ navigate  enter select  esc cancel

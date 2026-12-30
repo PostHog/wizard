@@ -86,6 +86,7 @@ These flags are available in non-production builds, such as `pnpm try` and
 | `--local-mcp`              | `POSTHOG_WIZARD_LOCAL_MCP`          | MCP → `:8787`                                                                                    |
 | `--local-posthog`          | `POSTHOG_WIZARD_LOCAL_POSTHOG`      | PostHog origins → `:8010`                                                                        |
 | `--task-stream-log[=path]` | `POSTHOG_WIZARD_TASK_STREAM_LOG`    | dump every attempted task-stream sync as JSONL (default `/tmp/posthog-wizard-task-stream.jsonl`) |
+| `--tui=go\|ink`            | `POSTHOG_WIZARD_TUI`                | which TUI draws the screens (default `ink`); see [Choosing the TUI](#choosing-the-tui)           |
 
 `--local-posthog` is sugar over `--base-url`. It pins the API host, app host,
 and OAuth server. The backend supplies the LLM gateway URL when it mints a
@@ -123,6 +124,29 @@ pnpm try --install-dir=<path> --local-dev                           # everything
 pnpm try --install-dir=<path> --local-context-mill                  # local skills, prod MCP + PostHog  ← what CI runs
 pnpm try --install-dir=<path> --local-context-mill --local-posthog  # local skills + PostHog, prod MCP
 MCP_URL=http://localhost:9000/mcp pnpm try --install-dir=<path>     # MCP at a non-standard port
+```
+
+## Choosing the TUI
+
+Two TUIs draw the Wizard's screens: Ink, and the Go one in
+[`tui-go/`](../tui-go/README.md). `--tui` picks one for the run:
+
+```bash
+pnpm try mcp add --tui=go      # Go
+pnpm try mcp add --tui=ink     # Ink, the default
+export POSTHOG_WIZARD_TUI=go   # Go for every run in this shell; --tui still wins
+```
+
+The Go TUI needs [Go](https://go.dev/dl) installed: each run builds it from
+`tui-go/` first, which takes a moment only when something changed. It draws
+`mcp add` and `mcp remove`. Any other command says so and uses Ink.
+
+`mcp add` and `mcp remove` change your real editor configs. To try them safely,
+give the run a throwaway home that keeps the pnpm and Go caches:
+
+```bash
+COREPACK_HOME="$HOME/.cache/node/corepack" GOPATH="$(go env GOPATH)" \
+  GOCACHE="$(go env GOCACHE)" HOME="$(mktemp -d)" pnpm try mcp add --tui=go
 ```
 
 ## If a local server isn't running

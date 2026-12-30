@@ -12,6 +12,7 @@ import {
   initContextMillVersion,
   parseContextMillVersion,
 } from '@shared/context-mill-version';
+import { initTuiRenderer, TUI_RENDERERS } from '@shared/tui-renderer';
 import { configureLogFile } from '@utils/debug';
 import { setTelemetryOptOut } from '@shared/telemetry-opt-out';
 import { resolveNoTelemetry } from './runners/resolve-no-telemetry';
@@ -181,6 +182,13 @@ export class Wizard {
           type: 'boolean',
           hidden: true,
         })
+        .option('tui', {
+          default: 'ink',
+          describe:
+            'Draw the screens with Ink or with the Go TUI from tui-go/ (needs Go). Go draws mcp add and mcp remove.\nenv: POSTHOG_WIZARD_TUI',
+          choices: TUI_RENDERERS,
+          type: 'string',
+        })
         .option('test-discovery', {
           describe:
             'Test discovery mode: print the projects, traits and project selection a run finds before login, then exit. Pass json for JSON.',
@@ -247,6 +255,7 @@ export class Wizard {
         // The one place local targets are resolved; everything downstream reads
         // getLocalDev().
         initLocalDev(argv);
+        initTuiRenderer(argv.tui);
         initContextMillVersion(argv.contextMillVersion);
         // `run` scanned the command line and the environment before yargs;
         // this catches any other form of the opt-out yargs accepts.
@@ -369,7 +378,7 @@ export class Wizard {
         endWith(1);
       }
 
-      // --sequence / --model / --capture-aio are dev/test-only.
+      // --sequence / --model / --capture-aio / --tui are dev/test-only.
       // In published builds the env vars would silently no-op, so reject them
       // explicitly instead.
       const argvHasOverride = args.some(
@@ -380,7 +389,9 @@ export class Wizard {
           a.startsWith('--model=') ||
           a === '--capture-aio' ||
           a === '--no-capture-aio' ||
-          a.startsWith('--capture-aio='),
+          a.startsWith('--capture-aio=') ||
+          a === '--tui' ||
+          a.startsWith('--tui='),
       );
       const envHasOverride =
         (process.env.POSTHOG_WIZARD_SEQUENCE != null &&
@@ -388,15 +399,17 @@ export class Wizard {
         (process.env.POSTHOG_WIZARD_MODEL != null &&
           process.env.POSTHOG_WIZARD_MODEL !== '') ||
         (process.env.POSTHOG_WIZARD_CAPTURE_AIO != null &&
-          process.env.POSTHOG_WIZARD_CAPTURE_AIO !== '');
+          process.env.POSTHOG_WIZARD_CAPTURE_AIO !== '') ||
+        (process.env.POSTHOG_WIZARD_TUI != null &&
+          process.env.POSTHOG_WIZARD_TUI !== '');
       if (argvHasOverride || envHasOverride) {
         process.stderr.write(
-          `\n\x1b[1;91m✖ The --sequence, --model, and --capture-aio overrides are not available in published builds.\x1b[0m\n\n`,
+          `\n\x1b[1;91m✖ The --sequence, --model, --capture-aio, and --tui overrides are not available in published builds.\x1b[0m\n\n`,
         );
         emitWizardError({
           code: ErrorCodes.CliFlagUnavailable,
           message:
-            'The --sequence, --model, and --capture-aio overrides are not available in published builds.',
+            'The --sequence, --model, --capture-aio, and --tui overrides are not available in published builds.',
         });
         endWith(1);
       }

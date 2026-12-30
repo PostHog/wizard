@@ -104,7 +104,7 @@ export async function runTui(
       tui.store.setRunPhase(RunPhase.Error);
     }
     try {
-      tui?.unmount();
+      void tui?.unmount();
     } catch {
       // terminal may already be torn down
     }
@@ -148,7 +148,7 @@ export async function runTui(
       if (code === null || handedOff || exitInProgress || signalled) return;
       exitInProgress = true;
       launch.signal.removeEventListener('abort', onAbort);
-      activeTui.unmount();
+      void activeTui.unmount();
       const report = async (): Promise<void> => {
         try {
           // A screen that left with nothing to set up reports that ending, not a cancel.
@@ -202,7 +202,7 @@ export async function runTui(
         if (signalled || exit.ended) return;
         exitInProgress = true;
         launch.signal.removeEventListener('abort', onAbort);
-        activeTui.unmount();
+        void activeTui.unmount();
         await flushAnalytics();
         exit.end(code);
         return;
@@ -312,7 +312,7 @@ export async function runTui(
     unregisterShutdown?.();
     launch.signal.removeEventListener('abort', onAbort);
     await analytics.shutdown('error');
-    activeTui.unmount();
+    void activeTui.unmount();
     exit.end(1);
   };
 
@@ -334,7 +334,7 @@ export async function runTui(
     }
     unregisterShutdown?.();
     try {
-      tui?.unmount();
+      void tui?.unmount();
     } catch {
       // ignore
     }

@@ -588,6 +588,28 @@ describe('CLI argument parsing', { timeout: CLI_TEST_TIMEOUT_MS }, () => {
     });
   });
 
+  describe('--tui', () => {
+    async function renderer(): Promise<string> {
+      const { getTuiRenderer } = await import('@shared/tui-renderer');
+      return getTuiRenderer();
+    }
+    afterEach(() => {
+      delete process.env.POSTHOG_WIZARD_TUI;
+    });
+
+    test('is Ink unless the flag or the environment says Go, and the flag wins', async () => {
+      await runCLI([]);
+      expect(await renderer()).toBe('ink');
+      await runCLI(['--tui=go']);
+      expect(await renderer()).toBe('go');
+      process.env.POSTHOG_WIZARD_TUI = 'go';
+      await runCLI([]);
+      expect(await renderer()).toBe('go');
+      await runCLI(['--tui=ink']);
+      expect(await renderer()).toBe('ink');
+    });
+  });
+
   describe('--context-mill-version', () => {
     const PINNED =
       'https://github.com/PostHog/context-mill/releases/download/v1.67.0';

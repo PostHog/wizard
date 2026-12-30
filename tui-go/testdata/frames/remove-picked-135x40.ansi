@@ -1,0 +1,39 @@
+        [48;2;220;147;0m[38;2;61;40;0m PostHog Wizard v0.0.0-test                                                                Feedback: wizard@posthog.com [39m[49m
+
+         [1m[38;2;220;147;0mRemove the PostHog MCP[39m[22m
+
+         [1m[38;2;220;147;0m Select the coding agents to remove the PostHog MCP from[39m[22m
+
+           [37m◼[39m [2mClaude Code (plugin + MCP)[22m
+           [37m◼[39m [2mCursor (MCP)[22m
+           [90m[2m◻[22m[39m [2mVisual Studio Code (MCP)[22m
+
+           [1m[38;2;220;147;0m▸ Confirm (2)[39m[22m
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+          [1m[90m↑↓[39m[22m[2m navigate[22m  [1m[90menter[39m[22m[2m select[22m  [1m[90mesc[39m[22m[2m cancel[22m

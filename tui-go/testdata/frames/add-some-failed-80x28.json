@@ -1,0 +1,254 @@
+{
+  "size": {
+    "columns": 80,
+    "rows": 28
+  },
+  "keys": [
+    "down",
+    "down"
+  ],
+  "frame": {
+    "type": "frame",
+    "version": "0.0.0-test",
+    "hud": null,
+    "view": {
+      "id": "done:Cursor,Codex",
+      "blocks": [
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "The PostHog MCP is ready in 2 of 3 coding agents",
+              "tone": "accent",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "type": "gap"
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "  "
+            },
+            {
+              "text": "✖",
+              "tone": "error"
+            },
+            {
+              "text": " Cursor               "
+            },
+            {
+              "text": "MCP             ",
+              "dim": true
+            },
+            {
+              "text": "Couldn't install",
+              "tone": "error"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "                                         EACCES: permission denied, open '/app/.cursor/mcp.json'. The file belongs to another user, so change its owner and try again.",
+              "dim": true
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "  "
+            },
+            {
+              "text": "✖",
+              "tone": "error"
+            },
+            {
+              "text": " Codex                "
+            },
+            {
+              "text": "plugin + MCP    ",
+              "dim": true
+            },
+            {
+              "text": "Partly installed",
+              "tone": "error"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "                                         EACCES: permission denied, open '/app/.cursor/mcp.json'. The file belongs to another user, so change its owner and try again.",
+              "dim": true
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "  "
+            },
+            {
+              "text": "✔",
+              "tone": "success"
+            },
+            {
+              "text": " Visual Studio Code   "
+            },
+            {
+              "text": "MCP             ",
+              "dim": true
+            },
+            {
+              "text": "Installed",
+              "tone": "success"
+            }
+          ]
+        },
+        {
+          "type": "gap"
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "Open one and try a prompt like:"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "  "
+            },
+            {
+              "text": "▸",
+              "tone": "primary"
+            },
+            {
+              "text": " "
+            },
+            {
+              "text": "Which pages do people visit right before they sign up, and which ones do they leave from?",
+              "dim": true
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "  "
+            },
+            {
+              "text": "▸",
+              "tone": "primary"
+            },
+            {
+              "text": " "
+            },
+            {
+              "text": "What were my top events last week?",
+              "dim": true
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "  "
+            },
+            {
+              "text": "▸",
+              "tone": "primary"
+            },
+            {
+              "text": " "
+            },
+            {
+              "text": "Are there any new errors since my last deploy that affect people on the checkout page?",
+              "dim": true
+            }
+          ]
+        },
+        {
+          "type": "gap"
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "Run with --debug for the full output, or report it at github.com/PostHog/wizard/issues.",
+              "dim": true
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "Take the guided tour anytime with ",
+              "dim": true
+            },
+            {
+              "text": "npx @posthog/wizard mcp tutorial",
+              "dim": true,
+              "bold": true
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "To remove it, exit and run ",
+              "dim": true
+            },
+            {
+              "text": "npx @posthog/wizard mcp remove",
+              "dim": true,
+              "bold": true
+            },
+            {
+              "text": "."
+            }
+          ]
+        },
+        {
+          "type": "gap"
+        },
+        {
+          "type": "picker",
+          "mode": "single",
+          "action": "result",
+          "options": [
+            {
+              "label": "Exit",
+              "value": "\u0000continue"
+            },
+            {
+              "label": "Retry Cursor",
+              "value": "Cursor"
+            },
+            {
+              "label": "Retry Codex",
+              "value": "Codex"
+            }
+          ]
+        }
+      ],
+      "keys": []
+    }
+  }
+}

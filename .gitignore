@@ -43,3 +43,6 @@ e2e-tests/fixtures/.tracking/*
 src/shared/version.ts
 .tsbuild/
 /hog-archive/
+
+# The Go TUI, built from tui-go/
+/tui-go/bin/

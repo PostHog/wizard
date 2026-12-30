@@ -34,14 +34,15 @@ export async function runTuiTool(
 ): Promise<number> {
   const exit = startHostExit();
   // A signal before the TUI mounts has nothing to unmount.
-  let unmountTui = (): void => undefined;
+  let unmountTui = (): Promise<void> => Promise.resolve();
   let stopping = false;
   // Ctrl+C or a signal: restore the terminal, flush the cancelled event, then end.
   const stop = (code: number): void => {
     if (stopping || exit.ended) return;
     stopping = true;
-    unmountTui();
+    const unmounted = unmountTui();
     void (async () => {
+      await unmounted;
       try {
         await analytics.shutdown('cancelled');
       } catch {
@@ -72,7 +73,26 @@ export async function runTuiTool(
   const tool = getTuiTool(toolId);
   if (!tool) throw new Error(`The ${toolId} tool has no screens.`);
 
-  const tui = startTUI(VERSION, toolId, () => stop(130));
+  const crash = async (error: unknown): Promise<void> => {
+    if (stopping || exit.ended) return;
+    stopping = true;
+    logToFile('[run-wizard] FATAL:', error);
+    tui.store.requestExit(1);
+    runCleanups();
+    try {
+      await tui.unmount();
+    } catch {
+      // terminal may already be torn down
+    }
+    reportFatal(error);
+    exit.end(1);
+  };
+  const tui = startTUI(
+    VERSION,
+    toolId,
+    () => stop(130),
+    (error) => void crash(error),
+  );
   unmountTui = () => tui.unmount();
   tui.store.launch(
     buildSession(launch.session),
@@ -83,29 +103,13 @@ export async function runTuiTool(
   driveTuiTool(tui.store, tool, {
     toolId,
     signal: launch.signal,
-  }).then(
-    async (code) => {
-      if (stopping || exit.ended) return;
-      stopping = true;
-      tui.unmount();
-      await flushAnalytics();
-      exit.end(code);
-    },
-    (error: unknown) => {
-      if (stopping || exit.ended) return;
-      stopping = true;
-      logToFile('[run-wizard] FATAL:', error);
-      tui.store.requestExit(1);
-      runCleanups();
-      try {
-        tui.unmount();
-      } catch {
-        // terminal may already be torn down
-      }
-      reportFatal(error);
-      exit.end(1);
-    },
-  );
+  }).then(async (code) => {
+    if (stopping || exit.ended) return;
+    stopping = true;
+    await tui.unmount();
+    await flushAnalytics();
+    exit.end(code);
+  }, crash);
   return exit.exited;
 }
 

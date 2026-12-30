@@ -1,0 +1,95 @@
+{
+  "size": {
+    "columns": 135,
+    "rows": 40
+  },
+  "keys": [
+    "up"
+  ],
+  "frame": {
+    "type": "frame",
+    "version": "0.0.0-test",
+    "hud": null,
+    "view": {
+      "id": "done:Cursor",
+      "blocks": [
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "Couldn't add the PostHog MCP to your coding agents",
+              "tone": "accent",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "type": "gap"
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "  "
+            },
+            {
+              "text": "✖",
+              "tone": "error"
+            },
+            {
+              "text": " Cursor   "
+            },
+            {
+              "text": "MCP             ",
+              "dim": true
+            },
+            {
+              "text": "Couldn't install",
+              "tone": "error"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "                             EACCES: permission denied, open '/app/.cursor/mcp.json'. The file belongs to another user, so change its owner and try again.",
+              "dim": true
+            }
+          ]
+        },
+        {
+          "type": "gap"
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "Run with --debug for the full output, or report it at github.com/PostHog/wizard/issues.",
+              "dim": true
+            }
+          ]
+        },
+        {
+          "type": "gap"
+        },
+        {
+          "type": "picker",
+          "mode": "single",
+          "action": "result",
+          "options": [
+            {
+              "label": "Exit",
+              "value": "\u0000continue"
+            },
+            {
+              "label": "Retry Cursor",
+              "value": "Cursor"
+            }
+          ]
+        }
+      ],
+      "keys": []
+    }
+  }
+}

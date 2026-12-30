@@ -1,0 +1,27 @@
+[48;2;220;147;0m[38;2;61;40;0m PostHog Wizard v0.0.0-test                        Feedback: wizard@posthog.com [39m[49m
+
+ [2mStep 1 of 2 · Coding agents[22m
+ [1m[38;2;220;147;0mThe PostHog MCP is ready in 1 coding agent[39m[22m
+
+   [32m✔[39m Cursor   [2mMCP             [22m[32mInstalled[39m
+
+ [2mTake the guided tour anytime with [1mnpx @posthog/wizard mcp tutorial[22m
+ [2mTo remove it, exit and run [1mnpx @posthog/wizard mcp remove[22m.
+
+ [36mPress enter to continue ▶[39m
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

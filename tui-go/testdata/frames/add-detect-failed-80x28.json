@@ -1,0 +1,76 @@
+{
+  "size": {
+    "columns": 80,
+    "rows": 28
+  },
+  "keys": [],
+  "frame": {
+    "type": "frame",
+    "version": "0.0.0-test",
+    "hud": null,
+    "view": {
+      "id": "detect-failed",
+      "blocks": [
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "Adding the PostHog MCP to your coding agents",
+              "tone": "accent",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "type": "gap"
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "✖ Couldn't check which editors are installed",
+              "tone": "error",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": " editor probe crashed",
+              "dim": true
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": " Run with --debug for the full output, or report it at github.com/PostHog/wizard/issues.",
+              "dim": true
+            }
+          ]
+        },
+        {
+          "type": "gap"
+        },
+        {
+          "type": "text",
+          "spans": [
+            {
+              "text": "Press enter to continue ▶",
+              "tone": "primary"
+            }
+          ]
+        }
+      ],
+      "keys": [
+        {
+          "key": "enter",
+          "action": "continue"
+        }
+      ]
+    }
+  }
+}
