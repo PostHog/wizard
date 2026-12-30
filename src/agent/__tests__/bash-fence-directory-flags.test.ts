@@ -128,6 +128,8 @@ describe('package manager directory flags', () => {
     'yarn exec eslint --cwd ../outside',
     'bun exec eslint --cwd ../outside',
     'uv pip install -t=/tmp/elsewhere x',
+    'npm install --prefix=\v/tmp/elsewhere x',
+    'npm install --prefix \u00a0/tmp/elsewhere x',
   ])('denies %s', (command) => {
     expect(allowed(command)).toBe(false);
   });

@@ -190,7 +190,13 @@ function directoryProblem(
     return `${quoted.raw} needs a plain relative path inside the project, with no quotes or escapes.`;
   }
   const value = optionValue(option);
-  if (value !== undefined && isProjectDirectory(value)) return undefined;
+  if (
+    value !== undefined &&
+    value === value.trim() &&
+    isProjectDirectory(value)
+  ) {
+    return undefined;
+  }
   return `A directory flag needs a relative path inside the project, such as ${bin} --dir <path>.`;
 }
 
