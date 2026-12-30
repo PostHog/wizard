@@ -9,8 +9,8 @@ vi.mock(import('@utils/clipboard'), async (importOriginal) => {
 });
 
 import { openInBrowser } from '@utils/clipboard';
-import { press } from '@tui/__tests__/helpers/press.no-jest';
-import { AuditAreaPane } from '../screens/AuditAreaPane';
+import { press } from './helpers/press.no-jest';
+import { AuditAreaPane } from '@tui/programs/audit/screens/AuditAreaPane';
 
 const PENDING: AuditCheck = {
   id: 'sdk',
