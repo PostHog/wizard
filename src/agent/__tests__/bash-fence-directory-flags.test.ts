@@ -35,6 +35,9 @@ describe('package manager directory flags', () => {
     'pnpm --dir mcp-server list @modelcontextprotocol/sdk',
     'npm --prefix mcp-server ls posthog-node',
     'pnpm --filter web --dir mcp-server add posthog-js',
+    'pip install --target vendor requests',
+    'python -m pip install --prefix=mcp-server requests',
+    'pip install --pre requests',
   ])('allows %s', (command) => {
     expect(allowed(command)).toBe(true);
   });
@@ -60,6 +63,25 @@ describe('package manager directory flags', () => {
     'npm --prefix ../outside install x',
     'yarn --cwd ../outside add x',
     'bun add x --cwd ../outside',
+    "npm install '--prefix=/tmp/elsewhere'",
+    'npm install --prefix\\=/tmp/elsewhere',
+    "pnpm install '-C' '/tmp/elsewhere'",
+    'pnpm install -\\C /tmp/elsewhere',
+    'npm install --prefix "mcp-server"',
+    'pip install --prefix /tmp/elsewhere x',
+    'pip3 install --target=../outside x',
+    'pip install -t/tmp/elsewhere x',
+    'python -m pip install -t /tmp/elsewhere x',
+    'uv pip install --root /tmp/elsewhere x',
+    '.venv/bin/pip install --src link x',
+    'pip install --targ /tmp/elsewhere x',
+    'pip install -qt/tmp/elsewhere x',
+    'python -m pip install --prefi ../outside x',
+    'pip install --user x',
+    'uv pip install --system x',
+    'pip install --target ~/elsewhere x',
+    'pip install {--target,/tmp/elsewhere} x',
+    'npm install {--prefix=/tmp/elsewhere,x}',
   ])('denies %s', (command) => {
     expect(allowed(command)).toBe(false);
   });

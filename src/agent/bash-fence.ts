@@ -18,6 +18,15 @@
 import fs from 'fs';
 import path from 'path';
 import { LINTING_TOOLS } from './safe-tools';
+import {
+  DIRECTORY_FLAGS,
+  DIRECTORY_FLAG_ASSIGNMENT,
+  NODE_MANAGERS,
+  dangerousFlag,
+  directoryFlagValues,
+  isPlainToolSpec,
+} from './bash-fence-flags';
+import { shellWords, type ShellWord } from './shell-words';
 import { isClaudeSettingsPath, isEnvFileNameAnyCase } from '@utils/env-scan';
 
 export type BashFenceDecision =
@@ -38,7 +47,6 @@ export type BashFenceOptions = {
   hogPath?: () => string | null;
 };
 
-const NODE_MANAGERS = new Set(['npm', 'pnpm', 'yarn', 'bun']);
 const GRADLE_MANAGERS = new Set(['gradle', 'gradlew', './gradlew']);
 const MAVEN_MANAGERS = new Set(['mvn', 'mvnw', './mvnw']);
 
@@ -165,9 +173,6 @@ const XCODEBUILD_DENIED_ACTIONS = new Set(['test', 'test-without-building']);
 
 const DANGEROUS_OPERATORS = /[;`$()]/;
 
-// Package manager flags that run a command in another directory.
-const DIRECTORY_FLAGS = new Set(['--dir', '-C', '--prefix', '--cwd']);
-const DIRECTORY_FLAG_ASSIGNMENT = /^--(?:dir|prefix|cwd)=/;
 // Quotes, escapes, globs and home expansion would make the path bash passes differ from the one checked here.
 const DIRECTORY_SHELL_CHARS = /[*?[\]~{}'"\\]/;
 
@@ -227,6 +232,21 @@ function isMachineHog(executable: string, options: BashFenceOptions) {
   return options.hogPath?.() === executable;
 }
 
+function plainHogDecision(
+  words: ShellWord[],
+  command: string,
+  options: BashFenceOptions,
+): BashFenceDecision {
+  if (words.some((word) => word.raw !== word.value)) {
+    return denyCommand(command, HOG_SHAPES);
+  }
+  return hogDecision(
+    words.map((word) => word.value),
+    command,
+    options,
+  );
+}
+
 function hogDecision(
   parts: string[],
   command: string,
@@ -268,21 +288,6 @@ function isNodeScriptName(token: string): boolean {
 
 function isLintingTool(token: string): boolean {
   return LINTING_TOOLS.includes(token) || token === 'tsc';
-}
-
-/** The directories a package manager command names with a directory flag. Tool arguments after `exec` or `--` aren't its own. */
-function directoryFlagValues(parts: string[]): string[] {
-  const values: string[] = [];
-  for (let i = 1; i < parts.length; i++) {
-    const t = parts[i];
-    if (t === '--' || t === 'exec') break;
-    if (DIRECTORY_FLAGS.has(t)) {
-      values.push(parts[++i] ?? '');
-    } else if (DIRECTORY_FLAG_ASSIGNMENT.test(t)) {
-      values.push(t.slice(t.indexOf('=') + 1));
-    }
-  }
-  return values;
 }
 
 /** A relative path to the project root or a folder inside it, with symlinks resolved. */
@@ -376,8 +381,7 @@ function npxDecision(parts: string[], command: string): BashFenceDecision {
       'npx may only run a known tool directly: tsc, expo, pod-install, cap, or a lint/format tool (eslint, prettier, biome, ...).',
     );
   }
-  const name = target.replace(/@[^@/]*$/, ''); // eslint@8 -> eslint
-  if (NPX_TOOLS.has(name)) return { allowed: true };
+  if (isPlainToolSpec(target, NPX_TOOLS)) return { allowed: true };
   return denyCommand(
     command,
     'npx may only run a known tool directly: tsc, expo, pod-install, cap, or a lint/format tool (eslint, prettier, biome, ...).',
@@ -451,12 +455,17 @@ function commandDecision(
   command: string,
   options: BashFenceOptions,
 ): BashFenceDecision {
-  const parts = command.split(/\s+/).filter(Boolean);
+  const words = shellWords(command);
+  const parts = words.map((word) => word.value);
   const raw = parts[0];
   if (!raw) return denyCommand(command, ALLOWED_TOOLS_SUMMARY);
   // A venv-local interpreter (`.venv/bin/pip`, `venv/bin/python3`) is the
   // sanctioned way to install on Python — judge it as the tool it is.
   const bin = raw.match(VENV_BIN)?.[1] ?? raw;
+  const flag = dangerousFlag(bin, words, (directory) =>
+    isProjectDirectory(directory, options.projectRoot),
+  );
+  if (flag) return denyCommand(command, flag);
   // A lint/format tool installed into the venv is reached by its venv path;
   // anything else under `<venv>/bin/` stays denied (it would be arbitrary exec).
   const venvTool = raw === bin ? raw.match(VENV_TOOL)?.[1] : undefined;
@@ -466,7 +475,8 @@ function commandDecision(
   if (GRADLE_MANAGERS.has(bin)) return gradleDecision(parts, command);
   if (MAVEN_MANAGERS.has(bin)) return mavenDecision(parts, command);
   if (bin === 'xcodebuild') return xcodebuildDecision(parts, command);
-  if (isMachineHog(raw, options)) return hogDecision(parts, command, options);
+  if (isMachineHog(raw, options))
+    return plainHogDecision(words, command, options);
   if (bin === 'rm') {
     return denyCommand(
       command,
@@ -539,19 +549,7 @@ function commandDecision(
         `Allowed go mod subcommands: ${GO_MOD_SUBCOMMANDS.join(', ')}.`,
       );
     }
-    if (parts[1] && GO_SUBCOMMANDS.includes(parts[1])) {
-      // -toolexec runs an arbitrary program on every build/vet action, so the
-      // allowed verbs above are not safe with it. Deny it explicitly.
-      const toolexec = parts
-        .slice(2)
-        .find((p) => p === '-toolexec' || p.startsWith('-toolexec='));
-      if (toolexec)
-        return denyCommand(
-          command,
-          'The -toolexec flag runs an arbitrary program during the build and is not allowed.',
-        );
-      return { allowed: true };
-    }
+    if (parts[1] && GO_SUBCOMMANDS.includes(parts[1])) return { allowed: true };
     return denyCommand(
       command,
       `Allowed go subcommands: ${GO_SUBCOMMANDS.join(
