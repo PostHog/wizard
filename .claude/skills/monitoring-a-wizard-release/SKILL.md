@@ -25,7 +25,8 @@ previous version, and the change that counts as a regression. Cover these five:
 1. **Usage.** Runs started per program.
 2. **Run duration.** p50 and p90 wall clock per run.
 3. **Cost.** LLM cost per run.
-4. **Completion rate.** Runs started that finish with `status = success`.
+4. **Completion rate.** Successes divided by runs that logged in, leaving out
+   cancels before the agent started. Track the login rate as its own number.
 5. **Outcomes.** Success, cancelled, and error, with errors split by error code.
 
 Split each one by `version`. Also split by `program_id`, `harness`, and `model`
@@ -44,10 +45,10 @@ All of these fired in the last 14 days. Every wizard event carries `run_id`,
 
 | Event                               | Use it for                | Properties that matter                                                                                         |
 | ----------------------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `wizard: started`                   | Runs started              | `program_id`, `version`, `run_id`, `terminal`, `terminal_columns`, `terminal_rows`                             |
+| `wizard: started`                   | Runs opened               | `program_id`, `version`, `run_id`, `terminal`, `terminal_columns`, `terminal_rows`                             |
 | `wizard: auth complete`             | Runs past login           | `program_id`, `version`                                                                                        |
 | `wizard: switchboard resolved`      | Runner choice per run     | `harness` (`pi`, `anthropic`), `sequence` (`orchestrator`, `linear`), `model`                                  |
-| `setup wizard finished`             | The one terminal event    | `status` (`success`, `cancelled`, `error`), `run_phase`                                                        |
+| `setup wizard finished`             | The one terminal event    | `status` (`success`, `cancelled`, `error`), `stage`, `run_phase`                                               |
 | `wizard: orchestrator run finished` | Orchestrator run shape    | `total_duration_ms`, `tasks_total`, `tasks_failed`, `retried_task_count`                                       |
 | `wizard: orchestrator task failed`  | Failed tasks              | `type` (task type), `error`                                                                                    |
 | `wizard: agent aborted`             | Aborted runs              | `failure_mode`, `duration_seconds`                                                                             |
@@ -59,8 +60,18 @@ Traps:
 
 - `wizard: agent completed` fires once per task under the orchestrator. Its
   `duration_ms` is task time, not run time. Never use it to count runs.
-- `wizard: agent started` fires before login, so it is not a sign that work
-  began.
+- `wizard: agent started` fires after login, right before the agent's first
+  model request, once per agent run. A program with follow-up runs sends one for
+  each. Older versions send it before login. A version sends it after login when
+  its `setup wizard finished` events carry `stage`, so compare it only between
+  versions that both do, or both don't.
+- `stage` on `setup wizard finished` says where the run ended: `before_login`,
+  `login`, `setup` (logged in, agent not started) or `run`. For a version that
+  doesn't send it, treat a cancel as before the agent when the run has no
+  `wizard: orchestrator started`, `wizard: agent completed` or
+  `wizard: agent aborted`.
+- Runs that leave at login often send no `setup wizard finished`. Count login
+  drop-off as runs with no `wizard: auth complete`.
 - `$ai_generation` has `run_id` but no `version`. Join it to `wizard: started`
   on `run_id` to get cost per version.
 - The orchestrator sets `model = chosen-per-task`. Per-task models are on
@@ -77,14 +88,14 @@ Traps:
 
 ## Insights to build or reuse
 
-| Metric       | Build                                                                                                                                     | Regression                                                       |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| Usage        | Trend, `wizard: started` total count, breakdown `program_id`, daily                                                                       | A program drops to near zero, or runs fall with no outside cause |
-| Completion   | Funnel `wizard: started` → `wizard: auth complete` → `setup wizard finished` where `status = success`, 2 hour window, breakdown `version` | Last step drops more than 3 points against the previous version  |
-| Outcomes     | Trend, `setup wizard finished` total count, breakdown `status`, then a second trend on `$exception` with breakdown `error_code`           | Error share rises, or a new `PHW_*` code shows up                |
-| Duration     | Trend on `wizard: orchestrator run finished`, p50 and p90 of `total_duration_ms`, breakdown `version`                                     | p50 or p90 up more than 20%                                      |
-| Cost         | SQL below, or the [cost by program tile](https://us.posthog.com/project/2/insights/6yCE0nor)                                              | Cost per run up more than 20%                                    |
-| Orchestrator | Trend on `wizard: orchestrator task failed`, breakdown `type`                                                                             | One task type starts failing                                     |
+| Metric       | Build                                                                                                                                                                                                                                                                                              | Regression                                                       |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Usage        | Trend, `wizard: started` total count, breakdown `program_id`, daily                                                                                                                                                                                                                                | A program drops to near zero, or runs fall with no outside cause |
+| Completion   | `completion_pct` in the SQL below. As a chart: funnel `wizard: auth complete` → `setup wizard finished` where `status = success`, 2 hour window, breakdown `version`. The funnel keeps cancels in `setup` in its denominator, so it reads lower than `completion_pct`: compare it only with itself | Either drops more than 3 points against the previous version     |
+| Outcomes     | Trend, `setup wizard finished` total count, breakdown `status`, then a second trend on `$exception` with breakdown `error_code`                                                                                                                                                                    | Error share rises, or a new `PHW_*` code shows up                |
+| Duration     | Trend on `wizard: orchestrator run finished`, p50 and p90 of `total_duration_ms`, breakdown `version`                                                                                                                                                                                              | p50 or p90 up more than 20%                                      |
+| Cost         | SQL below, or the [cost by program tile](https://us.posthog.com/project/2/insights/6yCE0nor)                                                                                                                                                                                                       | Cost per run up more than 20%                                    |
+| Orchestrator | Trend on `wizard: orchestrator task failed`, breakdown `type`                                                                                                                                                                                                                                      | One task type starts failing                                     |
 
 One query covers runs, outcomes, and cost per version. Change the window and the
 program as needed:
@@ -100,10 +111,15 @@ WITH runs AS (
   GROUP BY run_id),
 fin AS (
   SELECT toString(properties.run_id) AS run_id,
-         argMax(toString(properties.status), timestamp) AS status
+         argMax(toString(properties.status), timestamp) AS status,
+         argMax(toString(properties.stage), timestamp) AS stage
   FROM events
   WHERE timestamp >= now() - INTERVAL 7 DAY AND event = 'setup wizard finished'
   GROUP BY run_id),
+auth AS (
+  SELECT DISTINCT toString(properties.run_id) AS run_id
+  FROM events
+  WHERE timestamp >= now() - INTERVAL 7 DAY AND event = 'wizard: auth complete'),
 cost AS (
   SELECT toString(properties.run_id) AS run_id,
          sum(toFloat(properties.$ai_total_cost_usd)) AS usd
@@ -112,12 +128,15 @@ cost AS (
     AND toString(properties.$ai_product) LIKE 'wizard:%'
   GROUP BY run_id)
 SELECT r.version, count() AS runs,
-       round(countIf(f.status = 'success') / count() * 100, 1) AS success_pct,
-       round(countIf(f.status = 'error') / count() * 100, 1) AS error_pct,
-       round(countIf(f.status = 'cancelled') / count() * 100, 1) AS cancelled_pct,
+       countIf(a.run_id = r.run_id) AS logged_in,
+       round(logged_in / runs * 100, 1) AS login_pct,
+       countIf(a.run_id = r.run_id AND f.status = 'cancelled' AND f.stage = 'setup') AS cancelled_in_setup,
+       round(countIf(a.run_id = r.run_id AND f.status = 'success') / (logged_in - cancelled_in_setup) * 100, 1) AS completion_pct,
+       round(countIf(a.run_id = r.run_id AND f.status = 'error') / logged_in * 100, 1) AS error_pct,
        round(avgIf(c.usd, c.usd > 0), 2) AS cost_per_run_usd
 FROM runs AS r
 LEFT JOIN fin AS f ON f.run_id = r.run_id
+LEFT JOIN auth AS a ON a.run_id = r.run_id
 LEFT JOIN cost AS c ON c.run_id = r.run_id
 WHERE r.program = 'posthog-integration'
 GROUP BY r.version
@@ -125,8 +144,9 @@ HAVING runs > 50
 ORDER BY r.version DESC
 ```
 
-About 10% of runs send no `setup wizard finished`, so the three shares do not
-add up to 100.
+About 10% of runs send no `setup wizard finished`, so the shares do not add up
+to 100. A version that sends no `stage` has no `cancelled_in_setup`, so its
+`completion_pct` reads low.
 
 ## Starting points
 

@@ -3,6 +3,7 @@
  * Extracted from StatusTab logic.
  */
 
+import { Fragment } from 'react';
 import { Box, Text } from 'ink';
 import { Spinner } from '@inkjs/ui';
 import { Colors, Icons } from '@tui/styles';
@@ -11,6 +12,7 @@ import { LoadingBox } from './LoadingBox.js';
 export interface ProgressItem {
   label: string;
   activeForm?: string;
+  detail?: string; // shown under the row while it is pending
   status: 'pending' | 'in_progress' | 'completed' | 'skipped' | 'failed';
 }
 
@@ -59,10 +61,17 @@ export const ProgressList = ({ items, title }: ProgressListProps) => {
 
         // One row per task: the pane is half the terminal, so truncate.
         return (
-          <Text key={i} wrap="truncate">
-            <Text color={color}>{icon}</Text>{' '}
-            <Text dimColor={item.status === 'pending'}>{label}</Text>
-          </Text>
+          <Fragment key={i}>
+            <Text wrap="truncate">
+              <Text color={color}>{icon}</Text>{' '}
+              <Text dimColor={item.status === 'pending'}>{label}</Text>
+            </Text>
+            {item.detail && item.status === 'pending' && (
+              <Box paddingLeft={2}>
+                <Text dimColor>{item.detail}</Text>
+              </Box>
+            )}
+          </Fragment>
         );
       })}
       {total > 0 && (

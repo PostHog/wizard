@@ -295,8 +295,11 @@ async function invokeProgram(
   // Log lines and the spinner from program code arrive as the program's own run's progress.
   const emit = (event: AgentProgress) => progress.deliver(runId, event);
   const runner = storeRunner(store, emit);
-  const login = () =>
-    park(
+  const login = async (): Promise<ResolvedProgramCredentials> => {
+    if (!input.credentials && !store.session.credentials) {
+      analytics.setRunStage('login');
+    }
+    const resolved = await park(
       logIn(programId, store, {
         credentials: input.credentials,
         provider: options.credentials,
@@ -304,6 +307,10 @@ async function invokeProgram(
         completionScopeOptional: config.completionScopeOptional,
       }),
     );
+    // Logged in, and still asking for approval, picking a project or getting ready.
+    analytics.setRunStage('setup');
+    return resolved;
+  };
 
   /**
    * The picker can still move the run: no caller named a project, and the
@@ -417,16 +424,10 @@ async function invokeProgram(
   const unregisterLedger = ledger ? registerCleanup(releaseLedger) : undefined;
   try {
     let run: ProgramRun | undefined;
-    /** The run is resolved: tag the analytics, name the skill and report the start, once. */
-    const started = (resolved: ProgramRun, report: boolean): void => {
+    /** The run is resolved: tag the analytics and name the skill. */
+    const resolvedAs = (resolved: ProgramRun): void => {
       analytics.setProgramTags(resolved.analyticsTags);
       store.setSkillId(resolved.skillId ?? resolved.integrationLabel);
-      if (!report) return;
-      analytics.wizardCapture('agent started', {
-        integration: resolved.integrationLabel,
-        program_id: programId,
-        skill_id: resolved.skillId ?? null,
-      });
     };
     // A discovery-only run starts no agent, so it resolves no run.
     if (!stopped && !input.discoveryOnly) {
@@ -449,9 +450,7 @@ async function invokeProgram(
     });
     if (outage) return settle(RunOutcome.Failed, outage);
 
-    // A run whose start waits for the pick reports it once the pick resolves it.
-    const reportedStart = run !== undefined;
-    if (run) started(run, true);
+    if (run) resolvedAs(run);
 
     // Everything before the first agent run: a rejection fails the run, unless the caller aborted.
     let credentials: ResolvedProgramCredentials;
@@ -627,7 +626,7 @@ async function invokeProgram(
           const unmet = detectionFailure(config, store.session);
           if (unmet) return settleDetection(unmet);
           run = await resolveRun(config, store, runner);
-          started(run, !reportedStart);
+          resolvedAs(run);
           pair.project.path = target;
           // The questions were asked of the project the run started in; the pair's project gets its own answers.
           if (usesDecisions) await park(askDecisions(false));
@@ -685,13 +684,18 @@ async function invokeProgram(
         ownRun && !(scoped && typeof planned.config.run === 'function')
           ? ownRun
           : await resolveRun(planned.config, store, runner, scoped);
-      if (!ownRun) {
+      let agentStarted = false;
+      /** The agent is about to make its first model request: report it once per agent run. */
+      const reportAgentStart = (): void => {
+        if (agentStarted) return;
+        agentStarted = true;
+        analytics.setRunStage('run');
         analytics.wizardCapture('agent started', {
           integration: agentRun.integrationLabel,
           program_id: planned.config.id,
           skill_id: agentRun.skillId ?? null,
         });
-      }
+      };
 
       // The skills a run installs are for its agent only; remove them when it ends, however it ends.
       const skillsBefore = listSkillFolders(runDir);
@@ -786,8 +790,10 @@ async function invokeProgram(
           },
           {
             interaction: options.interaction,
-            onProgress: (event) =>
-              observer.onEvent(event, () => applyAgentProgress(store, event)),
+            onProgress: (event) => {
+              if (event.kind === 'inference') reportAgentStart();
+              observer.onEvent(event, () => applyAgentProgress(store, event));
+            },
             signal: options.signal,
           },
         );

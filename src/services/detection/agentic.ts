@@ -348,6 +348,7 @@ function detectionRunDefinition(prompt: string): AgentRunDefinition {
 function reachesUi(event: AgentProgress): boolean {
   switch (event.kind) {
     case 'lifecycle':
+    case 'inference':
     case 'completion':
     case 'spinner':
       return false;

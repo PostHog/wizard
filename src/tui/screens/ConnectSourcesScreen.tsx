@@ -146,14 +146,18 @@ const ConnectSourcesCard = ({
       store.markAllConnectSourcesOpened(requestId);
     }
   };
-  const openFocused = (url: string) =>
+  const openFocused = (url: string) => {
+    store.noteConnectUsed(requestId);
     void openInBrowser(url).then((didOpen) => {
       if (didOpen) markFocusedOpened();
     });
-  const copyFocused = (url: string) =>
+  };
+  const copyFocused = (url: string) => {
+    store.noteConnectUsed(requestId);
     void copyToClipboard(url).then((didCopy) => {
       if (didCopy) markFocusedOpened();
     });
+  };
   const leave = () => {
     store.resolvePendingConnect({
       opened: rows
@@ -197,6 +201,7 @@ const ConnectSourcesCard = ({
       action: 'move',
       priority: 0,
       handler: (_input, key) => {
+        store.noteConnectUsed(requestId);
         const step = key.upArrow ? -1 : 1;
         const count = continueIndex + 1;
         setFocusedIndex((current) => (current + step + count) % count);

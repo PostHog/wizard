@@ -144,6 +144,7 @@ export interface TaskSnapshot {
   content: string;
   status: string;
   activeForm?: string;
+  detail?: string; // a line shown under the task while it is pending
 }
 
 export type ProgressLogLevel = 'info' | 'warn' | 'error' | 'success' | 'step';
@@ -159,6 +160,8 @@ export type AgentProgress =
   | { kind: 'binding'; binding: ResolvedBinding }
   /** The run's main work has started. */
   | { kind: 'lifecycle'; phase: 'started' }
+  /** The agent is about to make its first model request; no question to the user comes before it. */
+  | { kind: 'inference' }
   /** The run finished and the caller may show its outro. */
   | { kind: 'lifecycle'; phase: 'completed'; message: string }
   /** The run spinner: start, stop or change its message. One per run. */
@@ -229,6 +232,8 @@ export interface AgentInteraction {
       onConnectedChange?: (
         listener: (connectedKinds: string[]) => void,
       ) => () => void;
+      /** The user pressed a key on the screen, tried to open or copy a link, or a source connected. */
+      onUsed?: () => void;
     },
   ) => Promise<ConnectResult>;
 }

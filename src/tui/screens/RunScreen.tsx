@@ -43,6 +43,7 @@ export const RunScreen = ({ store }: RunScreenProps) => {
   const progressItems: ProgressItem[] = store.tasks.map((t) => ({
     label: t.label,
     activeForm: t.activeForm,
+    detail: t.detail,
     status: t.status,
   }));
 

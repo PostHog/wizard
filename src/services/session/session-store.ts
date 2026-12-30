@@ -46,6 +46,7 @@ export interface TaskItem {
   sourceStatus?: string;
   label: string;
   activeForm?: string;
+  detail?: string;
   status: TaskStatus;
   /** Legacy compat */
   done: boolean;
@@ -100,6 +101,7 @@ export class SessionStore {
   private resolvePendingQuestionFn: ((answers: AskAnswers) => void) | null =
     null;
   private resolveTaskNoticeFn: ((keep: boolean) => void) | null = null;
+  private noteConnectUsedFn: (() => void) | null = null;
   private resolvePendingConnectFn:
     | ((connectResult: ConnectResult) => void)
     | null = null;
@@ -462,6 +464,7 @@ export class SessionStore {
       content: string;
       status: string;
       activeForm?: string;
+      detail?: string;
     }>,
   ): void {
     const incoming = todos.map((t) => {
@@ -472,6 +475,7 @@ export class SessionStore {
         sourceStatus: isTaskStatus(t.status) ? undefined : t.status,
         label: t.content,
         activeForm: t.activeForm,
+        detail: t.detail,
         status,
         done: status === TaskStatus.Completed,
       };
@@ -567,7 +571,10 @@ export class SessionStore {
     this.resolvePendingQuestion(cancelled);
   }
 
-  requestConnect(request: PendingConnect): Promise<ConnectResult> {
+  requestConnect(
+    request: PendingConnect,
+    onUsed?: () => void,
+  ): Promise<ConnectResult> {
     if (this.resolvePendingConnectFn) {
       throw new Error(
         'requestConnect called while another connect request is pending',
@@ -576,6 +583,7 @@ export class SessionStore {
     const finished = new Promise<ConnectResult>((resolve) => {
       this.resolvePendingConnectFn = resolve;
     });
+    this.noteConnectUsedFn = onUsed ?? null;
     this.set('pendingConnect', request);
     analytics.wizardCapture('connect sources shown', {
       source_count: request.sources.length,
@@ -589,8 +597,14 @@ export class SessionStore {
   resolvePendingConnect(connectResult: ConnectResult): void {
     const resolve = this.resolvePendingConnectFn;
     this.resolvePendingConnectFn = null;
+    this.noteConnectUsedFn = null;
     this.set('pendingConnect', null);
     resolve?.(connectResult);
+  }
+
+  /** Report that the user used the connect screen, which keeps it open longer. */
+  noteConnectUsed(): void {
+    this.noteConnectUsedFn?.();
   }
 
   markConnectSourcesConnected(
@@ -599,6 +613,9 @@ export class SessionStore {
   ): void {
     const pending = this.session.pendingConnect;
     if (pending?.id !== requestId) return;
+    const before = new Set(pending.connected ?? []);
+    if (connectedKinds.some((kind) => !before.has(kind)))
+      this.noteConnectUsed();
     this.set('pendingConnect', { ...pending, connected: connectedKinds });
   }
 
@@ -694,6 +711,7 @@ export function applyAgentProgress(
           content: t.content,
           status: t.status,
           activeForm: t.activeForm,
+          detail: t.detail,
         })),
       );
       return;
@@ -715,6 +733,7 @@ export function applyAgentProgress(
       return;
     }
     case 'binding': // display-only: the agent reports its pick, no host reads it
+    case 'inference':
     case 'spinner':
     case 'log':
     case 'stage':

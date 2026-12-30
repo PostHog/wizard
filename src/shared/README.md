@@ -54,8 +54,10 @@ Modules callers reach most:
   when this process installed it from the same URL. An entry whose id is not
   one plain name is refused before a folder is made. `WIZARD_MARKER` is the
   file every installed skill folder carries.
-- `@shared/ask-policy`: `shouldDisableAsk(flags)` and `LONGER_ASK_TIMEOUT_MS`,
-  when `wizard_ask` may reach a human and how long an errand question waits.
+- `@shared/ask-policy`: `shouldDisableAsk(flags)`, `LONGER_ASK_TIMEOUT_MS` and
+  `CONNECT_UNTOUCHED_TIMEOUT_MS`: when `wizard_ask` may reach a human, how long
+  an errand question waits, and how long a connect screen waits for the user to
+  use it.
 - `@shared/secret-vault`: the session-scoped vault the tools resolve secret references through.
 - `@shared/health-checks`: `evaluateWizardReadiness`, `checkAllExternalServices` and the gateway and skills-origin endpoint checks.
 - `@shared/mcp-clients/install`: detect the supported MCP clients, and add,

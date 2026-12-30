@@ -60,7 +60,7 @@ function seedSources(n: number) {
 }
 
 describe('warehouse seed task', () => {
-  it('queues one task carrying the detected source', () => {
+  it('queues one task carrying the detected source, without the evidence it was found by', () => {
     const tasks = seed(
       session({
         frameworkContext: { [DETECTED_WAREHOUSE_SOURCES_KEY]: [POSTGRES] },
@@ -70,11 +70,7 @@ describe('warehouse seed task', () => {
     expect(tasks).toHaveLength(1);
     expect(tasks[0].type).toBe('warehouse');
     expect(tasks[0].inputs?.sources).toEqual([
-      {
-        kind: 'Postgres',
-        label: 'Postgres',
-        matchedSignal: 'pg in package.json',
-      },
+      { kind: 'Postgres', label: 'Postgres' },
     ]);
   });
 
@@ -161,26 +157,23 @@ describe('warehouse seed task sources', () => {
       'Source0',
       'Source1',
     ]);
-    expect(tasks[0].notice?.body.join(' ')).toContain('2 more');
   });
 });
 
-describe('warehouse task notice', () => {
-  const notice = () =>
-    seed(
-      session({
-        frameworkContext: { [DETECTED_WAREHOUSE_SOURCES_KEY]: [POSTGRES] },
-      }),
-    )[0].notice;
-
-  it('links the warehouse sources docs', () => {
-    expect(notice()?.docsUrl).toBe(
-      'https://posthog.com/docs/data-warehouse/sources',
-    );
+describe('warehouse task detail', () => {
+  it.each([
+    [1, 'Found Source 0. You can connect it in a few minutes.'],
+    [2, 'Found Source 0 and Source 1. You can connect them in a few minutes.'],
+    [
+      9,
+      'Found Source 0, Source 1 and Source 2. You can connect them in a few minutes.',
+    ],
+  ])('names the sources the step takes, of %i detected', (count, detail) => {
+    expect(seedSources(count)[0].detail).toBe(detail);
   });
 
-  it('names what was detected', () => {
-    expect(notice()?.items).toEqual(['Postgres']);
+  it('is queued without a question at the start of the run', () => {
+    expect(seedSources(1)[0].notice).toBeUndefined();
   });
 });
 
@@ -196,21 +189,5 @@ describe('warehouse seed task size', () => {
       'Source1',
       'Source2',
     ]);
-  });
-
-  it('names only the sources the step will ask about', () => {
-    const notice = seedSources(9)[0].notice;
-
-    expect(notice?.items).toEqual(['Source 0', 'Source 1', 'Source 2']);
-  });
-
-  it('says where the sources it did not take are going', () => {
-    expect(seedSources(9)[0].notice?.body.join(' ')).toContain('6 more');
-  });
-
-  it('says nothing about a remainder when there is none', () => {
-    expect(seedSources(3)[0].notice?.body.join(' ')).not.toContain(
-      'more we can connect',
-    );
   });
 });

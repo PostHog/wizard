@@ -230,3 +230,67 @@ it('ignores a late open from an earlier connect request', () => {
 
   expect(store.connectOpenedKinds('connect-2')).toEqual(['Hubspot']);
 });
+
+it('reports each page the user opens, so the screen stays open longer', () => {
+  const store = new WizardStore();
+  const onUsed = vi.fn();
+  void store.sessions.requestConnect(
+    { id: 'connect-1', sources: [], indexUrl: INDEX_URL },
+    onUsed,
+  );
+  store.markConnectSourceOpened('connect-1', 'Stripe');
+  store.markConnectSourceOpened('connect-1', 'Stripe');
+  store.markAllConnectSourcesOpened('connect-1');
+  expect(onUsed).toHaveBeenCalledTimes(2);
+
+  store.resolvePendingConnect({ opened: [], openedAllSources: false });
+  store.sessions.noteConnectUsed();
+  expect(onUsed).toHaveBeenCalledTimes(2);
+});
+
+it.each([
+  ['a key press', [DOWN], true],
+  ['an open that fails', ['o'], false],
+  ['a copy that fails', ['c'], false],
+])('counts %s as using the screen', async (_name, keys, opens) => {
+  vi.mocked(openInBrowser).mockResolvedValue(opens);
+  vi.mocked(copyToClipboard).mockResolvedValue(opens);
+  const store = new WizardStore();
+  const onUsed = vi.fn();
+  void store.sessions.requestConnect(
+    {
+      id: 'connect-1',
+      indexUrl: INDEX_URL,
+      sources: [
+        {
+          kind: 'Stripe',
+          authMethod: 'oauth',
+          connectUrl: `${INDEX_URL}/Stripe`,
+        },
+      ],
+    },
+    onUsed,
+  );
+  const screen = renderScreen(store);
+  await settle();
+
+  await press(screen, ...keys);
+
+  expect(onUsed).toHaveBeenCalled();
+  expect(store.connectOpenedKinds('connect-1')).toEqual([]);
+});
+
+it('counts a source that newly connects as using the screen', () => {
+  const store = new WizardStore();
+  const onUsed = vi.fn();
+  void store.sessions.requestConnect(
+    { id: 'connect-1', sources: [], indexUrl: INDEX_URL },
+    onUsed,
+  );
+
+  store.sessions.markConnectSourcesConnected('connect-1', []);
+  expect(onUsed).not.toHaveBeenCalled();
+  store.sessions.markConnectSourcesConnected('connect-1', ['Stripe']);
+  store.sessions.markConnectSourcesConnected('connect-1', ['Stripe']);
+  expect(onUsed).toHaveBeenCalledOnce();
+});

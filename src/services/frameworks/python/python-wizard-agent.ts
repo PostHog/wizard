@@ -18,6 +18,8 @@ import {
 
 const MINIMUM_PYTHON_VERSION = '3.8.0';
 const EXTRA_IGNORE = ['**/env/**', '**/.env/**'];
+// A manifest that only installs test tooling does not make the project a Python app.
+const MANIFEST_IGNORE = [...EXTRA_IGNORE, '**/test/**', '**/tests/**'];
 
 type PythonContext = {
   packageManager?: PythonPackageManager;
@@ -58,7 +60,7 @@ export const PYTHON_AGENT_CONFIG: FrameworkConfig<PythonContext> = {
         ],
         {
           cwd: installDir,
-          extraIgnore: EXTRA_IGNORE,
+          extraIgnore: MANIFEST_IGNORE,
         },
       );
 
