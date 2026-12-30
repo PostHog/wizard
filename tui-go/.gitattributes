@@ -1,0 +1,2 @@
+# Windows checkouts keep LF: gofmt and the recorded frames need it.
+* text=auto eol=lf

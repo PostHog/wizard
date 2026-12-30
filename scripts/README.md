@@ -26,6 +26,7 @@ real ink render) and is driven purely by store state manipulation; a PTY parent
 | **`wizard-ci-mcp.no-jest.ts`**     | Stdio MCP server: `open_app`, `read_state`, `perform_action`, `render_screen`, `run_agent`. Screen output is plain text.                                                                                                                 | Spawns the host; `open_app` requires `appDir` and `projectId`, with optional `keyFile`, `apiKey`, `region`   |
 | **`chunk-manifest.no-jest.ts`**    | Prints a structural manifest of `dist/`: per chunk, the source files it contains and the chunks it imports, hash suffixes stripped. `--summary` prints chunk names plus the sorted source set. A reading tool, nothing diffs its output. | A built `dist/`                                                                                              |
 | **`visual-dags.no-jest.ts`**       | `pnpm visual-dags`: draws every program's task graph from its `agent/` prompts' frontmatter, as the waves the orchestrator runs, and opens the page. `NO_OPEN=1` only writes it.                                                         | Nothing                                                                                                      |
+| **`go-tui-check.no-jest.ts`**      | Runs the real `mcp add` and `mcp remove` with each TUI in a throwaway home, checks that Ink and Go look and end the same, then crashes, resizes, interrupts and orphans the Go TUI. Pass a scenario's name to run one.                   | Go                                                                                                           |
 | **`wizard-ci-explore.no-jest.ts`** | `pnpm wizard-ci-explore`: opens an app, confirms setup, reads state, prints one frame, and exits. It does not run the agent.                                                                                                             | `APP_DIR`, `PROJECT_ID`; optional `POSTHOG_KEY_FILE`                                                         |
 
 > You usually don't call these directly — `pnpm wizard-ci-snapshots` (in
@@ -58,9 +59,9 @@ differ.
 The recorder never writes `completed/` from the wizard's own fill. A release
 that no longer publishes the replaced family leaves `completed/` as it is, and
 the recorder says so; `pair.json` names the skill and the release it was
-recorded from, 1.66.0 today. Record the pair again when context-mill changes
-how it builds a step skill or a pack. Commit the result on its own with the
-reason, since a changed fixture changes what "unchanged" means.
+recorded from, 1.66.0 today. Record the pair again when context-mill changes how
+it builds a step skill or a pack. Commit the result on its own with the reason,
+since a changed fixture changes what "unchanged" means.
 
 ## Credentials for full agent runs
 

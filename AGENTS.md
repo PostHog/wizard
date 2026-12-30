@@ -70,6 +70,9 @@ Each domain has a dedicated boundary:
   core reaches them only through the TUI program and tool registries. A
   program's flow uses a step a tool also shows, such as the MCP install, by its
   core screen id
+- **Go TUI** → `tui-go/`, a Go program that draws screens the TUI describes as
+  data, picked with `--tui=go` in non-production builds. It holds no product
+  knowledge and no flow; see [tui-go/README.md](tui-go/README.md)
 - **Headless** → the host with no screens (`runHeadless`) and `LoggingUI` in
   `src/headless/`, which other layers enter only through its one entry,
   `@headless` (`src/headless/index.ts`); see
