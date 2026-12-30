@@ -639,11 +639,17 @@ export class WizardStore implements TuiView {
     this._write({ spellbook });
   }
 
+  /** A key press or a link attempt on the connect screen, even one that opened nothing. */
+  noteConnectUsed(requestId: string): void {
+    if (this.session.pendingConnect?.id !== requestId) return;
+    this.sessions.noteConnectUsed();
+  }
+
   markConnectSourceOpened(requestId: string, kind: string): void {
     if (this.session.pendingConnect?.id !== requestId) return;
     const openedKinds = this.connectOpenedKinds(requestId);
     if (openedKinds.includes(kind)) return;
-    this.sessions.noteConnectOpened();
+    this.sessions.noteConnectUsed();
     this._write({
       connectOpened: {
         requestId,
@@ -656,7 +662,7 @@ export class WizardStore implements TuiView {
   markAllConnectSourcesOpened(requestId: string): void {
     if (this.session.pendingConnect?.id !== requestId) return;
     if (this.hasOpenedAllConnectSources(requestId)) return;
-    this.sessions.noteConnectOpened();
+    this.sessions.noteConnectUsed();
     this._write({
       connectOpened: {
         requestId,

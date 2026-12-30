@@ -45,7 +45,7 @@
     },
     {
       "screen": "connect-sources",
-      "auto": "finish without opening a source — shown over the run after event capture, on the orchestrator sequence when detection seeded the warehouse task"
+      "auto": "finish_connect with every source marked opened — shown over the run after event capture, on the orchestrator sequence when detection seeded the warehouse task"
     },
     { "screen": "outro", "auto": "dismiss" },
     { "screen": "mcp", "auto": "skip — don't install the MCP server" }

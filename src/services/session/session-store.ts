@@ -101,7 +101,7 @@ export class SessionStore {
   private resolvePendingQuestionFn: ((answers: AskAnswers) => void) | null =
     null;
   private resolveTaskNoticeFn: ((keep: boolean) => void) | null = null;
-  private noteConnectOpenedFn: (() => void) | null = null;
+  private noteConnectUsedFn: (() => void) | null = null;
   private resolvePendingConnectFn:
     | ((connectResult: ConnectResult) => void)
     | null = null;
@@ -573,7 +573,7 @@ export class SessionStore {
 
   requestConnect(
     request: PendingConnect,
-    onOpened?: () => void,
+    onUsed?: () => void,
   ): Promise<ConnectResult> {
     if (this.resolvePendingConnectFn) {
       throw new Error(
@@ -583,7 +583,7 @@ export class SessionStore {
     const finished = new Promise<ConnectResult>((resolve) => {
       this.resolvePendingConnectFn = resolve;
     });
-    this.noteConnectOpenedFn = onOpened ?? null;
+    this.noteConnectUsedFn = onUsed ?? null;
     this.set('pendingConnect', request);
     analytics.wizardCapture('connect sources shown', {
       source_count: request.sources.length,
@@ -597,14 +597,14 @@ export class SessionStore {
   resolvePendingConnect(connectResult: ConnectResult): void {
     const resolve = this.resolvePendingConnectFn;
     this.resolvePendingConnectFn = null;
-    this.noteConnectOpenedFn = null;
+    this.noteConnectUsedFn = null;
     this.set('pendingConnect', null);
     resolve?.(connectResult);
   }
 
-  /** Report that the user opened a page from the connect screen, which keeps it open longer. */
-  noteConnectOpened(): void {
-    this.noteConnectOpenedFn?.();
+  /** Report that the user used the connect screen, which keeps it open longer. */
+  noteConnectUsed(): void {
+    this.noteConnectUsedFn?.();
   }
 
   markConnectSourcesConnected(
@@ -613,6 +613,9 @@ export class SessionStore {
   ): void {
     const pending = this.session.pendingConnect;
     if (pending?.id !== requestId) return;
+    const before = new Set(pending.connected ?? []);
+    if (connectedKinds.some((kind) => !before.has(kind)))
+      this.noteConnectUsed();
     this.set('pendingConnect', { ...pending, connected: connectedKinds });
   }
 

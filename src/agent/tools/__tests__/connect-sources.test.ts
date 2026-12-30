@@ -161,8 +161,8 @@ describe('connectSources', () => {
     vi.useFakeTimers();
     try {
       const interaction: AgentInteraction = {
-        connectSources: (_request, { onOpened }) => {
-          if (opens) setTimeout(() => onOpened?.(), 3_000);
+        connectSources: (_request, { onUsed }) => {
+          if (opens) setTimeout(() => onUsed?.(), 3_000);
           return new Promise(() => undefined);
         },
       };

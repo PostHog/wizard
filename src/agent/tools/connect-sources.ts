@@ -105,7 +105,7 @@ export function createConnectSourcesAnswerer(
   interaction: AgentInteraction | undefined,
   options: {
     timeoutMs: number;
-    untouchedTimeoutMs?: number; // closes a screen no source was opened from; `timeoutMs` counts from the first open
+    untouchedTimeoutMs?: number; // closes a screen nobody used; `timeoutMs` counts from the first use
     beforeShow?: () => void;
     mayReportKinds?: () => boolean;
   },
@@ -135,7 +135,7 @@ export function createConnectSourcesAnswerer(
       }, ms);
     let isUntouched = options.untouchedTimeoutMs !== undefined;
     let timer = closeAfter(options.untouchedTimeoutMs ?? options.timeoutMs);
-    const onOpened = () => {
+    const onUsed = () => {
       if (!isUntouched || controller.signal.aborted) return;
       isUntouched = false;
       clearTimeout(timer);
@@ -148,7 +148,7 @@ export function createConnectSourcesAnswerer(
         connect(request, {
           signal: controller.signal,
           onConnectedChange,
-          onOpened,
+          onUsed,
         }),
         abandoned,
       ]);

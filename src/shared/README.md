@@ -57,7 +57,7 @@ Modules callers reach most:
 - `@shared/ask-policy`: `shouldDisableAsk(flags)`, `LONGER_ASK_TIMEOUT_MS` and
   `CONNECT_UNTOUCHED_TIMEOUT_MS`: when `wizard_ask` may reach a human, how long
   an errand question waits, and how long a connect screen waits for the user to
-  open a source.
+  use it.
 - `@shared/secret-vault`: the session-scoped vault the tools resolve secret references through.
 - `@shared/health-checks`: `evaluateWizardReadiness`, `checkAllExternalServices` and the gateway and skills-origin endpoint checks.
 - `@shared/mcp-clients/install`: detect the supported MCP clients, and add,

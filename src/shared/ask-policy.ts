@@ -38,5 +38,5 @@ export const DEFAULT_ASK_TIMEOUT_MS = 5 * 60 * 1000;
  */
 export const LONGER_ASK_TIMEOUT_MS = 20 * 60 * 1000;
 
-/** How long a connect screen opened mid-run waits for the user to open a source before it closes. */
+/** How long a connect screen opened mid-run waits for the user to use it before it closes. */
 export const CONNECT_UNTOUCHED_TIMEOUT_MS = 4 * 60 * 1000;

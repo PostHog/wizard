@@ -356,11 +356,8 @@ const warehouseSeedTasks: NonNullable<ProgramConfig['seedTasks']> = (sess) => {
     {
       type: WAREHOUSE_SEED_TASK_TYPE,
       inputs: {
-        sources: offered.map((s) => ({
-          kind: s.kind,
-          label: s.label,
-          matchedSignal: s.matchedSignal,
-        })),
+        // Kinds and labels only: the menu opens before the user agrees to connect anything.
+        sources: offered.map((s) => ({ kind: s.kind, label: s.label })),
       },
       detail: warehouseTaskDetail(offered.map((s) => s.label)),
     },

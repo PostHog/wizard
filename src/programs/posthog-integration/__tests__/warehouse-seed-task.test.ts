@@ -60,7 +60,7 @@ function seedSources(n: number) {
 }
 
 describe('warehouse seed task', () => {
-  it('queues one task carrying the detected source', () => {
+  it('queues one task carrying the detected source, without the evidence it was found by', () => {
     const tasks = seed(
       session({
         frameworkContext: { [DETECTED_WAREHOUSE_SOURCES_KEY]: [POSTGRES] },
@@ -70,11 +70,7 @@ describe('warehouse seed task', () => {
     expect(tasks).toHaveLength(1);
     expect(tasks[0].type).toBe('warehouse');
     expect(tasks[0].inputs?.sources).toEqual([
-      {
-        kind: 'Postgres',
-        label: 'Postgres',
-        matchedSignal: 'pg in package.json',
-      },
+      { kind: 'Postgres', label: 'Postgres' },
     ]);
   });
 

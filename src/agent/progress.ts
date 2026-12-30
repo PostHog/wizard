@@ -230,8 +230,8 @@ export interface AgentInteraction {
       onConnectedChange?: (
         listener: (connectedKinds: string[]) => void,
       ) => () => void;
-      /** The user opened a source's page, or the page for all of them. */
-      onOpened?: () => void;
+      /** The user pressed a key on the screen, tried to open or copy a link, or a source connected. */
+      onUsed?: () => void;
     },
   ) => Promise<ConnectResult>;
 }
