@@ -23,6 +23,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import type { LLMProvider, ScanMatch } from '@posthog/warlock';
 import { wizardCanUseTool } from '@agent/tool-policy';
+import { postScanText, scanReportToolName } from './post-scan';
 import { POSTHOG_MCP_TOOL } from '../../../agent-prompt-loader';
 import {
   SUBAGENT_POSTHOG_TOOL,
@@ -607,11 +608,6 @@ export async function evaluateToolCall(
   }
 }
 
-/** pi result tool names whose OUTPUT gets scanned for 'input'-context rules. */
-function isPostScanTool(toolName: string): boolean {
-  return toolName === 'read' || toolName === 'bash';
-}
-
 /** Mutable state the backend reads after the run to classify the outcome. */
 export interface SecurityState {
   criticalViolation: boolean;
@@ -711,10 +707,7 @@ export function createSecurityExtension(ctx: SecurityExtensionOptions): {
     });
 
     pi.on('tool_result', async (event) => {
-      if (!isPostScanTool(event.toolName)) return {};
-      const text = (event.content ?? [])
-        .map((c) => (c && c.type === 'text' ? c.text : ''))
-        .join('\n');
+      const text = postScanText(event.content);
       if (!text) return {};
       try {
         // 'input'-context rules (prompt injection in read content), with
@@ -724,7 +717,7 @@ export function createSecurityExtension(ctx: SecurityExtensionOptions): {
         // Count the scan even when clean, like the anthropic hooks do.
         recordExternalScan(
           'PostToolUse',
-          event.toolName === 'read' ? 'Read' : 'Bash',
+          scanReportToolName(event.toolName),
           matches.map(toReportViolation),
           verdict?.action ?? 'warned',
         );
