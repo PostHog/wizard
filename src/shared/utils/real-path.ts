@@ -12,6 +12,18 @@ function readLink(linkPath: string): string | undefined {
   }
 }
 
+export function realPathOf(target: string, p: typeof path = path): string {
+  const missing: string[] = [];
+  for (let dir = target; ; dir = p.dirname(dir)) {
+    try {
+      return p.join(fs.realpathSync.native(dir), ...missing);
+    } catch {
+      if (p.dirname(dir) === dir) return target;
+      missing.unshift(p.basename(dir));
+    }
+  }
+}
+
 export function resolveRealPath(target: string): string {
   const absolute = path.resolve(target);
   let real = path.parse(absolute).root;
@@ -37,7 +49,7 @@ export function resolveRealPath(target: string): string {
     if (linkRoot) real = path.resolve(real, linkRoot);
     pending.unshift(...link.slice(linkRoot.length).split(SEPARATOR));
   }
-  return real;
+  return realPathOf(real);
 }
 
 export function pathOrRealPathMatches(

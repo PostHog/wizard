@@ -12,9 +12,27 @@ const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
 const asString = (value: unknown): string =>
   typeof value === 'string' ? value : '';
 
+const SHELL_DRIVE_PATH = /^\/(?:mnt\/|cygdrive\/)?([a-z])(?:\/(.*))?$/i;
+
+function windowsShellPath(filePath: string): string {
+  if (filePath.startsWith('//') || filePath.includes('\\')) return filePath;
+  const match = SHELL_DRIVE_PATH.exec(filePath);
+  if (!match) return filePath;
+  const suffix = (match[2] ?? '').replaceAll('/', '\\');
+  return `${match[1].toUpperCase()}:\\${suffix}`;
+}
+
+function nativePath(filePath: string): string {
+  if (process.platform !== 'win32') return filePath;
+  const rewritten = windowsShellPath(filePath);
+  return path.isAbsolute(rewritten) ? path.resolve(rewritten) : rewritten;
+}
+
 export function piToolPath(value: unknown): string {
   const spaced = asString(value).replace(UNICODE_SPACES, ' ');
-  const unprefixed = spaced.startsWith('@') ? spaced.slice(1) : spaced;
+  const unprefixed = nativePath(
+    spaced.startsWith('@') ? spaced.slice(1) : spaced,
+  );
   if (unprefixed === '~') return os.homedir();
   if (
     unprefixed.startsWith('~/') ||

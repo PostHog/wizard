@@ -10,6 +10,7 @@ import {
   MAX_TOOL_CALLS,
   type PiExtensionApiLike,
 } from '../security';
+import { piToolPath } from '../policy-call';
 import { analytics } from '@utils/analytics';
 
 vi.mock('@utils/analytics', () => ({
@@ -1133,6 +1134,10 @@ describe('read-only runs', () => {
             { readOnly: true, workingDirectory: project },
           ),
         ).toMatchObject({ block: true });
+        expect(piToolPath('@/c/Users/me/.ssh/id_rsa')).toBe(
+          'C:\\Users\\me\\.ssh\\id_rsa',
+        );
+        expect(piToolPath('/mnt/d/notes.txt')).toBe('D:\\notes.txt');
       } finally {
         if (platform) Object.defineProperty(process, 'platform', platform);
       }

@@ -15,10 +15,10 @@
  * `rm` is allowed only as a plain delete of named files inside the project
  * root, and a package manager directory flag only with a folder inside it.
  */
-import fs from 'fs';
 import path from 'path';
 import { LINTING_TOOLS } from './safe-tools';
 import { isClaudeSettingsPath, isEnvFileNameAnyCase } from '@utils/env-scan';
+import { realPathOf } from '@utils/real-path';
 
 export type BashFenceDecision =
   | { allowed: true }
@@ -613,19 +613,6 @@ function isDeletableProjectFile(
     p.basename(resolved),
   );
   return realTarget.startsWith(realPathOf(root, p) + p.sep);
-}
-
-/** `target` with its deepest existing ancestor's symlinks resolved; a missing tail stays as written. */
-function realPathOf(target: string, p: typeof path): string {
-  const missing: string[] = [];
-  for (let dir = target; ; dir = p.dirname(dir)) {
-    try {
-      return p.join(fs.realpathSync.native(dir), ...missing);
-    } catch {
-      if (p.dirname(dir) === dir) return target;
-      missing.unshift(p.basename(dir));
-    }
-  }
 }
 
 /**
