@@ -20,7 +20,7 @@
 import path from 'path';
 import { minimatch } from 'minimatch';
 import { walkProjectFiles, safeReadFile } from './bounded-fs';
-import { resolveRealPath } from './real-path';
+import { pathOrRealPathMatches } from './real-path';
 
 /**
  * Directory levels below the install dir that an env scan descends. Bounds the
@@ -85,7 +85,7 @@ export function isClaudeSettingsPath(
   const resolved = workingDirectory
     ? path.resolve(workingDirectory, filePath)
     : path.resolve(filePath);
-  return matchesClaudeSettingsSegments(resolveRealPath(resolved));
+  return pathOrRealPathMatches(resolved, matchesClaudeSettingsSegments);
 }
 
 /** True when `targetPath` names or resolves through symlinks to a `.claude` directory. */
@@ -97,9 +97,9 @@ export function isClaudeDirPath(
   const resolved = workingDirectory
     ? path.resolve(workingDirectory, targetPath)
     : path.resolve(targetPath);
-  return (
-    path.basename(resolved).toLowerCase() === '.claude' ||
-    path.basename(resolveRealPath(resolved)).toLowerCase() === '.claude'
+  return pathOrRealPathMatches(
+    resolved,
+    (dir) => path.basename(dir).toLowerCase() === '.claude',
   );
 }
 

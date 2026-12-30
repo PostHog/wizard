@@ -1123,6 +1123,19 @@ describe('read-only runs', () => {
           ),
         ).toEqual({ block: false });
       }
+      const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+      Object.defineProperty(process, 'platform', { value: 'win32' });
+      try {
+        expect(
+          await evaluateToolCall(
+            'read',
+            { path: '~\\.ssh\\id_rsa' },
+            { readOnly: true, workingDirectory: project },
+          ),
+        ).toMatchObject({ block: true });
+      } finally {
+        if (platform) Object.defineProperty(process, 'platform', platform);
+      }
     } finally {
       fs.rmSync(base, { recursive: true, force: true });
     }

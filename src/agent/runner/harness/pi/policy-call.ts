@@ -16,7 +16,10 @@ export function piToolPath(value: unknown): string {
   const spaced = asString(value).replace(UNICODE_SPACES, ' ');
   const unprefixed = spaced.startsWith('@') ? spaced.slice(1) : spaced;
   if (unprefixed === '~') return os.homedir();
-  if (unprefixed.startsWith('~/')) {
+  if (
+    unprefixed.startsWith('~/') ||
+    (process.platform === 'win32' && unprefixed.startsWith('~\\'))
+  ) {
     return path.join(os.homedir(), unprefixed.slice(2));
   }
   if (!unprefixed.startsWith('file://')) return unprefixed;

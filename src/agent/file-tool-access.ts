@@ -39,6 +39,33 @@ function deny(message: string): FileToolDenial {
   return { behavior: 'deny', message };
 }
 
+export function fileRootOf(context: FileToolContext): string | undefined {
+  return context.fileRoot ?? context.workingDirectory;
+}
+
+function confinedRealPath(
+  toolName: string,
+  target: string,
+  fileRoot: string | undefined,
+): string | FileToolDenial {
+  try {
+    const realTarget = resolveRealPath(path.resolve(fileRoot ?? '.', target));
+    if (
+      !fileRoot ||
+      isInsideRoot(realTarget, resolveRealPath(path.resolve(fileRoot)))
+    ) {
+      return realTarget;
+    }
+  } catch {
+    return deny(
+      `${toolName} of ${target} goes through too many symlinks to check. Work only with plain files inside the project directory.`,
+    );
+  }
+  return deny(
+    `${toolName} of ${target} is outside the project directory. Work only with files inside ${fileRoot}.`,
+  );
+}
+
 export function fileToolDenial(
   toolName: string,
   input: Record<string, unknown>,
@@ -57,16 +84,8 @@ export function fileToolDenial(
   const target = pathField ? input[pathField] : undefined;
   if (typeof target !== 'string' || target === '') return undefined;
 
-  const fileRoot = context.fileRoot ?? context.workingDirectory;
-  const realTarget = resolveRealPath(path.resolve(fileRoot ?? '.', target));
-  if (
-    fileRoot &&
-    !isInsideRoot(realTarget, resolveRealPath(path.resolve(fileRoot)))
-  ) {
-    return deny(
-      `${toolName} of ${target} is outside the project directory. Work only with files inside ${fileRoot}.`,
-    );
-  }
+  const realTarget = confinedRealPath(toolName, target, fileRootOf(context));
+  if (typeof realTarget !== 'string') return realTarget;
 
   const realName = path.basename(realTarget);
   if (realName !== path.basename(target) && isSecretEnvFileName(realName)) {

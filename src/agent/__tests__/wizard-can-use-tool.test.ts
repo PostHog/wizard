@@ -37,6 +37,14 @@ describe('wizardCanUseTool — scoped rm inside the project', () => {
       path.join(root, 'dangling.txt'),
     );
     fs.symlinkSync(path.join(root, '.env.local'), path.join(root, 'cfg.json'));
+    fs.mkdirSync(path.join(root, 'd1', 'd2', 'd3'), { recursive: true });
+    fs.mkdirSync(path.join(root, 'x'));
+    fs.symlinkSync('../../../x', path.join(root, 'd1', 'd2', 'd3', 'a'));
+    fs.symlinkSync('../../escaped-a.txt', path.join(root, 'x', 'notes.md'));
+    fs.symlinkSync('docs/../escaped-b.txt', path.join(root, 'through.txt'));
+    fs.symlinkSync('src/later.ts', path.join(root, 'pending.ts'));
+    fs.symlinkSync('loop-b', path.join(root, 'loop-a'));
+    fs.symlinkSync('loop-a', path.join(root, 'loop-b'));
   });
   afterAll(() => fs.rmSync(base, { recursive: true, force: true }));
   beforeEach(() => capture.mockClear());
@@ -74,6 +82,9 @@ describe('wizardCanUseTool — scoped rm inside the project', () => {
         'docs/new-file.ts',
         'notes.txt',
         'dangling.txt',
+        'd1/d2/d3/a/notes.md',
+        'x/notes.md',
+        'through.txt',
       ]) {
         const denial = fileTool(tool, { file_path });
         expect(denial.behavior === 'deny' && denial.message).toMatch(
@@ -83,6 +94,8 @@ describe('wizardCanUseTool — scoped rm inside the project', () => {
       for (const file_path of [
         'src/app.ts',
         './src/new-file.ts',
+        'pending.ts',
+        'd1/d2/d3/a/new.md',
         path.join(root, 'src', 'app.ts'),
         fs.realpathSync(path.join(root, 'src', 'app.ts')),
       ]) {
@@ -104,6 +117,7 @@ describe('wizardCanUseTool — scoped rm inside the project', () => {
         { workingDirectory: root, readOnly: true },
       ).behavior,
     ).toBe('deny');
+    expect(fileTool('Write', { file_path: 'loop-a' }).behavior).toBe('deny');
 
     expect(decide('rm docs/secret.txt')).toBe('deny');
     // bash follows `docs` before `..`, so this lands beside the project.
@@ -245,6 +259,9 @@ describe('wizardCanUseTool — Grep globs checked against the env files that exi
     expect(grep('*.foo')).toBe('deny');
     expect(grep('{*.foo,x}')).toBe('deny');
     expect(grep('*.stagingx')).toBe('deny');
+    expect(
+      wizardCanUseTool('Grep', { glob: '*.foo' }, { fileRoot: root }).behavior,
+    ).toBe('deny');
   });
 
   it('denies a glob by relative path to an env file under the Grep path', () => {

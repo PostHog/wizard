@@ -10,7 +10,7 @@ import {
   isTemplateEnvFileName,
 } from '@utils/env-scan';
 import { evaluateBashCommand } from './bash-fence';
-import { fileToolDenial } from './file-tool-access';
+import { fileRootOf, fileToolDenial } from './file-tool-access';
 
 export const READ_ONLY_TOOLS: readonly string[] = ['Read', 'Glob', 'Grep'];
 
@@ -85,7 +85,7 @@ export function wizardCanUseTool(
         message: `Direct ${toolName} of ${basename} is not allowed. Use the wizard-tools MCP server (check_env_keys / set_env_values) to read or modify environment variables.`,
       };
     }
-    if (isClaudeSettingsPath(filePath, context.workingDirectory)) {
+    if (isClaudeSettingsPath(filePath, fileRootOf(context))) {
       logToFile(`Denying ${toolName} on Claude settings file: ${filePath}`);
       return {
         behavior: 'deny',
@@ -101,8 +101,8 @@ export function wizardCanUseTool(
     const grepPath = typeof input.path === 'string' ? input.path : '';
     const glob = typeof input.glob === 'string' ? input.glob : '';
     const searchRoot = grepPath
-      ? path.resolve(context.workingDirectory ?? '.', grepPath)
-      : context.workingDirectory;
+      ? path.resolve(fileRootOf(context) ?? '.', grepPath)
+      : fileRootOf(context);
     if (glob && globCanSelectEnvFile(glob, searchRoot)) {
       logToFile(`Denying Grep glob that selects env files: ${glob}`);
       return {
@@ -128,8 +128,8 @@ export function wizardCanUseTool(
     }
     if (
       grepPath &&
-      (isClaudeSettingsPath(grepPath, context.workingDirectory) ||
-        isClaudeDirPath(grepPath, context.workingDirectory))
+      (isClaudeSettingsPath(grepPath, fileRootOf(context)) ||
+        isClaudeDirPath(grepPath, fileRootOf(context)))
     ) {
       logToFile(`Denying Grep on Claude settings path: ${grepPath}`);
       return {
