@@ -11,6 +11,7 @@ import {
   listSkillFolders,
   removeRunSkills,
 } from '@shared/skill-install';
+import { MAX_EXPANDED_BYTES } from '@shared/bounded-unzip';
 
 function makeTmpDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'wizard-tools-'));
@@ -60,6 +61,35 @@ describe('extractZipArchive', () => {
     expect(
       fs.readFileSync(path.join(dest, 'references/deep/notes.md'), 'utf8'),
     ).toBe('notes');
+
+    const declaring = (archive: Uint8Array, declared: number) => {
+      const header = new DataView(archive.buffer);
+      for (let offset = 0; offset < archive.length - 4; offset++) {
+        const signature = header.getUint32(offset, true);
+        const sizeField = { 0x04034b50: 22, 0x02014b50: 24 }[signature];
+        if (sizeField) header.setUint32(offset + sizeField, declared, true);
+      }
+      return archive;
+    };
+    const oversizedArchives = [
+      declaring(
+        zipSync({ 'a.md': new Uint8Array(8), 'b.md': new Uint8Array(8) }),
+        MAX_EXPANDED_BYTES / 2 + 1,
+      ),
+      declaring(
+        zipSync({
+          'stored.md': [new Uint8Array(MAX_EXPANDED_BYTES + 1), { level: 0 }],
+        }),
+        0,
+      ),
+    ];
+    for (const oversized of oversizedArchives) {
+      const oversizedDest = path.join(dest, 'oversized');
+      expect(() => __test.extractZipArchive(oversized, oversizedDest)).toThrow(
+        /expands past/,
+      );
+      expect(fs.existsSync(oversizedDest)).toBe(false);
+    }
   });
 
   it('rejects zip-slip entries that escape the destination', () => {

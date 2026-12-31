@@ -21,7 +21,6 @@ import type {
   Category,
 } from '@posthog/warlock';
 import { logToFile } from '@utils/debug';
-import { readFileHead } from '@utils/bounded-fs';
 import { analytics } from '@utils/analytics';
 import { scanVerdict } from './yara-policy';
 import type { ScanAction, ScanContext } from './yara-policy';
@@ -296,7 +295,6 @@ export function formatYaraAbortMessage(): string {
  */
 const SCAN_CHUNK_SIZE = 100_000;
 
-// A skill file is read at most this far; the rest is head-scanned and logged.
 const SKILL_FILE_SCAN_BYTES = 10 * 1024 * 1024;
 /**
  * Overlap between adjacent chunks so a pattern straddling a chunk boundary
@@ -808,9 +806,12 @@ async function scanSkillFiles(
     return [];
   }
 
-  const files = await fg('**/*.{md,txt,yaml,yml,json,js,ts,py,rb,sh}', {
+  const files = await fg('**/*', {
     cwd: absoluteDir,
     absolute: true,
+    dot: true,
+    onlyFiles: true,
+    followSymbolicLinks: false,
   });
 
   if (files.length === 0) {
@@ -830,22 +831,17 @@ async function scanTextFiles(
   llmProvider: LLMProvider | undefined,
   unreadable: 'skip' | 'throw',
 ): Promise<ScanMatch[]> {
-  // Pass 1 (sequential): read and scan ONE file at a time through the
-  // chunk-aware path. Oversized files are scanned up to the cap and logged —
-  // never silently skipped. Flagged chunks keep a reference to the exact
-  // content their matches came from.
   const flagged: FlaggedChunk[] = [];
   for (const filePath of files) {
-    let content: string | null;
+    const size = fs.statSync(filePath, { throwIfNoEntry: false })?.size ?? 0;
+    if (size > SKILL_FILE_SCAN_BYTES) {
+      throw new Error(
+        `Skill file over ${SKILL_FILE_SCAN_BYTES} bytes, too large to scan: ${filePath}`,
+      );
+    }
+    let content: string;
     try {
-      if (fs.statSync(filePath).size > SKILL_FILE_SCAN_BYTES) {
-        logToFile(
-          `[YARA] Skill file over ${SKILL_FILE_SCAN_BYTES} bytes; scanning its head only: ${filePath}`,
-        );
-        content = readFileHead(filePath, SKILL_FILE_SCAN_BYTES);
-      } else {
-        content = fs.readFileSync(filePath, 'utf-8');
-      }
+      content = fs.readFileSync(filePath, 'utf-8');
     } catch (err) {
       logToFile(`[YARA] Could not read skill file ${filePath}:`, err);
       if (unreadable === 'throw') throw err;

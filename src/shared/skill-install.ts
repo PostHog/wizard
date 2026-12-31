@@ -3,7 +3,7 @@
 import path from 'path';
 import fs from 'fs';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { unzipSync } from 'fflate';
+import { unzipBounded } from './bounded-unzip';
 import { logToFile } from '@utils/debug';
 import { analytics } from '@utils/analytics';
 import { fetchWithRetry, type RetryOpts } from '@shared/fetch-retry';
@@ -67,7 +67,7 @@ function extractZipArchive(zip: Uint8Array, destDir: string): number {
   }
   // Pre-validate every entry before writing anything so a late failure leaves no unscanned files behind.
   const markerTarget = path.resolve(root, WIZARD_MARKER);
-  const entries = Object.entries(unzipSync(zip)).map(([entryPath, data]) => {
+  const entries = Object.entries(unzipBounded(zip)).map(([entryPath, data]) => {
     const isDir = entryPath.endsWith('/');
     const target = path.resolve(root, entryPath);
     if (target !== root && !target.startsWith(root + path.sep)) {
