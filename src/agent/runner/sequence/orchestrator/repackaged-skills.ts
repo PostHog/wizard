@@ -44,11 +44,17 @@ export type RepackagedSkillRun = {
   /** Scans one file; a string is the reason the file is refused. */
   scanFile: (file: string) => Promise<string | null>;
   /** Called once for a skill the run cannot complete, before every task that waits on it fails. */
-  onUnavailable: (skill: SkillEntry, reason: string) => void;
+  onUnavailable: (skill: SkillEntry, error: unknown) => void;
 };
 
 const message = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
+
+class PathFreeCodedError extends Error {
+  constructor(readonly code: string, reason: string) {
+    super(reason);
+  }
+}
 
 /** Why an install did not end `ok`, with the detail a failed download carries. */
 const installFailure = (
@@ -71,7 +77,8 @@ function landingFolder(skill: SkillEntry, run: RepackagedSkillRun): string {
     throwIfNoEntry: false,
   });
   if (!found.isDirectory() || !marker?.isFile()) {
-    throw new Error(
+    throw new PathFreeCodedError(
+      'not-wizard-folder',
       `${run.skillsRoot}/${skill.id} is already there and the wizard did not install it`,
     );
   }
@@ -84,14 +91,21 @@ async function installCompleted(
   product: string,
   run: RepackagedSkillRun,
 ): Promise<string> {
-  if (!run.referencePath) throw new Error('no framework pack');
+  if (!run.referencePath) {
+    throw new PathFreeCodedError('no-framework-pack', 'no framework pack');
+  }
   // Checked before anything is fetched, so a skill that cannot land is never downloaded.
   landingFolder(skill, run);
   // The skill is built outside the project, so an unfinished one never reaches a folder an agent reads.
   const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'posthog-wizard-'));
   try {
     const result = await run.install(skill.id, stage);
-    if (result.kind !== 'ok') throw new Error(installFailure(result));
+    if (result.kind !== 'ok') {
+      throw new PathFreeCodedError(
+        `install-${result.kind}`,
+        installFailure(result),
+      );
+    }
     const staged = path.join(stage, result.path);
     completeSkillFromPack(
       staged,
@@ -102,8 +116,13 @@ async function installCompleted(
     // Completing rewrites SKILL.md, the one file no install scan has read.
     const verdict = await run
       .scanFile(path.join(staged, SKILL_FILE))
-      .catch((error: unknown) => `scan failed: ${message(error)}`);
-    if (verdict) throw new Error(verdict);
+      .catch((error: unknown) => {
+        throw new PathFreeCodedError(
+          'scan-failed',
+          `scan failed: ${message(error)}`,
+        );
+      });
+    if (verdict) throw new PathFreeCodedError('scan-refused', verdict);
 
     // Checked again, since the install took time, then replaced whole so no earlier page survives.
     const target = landingFolder(skill, run);
@@ -134,7 +153,7 @@ export function repackagedSkillInstaller(
     const install = Promise.resolve()
       .then(() => installCompleted(skill, skill.frameworkReferences, run))
       .catch((error: unknown) => {
-        run.onUnavailable(skill, message(error));
+        run.onUnavailable(skill, error);
         throw error instanceof Error ? error : new Error(message(error));
       });
     installs.set(skill.id, install);
@@ -157,13 +176,13 @@ export type ToolSkillInstall = {
 /** Report a skill the run could not complete from the framework's pack. */
 export function reportSkillUnavailable(
   skill: SkillEntry,
-  reason: string,
+  error: unknown,
   framework: string | undefined,
 ): void {
-  logToFile(`[skills] ${skill.id} could not be completed: ${reason}`);
+  logToFile(`[skills] ${skill.id} could not be completed: ${message(error)}`);
   analytics.wizardCapture('orchestrator repackaged skill unavailable', {
     skill: skill.id,
-    reason: reason.slice(0, 200),
+    reason: error instanceof PathFreeCodedError ? error.code : 'install-error',
     framework,
   });
 }
@@ -197,10 +216,10 @@ export async function installToolSkill(
     });
   const { frameworkReferences } = skill;
   if (!frameworkReferences) return install(skill.id);
-  const onUnavailable = (unavailable: SkillEntry, reason: string) =>
+  const onUnavailable = (unavailable: SkillEntry, error: unknown) =>
     reportSkillUnavailable(
       unavailable,
-      reason,
+      error,
       run.matchKeys[FRAMEWORK_KEY]?.[0],
     );
 
@@ -214,7 +233,10 @@ export async function installToolSkill(
       const reason = `the framework pack did not install: ${installFailure(
         packInstall,
       )}`;
-      onUnavailable(skill, reason);
+      onUnavailable(
+        skill,
+        new PathFreeCodedError(`pack-install-${packInstall.kind}`, reason),
+      );
       return { kind: 'incomplete', skillId: skill.id, reason };
     }
     const complete = repackagedSkillInstaller({

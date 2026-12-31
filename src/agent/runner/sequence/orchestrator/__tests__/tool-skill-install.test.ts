@@ -178,7 +178,7 @@ describe('installToolSkill', () => {
       'orchestrator repackaged skill unavailable',
       {
         skill: 'integration-install',
-        reason: 'no framework pack',
+        reason: 'no-framework-pack',
         framework: undefined,
       },
     );
@@ -238,7 +238,11 @@ describe('installToolSkill', () => {
     expect(fs.existsSync(path.join(dir, '.claude'))).toBe(false);
     expect(analytics.wizardCapture).toHaveBeenCalledWith(
       'orchestrator repackaged skill unavailable',
-      { skill: 'integration-install', reason, framework: 'nextjs' },
+      {
+        skill: 'integration-install',
+        reason: 'pack-install-download-failed',
+        framework: 'nextjs',
+      },
     );
   });
 

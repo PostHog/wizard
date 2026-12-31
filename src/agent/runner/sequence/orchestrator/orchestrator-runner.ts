@@ -1434,8 +1434,8 @@ async function executeOrchestrator(
         scan: (scanned) => scanInstalledSkill(scanned, boot.triageProvider),
       }),
     scanFile: (file) => scanInstalledSkillFile(file, boot.triageProvider),
-    onUnavailable: (skill, reason) =>
-      reportSkillUnavailable(skill, reason, framework),
+    onUnavailable: (skill, error) =>
+      reportSkillUnavailable(skill, error, framework),
   });
   // Task agents can install durable skills mid-run (load_skill), and only the
   // framework reference docs earn a place — snapshot what was already there so
