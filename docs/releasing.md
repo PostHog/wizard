@@ -110,9 +110,8 @@ Check:
 
 Post:
 - Record each program with `pnpm wizard-ci-record --program <id> --drive` from the wizard
-  checkout, and attach agg
-  renders at about 980x690, as the exploring-the-wizard skill describes. Never render .ans
-  frames through your own script.
+  checkout, and attach agg renders at about 980x690, as the exploring-the-wizard skill
+  describes. Never render .ans frames through your own script.
 - Post one PR comment with a <details> block per program, summary "<program>: <result>",
   and its checked renders in order inside it.
 - List any program that failed, and why, at the top of the comment.
