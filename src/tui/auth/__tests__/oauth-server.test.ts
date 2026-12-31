@@ -6,6 +6,7 @@ import { logToFile } from '@utils/debug';
 vi.mock(import('@utils/debug'), () => ({ logToFile: vi.fn() }));
 
 const authUrl = 'https://oauth.example.test/authorize';
+const loginPath = '/authorize/per-login-token';
 
 function request(port: number, path: string, cookie?: string) {
   return new Promise<{
@@ -60,7 +61,10 @@ describe('OAuth callback HTTP server', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
-    callbackServer = await startCallbackServer(authUrl, 0);
+    callbackServer = await startCallbackServer(
+      authUrl,
+      `http://localhost:0${loginPath}`,
+    );
     port = (callbackServer.server.address() as net.AddressInfo).port;
   });
 
@@ -78,7 +82,18 @@ describe('OAuth callback HTTP server', () => {
     const cookie = 'local-dev-session=test-session';
     const callback = callbackServer.waitForCallback();
 
-    const redirect = await request(port, '/authorize', cookie);
+    for (const path of [
+      '/authorize',
+      '/authorize/',
+      `${loginPath}x`,
+      loginPath.slice(0, -1),
+    ]) {
+      const guess = await request(port, path, cookie);
+      expect(guess.statusCode).not.toBe(302);
+      expect(guess.headers.location).toBeUndefined();
+    }
+
+    const redirect = await request(port, loginPath, cookie);
 
     expect(redirect.statusCode).toBe(302);
     expect(redirect.headers.location).toBe(authUrl);
