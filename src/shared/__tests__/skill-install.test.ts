@@ -1006,17 +1006,46 @@ describe('downloadSkill (e2e over HTTP)', () => {
           downloadUrl: `${server.baseUrl}/skill.zip`,
         },
         tmpDir,
-        { scan: () => Promise.resolve('Poisoned skill detected: test-rule') },
+        { scan: () => Promise.resolve(`Poisoned skill detected in ${tmpDir}`) },
       );
 
       expect(result).toEqual({
         success: false,
-        error: 'Poisoned skill detected: test-rule',
+        error: `Poisoned skill detected in ${tmpDir}`,
       });
       expect(fs.existsSync(path.dirname(skillFile()))).toBe(false);
       expect(captured).toHaveBeenCalledWith(
         'skill install failed',
-        expect.objectContaining({ step: 'scan', skill_id: 'dummy' }),
+        expect.objectContaining({ step: 'scan', error: 'scan-refused' }),
+      );
+
+      const makeTemp = nodeFs.mkdtempSync.bind(nodeFs);
+      vi.spyOn(nodeFs, 'mkdtempSync').mockImplementationOnce(() =>
+        makeTemp(path.join(tmpDir, 'bad\0name')),
+      );
+      const thrown = await downloadSkill(
+        { id: 'dummy', name: 'Dummy', downloadUrl: `${server.baseUrl}/s.zip` },
+        tmpDir,
+        { scan: () => Promise.resolve(null) },
+      );
+      expect(thrown.error).toContain(tmpDir);
+      expect(captured).toHaveBeenLastCalledWith(
+        'skill install failed',
+        expect.objectContaining({
+          step: 'extract',
+          error: 'ERR_INVALID_ARG_VALUE',
+        }),
+      );
+      expect(JSON.stringify(captured.mock.calls)).not.toContain(tmpDir);
+
+      await downloadSkill(
+        { id: 'dummy', name: 'Dummy', downloadUrl: `${server.baseUrl}/s.zip` },
+        path.join(tmpDir, 'missing'),
+        { scan: () => Promise.resolve(null) },
+      );
+      expect(captured).toHaveBeenLastCalledWith(
+        'skill install failed',
+        expect.objectContaining({ step: 'download', error: 'ENOENT' }),
       );
     } finally {
       captured.mockRestore();
@@ -1052,7 +1081,7 @@ describe('downloadSkill (e2e over HTTP)', () => {
       expect(result.success).toBe(false);
       expect(captured).toHaveBeenCalledWith(
         'skill install failed',
-        expect.objectContaining({ step: 'scan', skill_id: 'dummy' }),
+        expect.objectContaining({ step: 'scan', error: 'install-error' }),
       );
       // The files no scan read go with the folder the install made.
       expect(fs.existsSync(path.dirname(skillFile()))).toBe(false);
