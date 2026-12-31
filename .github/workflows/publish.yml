@@ -1,5 +1,8 @@
 name: "Publish"
 
+# One approval of the npm environment ships a release: the npm package, the
+# tag, and the GitHub release with the hog archive. Every job before that
+# approval runs with read access only.
 on:
   push:
     branches:
@@ -21,38 +24,36 @@ jobs:
     steps:
       - name: Checkout the repository
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
 
       - name: Check package version and detect an update
         id: check-package-version
         uses: PostHog/check-package-version@97f76f610f6c3d259e2eac4f2783adbb84ac8493 # v2.0.1
 
-  release:
-    name: Publish release if new version
+  build:
+    name: Build the release files
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     needs: check-package-version
     if: needs.check-package-version.outputs.is-new-version == 'true'
-    # Only this job gets an OIDC token for npm's trusted publisher, and the npm
-    # environment lets it run from main alone.
-    environment: npm
     permissions:
-      id-token: write
       contents: read
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      checksums-sha256: ${{ steps.checksums.outputs.sha256 }}
     env:
       COMMITTED_VERSION: ${{ needs.check-package-version.outputs.committed-version }}
-      PUBLISHED_VERSION: ${{ needs.check-package-version.outputs.published-version }}
     steps:
       - name: Checkout the repository
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - name: Set up Node
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: 'package.json'
-          registry-url: https://registry.npmjs.org
 
       # pnpm runs only once its tarball matches the digest in package.json's packageManager field.
       - name: Install pnpm
@@ -76,18 +77,295 @@ jobs:
       - name: Build the package
         run: pnpm build
 
-      # npm's own output stays above the annotation, which only adds the likely
-      # cause when the trusted publisher and this job disagree.
+      # The release job publishes this tarball to npm as it is.
+      - name: Pack the npm tarball
+        run: |
+          mkdir -p "$RUNNER_TEMP/release"
+          pnpm pack --pack-destination "$RUNNER_TEMP/release"
+          test -f "$RUNNER_TEMP/release/posthog-wizard-$COMMITTED_VERSION.tgz"
+
+      # The archive ships in a release, so Bun runs only once its download
+      # matches the checked-in digest, from SHASUMS256.txt in the bun-v1.4.2
+      # release.
+      - name: Set up Bun
+        env:
+          BUN_VERSION: 1.4.2
+          BUN_SHA256: 36368faef7527875d5ffa52e53cd48021741f2a83eb6208a8dd64068d422a913
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/bun.zip" "https://github.com/oven-sh/bun/releases/download/bun-v$BUN_VERSION/bun-linux-x64.zip"
+          echo "$BUN_SHA256  $RUNNER_TEMP/bun.zip" | sha256sum --check --strict -
+          unzip -q "$RUNNER_TEMP/bun.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/bun-linux-x64" >> "$GITHUB_PATH"
+
+      - name: Build the archive hog runs
+        run: |
+          bun scripts/hog-archive/build.no-jest.mjs
+          cp hog-archive/posthog-wizard.zip hog-archive/posthog-wizard.json "$RUNNER_TEMP/release/"
+
+      # The section release-please wrote for this version, which is also the release pull request's notes.
+      - name: Take the release notes from the changelog
+        run: |
+          awk -v heading="## [$COMMITTED_VERSION]" '
+            index($0, "## [") == 1 { if (found) exit; if (index($0, heading) == 1) found = 1 }
+            found { lines[++n] = $0 }
+            END { while (n > 0 && lines[n] ~ /^[[:space:]]*$/) n--; for (i = 1; i <= n; i++) print lines[i] }
+          ' CHANGELOG.md > "$RUNNER_TEMP/release/release-notes.md"
+          if [ ! -s "$RUNNER_TEMP/release/release-notes.md" ]; then
+            echo "::error::CHANGELOG.md has no section for $COMMITTED_VERSION"
+            exit 1
+          fi
+
+      # The release job checks the files against this list, and the list against this job's output.
+      - name: List the release files' checksums
+        id: checksums
+        working-directory: ${{ runner.temp }}/release
+        run: |
+          sha256sum "posthog-wizard-$COMMITTED_VERSION.tgz" posthog-wizard.zip posthog-wizard.json release-notes.md > SHA256SUMS
+          cat SHA256SUMS
+          echo "sha256=$(sha256sum SHA256SUMS | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+
+      - name: Hand the release files to the release job
+        id: upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-files
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+
+  # Slack never blocks a release, so a failure here leaves the run green.
+  notify:
+    name: Ask for the release approval
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    needs: [check-package-version, build]
+    if: needs.check-package-version.outputs.is-new-version == 'true' && github.ref == 'refs/heads/main'
+    continue-on-error: true
+    permissions:
+      contents: read
+      pull-requests: read
+    env:
+      COMMITTED_VERSION: ${{ needs.check-package-version.outputs.committed-version }}
+    steps:
+      - name: Find who can't approve
+        id: guard
+        uses: PostHog/.github/.github/actions/release-approval-guard@3e59620993fa17d8988063d0b6f9ae53d2b5f07f # main
+        with:
+          mode: report
+
+      - name: Write the Slack message
+        env:
+          BLOCKED: ${{ steps.guard.outputs.blocked_mrkdwn }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          text=":hourglass_flowing_sand: wizard *v$COMMITTED_VERSION* is waiting for approval: <$RUN_URL|review the run>"
+          if [ -n "$BLOCKED" ]; then
+            text="$text"$'\n'"Can't approve: $BLOCKED"
+          fi
+          jq -n --arg text "$text" '{text: $text}' > "$RUNNER_TEMP/slack.json"
+
+      - name: Notify Slack of the pending release
+        uses: slackapi/slack-github-action@485a9d42d3a73031f12ec201c457e2162c45d02d # v2.0.0
+        with:
+          webhook: ${{ secrets.SLACK_WEBHOOK_WIZARD_RELEASES }}
+          webhook-type: incoming-webhook
+          payload-file-path: ${{ runner.temp }}/slack.json
+
+  # npm goes first: it is the step most likely to be refused, and until it
+  # succeeds the GitHub release stays a draft, so releases/latest never moves
+  # to a version npm lacks. Each step skips what an earlier attempt finished,
+  # so "Re-run failed jobs" resumes a failed release.
+  release:
+    name: Publish release if new version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    needs: [check-package-version, build]
+    # Only main is reviewed, so another ref publishes nothing.
+    if: needs.check-package-version.outputs.is-new-version == 'true' && github.ref == 'refs/heads/main'
+    # Only this job gets an OIDC token for npm's trusted publisher, and the npm
+    # environment lets it run from main alone, once a reviewer approves.
+    environment: npm
+    # One release at a time, so two runs never race to mark theirs latest.
+    concurrency:
+      group: publish-release
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      id-token: write
+      attestations: write
+    env:
+      COMMITTED_VERSION: ${{ needs.check-package-version.outputs.committed-version }}
+      TAG: v${{ needs.check-package-version.outputs.committed-version }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # Before any secret, so an approval by someone who authored or merged a pull request in this push stops the release.
+      - name: Check who approved the release
+        uses: PostHog/.github/.github/actions/release-approval-guard@3e59620993fa17d8988063d0b6f9ae53d2b5f07f # main
+        with:
+          environment: npm
+
+      - name: Checkout the repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: 'package.json'
+          registry-url: https://registry.npmjs.org
+
+      # By ID, so only the upload from the build job is published.
+      - name: Download the release files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          path: ${{ runner.temp }}/release
+
+      - name: Check the release files are the ones built
+        working-directory: ${{ runner.temp }}/release
+        env:
+          EXPECTED_SHA256: ${{ needs.build.outputs.checksums-sha256 }}
+        run: |
+          actual=$(sha256sum SHA256SUMS | cut -d ' ' -f 1)
+          if [ "$actual" != "$EXPECTED_SHA256" ]; then
+            echo "::error::SHA256SUMS is $actual, but the build job wrote $EXPECTED_SHA256"
+            exit 1
+          fi
+          sha256sum --check --strict SHA256SUMS
+
+      - name: Get the releaser app's token
+        id: app-token
+        uses: actions/create-github-app-token@29824e69f54612133e76f7eaac726eef6c875baf # v2.2.1
+        with:
+          app-id: ${{ secrets.GH_APP_WIZARD_RELEASER_APP_ID }}
+          private-key: ${{ secrets.GH_APP_WIZARD_RELEASER_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      # release-please finds the previous release by this tag at the release commit.
+      - name: Create the tag and the draft release
+        id: draft
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          if tagged=$(gh api "repos/$GH_REPO/commits/tags/$TAG" --jq .sha 2> "$RUNNER_TEMP/tag.err"); then
+            if [ "$tagged" != "$GITHUB_SHA" ]; then
+              echo "::error::$TAG points to $tagged, but this run built $GITHUB_SHA"
+              exit 1
+            fi
+          elif grep -q 'HTTP 422' "$RUNNER_TEMP/tag.err"; then
+            gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" > /dev/null
+          else
+            cat "$RUNNER_TEMP/tag.err" >&2
+            exit 1
+          fi
+
+          if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft 2> "$RUNNER_TEMP/release.err"); then
+            echo "Reusing the release for $TAG"
+          elif grep -q 'release not found' "$RUNNER_TEMP/release.err"; then
+            gh release create "$TAG" --draft --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/release/release-notes.md"
+            draft=true
+          else
+            cat "$RUNNER_TEMP/release.err" >&2
+            exit 1
+          fi
+          echo "draft=$draft" >> "$GITHUB_OUTPUT"
+
+      # hog can check with `gh attestation verify` that both files came from
+      # this workflow. The manifest names the zip and its sha256, so it is signed too.
+      - name: Attest the archive's build provenance
+        if: steps.draft.outputs.draft == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/release/posthog-wizard.zip
+            ${{ runner.temp }}/release/posthog-wizard.json
+
+      - name: Attach the archive and its manifest to the draft release
+        if: steps.draft.outputs.draft == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: gh release upload "$TAG" "$RUNNER_TEMP/release/posthog-wizard.zip" "$RUNNER_TEMP/release/posthog-wizard.json" --clobber
+
+      # pnpm publish passes a tarball to npm publish, so this calls npm
+      # directly. npm's own output stays above the annotation, which only adds
+      # the likely cause when the trusted publisher and this job disagree.
       - name: Publish the package in the npm registry
         run: |
+          if published=$(npm view "@posthog/wizard@$COMMITTED_VERSION" version 2> "$RUNNER_TEMP/view.err"); then
+            if [ "$published" = "$COMMITTED_VERSION" ]; then
+              echo "::notice::@posthog/wizard@$COMMITTED_VERSION is already on npm"
+              exit 0
+            fi
+          elif ! grep -q 'E404' "$RUNNER_TEMP/view.err"; then
+            cat "$RUNNER_TEMP/view.err" >&2
+            exit 1
+          fi
+
           status=0
-          pnpm publish --access public || status=$?
+          npm publish "$RUNNER_TEMP/release/posthog-wizard-$COMMITTED_VERSION.tgz" --access public --ignore-scripts || status=$?
           if [ "$status" -ne 0 ]; then
             echo "::error::If the error above is about authentication or trusted publishing, the npm registry refused the publish. npm's trusted publisher for @posthog/wizard must name the repository PostHog/wizard, workflow publish.yml and environment npm, matching this job."
             exit "$status"
           fi
 
-      - name: Notify Slack of npm publish
+      # hog reads releases/latest/download/posthog-wizard.json, so the release
+      # is published only once it carries both files. A draft older than the
+      # latest release, such as one re-run after a newer release, is published
+      # without becoming latest, so hog keeps downloading the newest archive.
+      - name: Publish the release
+        if: steps.draft.outputs.draft == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          # The tag is checked again here, since a draft's tag can still move.
+          tagged=$(gh api "repos/$GH_REPO/commits/tags/$TAG" --jq .sha)
+          if [ "$tagged" != "$GITHUB_SHA" ]; then
+            echo "::error::$TAG now points to $tagged, but this run built $GITHUB_SHA"
+            exit 1
+          fi
+
+          # A failed lookup stops the publish; only a 404 means there is no release yet.
+          if latest=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name 2> "$RUNNER_TEMP/latest.err"); then
+            :
+          elif grep -q 'HTTP 404' "$RUNNER_TEMP/latest.err"; then
+            latest=""
+          else
+            cat "$RUNNER_TEMP/latest.err" >&2
+            echo "::error::Could not look up the latest release, so $TAG stays a draft"
+            exit 1
+          fi
+          newest=$(printf '%s\n%s\n' "${latest#v}" "${TAG#v}" | sort -V | tail -n 1)
+          if [ -n "$latest" ] && [ "$newest" != "${TAG#v}" ]; then
+            echo "::warning::$TAG is older than the latest release $latest, so it is published without becoming latest"
+            gh release edit "$TAG" --draft=false --latest=false
+          else
+            gh release edit "$TAG" --draft=false --latest
+          fi
+
+      # release-please opens no release pull request while a merged one is
+      # labelled "autorelease: pending", and with skip-github-release it never
+      # moves that label itself.
+      - name: Mark the release pull request as tagged
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          prs=$(gh api "repos/$GH_REPO/commits/$GITHUB_SHA/pulls" \
+            --jq '.[] | select(.merged_at != null) | select(any(.labels[]; .name == "autorelease: pending")) | .number')
+          if [ -z "$prs" ]; then
+            echo "::notice::No merged pull request at $GITHUB_SHA is labelled autorelease: pending"
+            exit 0
+          fi
+          for pr in $prs; do
+            gh api -X POST "repos/$GH_REPO/issues/$pr/labels" -f 'labels[]=autorelease: tagged' > /dev/null
+            gh api -X DELETE "repos/$GH_REPO/issues/$pr/labels/autorelease:%20pending" > /dev/null
+          done
+
+      - name: Notify Slack of the release
+        continue-on-error: true
         uses: slackapi/slack-github-action@485a9d42d3a73031f12ec201c457e2162c45d02d # v2.0.0
         with:
           webhook: ${{ secrets.SLACK_WEBHOOK_WIZARD_RELEASES }}
