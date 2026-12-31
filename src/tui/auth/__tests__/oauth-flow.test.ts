@@ -1,12 +1,9 @@
-vi.mock(import('@utils/links'), async (importOriginal) => ({
-  ...(await importOriginal()),
-  openTrackedLink: vi.fn(),
-}));
 vi.mock(import('@tui/abort'), () => ({
   abortOnScreens: vi.fn(() => Promise.reject(new Error('aborted'))),
 }));
+const { wizardCapture } = vi.hoisted(() => ({ wizardCapture: vi.fn() }));
 vi.mock(import('@utils/analytics'), () => ({
-  analytics: { wizardCapture: vi.fn(), captureException: vi.fn() } as never,
+  analytics: { wizardCapture, captureException: vi.fn() } as never,
 }));
 vi.mock(import('@utils/debug'));
 
@@ -15,7 +12,6 @@ import * as net from 'node:net';
 import { abortOnScreens } from '@tui/abort';
 import type { WizardStore } from '@tui/store';
 import { analytics } from '@utils/analytics';
-import { openTrackedLink } from '@utils/links';
 import { performOAuthFlow } from '../oauth';
 
 const TOKEN = {
@@ -81,9 +77,10 @@ describe('the OAuth flow', () => {
     expect(loginUrl.length).toBeLessThanOrEqual(60);
     expect(new URL(loginUrl).pathname).toMatch(/^\/authorize\/[\w-]{22}$/);
     expect(guessed.headers.get('location')).toBeNull();
-    expect(openTrackedLink).toHaveBeenCalledWith(loginUrl, 'oauth', {
+    expect(wizardCapture).toHaveBeenCalledWith('link opened', {
+      content: 'oauth',
+      url: new URL(loginUrl).origin,
       auto: true,
-      skipUtm: true,
     });
     // A remote shell cannot reach localhost, so the paste modal links PostHog directly.
     expect(store.setAuthorizeUrl).toHaveBeenNthCalledWith(1, authorize);

@@ -38,6 +38,15 @@ export function withUtm(url: string, content: string): string {
   return parsed.toString();
 }
 
+function withoutLocalPath(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return parsed.hostname === 'localhost' ? parsed.origin : url;
+  } catch {
+    return url;
+  }
+}
+
 /**
  * Open a URL in the user's browser, UTM-tagged (pass `skipUtm` for
  * destinations that aren't PostHog properties or are already final), and
@@ -54,7 +63,7 @@ export function openTrackedLink(
   const finalUrl = opts?.skipUtm ? url : withUtm(url, content);
   analytics.wizardCapture('link opened', {
     content,
-    url: finalUrl,
+    url: withoutLocalPath(finalUrl),
     auto: opts?.auto ?? false,
   });
   if (NODE_ENV !== 'test') {
