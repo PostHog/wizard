@@ -1,6 +1,8 @@
 import type * as http from 'node:http';
 import * as net from 'node:net';
 
+const IPV6_LOOPBACK_MISSING_CODES = new Set(['EADDRNOTAVAIL', 'EAFNOSUPPORT']);
+
 function bind(server: net.Server, port: number, host?: string) {
   return new Promise<void>((resolve, reject) => {
     server.on('error', reject);
@@ -22,7 +24,8 @@ export async function listenOnLoopback(
   try {
     await bind(ipv6, freePort, '::1');
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') return;
+    const code = (error as NodeJS.ErrnoException).code ?? '';
+    if (IPV6_LOOPBACK_MISSING_CODES.has(code)) return;
     server.close();
     throw error;
   }

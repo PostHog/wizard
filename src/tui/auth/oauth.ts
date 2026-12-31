@@ -168,7 +168,7 @@ export async function startCallbackServer(
     const waitForCallback = () => callback;
 
     const server = http.createServer((req, res) => {
-      if (!req.url) {
+      if (!req.url || !URL.canParse(req.url, getLocalOAuthOrigin(port))) {
         res.writeHead(400);
         res.end();
         return;

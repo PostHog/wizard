@@ -174,14 +174,22 @@ describe('OAuth callback HTTP server', () => {
     },
   );
 
-  it('returns 400 and closes the connection for malformed HTTP', async () => {
-    const response = await rawRequest(
-      port,
-      'INVALID METHOD / HTTP/1.1\r\nHost: localhost\r\n\r\n',
-    );
+  it.each([
+    'INVALID METHOD / HTTP/1.1\r\nHost: localhost\r\n\r\n',
+    'GET // HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n',
+  ])('returns 400 and keeps waiting for malformed HTTP %j', async (payload) => {
+    const callback = callbackServer.waitForCallback();
+    const onSettled = vi.fn();
+    void callback.then(onSettled, onSettled);
+
+    const response = await rawRequest(port, payload);
 
     expect(response).toMatch(/^HTTP\/1\.1 400 /);
     expect(response).toMatch(/Connection: close/i);
     expect(response).not.toMatch(/(?:private|incognito).*window/i);
+    expect(onSettled).not.toHaveBeenCalled();
+    const retry = await request(port, '/callback?code=ok&state=flow-state');
+    expect(retry.statusCode).toBe(200);
+    await expect(callback).resolves.toBe('ok');
   });
 });
