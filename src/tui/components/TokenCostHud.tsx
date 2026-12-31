@@ -14,7 +14,7 @@
  * the same inputs so its height budget always matches what actually renders
  * (plus the blank spacer `ScreenContainer` renders below either way).
  */
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { Colors } from '@tui/styles';
 import { totalTokenCount, type TokenUsageSnapshot } from '@tui/token-usage';
 import { formatTokenCount, formatCostUsd } from '@shared/token-pricing';

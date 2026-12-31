@@ -2,7 +2,7 @@
  * FUNNEL_BLOCK — ASCII funnel illustrating step conversion.
  */
 
-import { Text } from 'ink';
+import { Text } from '@tui/ink';
 import type { ContentBlock } from '@tui/primitives/content-types';
 
 export const FUNNEL_BLOCK: ContentBlock = {

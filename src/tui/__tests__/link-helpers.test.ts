@@ -4,6 +4,7 @@ import {
   extractUrls,
   splitPromptIntoSegments,
 } from '@tui/primitives/link-helpers';
+import { HYPERLINK_ID } from '@utils/terminal-text';
 
 const ESC = String.fromCharCode(0x1b);
 const BEL = String.fromCharCode(0x07);
@@ -13,13 +14,13 @@ const LINEAR_URL =
 describe('osc8Hyperlink', () => {
   it('wraps the url in an OSC 8 escape, url as the default label', () => {
     expect(osc8Hyperlink(LINEAR_URL)).toBe(
-      `${ESC}]8;;${LINEAR_URL}${BEL}${LINEAR_URL}${ESC}]8;;${BEL}`,
+      `${ESC}]8;id=${HYPERLINK_ID};${LINEAR_URL}${BEL}${LINEAR_URL}${ESC}]8;;${BEL}`,
     );
   });
 
   it('supports a custom label', () => {
     expect(osc8Hyperlink('https://x.test', 'open')).toBe(
-      `${ESC}]8;;https://x.test${BEL}open${ESC}]8;;${BEL}`,
+      `${ESC}]8;id=${HYPERLINK_ID};https://x.test${BEL}open${ESC}]8;;${BEL}`,
     );
   });
 });
@@ -65,8 +66,17 @@ describe('truncateUrlLabel', () => {
 });
 
 describe('extractUrls', () => {
-  it('finds a single url', () => {
-    expect(extractUrls(`open ${LINEAR_URL} now`)).toEqual([LINEAR_URL]);
+  it.each([
+    `open ${LINEAR_URL} now`,
+    `open ${LINEAR_URL}${ESC}]52;c;cGF5bG9hZA==${BEL} now`,
+    `open ${LINEAR_URL}${BEL}${ESC}[2J now`,
+    `open ${LINEAR_URL}\u202e now`,
+  ])('finds a single url and stops it at control bytes: %j', (text) => {
+    expect(extractUrls(text)).toEqual([LINEAR_URL]);
+    expect(splitPromptIntoSegments(text)[1]).toEqual({
+      type: 'url',
+      value: LINEAR_URL,
+    });
   });
 
   it('returns [] when there is no url', () => {

@@ -17,7 +17,7 @@
  */
 
 import { useEffect } from 'react';
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import {
   POSTHOG_ORG_AI_SETTINGS_URL,
   POSTHOG_PRIVACY_URL,

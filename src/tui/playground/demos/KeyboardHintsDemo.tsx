@@ -7,7 +7,7 @@
  * match the active component.
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { useState, type ReactNode } from 'react';
 import {
   PickerMenu,

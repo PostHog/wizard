@@ -4,7 +4,7 @@
  * starter pricing.
  */
 
-import { Text } from 'ink';
+import { Text } from '@tui/ink';
 import type { ContentBlock } from '@tui/primitives/content-types';
 
 export const VENDOR_STACK_BLOCK: ContentBlock = {

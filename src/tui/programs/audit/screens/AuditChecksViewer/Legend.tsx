@@ -1,4 +1,4 @@
-import { Text } from 'ink';
+import { Text } from '@tui/ink';
 
 export const Legend = () => (
   <Text>

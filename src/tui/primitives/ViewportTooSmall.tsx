@@ -9,7 +9,7 @@
  * broken rather than small, so say so instead of rendering.
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { wordWrap } from './layout-helpers.js';
 import { Colors } from '@tui/styles';
 

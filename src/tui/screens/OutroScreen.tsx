@@ -6,7 +6,7 @@
  * ship their own screen component (see audit/AuditOutroScreen.tsx).
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { useSyncExternalStore } from 'react';
 import type { WizardStore } from '@tui/store';
 import { OutroKind } from '@shared/outro';

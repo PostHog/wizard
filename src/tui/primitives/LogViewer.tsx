@@ -10,7 +10,7 @@
  * pressure on V8's heap.
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { useState, useEffect } from 'react';
 import * as fs from 'fs';
 import { useStdoutDimensions } from '@tui/hooks/useStdoutDimensions';

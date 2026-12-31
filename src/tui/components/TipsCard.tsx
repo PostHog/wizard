@@ -3,7 +3,7 @@
  * Reactively shows/hides tips based on discovered features.
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import type { WizardStore } from '@tui/store';
 import { Colors, Icons } from '@tui/styles';
 import { DiscoveredFeature } from '@shared/discovered-feature';

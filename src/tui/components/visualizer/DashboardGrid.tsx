@@ -6,7 +6,7 @@
  * renders.
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { useTick } from '@tui/hooks/useTick';
 import { MATRIX_FADE, Panel, type VisualProps } from './panel';
 import { createGrid, plot, writeText, type Grid } from './grid';

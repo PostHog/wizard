@@ -9,7 +9,7 @@
  * hints in the KeyboardHintsBar.
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { useEffect, useMemo, useState } from 'react';
 import { buildPickerIndex, rankOptions } from './picker-filter.js';
 import { Icons, Colors } from '@tui/styles';

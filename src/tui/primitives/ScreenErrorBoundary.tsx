@@ -5,7 +5,7 @@
  * Without this, a screen crash silently hangs the TUI.
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { Component, type ReactNode } from 'react';
 import type { WizardStore } from '@tui/store';
 import { OutroKind } from '@shared/outro';

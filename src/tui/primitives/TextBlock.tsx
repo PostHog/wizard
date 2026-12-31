@@ -12,7 +12,7 @@
  *   5. Sentence fade        — paragraph dim, sentences light up in order
  */
 
-import { Text } from 'ink';
+import { Text } from '@tui/ink';
 import { useState, useEffect, useRef, useMemo, type ReactNode } from 'react';
 import { Colors } from '@tui/styles';
 import {

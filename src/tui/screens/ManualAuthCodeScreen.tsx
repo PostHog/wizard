@@ -12,7 +12,7 @@
  * Opened from AuthScreen via a keypress; Esc dismisses it.
  */
 
-import { Box, Text, useInput } from 'ink';
+import { Box, Text, useInput } from '@tui/ink';
 import { TextInput } from '@inkjs/ui';
 import { useState, useSyncExternalStore } from 'react';
 import type { WizardStore } from '@tui/store';

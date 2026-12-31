@@ -1,4 +1,4 @@
-import { Text } from 'ink';
+import { Text } from '@tui/ink';
 import { Colors } from '@tui/styles';
 import type { WizardStore } from '@tui/store';
 import { TextRevealMode } from '@tui/primitives/TextBlock';

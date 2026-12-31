@@ -14,7 +14,7 @@
  * store.setMcpComplete().
  */
 
-import { Box, Text, useInput } from 'ink';
+import { Box, Text, useInput } from '@tui/ink';
 import { Spinner } from '@inkjs/ui';
 import { useState, useEffect, useRef } from 'react';
 import { useSyncExternalStore } from 'react';

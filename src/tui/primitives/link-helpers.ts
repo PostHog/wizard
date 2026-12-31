@@ -14,16 +14,19 @@
  * and show the visible text.
  */
 
+import { HYPERLINK_ID } from '@utils/terminal-text';
+
 // OSC 8 hyperlink escape: ESC ] 8 ; ; <url> BEL <label> ESC ] 8 ; ; BEL.
 // Built from char codes so no raw control bytes live in source.
 const ESC = String.fromCharCode(0x1b);
 const BEL = String.fromCharCode(0x07);
 const OSC_8 = `${ESC}]8;;`;
+const OSC_8_OPEN = `${ESC}]8;id=${HYPERLINK_ID};`;
 
 const ELLIPSIS = '…';
 
 /** Matches an http(s) URL run (no surrounding whitespace). */
-const URL_RUN = /https?:\/\/[^\s]+/g;
+const URL_RUN = /https?:\/\/[^\s\p{Cc}\p{Cf}]+/gu;
 
 /** Trailing characters that are punctuation around a URL, not part of it. */
 const TRAILING_PUNCTUATION = /[.,;:!?)\]}>'"]+$/;
@@ -38,7 +41,7 @@ function trimTrailingPunctuation(url: string): string {
  * exact `url`; terminals that don't render `label` as plain text.
  */
 export function osc8Hyperlink(url: string, label: string = url): string {
-  return `${OSC_8}${url}${BEL}${label}${OSC_8}${BEL}`;
+  return `${OSC_8_OPEN}${url}${BEL}${label}${OSC_8}${BEL}`;
 }
 
 /**

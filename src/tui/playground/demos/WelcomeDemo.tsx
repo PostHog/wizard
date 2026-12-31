@@ -2,7 +2,7 @@
  * WelcomeDemo — Splash screen. Press enter to push the tabbed view.
  */
 
-import { Box, Text, useInput } from 'ink';
+import { Box, Text, useInput } from '@tui/ink';
 import type { WizardStore } from '@tui/store';
 import { Colors, Icons } from '@tui/styles';
 

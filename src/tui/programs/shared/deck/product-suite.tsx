@@ -2,7 +2,7 @@
  * PRODUCT_SUITE_BLOCK — Two-column listing of PostHog products.
  */
 
-import { Text } from 'ink';
+import { Text } from '@tui/ink';
 import type { ContentBlock } from '@tui/primitives/content-types';
 
 export const PRODUCT_SUITE_BLOCK: ContentBlock = {

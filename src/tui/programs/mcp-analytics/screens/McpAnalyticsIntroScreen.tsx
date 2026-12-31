@@ -1,4 +1,4 @@
-import { Box, Text, useInput } from 'ink';
+import { Box, Text, useInput } from '@tui/ink';
 import { TextInput } from '@inkjs/ui';
 import {
   useRef,

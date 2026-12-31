@@ -6,7 +6,7 @@
  * a couple of fake sizes to see the copy and the wrapping.
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import {
   ViewportTooSmall,
   MIN_VIEWPORT_COLUMNS,

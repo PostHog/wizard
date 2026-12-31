@@ -6,6 +6,7 @@
  * content is restored and a single exit summary line is printed.
  */
 
+import { format } from 'node:util';
 import { render } from 'ink';
 import { createElement } from 'react';
 import { WizardStore, type ProgramId } from './store.js';
@@ -15,10 +16,54 @@ import { analytics } from '@utils/analytics';
 import { logToFile } from '@utils/debug';
 import { terminalName } from '@utils/terminal-name';
 import { getExitLine } from './exit-line.js';
+import {
+  filteredStream,
+  keepTerminalFrame,
+  keepTerminalStyling,
+} from '@utils/terminal-text';
 import { reportProgramStatus } from './program-status.js';
 import { ErrorCodes, WizardError } from '@shared/errors';
 
 export { releaseTerminal };
+
+const CONSOLE_TEXT_METHODS = [
+  'log',
+  'info',
+  'warn',
+  'error',
+  'debug',
+  'trace',
+] as const;
+
+function keepConsoleStyling(target: typeof console): () => void {
+  const wrapped = CONSOLE_TEXT_METHODS.map((method) => {
+    const write = target[method];
+    const wrapper = (...args: unknown[]) =>
+      write('%s', keepTerminalStyling(format(...args)));
+    target[method] = wrapper;
+    return { method, write, wrapper };
+  });
+  return () => {
+    for (const { method, write, wrapper } of wrapped) {
+      if (target[method] === wrapper) target[method] = write;
+    }
+  };
+}
+
+function renderFiltered(store: WizardStore) {
+  const ink = render(createElement(App, { store }), {
+    stdout: filteredStream(process.stdout, keepTerminalFrame),
+    stderr: filteredStream(process.stderr, keepTerminalStyling),
+  });
+  const restoreConsole = keepConsoleStyling(console);
+  return {
+    waitUntilExit: ink.waitUntilExit,
+    unmount: () => {
+      restoreConsole();
+      ink.unmount();
+    },
+  };
+}
 
 /** Render the app for `program`. `onInterrupt` runs when Ink tears itself down on Ctrl+C; the caller ends the run. */
 export function startTUI(
@@ -48,9 +93,7 @@ export function startTUI(
   analytics.setTag('program_id', program);
   analytics.setTag('tui_renderer', 'ink');
 
-  const { unmount: inkUnmount, waitUntilExit } = render(
-    createElement(App, { store }),
-  );
+  const { unmount: inkUnmount, waitUntilExit } = renderFiltered(store);
 
   const stopStatus = reportProgramStatus(store);
 
@@ -90,7 +133,7 @@ export function startTUI(
     stopStatus();
     inkUnmount();
     releaseTerminal();
-    process.stdout.write(getExitLine(store) + '\n');
+    process.stdout.write(keepTerminalStyling(getExitLine(store)) + '\n');
   };
   process.on('exit', cleanup);
 

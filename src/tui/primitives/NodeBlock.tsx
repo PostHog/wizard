@@ -3,7 +3,7 @@
  * The sequencer's blockInterval handles dwell time.
  */
 
-import { Text } from 'ink';
+import { Text } from '@tui/ink';
 import { useEffect, type ReactNode } from 'react';
 
 interface NodeBlockProps {

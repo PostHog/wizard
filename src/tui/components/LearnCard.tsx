@@ -7,7 +7,7 @@
  * clamp on narrow terminals.
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { Colors } from '@tui/styles';
 import type { WizardStore } from '@tui/store';
 import { ContentSequencer, TextRevealMode } from '@tui/primitives/index';

@@ -1,4 +1,4 @@
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { Colors, Icons } from '@tui/styles';
 import { IssueTable } from '@tui/tools/doctor/screens/IssueTable';
 import type { HealthIssue } from '@tools';

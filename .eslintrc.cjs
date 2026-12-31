@@ -26,6 +26,38 @@ const specifierOf = (pattern) =>
     ].map((node) => `${node} > Literal.source[value=${pattern}]`),
   ].join(', ');
 
+const RESTRICTED_IMPORTS = {
+  // `module` holds runtime loaders (createRequire and kin) that return `any`
+  // and load what TypeScript never resolves, so no layer fence sees them.
+  paths: [
+    {
+      name: 'module',
+      message: "Import the module; 'module' loaders skip the layer fences.",
+    },
+    {
+      name: 'node:module',
+      message: "Import the module; 'module' loaders skip the layer fences.",
+    },
+  ],
+  // A .tsbuild/ or node_modules/ path resolves past the layer aliases and the TUI-only fence.
+  patterns: [
+    {
+      group: ['.tsbuild'],
+      message: "Import the layer through its entry's alias.",
+    },
+    {
+      group: ['node_modules'],
+      message: 'Import the package by its name.',
+    },
+  ],
+};
+const INK_TEXT = {
+  name: 'ink',
+  importNames: ['Text'],
+  message:
+    "Import Text from '@tui/primitives/Text'; Ink's Text shows escape sequences in model and repo text.",
+};
+
 // no-restricted-imports sees only import and export declarations, so the
 // import(), typeof import() and vi.importActual/vi.importMock forms of its two
 // bans are here.
@@ -113,6 +145,18 @@ const layerBans = (layer, depth, { test = false } = {}) => [
           selector: specifierOf(String.raw`/^@agent$/`),
           message:
             'The hosts reach the agent through @programs; import types from @agent/types.',
+        },
+      ]
+    : []),
+  ...(layer === 'src/tui' && !test
+    ? [
+        {
+          selector: [
+            "ImportExpression > Literal.source[value='ink']",
+            'ImportExpression > TemplateLiteral.source > TemplateElement[value.raw=/^ink$/]',
+          ].join(', '),
+          message:
+            "Import Ink statically; Text comes from '@tui/primitives/Text'.",
         },
       ]
     : []),
@@ -226,6 +270,10 @@ module.exports = {
     'prettier',
   ],
   overrides: [
+    {
+      files: ['src/tui/primitives/Text.tsx', 'src/tui/ink.ts'],
+      rules: { 'no-restricted-imports': ['error', RESTRICTED_IMPORTS] },
+    },
     {
       // A run ends through the code it resolves, so a program that runs the
       // Wizard in its own process keeps that process. Only the CLI's exit seam
@@ -347,31 +395,8 @@ module.exports = {
     'no-restricted-imports': [
       'error',
       {
-        // `module` holds runtime loaders (createRequire and kin) that return `any`
-        // and load what TypeScript never resolves, so no layer fence sees them.
-        paths: [
-          {
-            name: 'module',
-            message:
-              "Import the module; 'module' loaders skip the layer fences.",
-          },
-          {
-            name: 'node:module',
-            message:
-              "Import the module; 'module' loaders skip the layer fences.",
-          },
-        ],
-        // A .tsbuild/ or node_modules/ path resolves past the layer aliases and the TUI-only fence.
-        patterns: [
-          {
-            group: ['.tsbuild'],
-            message: "Import the layer through its entry's alias.",
-          },
-          {
-            group: ['node_modules'],
-            message: 'Import the package by its name.',
-          },
-        ],
+        ...RESTRICTED_IMPORTS,
+        paths: [...RESTRICTED_IMPORTS.paths, INK_TEXT],
       },
     ],
     // A bare `require` returns `any` and loads what TypeScript never resolves.

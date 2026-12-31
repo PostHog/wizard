@@ -6,7 +6,7 @@
  * the user straight to authentication.
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { useState, useSyncExternalStore } from 'react';
 import type { WizardStore } from '@tui/store';
 import { IntroScreenLayout } from '@tui/screens/IntroScreenLayout';

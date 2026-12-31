@@ -3,7 +3,7 @@
  * Cycles alignment enums with keyboard shortcuts.
  */
 
-import { Box, Text, useInput } from 'ink';
+import { Box, Text, useInput } from '@tui/ink';
 import { useState } from 'react';
 import { CardLayout, SplitView, ConfirmButton } from '@tui/primitives/index';
 import { HAlign, VAlign, Colors } from '@tui/styles';

@@ -7,7 +7,7 @@
  * is not eligible stays listed, greyed, with the reason its program gives.
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { useSyncExternalStore } from 'react';
 import type { ProjectOption } from '@programs/types';
 import type { WizardStore } from '@tui/store';

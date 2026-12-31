@@ -18,7 +18,7 @@
  */
 
 import { getTuiProgram } from '@tui/programs/index';
-import { Box, Text, useInput } from 'ink';
+import { Box, Text, useInput } from '@tui/ink';
 import { useMemo, useState } from 'react';
 import {
   ContentSequencer,

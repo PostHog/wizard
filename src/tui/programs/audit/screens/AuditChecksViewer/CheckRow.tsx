@@ -1,4 +1,4 @@
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import type { AuditCheck } from '@programs/audit';
 import { AUDIT_SEVERITY_STYLE } from '../../severity-style.js';
 import { truncate, type ViewerLayout } from './layout.js';

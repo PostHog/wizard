@@ -4,7 +4,7 @@
  * already or nothing here can install it.
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { Spinner } from '@inkjs/ui';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { WizardStore } from '@tui/store';

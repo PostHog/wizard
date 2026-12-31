@@ -5,7 +5,7 @@
  * gag: a "// hmm…" line appears, gets - struck out, then a + replaces it.
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { useRef } from 'react';
 import { useTick } from '@tui/hooks/useTick';
 import { MATRIX_FADE, Panel, type VisualProps } from './panel';

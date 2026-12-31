@@ -5,7 +5,7 @@
  * with a tiny shake.
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { useRef } from 'react';
 import { useTick } from '@tui/hooks/useTick';
 import { Panel, type VisualProps } from './panel';

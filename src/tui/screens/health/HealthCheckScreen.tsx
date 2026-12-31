@@ -7,7 +7,7 @@
  *   3. Blocking outage: shows the affected services and exits
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { useSyncExternalStore } from 'react';
 import type { WizardStore } from '@tui/store';
 import {

@@ -2,7 +2,7 @@
  * InputDemo — Demonstrates PickerMenu (single + multi) and ConfirmationInput.
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { useState } from 'react';
 import { PickerMenu, ConfirmationInput } from '@tui/primitives/index';
 import { Colors } from '@tui/styles';

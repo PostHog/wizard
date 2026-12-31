@@ -1,6 +1,6 @@
 // Display the dependencies reported by the health check.
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import {
   ServiceHealthStatus,
   type AllServicesHealth,

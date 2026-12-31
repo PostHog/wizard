@@ -2,7 +2,7 @@
  * Pricing structure block — what happens after the free tier.
  */
 
-import { Text } from 'ink';
+import { Text } from '@tui/ink';
 import { Colors } from '@tui/styles';
 import type { ContentBlock } from '@tui/primitives/content-types';
 

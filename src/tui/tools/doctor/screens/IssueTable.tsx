@@ -1,4 +1,4 @@
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { useStdoutDimensions } from '@tui/hooks/useStdoutDimensions';
 import { Colors, Icons } from '@tui/styles';
 import {

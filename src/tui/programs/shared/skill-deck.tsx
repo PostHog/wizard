@@ -4,7 +4,7 @@
  * runs. Skill programs don't need the full PostHog onboarding narrative.
  */
 
-import { Text } from 'ink';
+import { Text } from '@tui/ink';
 import type { WizardStore } from '@tui/store';
 import { TextRevealMode } from '@tui/primitives/TextBlock';
 import type { ContentBlock } from '@tui/primitives/content-types';

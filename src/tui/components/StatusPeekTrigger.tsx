@@ -5,7 +5,7 @@
  * so the peek only happens a single time per process.
  */
 
-import { Text } from 'ink';
+import { Text } from '@tui/ink';
 import { useEffect } from 'react';
 import type { WizardStore } from '@tui/store';
 

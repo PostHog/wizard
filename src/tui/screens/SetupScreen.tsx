@@ -6,7 +6,7 @@
  * this screen is skipped entirely (the router skips it via its show() predicate).
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { useState, useEffect } from 'react';
 import { useSyncExternalStore } from 'react';
 import type { WizardStore } from '@tui/store';

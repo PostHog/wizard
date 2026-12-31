@@ -4,7 +4,7 @@
  * frameworkContext for the run's prompt.
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { useState, useSyncExternalStore } from 'react';
 import type { WizardStore } from '@tui/store';
 import { PickerMenu, type PickerOption } from '@tui/primitives/index';

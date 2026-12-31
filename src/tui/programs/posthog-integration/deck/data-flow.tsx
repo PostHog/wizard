@@ -2,7 +2,7 @@
  * POSTHOG_DATA_FLOW — ASCII diagram of the PostHog event ingestion flow.
  */
 
-import { Text } from 'ink';
+import { Text } from '@tui/ink';
 import { Colors } from '@tui/styles';
 import type { ContentBlock } from '@tui/primitives/content-types';
 
