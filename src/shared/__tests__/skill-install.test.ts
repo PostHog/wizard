@@ -11,6 +11,7 @@ import {
   listSkillFolders,
   removeRunSkills,
 } from '@shared/skill-install';
+import { MAX_ENTRIES, MAX_EXPANDED_BYTES } from '@shared/bounded-unzip';
 
 function makeTmpDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'wizard-tools-'));
@@ -60,6 +61,46 @@ describe('extractZipArchive', () => {
     expect(
       fs.readFileSync(path.join(dest, 'references/deep/notes.md'), 'utf8'),
     ).toBe('notes');
+
+    const declaring = (archive: Uint8Array, declared: number) => {
+      const header = new DataView(archive.buffer);
+      for (let offset = 0; offset < archive.length - 4; offset++) {
+        const signature = header.getUint32(offset, true);
+        const sizeField = { 0x04034b50: 22, 0x02014b50: 24 }[signature];
+        if (sizeField) header.setUint32(offset + sizeField, declared, true);
+      }
+      return archive;
+    };
+    const oversizedArchives = [
+      declaring(
+        zipSync({ 'a.md': new Uint8Array(8), 'b.md': new Uint8Array(8) }),
+        MAX_EXPANDED_BYTES / 2 + 1,
+      ),
+      declaring(
+        zipSync({
+          'stored.md': [new Uint8Array(MAX_EXPANDED_BYTES + 1), { level: 0 }],
+        }),
+        0,
+      ),
+      zipSync({ 'notes.md:payload.md': new Uint8Array(1) }),
+      zipSync({ [`${'a/'.repeat(MAX_ENTRIES)}x.md`]: new Uint8Array(0) }),
+      zipSync({ [`${'a\\'.repeat(MAX_ENTRIES)}x.md`]: new Uint8Array(0) }),
+      zipSync(
+        Object.fromEntries(
+          Array.from({ length: MAX_ENTRIES + 1 }, (_, index) => [
+            `${index}.md`,
+            new Uint8Array(0),
+          ]),
+        ),
+      ),
+    ];
+    for (const oversized of oversizedArchives) {
+      const oversizedDest = path.join(dest, 'oversized');
+      expect(() => __test.extractZipArchive(oversized, oversizedDest)).toThrow(
+        /(expands past \d+ bytes|names a file stream|more than 4096 entries)$/,
+      );
+      expect(fs.existsSync(oversizedDest)).toBe(false);
+    }
   });
 
   it('rejects zip-slip entries that escape the destination', () => {
@@ -1006,13 +1047,19 @@ describe('downloadSkill (e2e over HTTP)', () => {
           downloadUrl: `${server.baseUrl}/skill.zip`,
         },
         tmpDir,
-        { scan: () => Promise.resolve('Poisoned skill detected: test-rule') },
+        {
+          scan: (dir) =>
+            Promise.resolve(`Poisoned skill detected: test-rule in ${dir}`),
+        },
       );
 
-      expect(result).toEqual({
-        success: false,
-        error: 'Poisoned skill detected: test-rule',
-      });
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(
+        /^Poisoned skill detected: test-rule in \.[/\\]/,
+      );
+      expect(JSON.stringify(captured.mock.calls)).not.toContain(
+        path.resolve(tmpDir),
+      );
       expect(fs.existsSync(path.dirname(skillFile()))).toBe(false);
       expect(captured).toHaveBeenCalledWith(
         'skill install failed',
@@ -1046,10 +1093,16 @@ describe('downloadSkill (e2e over HTTP)', () => {
           downloadUrl: `${server.baseUrl}/skill.zip`,
         },
         tmpDir,
-        { scan: () => Promise.reject(new Error('WebAssembly.Module()')) },
+        {
+          scan: (dir) =>
+            Promise.reject(new Error(`WebAssembly.Module() in ${dir}`)),
+        },
       );
 
       expect(result.success).toBe(false);
+      expect(JSON.stringify([result, captured.mock.calls])).not.toContain(
+        path.resolve(tmpDir),
+      );
       expect(captured).toHaveBeenCalledWith(
         'skill install failed',
         expect.objectContaining({ step: 'scan', skill_id: 'dummy' }),

@@ -169,11 +169,8 @@ export function reportSkillUnavailable(
 }
 
 /** What a tool tells its agent about an `incomplete` result. */
-export const incompleteSkillMessage = (
-  skillId: string,
-  reason: string,
-): string =>
-  `Error installing skill "${skillId}": it is completed from the project's framework pack, and that failed (${reason}).`;
+export const incompleteSkillMessage = (skillId: string): string =>
+  `Error installing skill "${skillId}": it is completed from the project's framework pack, and that failed.`;
 
 /** `incomplete`: the skill is completed from the framework's pack, and the run could not complete it. */
 export type ToolSkillResult =
