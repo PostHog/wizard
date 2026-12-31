@@ -202,8 +202,8 @@ describe('parseEnvKeyNames', () => {
       ].join('\r\n'),
     );
     expect(assignments).toEqual([
-      { name: 'PRIVATE_KEY', empty: false },
-      { name: 'API_KEY', empty: false },
+      { name: 'PRIVATE_KEY', empty: false, line: 3, endLine: 6 },
+      { name: 'API_KEY', empty: false, line: 9, endLine: 9 },
     ]);
   });
 
@@ -373,13 +373,13 @@ describe('parseEnvAssignments', () => {
     );
 
     expect(assignments).toEqual([
-      { name: 'BLANK', empty: true },
-      { name: 'SPACED', empty: true },
-      { name: 'QUOTED', empty: true },
-      { name: 'SINGLE', empty: true },
-      { name: 'SET', empty: false },
-      { name: 'HASH', empty: false },
-      { name: 'MULTI', empty: false },
+      { name: 'BLANK', empty: true, line: 0, endLine: 0 },
+      { name: 'SPACED', empty: true, line: 1, endLine: 1 },
+      { name: 'QUOTED', empty: true, line: 2, endLine: 2 },
+      { name: 'SINGLE', empty: true, line: 3, endLine: 3 },
+      { name: 'SET', empty: false, line: 4, endLine: 4 },
+      { name: 'HASH', empty: false, line: 5, endLine: 5 },
+      { name: 'MULTI', empty: false, line: 6, endLine: 7 },
     ]);
   });
 });

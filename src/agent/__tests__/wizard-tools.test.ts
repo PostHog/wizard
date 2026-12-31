@@ -407,6 +407,9 @@ describe('mergeEnvValues', () => {
     expect(result).toBe(
       'FOO=new\nDB_URL=postgres://new:5432/db?opt=1\nBAR=added\n',
     );
+    expect(mergeEnvValues('KEY="a\nb"\nKEEP=1\nKEY=c\n', { KEY: 'd' })).toBe(
+      'KEY=d\nKEEP=1\nKEY=d\n',
+    );
   });
 
   it('updates an `export KEY=` line in place, keeping the prefix', () => {
@@ -435,10 +438,17 @@ describe('mergeEnvValues', () => {
   it('does not let a key with regex metacharacters overwrite another line', () => {
     // The key is interpolated into the match pattern. Unescaped, `A|B` builds
     // "any line starting with A" and the merge rewrites that line's value.
-    const result = mergeEnvValues('ALPHA=keep-me\n', { 'A|B': 'x' });
+    for (const key of ['A|B', 'my.key', 'my-key']) {
+      expect(() => mergeEnvValues('ALPHA=keep-me\n', { [key]: 'x' })).toThrow(
+        'is not a valid env var name',
+      );
+    }
 
-    expect(result).toContain('ALPHA=keep-me');
-    expect(result).not.toContain('ALPHA=x');
+    const certificate =
+      'CERT="-----BEGIN-----\nPOSTHOG_HOST=https://old\n-----END-----"\n';
+    expect(mergeEnvValues(certificate, { POSTHOG_HOST: 'https://new' })).toBe(
+      `${certificate}POSTHOG_HOST=https://new\n`,
+    );
   });
 });
 
