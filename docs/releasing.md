@@ -58,7 +58,8 @@ last release. Run every check below on it before you merge it.
 
 3. **Test what you added.** Run every program or skill the release changes by
    hand, in the real TUI. Attach the outro, the report and the diff the wizard
-   made to your PR.
+   made to your PR. Leave env and credential files out of the diff, even when
+   git tracks them, and check the patch for keys before you attach it.
 
 4. **Attach snapshots (recommended).** After you've run a program by hand once,
    comment `/wizard-ci-snapshots basic-integration/javascript-node/express-todo`
@@ -90,6 +91,7 @@ Setup:
 - wizard-workbench .env has POSTHOG_PERSONAL_API_KEY (phx_), POSTHOG_WIZARD_PROJECT_ID,
   POSTHOG_REGION=us, WIZARD_PATH (the wizard checkout), CONTEXT_MILL_PATH, and a gateway
   token (POSTHOG_GATEWAY_TOKEN, or WIZARD_CI_GATEWAY_TOKEN_FILE).
+- Use a throwaway PostHog project with a key scoped to it, never a project with real data.
 - To test unreleased skills, run the context mill dev server on port 8765 and set
   POSTHOG_WIZARD_LOCAL_CONTEXT_MILL=true. Otherwise the run uses the latest release.
 
@@ -103,12 +105,16 @@ Run:
 Check:
 - Read each run's report and the wizard log. A frame that shows the outro is not a pass,
   check the run actually did the work.
-- Skip any frame that shows a token or key.
+- Check every frame for keys, tokens, emails, names, home paths, and project or notebook ids.
+  Mask or skip any frame that shows one.
 
 Post:
-- Render each .ans frame to PNG with its colors, not raw escape codes.
+- Record each program with `pnpm wizard-ci-record --program <id> --drive` from the wizard
+  checkout, and attach agg
+  renders at about 980x690, as the exploring-the-wizard skill describes. Never render .ans
+  frames through your own script.
 - Post one PR comment with a <details> block per program, summary "<program>: <result>",
-  and every frame in order inside it.
+  and its checked renders in order inside it.
 - List any program that failed, and why, at the top of the comment.
 ```
 
