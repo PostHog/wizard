@@ -5,7 +5,7 @@
  * Each story has a [1]–[0] numeral; typing it opens the HN comments page.
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { useState, useEffect } from 'react';
 import { Colors } from '@tui/styles';
 import { useKeyBindings } from '@tui/hooks/useKeyBindings';

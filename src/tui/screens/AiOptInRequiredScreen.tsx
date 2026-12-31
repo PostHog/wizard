@@ -14,7 +14,7 @@
  */
 
 import opn from 'opn';
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { WizardStore } from '@tui/store';
 import { useKeyBindings } from '@tui/hooks/useKeyBindings';

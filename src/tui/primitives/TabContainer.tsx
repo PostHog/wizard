@@ -6,7 +6,7 @@
  * hints in the KeyboardHintsBar (rendered by ScreenContainer).
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { useState, useMemo, type ReactNode } from 'react';
 import { Colors, Icons } from '@tui/styles';
 import {

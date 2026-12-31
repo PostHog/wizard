@@ -31,7 +31,7 @@
  *    extraction.
  */
 
-import { Box, Text, useInput } from 'ink';
+import { Box, Text, useInput } from '@tui/ink';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { WizardStore } from '@tui/store';
 import { McpSuggestedPromptsScreen } from '@tui/tools/mcp/screens/McpSuggestedPromptsScreen';

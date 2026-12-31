@@ -16,7 +16,7 @@
  * directly, which is the same store key the poll writes.
  */
 
-import { Box, Text, useInput } from 'ink';
+import { Box, Text, useInput } from '@tui/ink';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { WizardStore } from '@tui/store';
 import { SlackConnectScreen } from '@tui/screens/SlackConnectScreen';

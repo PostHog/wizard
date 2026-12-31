@@ -3,7 +3,7 @@
  * they consolidate. Sourced from posthog.com/pricing.md.
  */
 
-import { Text } from 'ink';
+import { Text } from '@tui/ink';
 import { Colors } from '@tui/styles';
 import type { ContentBlock } from '@tui/primitives/content-types';
 

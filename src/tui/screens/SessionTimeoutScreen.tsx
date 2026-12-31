@@ -7,7 +7,7 @@
  * the only way forward is to re-run the wizard for a fresh login window.
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { useSyncExternalStore } from 'react';
 import type { WizardStore } from '@tui/store';
 import { Colors } from '@tui/styles';

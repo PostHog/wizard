@@ -1,4 +1,4 @@
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { Colors } from '@tui/styles';
 
 const FEEDBACK = 'Feedback: wizard@posthog.com ';

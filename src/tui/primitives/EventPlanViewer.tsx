@@ -2,7 +2,7 @@
  * EventPlanViewer — Renders a table of planned analytics events.
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import type { PlannedEvent } from '@programs/types';
 
 interface EventPlanViewerProps {

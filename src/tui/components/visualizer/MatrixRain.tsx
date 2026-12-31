@@ -5,7 +5,7 @@
  * (e.g. standalone in a demo). `bordered` toggles the rounded green frame.
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { useEffect, useRef, useState } from 'react';
 import { MATRIX_FADE } from './panel';
 import { VISUALIZER_PALETTE } from './palette';

@@ -23,7 +23,7 @@
  * "Slack connected" copy without nagging users who already have it.
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import type { WizardStore } from '@tui/store';

@@ -20,7 +20,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { Box, Text, useInput } from 'ink';
+import { Box, Text, useInput } from '@tui/ink';
 import { WizardStore } from '@tui/store';
 import { TaskStatus } from '@shared/task-status';
 import { DiscoveredFeature } from '@shared/discovered-feature';

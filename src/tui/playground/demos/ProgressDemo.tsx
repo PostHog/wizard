@@ -3,7 +3,7 @@
  * Auto-animates task progression through states.
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { useState, useEffect } from 'react';
 import { ProgressList, LoadingBox } from '@tui/primitives/index';
 import type { ProgressItem } from '@tui/primitives/index';

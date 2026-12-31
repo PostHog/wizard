@@ -5,7 +5,7 @@
  * where [!] is black text on accent background.
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { Colors } from '@tui/styles';
 
 interface PromptLabelProps {

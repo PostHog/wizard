@@ -5,7 +5,7 @@
  * (see programs/audit/screens/AuditIntroScreen.tsx).
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import type { ReactNode } from 'react';
 import { useState, useSyncExternalStore } from 'react';
 import type { WizardStore } from '@tui/store';

@@ -13,7 +13,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { WizardStore } from '@tui/store';
 import { AiOptInRequiredScreen } from '@tui/screens/AiOptInRequiredScreen';
 import { HostResolution } from '@shared/host-resolution';

@@ -6,7 +6,7 @@
  * owns the step; this screen only renders what it is given.
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { useSyncExternalStore } from 'react';
 import type { WizardStore } from '@tui/store';
 import { Colors } from '@tui/styles';

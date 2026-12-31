@@ -12,7 +12,7 @@
  * `skillEntry.name`) without invoking the hook twice.
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { useEffect, useState } from 'react';
 import { fetchSkillMenu, type SkillEntry } from '@shared/skill-menu';
 import { CONTEXT_MILL_RELEASES_URL, getSkillsBaseUrl } from '@shared/constants';

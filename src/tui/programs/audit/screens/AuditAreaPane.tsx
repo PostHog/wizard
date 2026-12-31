@@ -14,7 +14,7 @@
  */
 
 import { Fragment } from 'react';
-import { Box, Text, useInput } from 'ink';
+import { Box, Text, useInput } from '@tui/ink';
 import { Colors } from '@tui/styles';
 import { openInBrowser } from '@utils/clipboard';
 import { type AuditCheck } from '@programs/audit';

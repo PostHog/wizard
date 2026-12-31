@@ -2,7 +2,7 @@
  * LoadingBox — Spinner with message.
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { Spinner } from '@inkjs/ui';
 
 interface LoadingBoxProps {

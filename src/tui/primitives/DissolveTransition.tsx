@@ -8,7 +8,7 @@
  * In phase: columns sweep in reverse, dissolving █ back through shades to empty (reveals new content).
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { useState, useEffect, useRef, type ReactNode } from 'react';
 
 /** Shade characters in build-up order (light → solid). */

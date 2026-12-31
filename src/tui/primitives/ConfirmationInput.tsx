@@ -6,7 +6,7 @@
  * hints in the KeyboardHintsBar.
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { useState } from 'react';
 import { Icons, Colors } from '@tui/styles';
 import { PromptLabel } from './PromptLabel.js';

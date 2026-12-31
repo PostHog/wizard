@@ -4,7 +4,7 @@
  * user selects; which children to show and what to run are the CLI's.
  */
 
-import { Box, Text, render } from 'ink';
+import { Box, Text, render } from '@tui/ink';
 import { createElement } from 'react';
 
 import { Colors } from '@tui/styles';

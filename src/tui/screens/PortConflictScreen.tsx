@@ -4,7 +4,7 @@
  * Shows every port the wizard tried and asks the user to free them manually.
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { useSyncExternalStore } from 'react';
 import type { WizardStore } from '@tui/store';
 import { OAUTH_PORTS } from '@shared/constants';

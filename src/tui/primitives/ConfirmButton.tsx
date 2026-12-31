@@ -12,7 +12,7 @@
  * options instead of sitting in a separate boxed target.
  */
 
-import { Text } from 'ink';
+import { Text } from '@tui/ink';
 import { Icons, Colors } from '@tui/styles';
 
 interface ConfirmButtonProps {

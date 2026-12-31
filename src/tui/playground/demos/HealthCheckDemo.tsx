@@ -1,7 +1,7 @@
 // Preview the skills health-check states without handling input.
 
 import { useEffect, useState } from 'react';
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { LoadingBox, ModalOverlay } from '@tui/primitives/index';
 import { Icons } from '@tui/styles';
 import { ServiceHealthList } from '@tui/components/ServiceHealthList';

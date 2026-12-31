@@ -5,7 +5,7 @@
  * pulses green for a beat, then the cycle restarts.
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { useRef } from 'react';
 import { useTick } from '@tui/hooks/useTick';
 import { MATRIX_FADE, Panel, type VisualProps } from './panel';
@@ -38,7 +38,10 @@ export const Tumblers = ({ width, height }: VisualProps) => {
   const targetForPin = (i: number) =>
     Math.max(
       cylinderTop,
-      Math.min(cylinderBottom, cylinderBottom - 1 - (i % 3) - Math.floor(i / 2)),
+      Math.min(
+        cylinderBottom,
+        cylinderBottom - 1 - (i % 3) - Math.floor(i / 2),
+      ),
     );
 
   if (state.pulse > 0) {

@@ -4,7 +4,7 @@
  * Shows several modal variants: info, warning, error, and one with feedback text.
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { ModalOverlay } from '@tui/primitives/index';
 import { Icons } from '@tui/styles';
 

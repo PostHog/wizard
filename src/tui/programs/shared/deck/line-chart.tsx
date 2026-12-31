@@ -2,7 +2,7 @@
  * LINE_CHART_BLOCK — ASCII trends chart illustrating an insight.
  */
 
-import { Text } from 'ink';
+import { Text } from '@tui/ink';
 import type { ContentBlock } from '@tui/primitives/content-types';
 
 export const LINE_CHART_BLOCK: ContentBlock = {

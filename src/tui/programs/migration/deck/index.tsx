@@ -15,7 +15,7 @@
  *   - posthog.com/docs/experiments/best-practices
  */
 
-import { Text } from 'ink';
+import { Text } from '@tui/ink';
 import type { WizardStore } from '@tui/store';
 import { Colors } from '@tui/styles';
 import { TextRevealMode } from '@tui/primitives/TextBlock';

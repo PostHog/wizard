@@ -1,4 +1,4 @@
-import { Text } from 'ink';
+import { Text } from '@tui/ink';
 import { VisualBox, type AreaSlide } from '../shared.js';
 
 const NotebookVisual = () => (

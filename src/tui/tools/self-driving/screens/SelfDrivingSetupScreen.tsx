@@ -5,7 +5,7 @@
  * is connected) moves the screen on by itself.
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import {
   useCallback,
   useEffect,

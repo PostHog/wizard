@@ -5,7 +5,7 @@
  * active hints (in dimmed grey text) while a screen has registered them.
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { useKeyboardHintsContext } from '@tui/hooks/useKeyboardHints';
 import { Colors } from '@tui/styles';
 

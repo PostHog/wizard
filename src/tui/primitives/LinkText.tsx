@@ -12,7 +12,7 @@
  * Used by the `wizard_ask` overlay only for programs that opt into rich link
  * rendering (see `PendingQuestion.richLinks`). Other flows are untouched.
  */
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { Colors } from '@tui/styles';
 import {
   osc8Hyperlink,

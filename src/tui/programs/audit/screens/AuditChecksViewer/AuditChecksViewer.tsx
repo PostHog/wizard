@@ -15,7 +15,7 @@
  * to read those details.
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { useStdoutDimensions } from '@tui/hooks/useStdoutDimensions';
 import {

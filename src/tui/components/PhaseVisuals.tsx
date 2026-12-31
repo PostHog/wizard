@@ -8,7 +8,7 @@
  * column they're placed in.
  */
 
-import { Box, Text, measureElement, type DOMElement } from 'ink';
+import { Box, Text, measureElement, type DOMElement } from '@tui/ink';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { WizardStore } from '@tui/store';
 import { useTick } from '@tui/hooks/useTick';

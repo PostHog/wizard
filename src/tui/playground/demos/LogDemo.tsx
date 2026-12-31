@@ -3,7 +3,7 @@
  * Writes demo log lines to a temp file, then tails it.
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { useEffect, useState } from 'react';
 import * as fs from 'fs';
 import * as path from 'path';

@@ -5,7 +5,7 @@
  * and the no-label spacing (no stray blank lines under the paragraph).
  */
 
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { useState, type ReactNode } from 'react';
 import {
   ModalOverlay,

@@ -1,4 +1,4 @@
-import { Box, Text, measureElement } from 'ink';
+import { Box, Text, measureElement } from '@tui/ink';
 import { useRef, useState, useEffect } from 'react';
 
 interface DividerProps {

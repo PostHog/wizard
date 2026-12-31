@@ -6,7 +6,7 @@
  */
 
 import type { ReactNode } from 'react';
-import { Box, Text } from 'ink';
+import { Box, Text } from '@tui/ink';
 import { Divider } from './Divider.js';
 
 interface ModalOverlayProps {
