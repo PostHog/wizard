@@ -54,21 +54,37 @@ const WIZARD_DOC_BASENAMES = new Set([
 
 const WIZARD_DOC_PATTERNS: RegExp[] = [EVENT_INVENTORY_PART_PATTERN];
 
-export function isWizardDocumentationPath(
+const PI_REWRITTEN_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/;
+const WINDOWS_SHELL_DRIVE = /^@?\/(?:mnt\/|cygdrive\/)?[a-z](?:\/|$)/i;
+const FILE_WRITERS = new Set(['write', 'edit']);
+
+function piRewritesDifferently(raw: string): boolean {
+  return (
+    PI_REWRITTEN_SPACES.test(raw) ||
+    (process.platform === 'win32' && WINDOWS_SHELL_DRIVE.test(raw))
+  );
+}
+
+function isPlainFileOrMissing(target: string): boolean {
+  const found = fs.lstatSync(target, { throwIfNoEntry: false });
+  return !found || (found.isFile() && found.nlink === 1);
+}
+
+export function writesWizardDocumentation(
+  toolName: string,
   toolPath: unknown,
   { workingDirectory }: { workingDirectory?: string },
 ): boolean {
-  const filePath = piToolPath(toolPath);
-  if (!filePath || !workingDirectory) return false;
+  const raw = typeof toolPath === 'string' ? toolPath : '';
+  if (!FILE_WRITERS.has(toolName) || !raw || !workingDirectory) return false;
+  if (piRewritesDifferently(raw)) return false;
   const projectDir = path.resolve(workingDirectory);
-  const target = path.resolve(projectDir, filePath);
+  const target = path.resolve(projectDir, piToolPath(raw));
   const basename = path.basename(target);
   const named =
     WIZARD_DOC_BASENAMES.has(basename) ||
     WIZARD_DOC_PATTERNS.some((re) => re.test(basename));
   return (
-    named &&
-    path.dirname(target) === projectDir &&
-    !fs.lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink()
+    named && path.dirname(target) === projectDir && isPlainFileOrMissing(target)
   );
 }

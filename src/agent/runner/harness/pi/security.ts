@@ -38,7 +38,7 @@ import {
   scanAndTriage,
   type RepeatBlockTracker,
 } from '../../../yara-hooks';
-import { isWizardDocumentationPath, piToolPath } from './wizard-doc-paths';
+import { piToolPath, writesWizardDocumentation } from './wizard-doc-paths';
 import {
   publishBlockingMatch,
   flattenJsonForScan,
@@ -496,7 +496,7 @@ async function preExecutionYaraBlock(
   if (ctx === 'output') observeTransportLeak(tool, content);
 
   let matches = await scanAndTriage(content, ctx, triage);
-  if (ctx === 'output' && isWizardDocumentationPath(input.path, gate)) {
+  if (writesWizardDocumentation(toolName, input.path, gate)) {
     matches = matches.filter((m) => m.metadata.category !== 'posthog_pii');
   }
   // Any match blocks — except the tools that send text out, critical only.
