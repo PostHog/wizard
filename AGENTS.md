@@ -333,6 +333,9 @@ it; see
   allows; a `--drive` run uses a throwaway project, and every frame is checked
   for keys, emails, home paths and ids before upload; see
   [record a clip](.claude/skills/exploring-the-wizard/SKILL.md#record-a-clip).
+- Incident runbooks and operational docs live in PostHog's internal wiki, not
+  in this repo. This repo is public, so keep operational and infrastructure
+  details out of it.
 - Feedback / issues: wizard@posthog.com or
   [GitHub Issues](https://github.com/posthog/wizard/issues).
 
