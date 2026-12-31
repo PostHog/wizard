@@ -234,6 +234,22 @@ describe('yara-hooks', () => {
       ).toBeNull();
       expect(mockFg).not.toHaveBeenCalled();
       expect(mockScan).not.toHaveBeenCalled();
+
+      mockFs.existsSync.mockReturnValueOnce(true);
+      mockFg.mockResolvedValueOnce([`${DIR}/SKILL.md`]);
+      mockFs.statSync.mockImplementationOnce(() => {
+        throw new Error('EACCES: permission denied');
+      });
+      expect(await scanInstalledSkill(DIR, undefined)).toBeNull();
+      captureScanReport();
+      expect(mockAnalytics.analytics.wizardCapture.mock.calls).toContainEqual([
+        'yara scan report',
+        expect.objectContaining({
+          total_scans: 2,
+          clean_count: 1,
+          failed_count: 1,
+        }),
+      ]);
     });
   });
 
@@ -277,6 +293,13 @@ describe('yara-hooks', () => {
       await expect(scanInstalledSkillFile(FILE, undefined)).rejects.toThrow(
         'EBUSY',
       );
+      expect(formatScanReport()).toContain('1 not fully scanned');
+      expect(formatScanReport()).not.toContain('clean scan');
+      captureScanReport();
+      expect(mockAnalytics.analytics.wizardCapture.mock.calls).toContainEqual([
+        'yara scan report',
+        expect.objectContaining({ clean_count: 0, failed_count: 1 }),
+      ]);
     });
   });
 

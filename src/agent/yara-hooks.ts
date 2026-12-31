@@ -93,7 +93,6 @@ interface ScanReportEntry {
   tool: string;
   /** Rule description — the human-readable "why". Rule-static, safe to report. */
   description: string;
-  /** Triage outcome, when triage ran. */
   triageVerdict?: string;
   /**
    * Free-text triage rationale. May quote scanned content, so it is written to
@@ -103,14 +102,17 @@ interface ScanReportEntry {
 }
 
 let scanCount = 0;
+let failedScans = 0;
 const scanViolations: ScanReportEntry[] = [];
 
 function recordScan(): void {
   scanCount++;
 }
 
-// recordMatch is the single entry point for a violation (log + telemetry +
-// report). scanViolations is appended only there.
+function countFailedScan(scanError: unknown): never {
+  failedScans++;
+  throw scanError;
+}
 
 /**
  * Log a match to the run log + PostHog, and record it in the run's scan report.
@@ -137,9 +139,9 @@ function recordMatch(
   });
 }
 
-/** Reset counters (for testing) */
 export function resetScanReport(): void {
   scanCount = 0;
+  failedScans = 0;
   scanViolations.length = 0;
 }
 
@@ -178,18 +180,17 @@ export function recordExternalScan(
   }
 }
 
-/** Format the scan report summary. Returns null if no scans occurred */
 export function formatScanReport(): string | null {
   if (scanCount === 0) return null;
 
   const lines: string[] = ['', '— YARA Scanner Summary —'];
   const violationCount = scanViolations.length;
-  const cleanCount = scanCount - violationCount;
+  const cleanCount = scanCount - violationCount - failedScans;
 
   lines.push(
     `✓ ${scanCount} tool calls scanned, ${violationCount} violation${
       violationCount !== 1 ? 's' : ''
-    } detected`,
+    } detected, ${failedScans} not fully scanned`,
   );
 
   if (violationCount > 0) {
@@ -215,7 +216,6 @@ export function formatScanReport(): string | null {
   return lines.join('\n');
 }
 
-/** Write the scan report to a JSON file. Returns the file path, or null if no scans occurred. */
 export function writeScanReport(): string | null {
   if (scanCount === 0) return null;
 
@@ -223,7 +223,8 @@ export function writeScanReport(): string | null {
     summary: {
       totalScans: scanCount,
       violations: scanViolations.length,
-      clean: scanCount - scanViolations.length,
+      clean: scanCount - scanViolations.length - failedScans,
+      failed: failedScans,
     },
     violations: scanViolations,
   };
@@ -238,7 +239,6 @@ export function writeScanReport(): string | null {
 }
 
 // ─── User-facing abort copy ──────────────────────────────────────
-//
 // The abort screen is the one security surface a user actually sees, so it must
 // say what was caught and that we protected them, in plain language, instead of
 // a bare "Security violation detected." Warlock owns the rules and categories;
@@ -259,7 +259,6 @@ const CATEGORY_DESCRIPTIONS: Record<Category, string> = {
   hardcoded_secret: 'tried to hardcode a secret into your project',
 };
 
-/** Most recent violation that terminated the run, or null. */
 function lastTerminatingViolation(): ScanReportEntry | null {
   for (let i = scanViolations.length - 1; i >= 0; i--) {
     if (scanViolations[i].action === 'aborted') return scanViolations[i];
@@ -350,7 +349,8 @@ export function captureScanReport(): void {
   analytics.wizardCapture('yara scan report', {
     total_scans: scanCount,
     violation_count: scanViolations.length,
-    clean_count: scanCount - scanViolations.length,
+    clean_count: scanCount - scanViolations.length - failedScans,
+    failed_count: failedScans,
     violations: scanViolations.map((v) => ({
       rule: v.rule,
       severity: v.severity,
@@ -366,6 +366,7 @@ export function captureScanReport(): void {
   // (e.g. success-path call followed by an abort during shutdown) can't
   // ship duplicate telemetry. Also protects future chained-program runs.
   scanCount = 0;
+  failedScans = 0;
   scanViolations.length = 0;
 }
 
@@ -493,9 +494,6 @@ export function repeatBlockReason(
   );
 }
 
-// ─── Severity helpers ────────────────────────────────────────────
-// Severity vocabulary and the terminate-or-warn decision live in yara-policy.
-
 // ─── Scan + triage core ──────────────────────────────────────────
 
 /**
@@ -567,7 +565,6 @@ async function triageFilter(
   }
 }
 
-/** A chunk of scanned content together with the matches found inside it. */
 interface FlaggedChunk {
   chunk: string;
   matches: ScanMatch[];
@@ -730,7 +727,8 @@ export async function scanInstalledSkill(
   llmProvider: LLMProvider | undefined,
 ): Promise<string | null> {
   recordScan();
-  const matches = await scanSkillFiles(absoluteSkillDir, '.', llmProvider);
+  const scan = scanSkillFiles(absoluteSkillDir, '.', llmProvider);
+  const matches = await scan.catch(countFailedScan);
   return installScanVerdict(matches, absoluteSkillDir);
 }
 
@@ -740,7 +738,8 @@ export async function scanInstalledSkillFile(
   llmProvider: LLMProvider | undefined,
 ): Promise<string | null> {
   recordScan();
-  const matches = await scanTextFiles([absoluteFile], llmProvider, 'throw');
+  const scan = scanTextFiles([absoluteFile], llmProvider, 'throw');
+  const matches = await scan.catch(countFailedScan);
   return installScanVerdict(matches, absoluteFile);
 }
 
@@ -830,11 +829,8 @@ async function scanTextFiles(
   llmProvider: LLMProvider | undefined,
   unreadable: 'skip' | 'throw',
 ): Promise<ScanMatch[]> {
-  // Pass 1 (sequential): read and scan ONE file at a time through the
-  // chunk-aware path. Oversized files are scanned up to the cap and logged —
-  // never silently skipped. Flagged chunks keep a reference to the exact
-  // content their matches came from.
   const flagged: FlaggedChunk[] = [];
+  let hasSkippedUnreadable = false;
   for (const filePath of files) {
     let content: string | null;
     try {
@@ -849,6 +845,7 @@ async function scanTextFiles(
     } catch (err) {
       logToFile(`[YARA] Could not read skill file ${filePath}:`, err);
       if (unreadable === 'throw') throw err;
+      hasSkippedUnreadable = true;
       continue;
     }
     if (content) {
@@ -862,5 +859,6 @@ async function scanTextFiles(
   // to ~1×. Important because the hook's HOOK_TIMEOUT_MS is 30s; serial
   // triage on 2+ matched files could blow the hook timeout under a slow
   // Haiku.
+  if (hasSkippedUnreadable) failedScans++;
   return triageFlagged(flagged, 'input', llmProvider);
 }
