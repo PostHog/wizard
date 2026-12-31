@@ -710,9 +710,10 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
     setEnvValues,
     detectPm,
     hogSetupReference,
+    // Sequential: a dispatch in the same turn assigns the checks these write.
+    withMode(auditSeedChecks, 'sequential'),
+    withMode(auditAddChecks, 'sequential'),
     // Parallel: the mutex serializes the writes, so a subagent fan-out is safe.
-    withMode(auditSeedChecks, 'parallel'),
-    withMode(auditAddChecks, 'parallel'),
     withMode(auditResolveChecks, 'parallel'),
     // Sequential: it publishes the run's handoff.
     withMode(publishHandoffTool, 'sequential'),

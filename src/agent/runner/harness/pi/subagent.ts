@@ -11,7 +11,9 @@
  *    no write/edit tools;
  *  - no custom tools but the ones the program grants (`extraTools`, such as
  *    `call_posthog_tool`) — no .env writes, and crucially no `dispatch_agent`, so a
- *    child cannot recurse (depth is hard-capped at 1).
+ *    child cannot recurse (depth is hard-capped at 1);
+ *  - for a program with a `subagentPrompt`, a dispatch with `checks` runs that
+ *    subagent instead, with the one tool that resolves them (`subagent-checks.ts`).
  */
 
 import { Type } from 'typebox';
@@ -20,7 +22,12 @@ import type { ToolDefinition } from '@earendil-works/pi-coding-agent';
 import { logToFile } from '@utils/debug';
 import { AgentSignals, policyAbortReason } from '../../../signals';
 import { gatewayTerminalFailure } from './gateway';
-import type { SubagentSecurityFactory } from './security';
+import {
+  MAX_TOOL_CALLS,
+  type SecurityState,
+  type SubagentSecurityFactory,
+} from './security';
+import type { AssignChecks } from './subagent-checks';
 
 /**
  * Read-only built-ins a subagent may use. bash is supplied separately as the
@@ -70,6 +77,10 @@ export interface SubagentContext {
   settingsManager: import('@earendil-works/pi-coding-agent').SettingsManager;
   /** The parent's subagent gate: the same fence and shared state, with no rm. */
   securityFactory: SubagentSecurityFactory;
+  /** The gate's shared state: whether a critical match or the tool-call cap ended the run. */
+  securityState: Readonly<SecurityState>;
+  /** Set when the program defines a subagent for its audit checks. Adds `checks` to the tool. */
+  assignChecks?: AssignChecks;
   /** The parent's env-scrubbed bash, so a subagent's subprocesses are locked down too. */
   bashTool: ToolDefinition;
   /** Tools the program grants its subagents, such as `call_posthog_tool`. Never `dispatch_agent`. */
@@ -102,25 +113,41 @@ export function createDispatchAgentTool(ctx: SubagentContext): ToolDefinition {
     label: 'Dispatch subagent',
     description:
       'Delegate a focused, read-only research subtask to a subagent (e.g. "find where events are captured"). The subagent can read/search files and run safe shell, but CANNOT edit files, change .env, or dispatch further subagents. Returns its findings.' +
-      grantNote,
+      grantNote +
+      (ctx.assignChecks
+        ? ' With `checks`, it resolves those audit checks itself and saves each result, and the call fails if any is left pending. It cannot reach PostHog, so keep each check that queries PostHog.'
+        : ''),
     promptSnippet:
       'dispatch_agent(description, prompt) — delegate a read-only research subtask',
     parameters: Type.Object({
       description: Type.String({ description: 'Short label for the subtask' }),
       prompt: Type.String({ description: 'Full instruction for the subagent' }),
+      ...(ctx.assignChecks && {
+        checks: Type.Optional(
+          Type.Array(Type.String(), {
+            description:
+              'Ids of the pending audit checks this subagent resolves',
+          }),
+        ),
+      }),
     }),
     // eslint-disable-next-line @typescript-eslint/require-await -- pi tool contract returns a Promise
     async execute(_id, args, signal) {
       const { createAgentSession, DefaultResourceLoader, SessionManager } =
         ctx.sdk;
+      const checks = (args.checks ?? []) as string[];
+      const assignment =
+        checks.length > 0 ? ctx.assignChecks?.(checks) : undefined;
+      const childTools = assignment ? [assignment.tool] : ctx.extraTools ?? [];
+      const genericPrompt = grants
+        ? `${SUBAGENT_SYSTEM_PROMPT}\nYou can also use: ${grants}.`
+        : SUBAGENT_SYSTEM_PROMPT;
 
       const loader = new DefaultResourceLoader({
         cwd: ctx.cwd,
         agentDir: ctx.agentDir,
         settingsManager: ctx.settingsManager,
-        systemPrompt: grants
-          ? `${SUBAGENT_SYSTEM_PROMPT}\nYou can also use: ${grants}.`
-          : SUBAGENT_SYSTEM_PROMPT,
+        systemPrompt: assignment?.systemPrompt ?? genericPrompt,
         noExtensions: true,
         noSkills: true,
         noContextFiles: true,
@@ -138,12 +165,9 @@ export function createDispatchAgentTool(ctx: SubagentContext): ToolDefinition {
         settingsManager: ctx.settingsManager,
         resourceLoader: loader,
         // pi activates only the tools this list names, custom ones included, so a grant needs its name here.
-        tools: [
-          ...SUBAGENT_TOOLS,
-          ...(ctx.extraTools ?? []).map((tool) => tool.name),
-        ],
+        tools: [...SUBAGENT_TOOLS, ...childTools.map((tool) => tool.name)],
         // env-scrubbed bash (still allowlist-fenced) and the program's grants
-        customTools: [ctx.bashTool, ...(ctx.extraTools ?? [])],
+        customTools: [ctx.bashTool, ...childTools],
       });
 
       let result = '';
@@ -159,6 +183,10 @@ export function createDispatchAgentTool(ctx: SubagentContext): ToolDefinition {
       // A refusal on any turn ends the child, since a later reply would overwrite it.
       let refusal: string | undefined;
       const unsub = child.subscribe((e) => {
+        // pi's `terminate` would let the child go on when its report shares a turn with another call.
+        if (e.type === 'turn_end' && assignment?.pending().length === 0) {
+          void child.abort();
+        }
         if (e.type === 'message_end') {
           const assistant =
             (e.message as { role?: string })?.role === 'assistant';
@@ -172,6 +200,17 @@ export function createDispatchAgentTool(ctx: SubagentContext): ToolDefinition {
           }
         }
       });
+      const stopReason = (): string | undefined => {
+        const failure = gatewayTerminalFailure(finalTurn);
+        if (failure) return `Subagent failed: ${failure.message}`;
+        if (!assignment) return undefined;
+        if (signal?.aborted) return 'Subagent aborted with its parent.';
+        if (ctx.securityState.criticalViolation)
+          return 'Subagent stopped by a security violation.';
+        return ctx.securityState.toolCalls >= MAX_TOOL_CALLS
+          ? 'Subagent stopped: the run has no tool calls left.'
+          : undefined;
+      };
       // pi aborts only the session it knows, so a cancel of the parent has to reach the child from here.
       const abortChild = () => void child.abort();
       signal?.addEventListener('abort', abortChild, { once: true });
@@ -179,9 +218,31 @@ export function createDispatchAgentTool(ctx: SubagentContext): ToolDefinition {
       try {
         signal?.throwIfAborted();
         await child.prompt(args.prompt);
+        const findings = extractText(finalTurn).trim();
+        // A child that was stopped did not forget to report, so it gets no reminder.
+        const forgotten = assignment?.pending() ?? [];
+        if (forgotten.length > 0 && !refusal && !stopReason()) {
+          await child.prompt(
+            `These checks are still pending: ${forgotten.join(
+              ', ',
+            )}. Save your results for them with ${assignment?.tool.name} now.`,
+          );
+        }
         if (refusal) return text(refusal);
-        const failure = gatewayTerminalFailure(finalTurn);
-        if (failure) throw new Error(`Subagent failed: ${failure.message}`);
+        const unresolved = assignment?.pending();
+        // The results are saved, so a failure after them changes nothing.
+        if (unresolved?.length === 0) {
+          return text(`Resolved by the subagent: ${checks.join(', ')}.`);
+        }
+        const stopped = stopReason();
+        if (stopped) throw new Error(stopped);
+        if (unresolved) {
+          throw new Error(
+            `The subagent ended without resolving: ${unresolved.join(
+              ', ',
+            )}. Resolve them yourself. Its findings: ${findings || 'none'}`,
+          );
+        }
       } finally {
         signal?.removeEventListener('abort', abortChild);
         unsub();

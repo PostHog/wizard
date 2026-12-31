@@ -322,10 +322,14 @@ async function run(): Promise<void> {
     }
   }
 
-  // The bundled agent prompts pass the install scan a fetched skill passes, so one that would end a run cannot ship.
+  // The bundled agent and subagent prompts pass the install scan a fetched skill passes, so one that would end a run cannot ship.
   const promptDirs = fs
     .readdirSync(PROGRAMS_DIR)
-    .map((program) => path.join(PROGRAMS_DIR, program, 'agent'))
+    .flatMap((program) =>
+      ['agent', 'subagents'].map((dir) =>
+        path.join(PROGRAMS_DIR, program, dir),
+      ),
+    )
     .filter((dir) => fs.existsSync(dir));
   if (promptDirs.length === 0) fail('no bundled agent prompts found to scan');
   for (const dir of promptDirs) {

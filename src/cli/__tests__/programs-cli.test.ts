@@ -172,6 +172,19 @@ describe('dispatchFamily', () => {
     expect(config.streamWorkflowId).toBe('audit');
   });
 
+  // Every audit hands its checks to the one subagent the audit program defines.
+  test.each([
+    ['audit-events', 'events'],
+    ['audit', 'all'],
+  ])('runs %s with the audit subagent', async (skillId, command) => {
+    mockMenu([entry({ skillId, command, parentCommand: 'audit' })]);
+    await dispatchFamily('audit', makeArgv({ skill: command }));
+    const [config] = mockRunWizard.mock.calls[0] as [
+      { subagentPrompt?: string },
+    ];
+    expect(config.subagentPrompt).toContain('You are an audit subagent');
+  });
+
   test('routes through runWizardCI when --ci is set', async () => {
     mockMenu([
       entry({

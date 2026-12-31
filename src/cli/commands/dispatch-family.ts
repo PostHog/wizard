@@ -1,6 +1,6 @@
 import type { Arguments } from 'yargs';
 
-import { AUDIT_CHECKS_FILE } from '@programs/audit';
+import { AUDIT_CHECKS_FILE, AUDIT_SUBAGENT_PROMPT } from '@programs/audit';
 import { WIZARD_TOOL_NAMES } from '@agent';
 import { getProgramConfig, Program } from '@programs';
 import { config as agentSkillConfig } from '@programs/agent-skill';
@@ -80,6 +80,7 @@ function configForCliEntry(entry: CliEntry, family: string): ProgramConfig {
     ...(family === 'audit'
       ? {
           auditLedgerFile: AUDIT_CHECKS_FILE,
+          subagentPrompt: AUDIT_SUBAGENT_PROMPT,
           streamWorkflowId: family,
           completionScopeOptional: true,
           allowedTools: [

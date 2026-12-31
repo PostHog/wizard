@@ -331,6 +331,16 @@ Four checks hold the prompts in place:
 
 `pnpm visual-dags` draws every program's graph from its frontmatter.
 
+### Subagent prompts
+
+A linear program that hands audit checks to subagents defines that subagent in
+`subagents/<type>.md`, in the same format, and binds it with `subagentPrompt`.
+The frontmatter's `allowedTools` grants `audit_resolve_checks`, and the body is
+the subagent's system prompt: its role, its limits and how it reports. The skill
+keeps what each check looks for and how to judge it. The audits share
+[`checks.md`](audit/subagents/checks.md); see
+[the Pi harness](../agent/runner/harness/pi/README.md) for how a dispatch ends.
+
 ## Session store and task streams
 
 The session store and the task stream that pushes it to PostHog are services.

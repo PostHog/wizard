@@ -13,6 +13,7 @@ import { createSecurityExtension } from '../security';
 import { WIZARD_TOOL_NAMES } from '@agent/tools/tools';
 import { setupPostHogMcp } from '../mcp';
 import { createWizardPiTools } from '../tools';
+import { createDispatchAgentTool } from '../subagent';
 import {
   Harness,
   Sequence,
@@ -122,6 +123,7 @@ vi.mock('../tools', () => ({
   createWizardPiTools: vi.fn(() => [
     { name: 'set_env_values' },
     { name: 'load_skill_menu' },
+    { name: 'audit_resolve_checks' },
   ]),
 }));
 vi.mock('../tasks', () => ({
@@ -131,7 +133,7 @@ vi.mock('../orchestrator-tools', () => ({
   createPiOrchestratorTools: () => [],
 }));
 vi.mock('../subagent', () => ({
-  createDispatchAgentTool: () => ({ name: 'dispatch_agent' }),
+  createDispatchAgentTool: vi.fn(() => ({ name: 'dispatch_agent' })),
 }));
 vi.mock('@earendil-works/pi-coding-agent', () => ({
   DefaultResourceLoader: class {
@@ -986,6 +988,34 @@ it('forwards config.run.detectPackageManager into createWizardPiTools on orchest
     expect.objectContaining({ detectPackageManager: customDetector }),
   );
 });
+
+// Only the audits define a check subagent. Every other program keeps the plain `dispatch_agent`.
+it.each([
+  [
+    'a program with a subagent prompt',
+    '---\nallowedTools: [audit_resolve_checks]\n---\nAudit.',
+    true,
+  ],
+  ['any other program', undefined, false],
+])(
+  'lets %s dispatch checks: %#',
+  async (_program, subagentPrompt, expected) => {
+    vi.mocked(createDispatchAgentTool).mockClear();
+    const inputs = runInputs(vi.fn(), null);
+
+    await piBackend.run({
+      ...inputs,
+      config: { ...inputs.config, subagentPrompt },
+    });
+
+    const given = vi.mocked(createDispatchAgentTool).mock.calls[0][0];
+    expect(given.assignChecks !== undefined).toBe(expected);
+    const security = vi.mocked(createSecurityExtension).mock.results.at(-1);
+    expect(given.securityState).toBe(
+      (security?.value as ReturnType<typeof createSecurityExtension>).state,
+    );
+  },
+);
 
 describe('stream stall telemetry wiring', () => {
   it('captures mid-stream stall events in piBackend.run and cleans up active sessions', async () => {
