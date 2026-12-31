@@ -53,6 +53,7 @@ import {
   WIZARD_ASK_TOOL_DESCRIPTION,
   HOG_SETUP_REFERENCE_TOOL,
 } from '../../../tools/tools';
+import { literalEnvValueRefusal } from '../../../tools/env-value-refusal';
 import { fetchSkillMenu } from '@shared/skill-menu';
 import type { LLMProvider } from '@posthog/warlock';
 import {
@@ -291,10 +292,9 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
     // Async so a throw arrives as a failed tool call, as in check_env_keys above.
     // eslint-disable-next-line @typescript-eslint/require-await
     async execute(_id, args) {
-      const keyRefusal = legacyKeyNameRefusal(
-        workingDirectory,
-        Object.keys(args.values),
-      );
+      const keyRefusal =
+        legacyKeyNameRefusal(workingDirectory, Object.keys(args.values)) ??
+        literalEnvValueRefusal(args.values);
       if (keyRefusal) return text(keyRefusal);
       // Resolve secret refs host-side; the value never reaches the agent.
       const resolution = resolveEnvSecretRefs(args.values, secretVault);
