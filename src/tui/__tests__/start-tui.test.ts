@@ -1,10 +1,13 @@
 import type { ReactElement } from 'react';
 import type { MockInstance } from 'vitest';
+import type { RenderOptions } from 'ink';
 import { buildSession } from '@programs';
 import { startTUI } from '@tui/start-tui';
+import { osc8Hyperlink } from '@tui/primitives/link-helpers';
 import { analytics } from '@utils/analytics';
 
 const calls = vi.hoisted(() => [] as string[]);
+const renderStreams = vi.hoisted(() => [] as NodeJS.WriteStream[]);
 
 vi.mock(import('ink'), async () => {
   const ink = await vi.importActual<typeof import('ink')>('ink-actual');
@@ -12,14 +15,15 @@ vi.mock(import('ink'), async () => {
   return {
     ...ink,
     // ink-testing-library renders through this mock too, with its own streams.
-    render: ((tree: ReactElement, options?: object) => (
+    render: ((tree: ReactElement, options?: RenderOptions) => (
       calls.push('render'),
-      options
+      options?.stdin
         ? ink.render(tree, options)
-        : {
+        : (options?.stdout && renderStreams.push(options.stdout),
+          {
             ...testing.render(tree),
             waitUntilExit: () => new Promise<void>(() => undefined),
-          }
+          })
     )) as never,
   };
 });
@@ -64,20 +68,50 @@ describe('startTUI', () => {
     setTTY(process.stderr, tty.stderr);
   });
 
-  it('reports the picker on screen, then clears every record at exit', async () => {
-    const tui = startTUI('0.0.0', 'posthog-doctor', () => undefined);
-    tui.store.launch(buildSession({}), {}, null);
-    await vi.waitFor(() =>
-      expect(stderr).toHaveBeenCalledWith(
-        expect.stringContaining('\x1b]7501;state=blocked:kind=question:'),
-      ),
-    );
+  it.each([
+    ['clipboard write', '\x1b]52;c;cGF5bG9hZA==\x07', '', ''],
+    ['window title', '\x1b]0;title\x1b\\', '', ''],
+    ['stray bell and C1', '\x07\x9d52;c\x07', '52;c', '52;c'],
+    ['bidi override', '\u202e', '', ''],
+    [
+      'model link',
+      '\x1b]8;;https://x.test\x07x\x1b]8;;\x07',
+      'x\x1b]8;;\x07',
+      'x',
+    ],
+    ['forged link id', '\x1b]8;id=forged;https://x.test\x07x', 'x', 'x'],
+    [
+      'wizard link',
+      osc8Hyperlink('https://x.test', 'x'),
+      osc8Hyperlink('https://x.test', 'x'),
+      'x',
+    ],
+    ['plain text', 'notes.md', 'notes.md', 'notes.md'],
+  ])(
+    'reports the picker on screen, then clears every record at exit, keeping only styling and its own sequences: %s',
+    async (_name, injected, onScreen, atExit) => {
+      const tui = startTUI('0.0.0', 'posthog-doctor', () => undefined);
+      tui.store.launch(buildSession({}), {}, null);
+      renderStreams.at(-1)?.write(`\x1b[2K\x1b[1A\x1b[31m${injected}\x1b[0m`);
+      tui.store.setEmailMigrationReport(`report${injected}`);
+      await vi.waitFor(() =>
+        expect(stderr).toHaveBeenCalledWith(
+          expect.stringContaining('\x1b]7501;state=blocked:kind=question:'),
+        ),
+      );
 
-    tui.unmount();
+      tui.unmount();
 
-    expect(stderr).toHaveBeenLastCalledWith('\x1b]2;\x1b\\\x1b[23;2t');
-    expect(stderr).toHaveBeenCalledWith('\x1b]7501;state=clear\x1b\\');
-  });
+      expect(stderr).toHaveBeenLastCalledWith('\x1b]2;\x1b\\\x1b[23;2t');
+      expect(stderr).toHaveBeenCalledWith('\x1b]7501;state=clear\x1b\\');
+      expect(stdout).toHaveBeenCalledWith(
+        `\x1b[2K\x1b[1A\x1b[31m${onScreen}\x1b[0m`,
+      );
+      expect(stdout).toHaveBeenLastCalledWith(
+        expect.stringContaining(`\x1b[0m report${atExit}\n`),
+      );
+    },
+  );
 
   it('reports the terminal and renderer on the launch marker', () => {
     vi.stubEnv('TERM_PROGRAM', 'ghostty');

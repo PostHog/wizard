@@ -15,6 +15,7 @@ import { analytics } from '@utils/analytics';
 import { logToFile } from '@utils/debug';
 import { terminalName } from '@utils/terminal-name';
 import { getExitLine } from './exit-line.js';
+import { frameFilteredStream, keepTerminalStyling } from '@utils/terminal-text';
 import { reportProgramStatus } from './program-status.js';
 import { ErrorCodes, WizardError } from '@shared/errors';
 
@@ -50,6 +51,7 @@ export function startTUI(
 
   const { unmount: inkUnmount, waitUntilExit } = render(
     createElement(App, { store }),
+    { stdout: frameFilteredStream(process.stdout) },
   );
 
   const stopStatus = reportProgramStatus(store);
@@ -90,7 +92,7 @@ export function startTUI(
     stopStatus();
     inkUnmount();
     releaseTerminal();
-    process.stdout.write(getExitLine(store) + '\n');
+    process.stdout.write(keepTerminalStyling(getExitLine(store)) + '\n');
   };
   process.on('exit', cleanup);
 
