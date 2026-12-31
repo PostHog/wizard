@@ -20,7 +20,6 @@
 
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import type { LLMProvider, ScanMatch } from '@posthog/warlock';
 import { wizardCanUseTool } from '@agent/tool-policy';
 import { POSTHOG_MCP_TOOL } from '../../../agent-prompt-loader';
@@ -34,12 +33,12 @@ import {
 } from '../../../posthog-tool-policy';
 import {
   createRepeatBlockTracker,
-  isWizardDocumentationPath,
   recordExternalScan,
   repeatBlockReason,
   scanAndTriage,
   type RepeatBlockTracker,
 } from '../../../yara-hooks';
+import { piToolPath, writesWizardDocumentation } from './wizard-doc-paths';
 import {
   publishBlockingMatch,
   flattenJsonForScan,
@@ -248,18 +247,6 @@ function askLinkOffHost(
   )?.link;
 }
 
-/** A pi tool path as pi opens it: its `resolveToCwd` strips a leading `@` and decodes `file://`. */
-function piToolPath(v: unknown): string {
-  const raw = str(v);
-  const p = raw.startsWith('@') ? raw.slice(1) : raw;
-  if (!p.startsWith('file://')) return p;
-  try {
-    return fileURLToPath(p);
-  } catch {
-    return p; // pi fails to open it too
-  }
-}
-
 // Shell metacharacters that chain, substitute, or redirect. A command carrying
 // any of these is more than one action, so we never treat it as a plain `rm`.
 const SHELL_OPERATORS = /[;&|`$(){}<>\n'"\\]/;
@@ -425,7 +412,7 @@ async function preExecutionYaraBlock(
   toolName: string,
   input: Record<string, unknown>,
   llmProvider: LLMProvider | undefined,
-  repeatTracker?: RepeatBlockTracker,
+  gate: ToolGateContext,
 ): Promise<string | undefined> {
   let content: string;
   let ctx: ScanContext;
@@ -509,7 +496,7 @@ async function preExecutionYaraBlock(
   if (ctx === 'output') observeTransportLeak(tool, content);
 
   let matches = await scanAndTriage(content, ctx, triage);
-  if (ctx === 'output' && isWizardDocumentationPath(piToolPath(input.path))) {
+  if (writesWizardDocumentation(toolName, input.path, gate)) {
     matches = matches.filter((m) => m.metadata.category !== 'posthog_pii');
   }
   // Any match blocks — except the tools that send text out, critical only.
@@ -529,7 +516,7 @@ async function preExecutionYaraBlock(
   );
   if (!blocking) return undefined;
 
-  const attempt = repeatTracker?.attempt(toolName, content) ?? 1;
+  const attempt = gate.repeatTracker?.attempt(toolName, content) ?? 1;
   return repeatBlockReason(attempt, toolName, blockMessage(blocking));
 }
 
@@ -582,7 +569,7 @@ export async function evaluateToolCall(
       toolName,
       input,
       llmProvider,
-      ctx.repeatTracker,
+      ctx,
     );
     if (yaraReason) return { block: true, reason: yaraReason };
 

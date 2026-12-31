@@ -47,6 +47,8 @@ const injectionMatch: ScanMatch = {
 };
 
 const PROJECT = path.resolve('/project');
+const SYMLINKED_DOC = 'posthog-events-audit-report.md';
+const HARDLINKED_DOC = '.posthog-events-inventory.part-1.json';
 
 const block = async (toolName: string, input: Record<string, unknown>) =>
   (await evaluateToolCall(toolName, input)).block;
@@ -268,12 +270,49 @@ describe('pi-security: warlock scan wiring', () => {
   });
 
   test('posthog_pii matches are suppressed on wizard documentation paths', async () => {
-    mockedScan.mockResolvedValueOnce({ matched: true, matches: [piiMatch] });
-    const decision = await evaluateToolCall('write', {
-      path: '.posthog-events.json',
-      content: '{ "event": "user_logged_in", "properties": ["email"] }',
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wizard-docs-'));
+    fs.symlinkSync(path.join(root, 'app.ts'), path.join(root, SYMLINKED_DOC));
+    fs.writeFileSync(path.join(root, 'app.ts'), '');
+    fs.linkSync(path.join(root, 'app.ts'), path.join(root, HARDLINKED_DOC));
+    const nbspRoot = path.join(root, 'a\u00A0b');
+    const rows: [string, string | undefined, boolean][] = [
+      ['.posthog-events.json', root, false],
+      [path.join(root, 'posthog-audit-report.md'), root, false],
+      ['sub/../.posthog-events-inventory.part-3.json', root, false],
+      ['src/analytics/.posthog-events.json', root, true],
+      ['node_modules/x/.posthog-events-inventory.part-7.json', root, true],
+      ['../outside/posthog-audit-report.md', root, true],
+      ['~/../.posthog-events.json', root, true],
+      [SYMLINKED_DOC, root, true],
+      [HARDLINKED_DOC, root, true],
+      [path.join(nbspRoot, '.posthog-events.json'), nbspRoot, true],
+      ['.posthog-events.json', undefined, true],
+      ['src/index.ts', root, true],
+    ];
+    for (const [target, workingDirectory, blocked] of rows) {
+      mockedScan.mockResolvedValueOnce({ matched: true, matches: [piiMatch] });
+      const decision = await evaluateToolCall(
+        'write',
+        { path: target, content: '{ "properties": ["email"] }' },
+        { workingDirectory },
+      );
+      expect([target, decision.block]).toEqual([target, blocked]);
+    }
+    mockedScan.mockResolvedValueOnce({
+      matched: true,
+      matches: [
+        {
+          ...piiMatch,
+          metadata: { ...piiMatch.metadata, severity: 'critical' },
+        },
+      ],
     });
-    expect(decision.block).toBe(false);
+    const publisher = await evaluateToolCall(
+      'publish_handoff',
+      { path: '.posthog-events.json', content: '{ "properties": ["email"] }' },
+      { workingDirectory: root },
+    );
+    expect(publisher.block).toBe(true);
   });
 
   test("matches for another surface's rules are filtered out (scan_context)", async () => {
