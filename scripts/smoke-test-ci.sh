@@ -108,17 +108,17 @@ git commit -q -m "init"
 # ── Install app deps ────────────────────────────────────────────────────────
 echo "==> Installing app dependencies..."
 if [ -f pnpm-lock.yaml ]; then
-  pnpm install --no-frozen-lockfile 2>&1 | tail -3
+  pnpm install --no-frozen-lockfile --ignore-scripts 2>&1 | tail -3
 elif [ -f package-lock.json ]; then
-  npm install 2>&1 | tail -3
+  npm install --ignore-scripts 2>&1 | tail -3
 else
-  npm install 2>&1 | tail -3
+  npm install --ignore-scripts 2>&1 | tail -3
 fi
 
 # ── Install wizard from tarball (isolated, like npx would) ────────────────
 echo "==> Installing wizard from tarball..."
 WIZARD_DIR=$(mktemp -d /tmp/wizard-bin.XXXXXX)
-(cd "$WIZARD_DIR" && npm init -y --silent >/dev/null 2>&1 && npm install "$PACK_PATH" 2>&1 | tail -3)
+(cd "$WIZARD_DIR" && npm init -y --silent >/dev/null 2>&1 && npm install --ignore-scripts "$PACK_PATH" 2>&1 | tail -3)
 
 WIZARD_BIN="$WIZARD_DIR/node_modules/.bin/wizard"
 if [ ! -f "$WIZARD_BIN" ]; then
