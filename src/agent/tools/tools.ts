@@ -18,6 +18,7 @@ import {
   toPromptSafeRelativePath,
   type EnvKeyDefinition,
   type EnvKeyLocations,
+  ENV_STYLE_NAME,
 } from '@utils/env-scan';
 import { writeJsonAtomic, makeMutex } from '@utils/atomic-ledger';
 import {
@@ -734,16 +735,6 @@ export function legacyKeyNameRefusal(
 }
 
 /**
- * Escape a key before it is interpolated into the match regex below. The key
- * comes from the agent, and a stray metacharacter would otherwise build a
- * pattern that matches an unrelated line — `A|B` turns `^(\s*A|B\s*=)` into
- * "any line starting with A", whose value the merge would then overwrite.
- */
-function escapeRegExp(literal: string): string {
-  return literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-/**
  * Merge key-value pairs into existing .env content.
  * Updates existing keys in-place, appends new keys at the end.
  */
@@ -751,6 +742,14 @@ export function mergeEnvValues(
   content: string,
   values: Record<string, string>,
 ): string {
+  for (const [key, value] of Object.entries(values)) {
+    if (!ENV_STYLE_NAME.test(key)) {
+      throw new Error(`${JSON.stringify(key)} is not a valid env var name.`);
+    }
+    if (/[\r\n\u2028\u2029]/.test(value)) {
+      throw new Error(`The value for ${key} holds a line break.`);
+    }
+  }
   let result = content;
   const updatedKeys = new Set<string>();
 
@@ -763,12 +762,9 @@ export function mergeEnvValues(
     // — two declarations of one key, with the winner left to whichever dotenv
     // loader the app happens to use. Capturing the prefix in $1 keeps the
     // file's existing style on the way out.
-    const regex = new RegExp(
-      `^(\\s*(?:export\\s+)?${escapeRegExp(key)}\\s*=).*$`,
-      'm',
-    );
+    const regex = new RegExp(`^(\\s*(?:export\\s+)?${key}\\s*=).*$`, 'm');
     if (regex.test(result)) {
-      result = result.replace(regex, `$1${value}`);
+      result = result.replace(regex, (_line, prefix: string) => prefix + value);
       updatedKeys.add(key);
     }
   }
