@@ -13,7 +13,7 @@
 import fs from 'fs';
 import path from 'path';
 import { createHash } from 'crypto';
-import fg from 'fast-glob';
+import { regularFilesWithoutFollowingSymlinks } from './skill-files';
 import type {
   ScanMatch,
   TriageMatch,
@@ -806,13 +806,7 @@ async function scanSkillFiles(
     return [];
   }
 
-  const files = await fg('**/*', {
-    cwd: absoluteDir,
-    absolute: true,
-    dot: true,
-    onlyFiles: true,
-    followSymbolicLinks: false,
-  });
+  const files = regularFilesWithoutFollowingSymlinks(absoluteDir);
 
   if (files.length === 0) {
     logToFile(`[YARA] No text files found in skill directory: ${absoluteDir}`);
@@ -822,7 +816,7 @@ async function scanSkillFiles(
   logToFile(
     `[YARA] Scanning ${files.length} files in skill directory: ${skillDir}`,
   );
-  return scanTextFiles(files, llmProvider, 'skip');
+  return scanTextFiles(files, llmProvider, 'throw');
 }
 
 /** Scan the given files for prompt injection and triage what they flag; an unreadable file is skipped, or thrown on when the caller cannot do without it. */
