@@ -47,6 +47,7 @@ const injectionMatch: ScanMatch = {
 };
 
 const PROJECT = path.resolve('/project');
+const SYMLINKED_DOC = 'posthog-events-audit-report.md';
 
 const block = async (toolName: string, input: Record<string, unknown>) =>
   (await evaluateToolCall(toolName, input)).block;
@@ -268,12 +269,29 @@ describe('pi-security: warlock scan wiring', () => {
   });
 
   test('posthog_pii matches are suppressed on wizard documentation paths', async () => {
-    mockedScan.mockResolvedValueOnce({ matched: true, matches: [piiMatch] });
-    const decision = await evaluateToolCall('write', {
-      path: '.posthog-events.json',
-      content: '{ "event": "user_logged_in", "properties": ["email"] }',
-    });
-    expect(decision.block).toBe(false);
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wizard-docs-'));
+    fs.symlinkSync(path.join(root, 'app.ts'), path.join(root, SYMLINKED_DOC));
+    const rows: [string, string | undefined, boolean][] = [
+      ['.posthog-events.json', root, false],
+      [path.join(root, 'posthog-audit-report.md'), root, false],
+      ['sub/../.posthog-events-inventory.part-3.json', root, false],
+      ['src/analytics/.posthog-events.json', root, true],
+      ['node_modules/x/.posthog-events-inventory.part-7.json', root, true],
+      ['../outside/posthog-audit-report.md', root, true],
+      ['~/../.posthog-events.json', root, true],
+      [SYMLINKED_DOC, root, true],
+      ['.posthog-events.json', undefined, true],
+      ['src/index.ts', root, true],
+    ];
+    for (const [target, workingDirectory, blocked] of rows) {
+      mockedScan.mockResolvedValueOnce({ matched: true, matches: [piiMatch] });
+      const decision = await evaluateToolCall(
+        'write',
+        { path: target, content: '{ "properties": ["email"] }' },
+        { workingDirectory },
+      );
+      expect([target, decision.block]).toEqual([target, blocked]);
+    }
   });
 
   test("matches for another surface's rules are filtered out (scan_context)", async () => {
