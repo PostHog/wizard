@@ -95,7 +95,7 @@ describe('extractZipArchive', () => {
     for (const oversized of oversizedArchives) {
       const oversizedDest = path.join(dest, 'oversized');
       expect(() => __test.extractZipArchive(oversized, oversizedDest)).toThrow(
-        /expands past|names a file stream|more than 4096 entries/,
+        /(expands past \d+ bytes|names a file stream|more than 4096 entries)$/,
       );
       expect(fs.existsSync(oversizedDest)).toBe(false);
     }
