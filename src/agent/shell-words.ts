@@ -1,4 +1,4 @@
-export type ShellWord = { value: string; raw: string };
+export type ShellWord = { value: string; raw: string; hasGlob?: boolean };
 
 type Scan = { text: string; end: number };
 
@@ -73,6 +73,7 @@ export function shellWords(command: string): ShellWord[] {
       current = { value: '', raw: '' };
       words.push(current);
     }
+    if (!quoting && GLOB.test(char)) current.hasGlob = true;
     current.value += scan.text;
     current.raw += command.slice(index, scan.end);
     index = scan.end;

@@ -1,35 +1,5 @@
 import type { ShellWord } from './shell-words';
 
-export const NODE_MANAGERS = new Set(['npm', 'pnpm', 'yarn', 'bun']);
-const DIRECTORY_FLAGS = new Set(['--dir', '-C', '--prefix', '--cwd']);
-const DIRECTORY_FLAG_ASSIGNMENT = /^--(?:dir|prefix|cwd)=/;
-
-const NODE_LONG_OPTIONS = [
-  'global',
-  'local',
-  'location',
-  'package',
-  'call',
-  'prefix',
-  'dir',
-  'cwd',
-];
-const NODE_SHORT_OPTIONS: Record<string, string> = {
-  g: 'global',
-  C: 'prefix',
-  p: 'package',
-  c: 'call',
-};
-const NPM_SHORT_OPTIONS: Record<string, string> = {
-  ...NODE_SHORT_OPTIONS,
-  L: 'location',
-};
-const NODE_GLOBAL_OPTIONS = new Set(['global', 'local']);
-const NODE_BOOLEAN_VALUE = /^(?:true|false)$/;
-const NODE_DIRECTORY_OPTIONS = new Set(['prefix', 'dir', 'cwd']);
-const NODE_EXEC_PROGRAM_OPTIONS = new Set(['package', 'call']);
-const NODE_OPTION_WORD = /^(-+)((?:no-)*)([^=]*)(?:=(.*))?$/is;
-const NODE_SHORT_CLUSTER = /^[a-zA-Z]+$/;
 const GO_PROGRAM_FLAG = /^--?(?:toolexec|vettool)(?:=|$)/;
 const PIP_LOCATION_FLAGS = [
   '--prefix',
@@ -50,13 +20,132 @@ const PIP_EXACT_OPTIONS_SHARING_A_PREFIX = new Set(['--pre']);
 const UV_PYTHON_SHORT_FLAG = /^-[a-zA-Z]*p/;
 const TOOL_VERSION_SPEC = /^(?!.*\.(?:tgz|tar|tar\.gz)$)[\w^~][\w.^~-]*$/i;
 
+export const NODE_MANAGERS = new Set(['npm', 'pnpm', 'yarn', 'bun']);
+
 type NodeOption = {
-  name: string;
+  managers: ReadonlySet<string>;
+  takesValue?: true;
+  isDirectory?: true;
+  isAllowedBeforeSubcommand?: true;
+};
+
+const ALL_MANAGERS = NODE_MANAGERS;
+const NPM = new Set(['npm']);
+const PNPM = new Set(['pnpm']);
+const YARN = new Set(['yarn']);
+const YARN_AND_PNPM = new Set(['yarn', 'pnpm']);
+const YARN_AND_BUN = new Set(['yarn', 'bun']);
+const NPM_AND_PNPM = new Set(['npm', 'pnpm']);
+const BUN = new Set(['bun']);
+const MANAGER_VERBS = new Set([
+  'install',
+  'i',
+  'ci',
+  'add',
+  'remove',
+  'uninstall',
+  'update',
+  'view',
+  'peers',
+  'list',
+  'ls',
+  'exec',
+  'check',
+]);
+const YARN_PARSED_AFTER_SCRIPT = '--into';
+
+const NODE_OPTIONS: Record<string, NodeOption> = {
+  '--save': { managers: ALL_MANAGERS },
+  '--save-dev': { managers: ALL_MANAGERS },
+  '--save-exact': { managers: ALL_MANAGERS },
+  '--save-prod': { managers: ALL_MANAGERS },
+  '--save-optional': { managers: ALL_MANAGERS },
+  '--save-peer': { managers: ALL_MANAGERS },
+  '--no-save': { managers: ALL_MANAGERS },
+  '--exact': { managers: ALL_MANAGERS },
+  '--dev': { managers: ALL_MANAGERS },
+  '--production': { managers: ALL_MANAGERS },
+  '--prod': { managers: ALL_MANAGERS },
+  '--force': { managers: ALL_MANAGERS },
+  '--silent': { managers: ALL_MANAGERS },
+  '--json': { managers: ALL_MANAGERS },
+  '--frozen-lockfile': { managers: ALL_MANAGERS },
+  '--no-frozen-lockfile': { managers: PNPM },
+  '--prefer-offline': { managers: ALL_MANAGERS },
+  '--offline': { managers: ALL_MANAGERS },
+  '--ignore-scripts': { managers: ALL_MANAGERS },
+  '--no-audit': { managers: NPM },
+  '--no-fund': { managers: NPM },
+  '--legacy-peer-deps': { managers: NPM },
+  '--if-present': { managers: NPM_AND_PNPM },
+  '--ignore-workspace-root-check': { managers: YARN_AND_PNPM },
+  '--workspace-root': { managers: PNPM },
+  '--recursive': { managers: PNPM, isAllowedBeforeSubcommand: true },
+  '--latest': { managers: YARN_AND_PNPM },
+  '--immutable': { managers: YARN },
+  '--pure-lockfile': { managers: YARN },
+  '--lockfile-only': { managers: PNPM },
+  '--filter': {
+    managers: PNPM,
+    takesValue: true,
+    isAllowedBeforeSubcommand: true,
+  },
+  '--workspace': {
+    managers: NPM,
+    takesValue: true,
+    isAllowedBeforeSubcommand: true,
+  },
+  '--depth': { managers: NPM_AND_PNPM, takesValue: true },
+  '--pattern': { managers: YARN, takesValue: true },
+  '--dir': {
+    managers: PNPM,
+    takesValue: true,
+    isDirectory: true,
+    isAllowedBeforeSubcommand: true,
+  },
+  '--prefix': {
+    managers: NPM,
+    takesValue: true,
+    isDirectory: true,
+    isAllowedBeforeSubcommand: true,
+  },
+  '--cwd': {
+    managers: YARN_AND_BUN,
+    takesValue: true,
+    isDirectory: true,
+    isAllowedBeforeSubcommand: true,
+  },
+  '-C': {
+    managers: PNPM,
+    takesValue: true,
+    isDirectory: true,
+    isAllowedBeforeSubcommand: true,
+  },
+  '-w': { managers: NPM, takesValue: true, isAllowedBeforeSubcommand: true },
+  '--all': { managers: NPM },
+  '--no-package-lock': { managers: NPM },
+  '--omit': { managers: NPM, takesValue: true },
+  '--loglevel': { managers: NPM, takesValue: true },
+  '--ignore-engines': { managers: YARN },
+  '--verbose': { managers: ALL_MANAGERS },
+  '-d': { managers: BUN },
+  '-D': { managers: ALL_MANAGERS },
+  '-E': { managers: ALL_MANAGERS },
+  '-O': { managers: ALL_MANAGERS },
+  '-P': { managers: ALL_MANAGERS },
+  '-S': { managers: ALL_MANAGERS },
+  '-r': { managers: PNPM, isAllowedBeforeSubcommand: true },
+  '-L': { managers: PNPM },
+  '-W': { managers: YARN },
+};
+const PNPM_WORKSPACE_ROOT = '-w';
+
+type ReadOption = {
   word: ShellWord;
-  short: boolean;
-  negations: number;
-  attached?: string;
+  option?: NodeOption;
+  value?: string;
   valueWord?: ShellWord;
+  width: number;
 };
 
 export function isPlainToolSpec(
@@ -71,132 +160,110 @@ export function isPlainToolSpec(
   );
 }
 
+function knownOption(bin: string, name: string): NodeOption | undefined {
+  if (bin === 'pnpm' && name === PNPM_WORKSPACE_ROOT) {
+    return { managers: PNPM, isAllowedBeforeSubcommand: true };
+  }
+  const option = Object.hasOwn(NODE_OPTIONS, name)
+    ? NODE_OPTIONS[name]
+    : undefined;
+  return option?.managers.has(bin) ? option : undefined;
+}
+
+function readOption(
+  bin: string,
+  words: ShellWord[],
+  index: number,
+): ReadOption {
+  const word = words[index];
+  const assignAt = word.value.indexOf('=');
+  const name = assignAt < 0 ? word.value : word.value.slice(0, assignAt);
+  const option = knownOption(bin, name);
+  if (assignAt >= 0) {
+    const value = option?.takesValue
+      ? word.value.slice(assignAt + 1)
+      : undefined;
+    return {
+      word,
+      option: value === undefined ? undefined : option,
+      value,
+      valueWord: word,
+      width: 1,
+    };
+  }
+  if (!option?.takesValue) return { word, option, width: 1 };
+  const valueWord = words[index + 1];
+  return { word, option, value: valueWord?.value, valueWord, width: 2 };
+}
+
 export function nodeSubcommandIndex(bin: string, parts: string[]): number {
+  const words = parts.map((value) => ({ value, raw: value }));
   let i = 1;
   if (bin === 'yarn' && parts[i] === 'workspace' && parts[i + 1]) i += 2;
-  for (;;) {
-    const t = parts[i];
-    if (t === '-r' || t === '--recursive') {
-      i++;
-    } else if (
-      t &&
-      (t.startsWith('--filter=') || t.startsWith('--workspace='))
-    ) {
-      i++;
-    } else if (
-      (t === '--filter' ||
-        t === '--workspace' ||
-        (t === '-w' && bin === 'npm') ||
-        (t !== undefined && DIRECTORY_FLAGS.has(t))) &&
-      parts[i + 1]
-    ) {
-      i += 2;
-    } else if (
-      (t === '-w' && bin === 'pnpm') ||
-      (t !== undefined && DIRECTORY_FLAG_ASSIGNMENT.test(t))
-    ) {
-      i++;
-    } else {
-      return i;
-    }
+  while (parts[i]?.startsWith('-') && parts[i] !== '--') {
+    const read = readOption(bin, words, i);
+    if (!read.option?.isAllowedBeforeSubcommand) return i;
+    i += read.width;
   }
+  return i;
 }
 
 function nodeWords(bin: string, words: ShellWord[]): ShellWord[] {
-  const separator = words.findIndex(
-    (word, index) =>
-      word.value === '--' && !/^-[^=]*$/.test(words[index - 1]?.value ?? ''),
-  );
+  const separator = words.findIndex((word) => word.value === '--');
   const end = separator < 0 ? words.length : separator;
   const sub = nodeSubcommandIndex(
     bin,
     words.map((word) => word.value),
   );
-  const toolOwnsRest = bin === 'pnpm' && words[sub]?.value === 'exec';
-  return words.slice(1, toolOwnsRest ? Math.min(end, sub + 2) : end);
+  const toolStart = toolArgumentsStart(bin, words, sub, separator >= 0);
+  return words.slice(0, Math.min(end, toolStart ?? end));
 }
 
-function longOptions(bare: string): string[] {
-  if (bare === '') return [];
-  return NODE_LONG_OPTIONS.filter((name) => name.startsWith(bare));
+function scriptArgumentsStart(verb: string, sub: number): number | undefined {
+  if (verb === 'run') return sub + 2;
+  return MANAGER_VERBS.has(verb) ? undefined : sub + 1;
 }
 
-function shortLetters(dashes: string, noes: string, bare: string) {
-  if (dashes.length === 1) return noes + bare;
-  const cluster =
-    NODE_SHORT_CLUSTER.test(bare) && (bare.length <= 2 || /[A-Z]/.test(bare));
-  return cluster ? bare : '';
-}
-
-function nodeOptions(bin: string, words: ShellWord[]): NodeOption[] {
-  const shortOptions = bin === 'npm' ? NPM_SHORT_OPTIONS : NODE_SHORT_OPTIONS;
-  return words.flatMap((word, index) => {
-    const match = NODE_OPTION_WORD.exec(word.value);
-    if (!match) return [];
-    const [, dashes, noes, bare, attached] = match;
-    const next = attached === undefined ? words[index + 1] : undefined;
-    const options: NodeOption[] = [];
-    for (const name of longOptions(bare)) {
-      options.push({
-        name,
-        word,
-        short: false,
-        negations: noes.length / 3,
-        attached,
-        valueWord: next,
-      });
-    }
-    const letters = shortLetters(dashes, noes, bare);
-    letters.split('').forEach((letter, at) => {
-      const name = shortOptions[letter];
-      if (!name) return;
-      const isLastLetter = at === letters.length - 1;
-      options.push({
-        name,
-        word,
-        short: true,
-        negations: 0,
-        attached: isLastLetter ? attached : undefined,
-        valueWord: isLastLetter ? next : undefined,
-      });
-    });
-    return options;
-  });
-}
-
-function turnsGlobalOff(option: NodeOption): boolean {
-  if (option.short) return false;
-  const isBareSpelling =
-    option.attached === undefined &&
-    !NODE_BOOLEAN_VALUE.test(option.valueWord?.value ?? '');
-  const isGlobal = option.name === 'global';
-  if (isBareSpelling) return option.negations % 2 === (isGlobal ? 1 : 0);
-  return isGlobal && option.negations === 0 && option.attached === 'false';
-}
-
-function optionValue(option: NodeOption): string | undefined {
-  return option.attached ?? option.valueWord?.value;
-}
-
-function directoryProblem(
+function toolArgumentsStart(
   bin: string,
-  option: NodeOption,
+  words: ShellWord[],
+  sub: number,
+  hasSeparator: boolean,
+): number | undefined {
+  const verb = words[sub]?.value;
+  if (verb === undefined) return undefined;
+  if (bin === 'pnpm') {
+    return verb === 'exec' ? sub + 2 : scriptArgumentsStart(verb, sub);
+  }
+  const isWorkspaceCommand = words[1]?.value === 'workspace';
+  if (bin !== 'yarn' || hasSeparator || isWorkspaceCommand) return undefined;
+  const start = scriptArgumentsStart(verb, sub);
+  if (start === undefined) return undefined;
+  return words[start]?.value.startsWith(YARN_PARSED_AFTER_SCRIPT)
+    ? undefined
+    : start;
+}
+
+function valueProblem(
+  bin: string,
+  read: ReadOption,
   isProjectDirectory: (directory: string) => boolean,
 ): string | undefined {
-  const quoted = [option.word, option.valueWord].find(
+  const { value, valueWord } = read;
+  if (value === undefined || value === '' || value.startsWith('-')) {
+    return `${read.word.raw} needs a value.`;
+  }
+  if (valueWord?.hasGlob) {
+    return `${valueWord.raw} is a glob; name the value directly.`;
+  }
+  if (!read.option?.isDirectory) return undefined;
+  const quoted = [read.word, valueWord].find(
     (word) => word && word.raw !== word.value,
   );
   if (quoted) {
     return `${quoted.raw} needs a plain relative path inside the project, with no quotes or escapes.`;
   }
-  const value = optionValue(option);
-  if (
-    value !== undefined &&
-    value === value.trim() &&
-    isProjectDirectory(value)
-  ) {
-    return undefined;
-  }
+  if (value === value.trim() && isProjectDirectory(value)) return undefined;
   return `A directory flag needs a relative path inside the project, such as ${bin} --dir <path>.`;
 }
 
@@ -206,22 +273,30 @@ function nodeFlag(
   isProjectDirectory: (directory: string) => boolean,
 ): string | undefined {
   const ownWords = nodeWords(bin, words);
-  const execs = bin === 'npm' && ownWords.some((word) => word.value === 'exec');
-  for (const option of nodeOptions(bin, ownWords)) {
-    const spelled = option.word.raw;
-    if (
-      (option.name === 'location' && optionValue(option) !== 'project') ||
-      (NODE_GLOBAL_OPTIONS.has(option.name) && !turnsGlobalOff(option))
-    ) {
-      return `${spelled} installs outside the project and is not allowed.`;
+  const sub = nodeSubcommandIndex(
+    bin,
+    words.map((word) => word.value),
+  );
+  const globBeforeSubcommand = words
+    .slice(0, sub + 1)
+    .find((word) => word.hasGlob);
+  if (globBeforeSubcommand) {
+    return `${globBeforeSubcommand.raw} is a glob before the ${bin} subcommand; name it directly.`;
+  }
+  for (let i = 1; i < ownWords.length; ) {
+    if (!ownWords[i].value.startsWith('-')) {
+      i++;
+      continue;
     }
-    if (execs && NODE_EXEC_PROGRAM_OPTIONS.has(option.name)) {
-      return `npm exec ${spelled} runs a program other than the named tool and is not allowed.`;
+    const read = readOption(bin, ownWords, i);
+    if (!read.option) {
+      return `${read.word.raw} is not an allowed ${bin} flag.`;
     }
-    const problem = NODE_DIRECTORY_OPTIONS.has(option.name)
-      ? directoryProblem(bin, option, isProjectDirectory)
+    const problem = read.option.takesValue
+      ? valueProblem(bin, read, isProjectDirectory)
       : undefined;
     if (problem) return problem;
+    i += read.width;
   }
   return undefined;
 }

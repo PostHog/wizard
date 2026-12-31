@@ -410,7 +410,7 @@ describe('bash fence — allows real toolchain commands (from skills + field log
     expect(allow('bun add -gd some-pkg')).toBe('deny');
     expect(allow('npm install {-g,some-pkg}')).toBe('deny');
     expect(allow('npm i -[g] some-pkg')).toBe('deny');
-    expect(allow('npm install --global=false some-pkg')).toBe('allow');
+    expect(allow('npm install --global=false some-pkg')).toBe('deny');
     expect(allow('npx prettier --write src/*.ts')).toBe('allow');
   });
 
