@@ -5,7 +5,7 @@ import fs from 'fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { unzipBounded } from './bounded-unzip';
 import { logToFile } from '@utils/debug';
-import { analytics } from '@utils/analytics';
+import { installFailed, installSucceeded } from './skill-install-events';
 import { fetchWithRetry, type RetryOpts } from '@shared/fetch-retry';
 import { PLAIN_NAME } from '@shared/skill-composition';
 import { fetchSkillMenu, type SkillEntry } from '@shared/skill-menu';
@@ -269,13 +269,8 @@ export async function downloadSkill(
   if (!PLAIN_NAME.test(skillEntry.id)) {
     const error = `unusable skill id: ${skillEntry.id}`;
     logToFile(`downloadSkill: ${error}`);
-    analytics.wizardCapture('skill install failed', {
-      skill_id: skillEntry.id.slice(0, 200),
-      step: 'download',
-      platform: process.platform,
-      error,
-    });
-    return { success: false, error };
+    const skillId = skillEntry.id.slice(0, 200);
+    return installFailed(skillId, 'download', new Error(error), installDir);
   }
   const absInstallDir = path.resolve(installDir);
   let target: { boundary: string; parentDir: string; skillDir: string };
@@ -284,13 +279,7 @@ export async function downloadSkill(
     assertReplaceableSkillDir(target.skillDir, ownsSkillsRoot);
   } catch (err: any) {
     logToFile(`downloadSkill: refusing unsafe path: ${err.message}`);
-    analytics.wizardCapture('skill install failed', {
-      skill_id: skillEntry.id,
-      step: 'download',
-      platform: process.platform,
-      error: String(err.message).slice(0, 500),
-    });
-    return { success: false, error: err.message };
+    return installFailed(skillEntry.id, 'download', err, absInstallDir);
   }
   const { boundary, parentDir, skillDir } = target;
   let step: 'download' | 'extract' | 'scan' = 'download';
@@ -316,18 +305,7 @@ export async function downloadSkill(
     // event as an unzip failure, which the pure-JS unzip cannot produce.
     step = 'scan';
     const poisonReason = await scan(stagingDir);
-    if (poisonReason) {
-      fs.rmSync(stagingDir, { recursive: true, force: true });
-      stagingDir = undefined;
-      logToFile(`downloadSkill: ${poisonReason}`);
-      analytics.wizardCapture('skill install failed', {
-        skill_id: skillEntry.id,
-        step: 'scan',
-        platform: process.platform,
-        error: poisonReason.slice(0, 500),
-      });
-      return { success: false, error: poisonReason };
-    }
+    if (poisonReason) throw new Error(poisonReason);
 
     plainTarget(boundary, skillDir, 'folder');
     assertReplaceableSkillDir(skillDir, ownsSkillsRoot);
@@ -381,11 +359,7 @@ export async function downloadSkill(
       `downloadSkill: installed ${skillEntry.id} from ${skillEntry.downloadUrl} (${fileCount} files)`,
     );
     // The installed variant is a skill program's identity dimension in analytics.
-    analytics.wizardCapture('skill installed', {
-      skill_id: skillEntry.id,
-      platform: process.platform,
-    });
-    return { success: true };
+    return installSucceeded(skillEntry.id);
   } catch (err: any) {
     logToFile(`downloadSkill: error: ${err.message}`);
     if (stagingDir) {
@@ -396,13 +370,7 @@ export async function downloadSkill(
       }
     }
     // A skill-less run still reports success — keep the failure visible.
-    analytics.wizardCapture('skill install failed', {
-      skill_id: skillEntry.id,
-      step,
-      platform: process.platform,
-      error: String(err.message).slice(0, 500),
-    });
-    return { success: false, error: err.message };
+    return installFailed(skillEntry.id, step, err, absInstallDir);
   }
 }
 

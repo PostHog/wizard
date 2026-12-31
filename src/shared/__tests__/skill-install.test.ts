@@ -11,7 +11,7 @@ import {
   listSkillFolders,
   removeRunSkills,
 } from '@shared/skill-install';
-import { MAX_EXPANDED_BYTES } from '@shared/bounded-unzip';
+import { MAX_ENTRIES, MAX_EXPANDED_BYTES } from '@shared/bounded-unzip';
 
 function makeTmpDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'wizard-tools-'));
@@ -82,11 +82,20 @@ describe('extractZipArchive', () => {
         }),
         0,
       ),
+      zipSync({ 'notes.md:payload.md': new Uint8Array(1) }),
+      zipSync(
+        Object.fromEntries(
+          Array.from({ length: MAX_ENTRIES + 1 }, (_, index) => [
+            `${index}.md`,
+            new Uint8Array(0),
+          ]),
+        ),
+      ),
     ];
     for (const oversized of oversizedArchives) {
       const oversizedDest = path.join(dest, 'oversized');
       expect(() => __test.extractZipArchive(oversized, oversizedDest)).toThrow(
-        /expands past/,
+        /expands past|names a file stream|more than 4096 entries/,
       );
       expect(fs.existsSync(oversizedDest)).toBe(false);
     }
@@ -1036,13 +1045,19 @@ describe('downloadSkill (e2e over HTTP)', () => {
           downloadUrl: `${server.baseUrl}/skill.zip`,
         },
         tmpDir,
-        { scan: () => Promise.resolve('Poisoned skill detected: test-rule') },
+        {
+          scan: (dir) =>
+            Promise.resolve(`Poisoned skill detected: test-rule in ${dir}`),
+        },
       );
 
-      expect(result).toEqual({
-        success: false,
-        error: 'Poisoned skill detected: test-rule',
-      });
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(
+        /^Poisoned skill detected: test-rule in \.[/\\]/,
+      );
+      expect(JSON.stringify(captured.mock.calls)).not.toContain(
+        path.resolve(tmpDir),
+      );
       expect(fs.existsSync(path.dirname(skillFile()))).toBe(false);
       expect(captured).toHaveBeenCalledWith(
         'skill install failed',
@@ -1076,10 +1091,16 @@ describe('downloadSkill (e2e over HTTP)', () => {
           downloadUrl: `${server.baseUrl}/skill.zip`,
         },
         tmpDir,
-        { scan: () => Promise.reject(new Error('WebAssembly.Module()')) },
+        {
+          scan: (dir) =>
+            Promise.reject(new Error(`WebAssembly.Module() in ${dir}`)),
+        },
       );
 
       expect(result.success).toBe(false);
+      expect(JSON.stringify([result, captured.mock.calls])).not.toContain(
+        path.resolve(tmpDir),
+      );
       expect(captured).toHaveBeenCalledWith(
         'skill install failed',
         expect.objectContaining({ step: 'scan', skill_id: 'dummy' }),
