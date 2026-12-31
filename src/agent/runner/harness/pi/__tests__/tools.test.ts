@@ -524,7 +524,7 @@ describe('pi set_env_values — resolves vault refs host-side', () => {
 
   it('mixed values map: literal + secretRef written together, secret still never in output', async () => {
     const { wizardAsk, setEnvValues, workingDirectory } = makeTools({
-      token: SECRET,
+      token: `${SECRET}$`,
     });
     const asked = await call(wizardAsk, {
       questions: [
@@ -534,6 +534,28 @@ describe('pi set_env_values — resolves vault refs host-side', () => {
     const { answers } = JSON.parse(textOf(asked)) as {
       answers: { token: { secretRef: string } };
     };
+
+    for (const expandingHost of [
+      'https://${ZENDESK_TOKEN}',
+      '`id`',
+      'x echo ran',
+      'x;echo ran',
+    ]) {
+      const refused = await call(setEnvValues, {
+        filePath: '.env',
+        values: { POSTHOG_HOST: expandingHost, ZENDESK_TOKEN: answers.token },
+      });
+      expect(textOf(refused)).toMatch(/^Error: the value for "POSTHOG_HOST"/);
+      await expect(
+        readFile(join(workingDirectory, '.env'), 'utf8'),
+      ).rejects.toThrow();
+    }
+
+    const refusedName = await call(setEnvValues, {
+      filePath: '.env',
+      values: { 'POSTHOG_HOST=${ZENDESK_TOKEN}#': 'x' },
+    });
+    expect(textOf(refusedName)).toMatch(/is not a valid env var name/);
 
     const written = await call(setEnvValues, {
       filePath: '.env',
@@ -545,7 +567,7 @@ describe('pi set_env_values — resolves vault refs host-side', () => {
     expect(textOf(written)).not.toContain(SECRET);
     const env = await readFile(join(workingDirectory, '.env'), 'utf8');
     expect(env).toContain('POSTHOG_HOST=https://us.posthog.com');
-    expect(env).toContain(`ZENDESK_TOKEN=${SECRET}`);
+    expect(env).toContain(`ZENDESK_TOKEN=${SECRET}$\n`);
   });
 
   it.each(['.env.example', '.env.sample', '.env.template', '.env.dist'])(

@@ -308,7 +308,7 @@ export function isTemplateEnvFileName(name: string): boolean {
 }
 
 /** The names `parseEnvAssignments` returns; callers quote them into prompts. */
-const ENV_STYLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+export const ENV_STYLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /** An assignment as dotenv reads one: `KEY=value`, `export KEY=value` or `KEY: value`. */
 const ASSIGNMENT = /^(?:export\s+)?([\w.-]+)(\s*=|:(?=\s|$))\s*(.*)$/;
 /** An assignment whose line holds only its value's opening quote, such as `KEY="`. */
