@@ -19,6 +19,7 @@ import { abortOnScreens } from '@tui/abort';
 import type { WizardStore } from '@tui/store';
 import { analytics } from '@utils/analytics';
 import { logToFile } from '@utils/debug';
+import { listenOnLoopback } from './loopback-listen';
 import { openTrackedLink, withUtm } from '@utils/links';
 import {
   OAuthError,
@@ -108,7 +109,6 @@ export function extractOAuthCode(input: string): string | null {
   const trimmed = input.trim();
   if (!trimmed) return null;
 
-  // Full URL — pull the `code` query param.
   let looksLikeUrl = false;
   try {
     const url = new URL(trimmed);
@@ -119,25 +119,31 @@ export function extractOAuthCode(input: string): string | null {
     // Not a parseable URL — fall through to the looser checks below.
   }
 
-  // A pasted query string or `code=...` fragment.
   const match = trimmed.match(/[?&]?code=([^&\s]+)/);
   if (match) return decodeURIComponent(match[1]);
 
   // A URL with no code is invalid — don't mistake the whole URL for a code.
   if (looksLikeUrl) return null;
 
-  // Otherwise treat the whole input as the bare code (no embedded whitespace).
   if (!/\s/.test(trimmed)) return trimmed;
 
   return null;
 }
 
-function generateCodeVerifier(): string {
+function randomUrlToken(): string {
   return crypto.randomBytes(32).toString('base64url');
 }
 
 function generateCodeChallenge(verifier: string): string {
   return crypto.createHash('sha256').update(verifier).digest('base64url');
+}
+
+function callbackFromThisFlow(url: URL, authUrl: string) {
+  const expected = new URL(authUrl).searchParams.get('state');
+  const isThisFlow =
+    expected !== null && url.searchParams.get('state') === expected;
+  const params = isThisFlow ? url.searchParams : new URLSearchParams();
+  return { code: params.get('code'), error: params.get('error') };
 }
 
 export async function startCallbackServer(
@@ -175,8 +181,7 @@ export async function startCallbackServer(
         return;
       }
 
-      const code = url.searchParams.get('code');
-      const error = url.searchParams.get('error');
+      const { code, error } = callbackFromThisFlow(url, authUrl);
 
       if (error) {
         // Carries error_description / error_uri (RFC 6749 §4.1.2.1) along
@@ -302,11 +307,10 @@ export async function startCallbackServer(
       );
     });
 
-    server.listen(port, () => {
-      resolve({ port, server, waitForCallback });
-    });
-
-    server.on('error', reject);
+    listenOnLoopback(server, port).then(
+      () => resolve({ port, server, waitForCallback }),
+      reject,
+    );
   });
 }
 
@@ -464,7 +468,7 @@ export async function performOAuthFlow(
 ): Promise<OAuthTokenResponse> {
   const clientId = getOAuthClientId(config.baseUrl);
   const oauthUrl = getOAuthUrl(config.baseUrl);
-  const codeVerifier = generateCodeVerifier();
+  const [codeVerifier, state] = [randomUrlToken(), randomUrlToken()];
   const codeChallenge = generateCodeChallenge(codeVerifier);
   let shouldRetry = false;
 
@@ -475,12 +479,7 @@ export async function performOAuthFlow(
 
   do {
     shouldRetry = false;
-    let lastProcessInfo: {
-      command: string;
-      pid: string;
-      port: number;
-      user: string;
-    } | null = null;
+    let lastProcessInfo: ReturnType<typeof getPortProcessInfo> | null = null;
 
     for (const port of OAUTH_PORTS) {
       const callbackUrl = getCallbackUrl(port);
@@ -488,6 +487,7 @@ export async function performOAuthFlow(
       authUrl.searchParams.set('client_id', clientId);
       authUrl.searchParams.set('redirect_uri', callbackUrl);
       authUrl.searchParams.set('response_type', 'code');
+      authUrl.searchParams.set('state', state);
       authUrl.searchParams.set('code_challenge', codeChallenge);
       authUrl.searchParams.set('code_challenge_method', 'S256');
       authUrl.searchParams.set('scope', config.scopes.join(' '));
@@ -497,8 +497,6 @@ export async function performOAuthFlow(
         authUrl.searchParams.set('team_id', String(config.projectId));
       }
 
-      // UTM-tag the kickoff URL so the journey into the app is
-      // attributable to the wizard command that started it.
       const taggedAuthUrl = withUtm(authUrl.toString(), 'oauth-authorize');
       const urlToOpen = getLocalLoginUrl(port);
 
