@@ -36,7 +36,7 @@ function fakeStore() {
     setLoginUrl(url: string | null) {
       store.loginUrl = url;
     },
-    setAuthorizeUrl: vi.fn(),
+    setAuthorizeUrl: vi.fn<(url: string | null) => void>(),
     closeManualAuthCode: vi.fn(),
     pushStatus: vi.fn(),
     showSessionTimeout: vi.fn(),
@@ -69,10 +69,12 @@ describe('the OAuth flow', () => {
     const flow = performOAuthFlow({ scopes: ['user:read'] }, wizardStore);
     const loginUrl = await shownLoginUrl(store);
     const opened = await fetch(loginUrl, { redirect: 'manual' });
-    await fetch(new URL('/callback?code=abc', loginUrl));
+    const authorize = opened.headers.get('location') ?? '';
+    const state = new URL(authorize).searchParams.get('state') ?? '';
+    expect(state).toMatch(/^[\w-]{22,}$/);
+    await fetch(new URL(`/callback?code=abc&state=${state}`, loginUrl));
 
     await expect(flow).resolves.toMatchObject({ access_token: 'pha_new' });
-    const authorize = opened.headers.get('location') ?? '';
     // The OAuth proxy serves only `/oauth/authorize`; its login page sends a new email to sign-up.
     expect(new URL(authorize).pathname).toBe('/oauth/authorize');
     expect(openTrackedLink).toHaveBeenCalledWith(loginUrl, 'oauth', {
@@ -114,7 +116,11 @@ describe('the OAuth flow', () => {
       // Attached before the callback, because the flow rejects while the fetch is still in flight.
       const failed = expect(flow).rejects.toThrow('aborted');
       const loginUrl = await shownLoginUrl(store);
-      await fetch(new URL(`/callback?error=${oauthError}`, loginUrl));
+      const authorize = new URL(store.setAuthorizeUrl.mock.calls[0][0] ?? '');
+      const state = authorize.searchParams.get('state') ?? '';
+      await fetch(
+        new URL(`/callback?error=${oauthError}&state=${state}`, loginUrl),
+      );
 
       await failed;
       // The outro is the only screen left, so the reason must reach it.
@@ -135,7 +141,7 @@ describe('the OAuth flow', () => {
       const reuse = net.createServer();
       await new Promise<void>((resolve, reject) => {
         reuse.once('error', reject);
-        reuse.listen(Number(new URL(loginUrl).port), resolve);
+        reuse.listen(Number(new URL(loginUrl).port), '127.0.0.1', resolve);
       });
       reuse.close();
     },

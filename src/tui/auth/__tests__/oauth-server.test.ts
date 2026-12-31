@@ -5,7 +5,7 @@ import { logToFile } from '@utils/debug';
 
 vi.mock(import('@utils/debug'), () => ({ logToFile: vi.fn() }));
 
-const authUrl = 'https://oauth.example.test/authorize';
+const authUrl = 'https://oauth.example.test/authorize?state=flow-state';
 
 function request(port: number, path: string, cookie?: string) {
   return new Promise<{
@@ -82,16 +82,42 @@ describe('OAuth callback HTTP server', () => {
 
     expect(redirect.statusCode).toBe(302);
     expect(redirect.headers.location).toBe(authUrl);
+    expect(callbackServer.server.address()).toMatchObject({
+      address: '127.0.0.1',
+    });
+    const squatter = net.createServer().listen(0);
+    await new Promise((resolve) => squatter.once('listening', resolve));
+    const taken = (squatter.address() as net.AddressInfo).port;
+    await expect(startCallbackServer(authUrl, taken)).rejects.toMatchObject({
+      code: 'EADDRINUSE',
+    });
+    squatter.close();
+    const onSettled = vi.fn();
+    void callback.then(onSettled, onSettled);
+    const forged = [
+      '/callback?code=forged',
+      '/callback?code=forged&state=other-state',
+      '/callback?error=access_denied',
+      '/callback?error=access_denied&state=other-state',
+    ];
+    for (const path of forged) {
+      expect((await request(port, path)).statusCode).toBe(400);
+    }
+    expect(onSettled).not.toHaveBeenCalled();
 
-    const response = await request(port, '/callback?code=test-code', cookie);
+    const response = await request(
+      port,
+      '/callback?code=test-code&state=flow-state',
+      cookie,
+    );
 
     expect(response.statusCode).toBe(200);
     await expect(callback).resolves.toBe('test-code');
   });
 
   it.each([
-    ['a code', '/callback?code=early-code', 200],
-    ['an error', '/callback?error=access_denied', 200],
+    ['a code', '/callback?code=early-code&state=flow-state', 200],
+    ['an error', '/callback?error=access_denied&state=flow-state', 200],
   ])(
     'keeps %s that arrives before the flow waits for it',
     async (_kind, path, status) => {
@@ -133,7 +159,10 @@ describe('OAuth callback HTTP server', () => {
       expect(response).toMatch(/Cache-Control: no-store/i);
       expect(onSettled).not.toHaveBeenCalled();
 
-      const retry = await request(port, `/callback?code=${secretCode}`);
+      const retry = await request(
+        port,
+        `/callback?code=${secretCode}&state=flow-state`,
+      );
 
       expect(retry.statusCode).toBe(200);
       await expect(callback).resolves.toBe(secretCode);
@@ -145,14 +174,22 @@ describe('OAuth callback HTTP server', () => {
     },
   );
 
-  it('returns 400 and closes the connection for malformed HTTP', async () => {
-    const response = await rawRequest(
-      port,
-      'INVALID METHOD / HTTP/1.1\r\nHost: localhost\r\n\r\n',
-    );
+  it.each([
+    'INVALID METHOD / HTTP/1.1\r\nHost: localhost\r\n\r\n',
+    'GET // HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n',
+  ])('returns 400 and keeps waiting for malformed HTTP %j', async (payload) => {
+    const callback = callbackServer.waitForCallback();
+    const onSettled = vi.fn();
+    void callback.then(onSettled, onSettled);
+
+    const response = await rawRequest(port, payload);
 
     expect(response).toMatch(/^HTTP\/1\.1 400 /);
     expect(response).toMatch(/Connection: close/i);
     expect(response).not.toMatch(/(?:private|incognito).*window/i);
+    expect(onSettled).not.toHaveBeenCalled();
+    const retry = await request(port, '/callback?code=ok&state=flow-state');
+    expect(retry.statusCode).toBe(200);
+    await expect(callback).resolves.toBe('ok');
   });
 });
