@@ -9,6 +9,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { zipSync } from 'fflate';
 import {
   CallType,
   Harness,
@@ -183,6 +184,7 @@ import { runAgent, RunOutcome } from '@agent/runner';
 import type { RunAgentOptions, RunConfig, RunInput } from '@agent/runner';
 import { analytics } from '@utils/analytics';
 import { initLogFile } from '@utils/debug';
+import { fetchSkillMenu } from '@shared/skill-menu';
 import { flushScanReport } from '@agent/yara-hooks';
 import { useRunGatewayCredential } from '@agent/gateway-session';
 import { QUEUE_DIR_NAME } from '../runner/sequence/orchestrator/queue';
@@ -389,6 +391,47 @@ describe('runAgent standalone', () => {
     }
     // Terminal analytics belong to the process, so to the host.
     expect(analytics.shutdown).not.toHaveBeenCalled();
+  });
+
+  it('names the installed SDK skill and its API notes in the linear prompt', async () => {
+    vi.mocked(fetchSkillMenu).mockResolvedValueOnce({
+      categories: {
+        'sdk/posthog-node': [
+          {
+            id: 'sdk-posthog-node-v5',
+            name: 'PostHog Node 5.x',
+            family: 'sdk-posthog-node',
+            downloadUrl: 'https://skills.test/sdk-posthog-node-v5.zip',
+            tags: ['posthogSdks:posthog-node@5'],
+          },
+        ],
+      },
+    });
+    const zip = zipSync({
+      'SKILL.md': new TextEncoder().encode('# PostHog Node 5.x\n'),
+      'references/v5/api-notes.md': new TextEncoder().encode(
+        '# posthog-node 5.x API notes\n',
+      ),
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response(zip, { status: 200 }))),
+    );
+    try {
+      const result = await runAgent(
+        config({ matchKeys: () => ({ posthogSdks: ['posthog-node@5'] }) }),
+        input(),
+      );
+
+      expect(result.outcome).toBe(RunOutcome.Success);
+      const skillDir = path.join('.claude', 'skills', 'sdk-posthog-node-v5');
+      const notes = path.join(skillDir, 'references', 'v5', 'api-notes.md');
+      const { prompt } = harnessState.lastInputs as BackendRunInputs;
+      expect(prompt).toContain(path.join(skillDir, 'SKILL.md'));
+      expect(prompt).toContain(`Read it and its API notes at \`${notes}\``);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('cleans up when the seed fails before the drain starts', async () => {
