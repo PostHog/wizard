@@ -801,6 +801,22 @@ describe('CodexMCPClient', () => {
       );
     });
 
+    // A failing `plugin list` means "could not tell", not "not installed".
+    // Treating it as absent removed the marketplace under a plugin that was
+    // still installed and reported success.
+    it('fails without touching the marketplace when the plugin listing cannot run', async () => {
+      readFileSyncMock.mockReturnValue('[marketplaces.posthog]\n');
+      routeCodex((cmd) =>
+        cmd.startsWith('plugin list') ? cliError('database is locked') : '',
+      );
+      const client = new CodexMCPClient();
+
+      const result = await client.removePlugin();
+
+      expect(result.success).toBe(false);
+      expect(codexCalls().some((c) => c.includes('remove'))).toBe(false);
+    });
+
     it('reports nothing to do when neither the plugin nor the marketplace is there', async () => {
       readFileSyncMock.mockReturnValue('');
       routeCodex((cmd) =>
