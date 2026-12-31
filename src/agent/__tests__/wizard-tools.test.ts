@@ -407,6 +407,12 @@ describe('mergeEnvValues', () => {
     expect(result).toBe(
       'FOO=new\nDB_URL=postgres://new:5432/db?opt=1\nBAR=added\n',
     );
+    const literal = ['$&', "$'", '"quoted" value'];
+    for (const value of literal) {
+      expect(mergeEnvValues('A=old\nB=keep\n', { A: value, C: value })).toBe(
+        `A=${value}\nB=keep\nC=${value}\n`,
+      );
+    }
   });
 
   it('updates an `export KEY=` line in place, keeping the prefix', () => {
@@ -432,13 +438,21 @@ describe('mergeEnvValues', () => {
     );
   });
 
-  it('does not let a key with regex metacharacters overwrite another line', () => {
-    // The key is interpolated into the match pattern. Unescaped, `A|B` builds
-    // "any line starting with A" and the merge rewrites that line's value.
-    const result = mergeEnvValues('ALPHA=keep-me\n', { 'A|B': 'x' });
-
-    expect(result).toContain('ALPHA=keep-me');
-    expect(result).not.toContain('ALPHA=x');
+  it('refuses a key or value that would rewrite or add other lines', () => {
+    const refused: Record<string, string>[] = [
+      { 'A|B': 'x' },
+      { 'FOO\nBAR': 'x' },
+      { 'FOO=x': 'y' },
+      { '1FOO': 'x' },
+      { '': 'x' },
+      { FOO: 'x\nBAR=y' },
+      { FOO: 'x\rBAR=y' },
+      { FOO: 'x\u2028BAR=y' },
+      { FOO: 'x\u2029BAR=y' },
+    ];
+    for (const values of refused) {
+      expect(() => mergeEnvValues('ALPHA=keep-me\n', values)).toThrow();
+    }
   });
 });
 
