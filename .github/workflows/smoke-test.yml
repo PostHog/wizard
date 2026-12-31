@@ -41,6 +41,7 @@ jobs:
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           repository: PostHog/wizard-workbench
+          ref: 3635256d291fbfc16f9883ca5b07898448112802
           token: ${{ steps.workbench-token.outputs.token }}
           persist-credentials: false
           sparse-checkout: apps/${{ env.SMOKE_TEST_APP }}

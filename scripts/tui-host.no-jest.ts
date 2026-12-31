@@ -16,7 +16,6 @@
 import fs from 'fs';
 import net from 'net';
 import { spawnSync } from 'child_process';
-import { join } from 'path';
 import { Overlay, ScreenId, runTui, type WizardStore } from '@tui';
 import {
   apiKeyCredentials,
@@ -34,6 +33,7 @@ import { readCiGatewayCredential } from '@shared/ci-gateway';
 import { RunPhase } from '@shared/run-state';
 import { logToFile } from '@utils/debug';
 import { WizardCiDriver } from '@e2e-harness/wizard-ci-driver';
+import { appBuildEnv } from '@e2e-harness/app-build-env';
 import {
   decideE2eAction,
   type AskAnswerRule,
@@ -69,20 +69,7 @@ function envFlag(name: string): boolean | undefined {
 
 // Run the app's build, returning success — stands in for the human the source-maps skill defers `npm run build` to. Opt in with SOURCE_MAPS_RUN_BUILD=1.
 function runAppBuild(root: string): boolean {
-  // Load the app's env file: the Next.js posthog plugin reads credentials from process.env at build time (unlike hog, which reads posthog.json and its own login). The app's file wins over any POSTHOG_* the host inherited, else a stray host key shadows the fixture's upload key.
-  const env: NodeJS.ProcessEnv = { ...process.env, CI: 'true' };
-  for (const name of ['.env.local', '.env']) {
-    try {
-      for (const line of fs
-        .readFileSync(join(root, name), 'utf8')
-        .split('\n')) {
-        const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
-        if (m) env[m[1]] = m[2].replace(/^["']|["']$/g, '');
-      }
-    } catch {
-      /* no env file of this name */
-    }
-  }
+  const env = appBuildEnv(root, process.env);
   const r = spawnSync('npm', ['run', 'build'], {
     cwd: root,
     encoding: 'utf8',
