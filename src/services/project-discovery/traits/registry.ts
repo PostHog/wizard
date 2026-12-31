@@ -9,7 +9,7 @@ import type {
   TraitSource,
   Traits,
 } from '@programs/program-contract';
-import { usesLlmSdk } from '../../detection/features';
+import { usesCloudflareWorkers, usesLlmSdk } from '../../detection/features';
 import { FRAMEWORK_REGISTRY } from '../../frameworks/registry';
 import { getDetectedWarehouseSources } from '../../warehouse-sources/detect';
 import { detectedProjectOf, getDiscovery } from '../discover';
@@ -316,6 +316,24 @@ export const TRAITS: { readonly [K in TraitName]: TraitDefinition<K> } = {
             usesLlmSdk(m.ecosystem, m.packages),
           );
       return calls ? 'yes' : undefined;
+    },
+    fallback: STATIC,
+  },
+  serverHttpHook: {
+    detect: (session, projectPath) => {
+      if (isRunProject(session, projectPath)) {
+        if (session.discoveredFeatures.includes(DiscoveredFeature.HttpLog)) {
+          return 'yes';
+        }
+        // The run project's scan reads its Worker and middleware files too, so once the walk has read the
+        // project, finding no hook is a `no`. Before that, detection has said nothing.
+        return manifestsOf(session, projectPath).length > 0 ? 'no' : undefined;
+      }
+      return manifestsOf(session, projectPath).some(
+        (m) => m.ecosystem === 'npm' && usesCloudflareWorkers(m.packages),
+      )
+        ? 'yes'
+        : undefined;
     },
     fallback: STATIC,
   },

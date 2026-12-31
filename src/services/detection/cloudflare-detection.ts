@@ -4,7 +4,8 @@ import { fetchWithRetry } from '@shared/fetch-retry';
 import { logToFile } from '@utils/debug';
 import { tryGetPackageJson } from '@utils/setup-utils';
 
-const CLOUDFLARE_PACKAGES = [
+/** The packages of a project that deploys to Cloudflare Workers: the runtime's tooling and the framework adapters. */
+export const CLOUDFLARE_PACKAGES = [
   '@react-router/cloudflare',
   '@astrojs/cloudflare',
   '@sveltejs/adapter-cloudflare',
@@ -12,6 +13,13 @@ const CLOUDFLARE_PACKAGES = [
   '@cloudflare/workers-types',
   'wrangler',
 ];
+
+/** Wrangler's config file names, read from the project root. */
+export const WRANGLER_CONFIG_FILES = [
+  'wrangler.toml',
+  'wrangler.jsonc',
+  'wrangler.json',
+] as const;
 
 /**
  * Detect whether the project targets Cloudflare Workers.
