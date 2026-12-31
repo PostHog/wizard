@@ -83,6 +83,8 @@ describe('extractZipArchive', () => {
         0,
       ),
       zipSync({ 'notes.md:payload.md': new Uint8Array(1) }),
+      zipSync({ [`${'a/'.repeat(MAX_ENTRIES)}x.md`]: new Uint8Array(0) }),
+      zipSync({ [`${'a\\'.repeat(MAX_ENTRIES)}x.md`]: new Uint8Array(0) }),
       zipSync(
         Object.fromEntries(
           Array.from({ length: MAX_ENTRIES + 1 }, (_, index) => [
