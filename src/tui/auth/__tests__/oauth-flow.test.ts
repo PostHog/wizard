@@ -69,12 +69,18 @@ describe('the OAuth flow', () => {
     const flow = performOAuthFlow({ scopes: ['user:read'] }, wizardStore);
     const loginUrl = await shownLoginUrl(store);
     const opened = await fetch(loginUrl, { redirect: 'manual' });
+    const guessed = await fetch(new URL('/authorize', loginUrl), {
+      redirect: 'manual',
+    });
     await fetch(new URL('/callback?code=abc', loginUrl));
 
     await expect(flow).resolves.toMatchObject({ access_token: 'pha_new' });
     const authorize = opened.headers.get('location') ?? '';
     // The OAuth proxy serves only `/oauth/authorize`; its login page sends a new email to sign-up.
     expect(new URL(authorize).pathname).toBe('/oauth/authorize');
+    expect(loginUrl.length).toBeLessThanOrEqual(60);
+    expect(new URL(loginUrl).pathname).toMatch(/^\/authorize\/[\w-]{22}$/);
+    expect(guessed.headers.get('location')).toBeNull();
     expect(openTrackedLink).toHaveBeenCalledWith(loginUrl, 'oauth', {
       auto: true,
       skipUtm: true,

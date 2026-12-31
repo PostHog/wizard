@@ -91,7 +91,7 @@ function getCallbackUrl(port: number): string {
 }
 
 function getLocalLoginUrl(port: number): string {
-  return `${getLocalOAuthOrigin(port)}/authorize`;
+  return `${getLocalOAuthOrigin(port)}/authorize/${randomBase64Url(16)}`;
 }
 
 /**
@@ -132,8 +132,8 @@ export function extractOAuthCode(input: string): string | null {
   return null;
 }
 
-function generateCodeVerifier(): string {
-  return crypto.randomBytes(32).toString('base64url');
+function randomBase64Url(bytes: number): string {
+  return crypto.randomBytes(bytes).toString('base64url');
 }
 
 function generateCodeChallenge(verifier: string): string {
@@ -142,12 +142,12 @@ function generateCodeChallenge(verifier: string): string {
 
 export async function startCallbackServer(
   authUrl: string,
-  port: number,
+  loginUrl: string,
 ): Promise<{
-  port: number;
   server: http.Server;
   waitForCallback: () => Promise<string>;
 }> {
+  const port = Number(new URL(loginUrl).port);
   return new Promise((resolve, reject) => {
     let callbackResolve: (code: string) => void = () => undefined;
     let callbackReject: (error: Error) => void = () => undefined;
@@ -169,7 +169,7 @@ export async function startCallbackServer(
       }
       const url = new URL(req.url, getLocalOAuthOrigin(port));
 
-      if (url.pathname === '/authorize') {
+      if (url.pathname === new URL(loginUrl).pathname) {
         res.writeHead(302, { Location: authUrl });
         res.end();
         return;
@@ -303,7 +303,7 @@ export async function startCallbackServer(
     });
 
     server.listen(port, () => {
-      resolve({ port, server, waitForCallback });
+      resolve({ server, waitForCallback });
     });
 
     server.on('error', reject);
@@ -464,7 +464,7 @@ export async function performOAuthFlow(
 ): Promise<OAuthTokenResponse> {
   const clientId = getOAuthClientId(config.baseUrl);
   const oauthUrl = getOAuthUrl(config.baseUrl);
-  const codeVerifier = generateCodeVerifier();
+  const codeVerifier = randomBase64Url(32);
   const codeChallenge = generateCodeChallenge(codeVerifier);
   let shouldRetry = false;
 
@@ -509,7 +509,7 @@ export async function performOAuthFlow(
       try {
         ({ server, waitForCallback } = await startCallbackServer(
           taggedAuthUrl,
-          port,
+          urlToOpen,
         ));
       } catch (e) {
         if (!isPortUnavailableError(e)) throw e;
