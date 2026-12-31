@@ -256,6 +256,24 @@ function assertReplaceableSkillDir(
   }
 }
 
+const NODE_ERROR_CODE = /^[A-Z][A-Z0-9_]*$/;
+
+function failureCode(thrown: unknown, fallback = 'install-error'): string {
+  const code = (thrown as { code?: unknown } | null)?.code;
+  return typeof code === 'string' && NODE_ERROR_CODE.test(code)
+    ? code
+    : fallback;
+}
+
+function captureFailure(skillId: string, step: string, code: string): void {
+  analytics.wizardCapture('skill install failed', {
+    skill_id: skillId.slice(0, 200),
+    step,
+    platform: process.platform,
+    error: code,
+  });
+}
+
 /**
  * Download and extract a skill.
  * By default installs to `<installDir>/.claude/skills/<id>/`.
@@ -269,12 +287,7 @@ export async function downloadSkill(
   if (!PLAIN_NAME.test(skillEntry.id)) {
     const error = `unusable skill id: ${skillEntry.id}`;
     logToFile(`downloadSkill: ${error}`);
-    analytics.wizardCapture('skill install failed', {
-      skill_id: skillEntry.id.slice(0, 200),
-      step: 'download',
-      platform: process.platform,
-      error,
-    });
+    captureFailure(skillEntry.id, 'download', 'unusable-skill-id');
     return { success: false, error };
   }
   const absInstallDir = path.resolve(installDir);
@@ -284,12 +297,7 @@ export async function downloadSkill(
     assertReplaceableSkillDir(target.skillDir, ownsSkillsRoot);
   } catch (err: any) {
     logToFile(`downloadSkill: refusing unsafe path: ${err.message}`);
-    analytics.wizardCapture('skill install failed', {
-      skill_id: skillEntry.id,
-      step: 'download',
-      platform: process.platform,
-      error: String(err.message).slice(0, 500),
-    });
+    captureFailure(skillEntry.id, 'download', failureCode(err, 'unsafe-path'));
     return { success: false, error: err.message };
   }
   const { boundary, parentDir, skillDir } = target;
@@ -320,12 +328,7 @@ export async function downloadSkill(
       fs.rmSync(stagingDir, { recursive: true, force: true });
       stagingDir = undefined;
       logToFile(`downloadSkill: ${poisonReason}`);
-      analytics.wizardCapture('skill install failed', {
-        skill_id: skillEntry.id,
-        step: 'scan',
-        platform: process.platform,
-        error: poisonReason.slice(0, 500),
-      });
+      captureFailure(skillEntry.id, 'scan', 'scan-refused');
       return { success: false, error: poisonReason };
     }
 
@@ -396,12 +399,7 @@ export async function downloadSkill(
       }
     }
     // A skill-less run still reports success — keep the failure visible.
-    analytics.wizardCapture('skill install failed', {
-      skill_id: skillEntry.id,
-      step,
-      platform: process.platform,
-      error: String(err.message).slice(0, 500),
-    });
+    captureFailure(skillEntry.id, step, failureCode(err));
     return { success: false, error: err.message };
   }
 }
