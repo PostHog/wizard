@@ -55,6 +55,47 @@ describe('REMARK_INSTRUCTION', () => {
     );
   });
 
+  describe('before it reaches analytics', () => {
+    const remarkOf = (text: string) => {
+      const signals = new AgentOutputSignals();
+      signals.push(`${AgentSignals.WIZARD_REMARK} ${text}`);
+      return signals.remark();
+    };
+
+    it('redacts secret-shaped tokens', () => {
+      const remark = remarkOf(
+        'The .env had OPENAI_API_KEY=sk-abcdefghijklmnopqrstuvwx and a phx_abc123 key.',
+      );
+      expect(remark).not.toContain('sk-abcdefghijklmnopqrstuvwx');
+      expect(remark).not.toContain('phx_abc123');
+      expect(remark).toContain('[redacted]');
+    });
+
+    it('strips control and escape characters', () => {
+      expect(
+        remarkOf('Docs were \u001b[31mmissing\u001b[0m a\u0007 step.'),
+      ).toBe('Docs were [31mmissing[0m a step.');
+    });
+
+    it('masks the home directory in a path', () => {
+      expect(remarkOf('Edited /Users/alice/app/next.config.js twice.')).toBe(
+        'Edited ~/app/next.config.js twice.',
+      );
+    });
+
+    it('caps the length', () => {
+      const remark = remarkOf('x'.repeat(5000));
+      expect(remark?.length).toBeLessThanOrEqual(500);
+    });
+
+    it('skips a remark that is empty once sanitized and reads the next one', () => {
+      const signals = new AgentOutputSignals();
+      signals.push(`${AgentSignals.WIZARD_REMARK} \u0007`);
+      signals.push(`${AgentSignals.WIZARD_REMARK} A real remark.`);
+      expect(signals.remark()).toBe('A real remark.');
+    });
+  });
+
   it('extracts the real remark even when the model echoes the ask first', () => {
     // Field bug: gpt-5.4 echoed the whole instruction (which carries the
     // marker) BEFORE answering. The parser must skip the echo and keep

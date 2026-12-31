@@ -12,7 +12,21 @@
  * hooks' onTerminate callback (`yaraViolationReason` in runAgent) instead.
  */
 
+import { redactSecrets, scrubHomePaths } from '@shared/mcp-clients/results';
 import { AgentSignals, REMARK_INSTRUCTION } from './signals';
+
+const MAX_REMARK_LENGTH = 500;
+
+// The remark is model text bound for analytics: drop control characters, mask secrets and home paths, cap length.
+const sanitizeRemark = (raw: string): string =>
+  scrubHomePaths(
+    redactSecrets(
+      // eslint-disable-next-line no-control-regex
+      raw.replace(/[\u0000-\u001f\u007f-\u009f]/g, ''),
+    ),
+  )
+    .trim()
+    .slice(0, MAX_REMARK_LENGTH);
 
 /**
  * Single source of truth for the substrings runAgent scans agent output for.
@@ -116,7 +130,7 @@ export class AgentOutputSignals {
     return undefined;
   }
 
-  /** Text after the single `[WIZARD-REMARK]` marker, trimmed, or undefined. */
+  /** Sanitized text after the `[WIZARD-REMARK]` marker, or undefined. */
   remark(): string | undefined {
     const re = new RegExp(
       `${OUTPUT_SIGNALS.WIZARD_REMARK.replace(
@@ -129,7 +143,9 @@ export class AgentOutputSignals {
     let match: RegExpExecArray | null;
     while ((match = re.exec(this.text)) !== null) {
       const text = match[1]?.trim();
-      if (text && !REMARK_INSTRUCTION.includes(text)) return text;
+      if (!text || REMARK_INSTRUCTION.includes(text)) continue;
+      const clean = sanitizeRemark(text);
+      if (clean) return clean;
     }
     return undefined;
   }
