@@ -2,6 +2,7 @@ import type { AbortCase } from '@agent/types';
 import { ErrorCodes } from '@shared/errors';
 import { createSkillProgram } from '../shared/skill-program';
 import { firstEligible } from '../shared/project-exclusions';
+import { MCP_ANALYTICS_POSTHOG_TOOLS } from '../shared/program-scopes';
 import type {
   ProgramConfig,
   ProgramRun,
@@ -146,6 +147,7 @@ const skillProgram = createSkillProgram({
   skillId: 'mcp-analytics',
   command: 'mcp-analytics',
   id: 'mcp-analytics',
+  posthogTools: MCP_ANALYTICS_POSTHOG_TOOLS,
   description: 'Add PostHog MCP Analytics to your MCP server',
   integrationLabel: 'mcp-analytics',
   customPrompt:

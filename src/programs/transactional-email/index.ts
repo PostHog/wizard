@@ -3,6 +3,7 @@ import type { AbortCase } from '@agent/types';
 import { createSkillProgram } from '../shared/skill-program';
 import type { ProgramConfig } from '@programs/program-contract';
 import { firstEligible } from '../shared/project-exclusions';
+import { TRANSACTIONAL_EMAIL_POSTHOG_TOOLS } from '../shared/program-scopes';
 
 const SKILL_ID = 'sending-transactional-emails';
 const REPORT_FILE = 'posthog-transactional-email-report.md';
@@ -41,6 +42,7 @@ export const config: ProgramConfig = {
     skillId: SKILL_ID,
     command: 'email',
     id: 'transactional-email',
+    posthogTools: TRANSACTIONAL_EMAIL_POSTHOG_TOOLS,
     description: 'Send your first transactional email from code',
     integrationLabel: 'transactional-email',
     customPrompt:

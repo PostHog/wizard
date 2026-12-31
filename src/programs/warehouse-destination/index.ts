@@ -13,10 +13,8 @@ import {
   getDetectedWarehouseDestinations,
   getDetectedWarehouseSources,
 } from '@services/warehouse-sources';
-import {
-  WAREHOUSE_DESTINATION_POSTHOG_TOOLS,
-  WAREHOUSE_DESTINATION_SCOPE_ADDITIONS,
-} from './scopes.js';
+import { WAREHOUSE_DESTINATION_SCOPE_ADDITIONS } from './scopes.js';
+import { WAREHOUSE_DESTINATION_POSTHOG_TOOLS } from '../shared/program-scopes';
 import {
   detectWarehouseDestinationPrerequisites,
   getChosenWarehouseDestination,

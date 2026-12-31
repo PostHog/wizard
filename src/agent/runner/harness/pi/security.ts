@@ -182,10 +182,10 @@ function posthogToolBlock(
   if (!reachesPosthog) return undefined;
   const deniedReason =
     denyRule && posthogDeniedToolReason(toolName, input, denyRule);
-  if (deniedReason || !allowed) return deniedReason;
+  if (deniedReason || (denyRule && !allowed)) return deniedReason;
   if (toolName === POSTHOG_MCP_TOOL)
-    return posthogExecBlockReason(input, allowed);
-  if (isSubagentCall && allowed.includes(str(input.tool))) return undefined;
+    return posthogExecBlockReason(input, allowed ?? []);
+  if (isSubagentCall && allowed?.includes(str(input.tool))) return undefined;
   return posthogToolNotAllowed(isSubagentCall ? str(input.tool) : toolName);
 }
 

@@ -378,7 +378,9 @@ describe('pi-security: warlock scan wiring', () => {
         },
       ],
     });
-    const decision = await evaluateToolCall(tool, input);
+    const decision = await evaluateToolCall(tool, input, {
+      deniedPosthogTools: { deniedPrefixes: [], allowed: [] },
+    });
     expect(mockedScan.mock.lastCall?.[0]).toContain(FAKE_PERSONAL_KEY);
     expect(decision.block).toBe(true);
     expect(decision.reason).toContain('posthog_hardcoded_personal_api_key');
@@ -1351,11 +1353,6 @@ describe('pi-security: PostHog MCP tool allowlist', () => {
     expect(decision.reason).toContain('not allowed for this program');
   });
 
-  test('an empty allowlist still allows discovery and blocks every call', async () => {
-    expect(await execCall('tools', [])).toEqual({ block: false });
-    expect((await execCall('call batch-export-get {}', [])).block).toBe(true);
-  });
-
   test.each(['mcp', 'posthog_get_docs', 'posthog_batch-export-delete'])(
     'blocks the other PostHog route %s under an allowlist',
     async (tool) => {
@@ -1370,12 +1367,17 @@ describe('pi-security: PostHog MCP tool allowlist', () => {
   );
 
   test.each([
-    ['posthog_exec', { command: 'call batch-export-delete {}' }],
-    ['posthog_exec', { command: '' }],
-    ['mcp', { tool: 'batch-export-delete' }],
-  ])('without an allowlist, %s passes as before', async (tool, input) => {
-    expect(await evaluateToolCall(tool, input)).toEqual({ block: false });
-  });
+    ['posthog_exec', { command: 'call batch-export-get {}' }, {}, true],
+    ['posthog_exec', { command: '' }, {}, true],
+    ['mcp', { tool: 'batch-export-get' }, {}, true],
+    ['posthog_exec', { command: 'search batch-export' }, {}, false],
+    ['posthog_exec', { command: 'call a' }, { posthogTools: [] }, true],
+    ['posthog_exec', { command: 'tools' }, { posthogTools: [] }, false],
+  ])(
+    'with no list, %s %o %o is blocked: %s',
+    async (tool, input, gate, blocked) =>
+      expect((await evaluateToolCall(tool, input, gate)).block).toBe(blocked),
+  );
 
   describe('with a denied tool and no allowlist', () => {
     const ctx = {

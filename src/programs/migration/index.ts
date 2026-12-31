@@ -38,6 +38,7 @@ export const config: ProgramConfig = {
   command: 'migrate',
   description: 'Migrate to PostHog from another analytics provider',
   id: 'migration',
+  posthogTools: [],
   skillId: DEFAULT_MIGRATE_SKILL_ID,
   reportFile: MIGRATION_REPORT_FILE,
   allowedTools: ['Agent'],

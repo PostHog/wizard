@@ -179,7 +179,7 @@ export type SdkFeature =
  * Each program directory exports one of these. The system uses it
  * for CLI registration, sequence/step wiring, and skill bootstrap.
  */
-export interface ProgramConfig {
+interface ProgramFields {
   /** CLI command name (e.g. 'revenue-analytics'). Omit for the default program. */
   command?: string;
   /**
@@ -370,10 +370,6 @@ export interface ProgramConfig {
    * dispatch in a program whose steps are explicitly single-agent.
    */
   disallowedTools?: readonly string[];
-  /** When set, the agent may `call` only these PostHog MCP tools. */
-  posthogTools?: readonly string[];
-  /** PostHog MCP tools the agent may never `call`. Use it when the program has no `posthogTools` list. */
-  deniedPosthogTools?: PostHogToolDenyRule;
   refuseTextAsks?: boolean;
   /** More PostHog MCP tools the agent may `call` for the optional steps that the user chose. They extend `posthogTools`. */
   optionalPosthogTools?: (session: ProgramSession) => readonly string[];
@@ -404,3 +400,9 @@ export interface ProgramConfig {
   /** The run creates no event definitions, so login doesn't require `event_definition:write`. */
   completionScopeOptional?: boolean;
 }
+
+export type ProgramConfig = ProgramFields &
+  (
+    | { posthogTools: readonly string[]; deniedPosthogTools?: undefined }
+    | { posthogTools?: undefined; deniedPosthogTools: PostHogToolDenyRule }
+  );

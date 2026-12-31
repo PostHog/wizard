@@ -93,6 +93,7 @@ vi.mock(import('@host/wizard-abort'), async (original) => {
 const program = (): ProgramConfig => ({
   id: 'metrics',
   description: 'Test',
+  posthogTools: [],
   healthCheck: false,
   run: {
     integrationLabel: 'test',

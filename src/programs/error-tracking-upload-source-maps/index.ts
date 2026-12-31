@@ -86,6 +86,7 @@ export const config: ProgramConfig = {
   command: 'upload-source-maps',
   description: 'Upload source maps to PostHog Error Tracking',
   id: 'error-tracking-upload-source-maps',
+  posthogTools: [],
   // The native CI step installs hog through the tool, once the person agreed.
   allowedTools: [WIZARD_TOOL_NAMES.installHog],
   // No health-check screen in the TUI flow; the run skips the readiness check.

@@ -18,6 +18,31 @@ export const WAREHOUSE_SOURCE_POSTHOG_TOOLS = [
   'external-data-sources-list',
 ] as const;
 
+// The only PostHog MCP tools the agent may call; no batch export update or delete.
+export const WAREHOUSE_DESTINATION_POSTHOG_TOOLS = [
+  'batch-exports-list',
+  'batch-export-get',
+  'batch-export-create',
+  'external-data-destinations-connect-link',
+  'external-data-destinations-connect-link-status',
+  'external-data-destinations-create',
+  'external-data-destinations-add-sources',
+  'external-data-sources-list',
+] as const;
+
+export const REPLAY_VISION_POSTHOG_TOOLS = [
+  'execute-sql',
+  'products-enable',
+  'project-get',
+  'skill-get',
+  'vision-quota-get',
+  'vision-scanners-create',
+  'vision-scanners-estimate',
+  'vision-scanners-get',
+  'vision-scanners-list',
+  'vision-scanners-update',
+] as const;
+
 /**
  * Asked only when the user chose to describe their tables from the code.
  * `wizard warehouse` then sends catalog hints with
@@ -30,4 +55,57 @@ export const WAREHOUSE_SOURCE_POSTHOG_TOOLS = [
 export const CATALOG_HINTS_SCOPE_ADDITIONS = [
   'warehouse_table:write',
   'data_catalog:write',
+] as const;
+
+export const SPEND_AUDIT_POSTHOG_TOOLS = [
+  'dashboard-create',
+  'execute-sql',
+  'experiment-list',
+  'feature-flag-get-all',
+  'groups-types-list',
+  'heatmaps-list',
+  'insight-create',
+  'insights-list',
+  'notebooks-add-cell',
+  'notebooks-create',
+  'notebooks-create-markdown',
+  'notebooks-partial-update',
+  'project-get',
+  'query-session-recordings-list',
+  'read-data-schema',
+] as const;
+
+export const AUDIT_POSTHOG_TOOLS = [
+  'error-tracking-recommendations-list',
+  'health-issues-get',
+  'health-issues-list',
+  'notebooks-add-cell',
+  'notebooks-create-markdown',
+  'notebooks-get',
+] as const;
+
+export const MCP_ANALYTICS_POSTHOG_TOOLS = [
+  'project-get',
+  'projects-get',
+] as const;
+
+export const SESSION_REPLAY_POSTHOG_TOOLS = [
+  'execute-sql',
+  'products-enable',
+  'project-get',
+  'vision-scanners-estimate',
+] as const;
+
+export const TRANSACTIONAL_EMAIL_POSTHOG_TOOLS = [
+  'integrations-email-create',
+  'integrations-email-status-retrieve',
+  'integrations-email-verify-create',
+  'integrations-list',
+  'media-images-list',
+  'message-categories-list',
+  'workflows-make-email-template-transactional-execute',
+  'workflows-make-email-template-transactional-prepare',
+  'workflows-reputation-get',
+  'workflows-sending-rules-get',
+  'workflows-sending-rules-update',
 ] as const;
