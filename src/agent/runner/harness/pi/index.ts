@@ -64,6 +64,7 @@ import { wizardPiSettings } from './settings';
 import { classifyAuthFailure, classifyRunFailure } from '@shared/errors';
 import { isGrantRevoked } from '@shared/auth-session-state';
 import { machineHogPath } from '@shared/hog-install';
+import { replaceUnsafeChars } from '@utils/env-scan';
 
 /** Injects the MCP server `instructions` pi-mcp-adapter drops (project env, skill steer, tool domains) into the system prompt, falling back to a bootstrap-derived project block when the warm-connect captured none. */
 function piMcpContext(
@@ -78,10 +79,9 @@ function piMcpContext(
     // Heading + verbatim server instructions (see PR #862 for a full sample).
     return ['', '## PostHog MCP server', instructions].join('\n');
   }
-  const project = boot.project?.name
-    ? `${boot.project.name} (id ${boot.credentials.projectId})`
-    : `id ${boot.credentials.projectId}`;
-  // Fallback: a `## PostHog project` block with name/id, host, region.
+  const id = `id ${boot.credentials.projectId}`;
+  const name = boot.project?.name;
+  const project = name ? `${replaceUnsafeChars(name)} (${id})` : id;
   return [
     '',
     '## PostHog project',

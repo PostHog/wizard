@@ -880,9 +880,18 @@ it.each(['self-driving-setup', 'agentic-detect', 'metrics'])(
     // self-driving run's warehouse sources record as generic wizard work.
     const inputs = runInputs(vi.fn());
     inputs.config.run.integrationLabel = integrationLabel;
+    inputs.boot.project = {
+      id: 1,
+      uuid: '00000000-0000-4000-8000-000000000001',
+      organization: '00000000-0000-4000-8000-000000000002',
+      api_token: 'test',
+      name: 'Shop\nDemo\u202E',
+    };
     vi.mocked(setupPostHogMcp).mockClear();
 
     await piBackend.run(inputs);
+
+    expect(state.systemPrompt).toContain('- Project: Shop?Demo? (id 1)\n');
 
     expect(setupPostHogMcp).toHaveBeenCalledWith(
       expect.objectContaining({
