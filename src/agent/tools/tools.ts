@@ -12,6 +12,7 @@ import { logToFile } from '@utils/debug';
 import { readProjectFile, walkProjectFiles } from '@utils/bounded-fs';
 import {
   collectProjectEnvKeys,
+  ENV_STYLE_NAME,
   isTemplateEnvFileName,
   parseEnvAssignments,
   parseEnvKeyNames,
@@ -733,45 +734,30 @@ export function legacyKeyNameRefusal(
   );
 }
 
-/**
- * Escape a key before it is interpolated into the match regex below. The key
- * comes from the agent, and a stray metacharacter would otherwise build a
- * pattern that matches an unrelated line — `A|B` turns `^(\s*A|B\s*=)` into
- * "any line starting with A", whose value the merge would then overwrite.
- */
-function escapeRegExp(literal: string): string {
-  return literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-/**
- * Merge key-value pairs into existing .env content.
- * Updates existing keys in-place, appends new keys at the end.
- */
 export function mergeEnvValues(
   content: string,
   values: Record<string, string>,
 ): string {
-  let result = content;
-  const updatedKeys = new Set<string>();
-
-  for (const [key, value] of Object.entries(values)) {
-    // Preserve the existing `KEY=` prefix exactly; only swap the value.
-    //
-    // The `export ` form counts as the same declaration. `check_env_keys`
-    // reads it, so without this the reader reports a key present while the
-    // writer fails to find the line and appends a second definition below it
-    // — two declarations of one key, with the winner left to whichever dotenv
-    // loader the app happens to use. Capturing the prefix in $1 keeps the
-    // file's existing style on the way out.
-    const regex = new RegExp(
-      `^(\\s*(?:export\\s+)?${escapeRegExp(key)}\\s*=).*$`,
-      'm',
+  const invalidKey = Object.keys(values).find(
+    (key) => !ENV_STYLE_NAME.test(key),
+  );
+  if (invalidKey !== undefined) {
+    throw new Error(
+      `${JSON.stringify(invalidKey)} is not a valid env var name.`,
     );
-    if (regex.test(result)) {
-      result = result.replace(regex, `$1${value}`);
-      updatedKeys.add(key);
-    }
   }
+  const parts = content.split(/(\r\n?|\n)/);
+  const updatedKeys = new Set<string>();
+  const assignments = parseEnvAssignments(content).filter(({ name }) =>
+    Object.hasOwn(values, name),
+  );
+  for (const { name, line, endLine } of assignments.reverse()) {
+    const declaration = parts[2 * line];
+    const prefix = declaration.slice(0, declaration.indexOf('=') + 1);
+    parts.splice(2 * line, 2 * (endLine - line) + 1, prefix + values[name]);
+    updatedKeys.add(name);
+  }
+  let result = parts.join('');
 
   const newKeys = Object.entries(values).filter(
     ([key]) => !updatedKeys.has(key),

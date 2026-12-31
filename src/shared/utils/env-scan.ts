@@ -308,7 +308,7 @@ export function isTemplateEnvFileName(name: string): boolean {
 }
 
 /** The names `parseEnvAssignments` returns; callers quote them into prompts. */
-const ENV_STYLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+export const ENV_STYLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /** An assignment as dotenv reads one: `KEY=value`, `export KEY=value` or `KEY: value`. */
 const ASSIGNMENT = /^(?:export\s+)?([\w.-]+)(\s*=|:(?=\s|$))\s*(.*)$/;
 /** An assignment whose line holds only its value's opening quote, such as `KEY="`. */
@@ -419,6 +419,8 @@ export interface EnvAssignment {
   name: string;
   /** `KEY=`, `KEY=""` or `KEY="" # note`: the line names the key without setting it. */
   empty: boolean;
+  line: number;
+  endLine: number;
 }
 
 /**
@@ -441,7 +443,6 @@ export interface EnvAssignment {
  */
 export function parseEnvAssignments(content: string): EnvAssignment[] {
   const assignments: EnvAssignment[] = [];
-  // dotenv reads `\r\n` and `\r` as line breaks.
   const lines = content
     .replace(/\r\n?/g, '\n')
     .split('\n')
@@ -456,14 +457,13 @@ export function parseEnvAssignments(content: string): EnvAssignment[] {
     const { end, empty } = readValue(lines, i, value, colon);
     // Only an env-style `KEY=` name is returned; `set_env_values` rewrites only that form.
     if (!colon && ENV_STYLE_NAME.test(name)) {
-      assignments.push({ name, empty });
+      assignments.push({ name, empty, line: i, endLine: end });
     }
     i = end;
   }
   return assignments;
 }
 
-/** The key NAMES a dotenv file assigns, empty or not; see {@link parseEnvAssignments}. */
 export function parseEnvKeyNames(content: string): string[] {
   return parseEnvAssignments(content).map((assignment) => assignment.name);
 }
