@@ -189,6 +189,38 @@ describe('PostHog SDK versions', () => {
     expect(getTraits(flagOffAndroid).posthogSdks).toBeUndefined();
   });
 
+  it('counts PostHog declared across a Gradle build as installed, with versioned SDK skills off', async () => {
+    const catalogSession = await discovered(
+      {
+        'settings.gradle.kts': 'include(":app")\n',
+        'gradle/libs.versions.toml':
+          '[versions]\nposthog = "3.55.2"\n[libraries]\nposthog = { module = "com.posthog:posthog-android", version.ref = "posthog" }\n',
+        'app/build.gradle.kts':
+          'dependencies { implementation(libs.posthog) }\n',
+      },
+      false,
+    );
+    expect(getTraits(catalogSession, 'app')).toMatchObject({
+      posthogInstalled: 'yes',
+      installedSdks: ['posthog'],
+    });
+
+    const submoduleSession = await discovered(
+      {
+        'settings.gradle.kts': 'include(":app")\n',
+        'build.gradle.kts':
+          'plugins { id("com.android.application") apply false }\n',
+        'app/build.gradle.kts':
+          'dependencies { implementation("com.posthog:posthog-android:3.55.2") }\n',
+      },
+      false,
+    );
+    expect(getTraits(submoduleSession)).toMatchObject({
+      posthogInstalled: 'yes',
+      installedSdks: ['posthog'],
+    });
+  });
+
   it('does not leak nested Gradle builds into Flutter, JS monorepo roots, or separate Gradle roots', async () => {
     const flutterSession = await discovered({
       'pubspec.yaml': 'dependencies:\n  posthog_flutter: ^5.33.0\n',
