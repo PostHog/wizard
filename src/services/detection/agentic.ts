@@ -21,6 +21,7 @@ import type {
   RunInput,
 } from '@agent/types';
 import { isAbsolute } from 'path';
+import { hasOnlyPromptSafeChars } from '@utils/env-scan';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 import { zodToJsonSchema } from 'zod-to-json-schema';
@@ -240,11 +241,6 @@ export function deriveReportJson(text: string): unknown | null {
   return { repoType: projects.length > 1 ? 'monorepo' : 'single', projects };
 }
 
-/**
- * Clamp an agent-reported project path to a safe repo-relative dir. The path
- * is LLM output: an absolute path or a `..` segment could name a directory
- * outside the repo, so both clamp to '.'.
- */
 function coercePath(raw: unknown): string {
   if (typeof raw !== 'string' || raw.length === 0) return '.';
   if (isAbsolute(raw) || raw.split(/[\\/]/).includes('..')) return '.';
@@ -265,7 +261,10 @@ export function coerceAgenticReport(
   const rerankIds = options?.rerankIds ?? [];
   const obj = (parsed ?? {}) as Record<string, unknown>;
   const repoType = obj.repoType === 'monorepo' ? 'monorepo' : 'single';
-  const rawProjects = Array.isArray(obj.projects) ? obj.projects : [];
+  const rawProjects = (Array.isArray(obj.projects) ? obj.projects : []).filter(
+    (raw: { path?: unknown } | null) =>
+      typeof raw?.path !== 'string' || hasOnlyPromptSafeChars(raw.path),
+  );
   let recommendedSeen = false;
   const projects: AgenticProject[] = rawProjects.map((raw) => {
     const p = (raw ?? {}) as Record<string, unknown>;

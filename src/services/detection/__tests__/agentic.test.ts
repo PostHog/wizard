@@ -90,7 +90,7 @@ describe('coerceAgenticReport', () => {
     expect(p.hasPostHog).toBe(false);
   });
 
-  it('clamps escaping paths to "." — the path is LLM output', () => {
+  it('clamps escaping paths to "." and drops unsafe ones — the path is LLM output', () => {
     // An absolute or ..-containing path could steer a run outside the repo, so it must not survive.
     const clamp = (path: string) =>
       coerceAgenticReport({ projects: [{ path }] }, TARGETS).projects[0].path;
@@ -98,12 +98,25 @@ describe('coerceAgenticReport', () => {
     expect(clamp('../../x')).toBe('.');
     expect(clamp('a/../../x')).toBe('.');
     expect(clamp('..\\x')).toBe('.');
+    const kept = (path: string) =>
+      coerceAgenticReport(
+        { projects: [{ path: 'ios' }, { path }] },
+        TARGETS,
+      ).projects.map((project) => project.path);
+    const unsafe = [
+      'apps\nweb',
+      'apps\u0007web',
+      'apps\u202Eweb',
+      'apps/`web`',
+    ];
+    expect(unsafe.map(kept)).toEqual(unsafe.map(() => ['ios']));
   });
 
   it('keeps legitimate repo-relative paths', () => {
     const keep = (path: string) =>
       coerceAgenticReport({ projects: [{ path }] }, TARGETS).projects[0].path;
     expect(keep('apps/web')).toBe('apps/web');
+    expect(keep('apps/my web/café')).toBe('apps/my web/café');
     expect(keep('.')).toBe('.');
     expect(keep('ios')).toBe('ios');
   });
