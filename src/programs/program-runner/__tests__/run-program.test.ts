@@ -378,7 +378,9 @@ describe('runProgram', () => {
 
   describe('skills the run installs', () => {
     let dir: string;
-    const skill = (id: string) => path.join(dir, '.claude', 'skills', id);
+    const skill = (id: string) =>
+      path.join(dir, '.posthog-wizard-cache', 'skills', id);
+    const projectSkill = () => path.join(dir, '.claude', 'skills', 'users-own');
     const addSkill = (id: string) => {
       fs.mkdirSync(skill(id), { recursive: true });
       fs.writeFileSync(path.join(skill(id), '.posthog-wizard'), '');
@@ -391,8 +393,8 @@ describe('runProgram', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     });
 
-    it('removes them when the run ends and keeps skills that were already there', async () => {
-      addSkill('kept-from-last-run');
+    it("removes them when the run ends and keeps the project's own skills", async () => {
+      fs.mkdirSync(projectSkill(), { recursive: true });
       vi.mocked(runAgent).mockImplementationOnce(() => {
         addSkill('nextjs');
         return Promise.resolve({ outcome: RunOutcome.Success, snapshot });
@@ -404,7 +406,7 @@ describe('runProgram', () => {
       );
 
       expect(fs.existsSync(skill('nextjs'))).toBe(false);
-      expect(fs.existsSync(skill('kept-from-last-run'))).toBe(true);
+      expect(fs.existsSync(projectSkill())).toBe(true);
     });
 
     it('removes them when the run fails', async () => {

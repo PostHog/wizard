@@ -21,7 +21,9 @@ vi.mock('@shared/skill-install', async (importActual) => ({
     const files = SKILLS[id];
     if (!files)
       return Promise.resolve({ kind: 'skill-not-found', skillId: id });
-    const relative = `${options.skillsRoot ?? '.claude/skills'}/${id}`;
+    const relative = `${
+      options.skillsRoot ?? '.posthog-wizard-cache/skills'
+    }/${id}`;
     installed.push(path.join(installDir, relative));
     if (offline.has(id))
       return Promise.resolve({ kind: 'download-failed', message: 'offline' });
@@ -86,7 +88,7 @@ let offline = new Set<string>();
 let dir = '';
 
 const read = (id: string, file: string): string | undefined => {
-  const target = path.join(dir, '.claude/skills', id, file);
+  const target = path.join(dir, '.posthog-wizard-cache/skills', id, file);
   return fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : undefined;
 };
 
@@ -124,13 +126,13 @@ describe('installToolSkill', () => {
     ).toEqual({ kind: 'menu-fetch-failed' });
 
     expect(installed).toEqual([]);
-    expect(fs.existsSync(path.join(dir, '.claude'))).toBe(false);
+    expect(fs.existsSync(path.join(dir, '.posthog-wizard-cache'))).toBe(false);
   });
 
   it('installs a skill with no framework references as it is published', async () => {
     expect(await install('plain-skill')).toEqual({
       kind: 'ok',
-      path: '.claude/skills/plain-skill',
+      path: '.posthog-wizard-cache/skills/plain-skill',
     });
     expect(read('plain-skill', 'SKILL.md')).toBe('as published');
   });
@@ -138,7 +140,7 @@ describe('installToolSkill', () => {
   it("installs the skill a family name stands for, picked with the run's match keys", async () => {
     expect(await install('integration', { framework: 'nextjs' })).toEqual({
       kind: 'ok',
-      path: '.claude/skills/integration-nextjs',
+      path: '.posthog-wizard-cache/skills/integration-nextjs',
     });
     expect(await install('integration')).toEqual({
       kind: 'skill-not-found',
@@ -149,7 +151,10 @@ describe('installToolSkill', () => {
   it("completes a step skill from the framework's pack, and leaves no pack behind", async () => {
     expect(
       await install('integration-install', { framework: 'nextjs' }),
-    ).toEqual({ kind: 'ok', path: '.claude/skills/integration-install' });
+    ).toEqual({
+      kind: 'ok',
+      path: '.posthog-wizard-cache/skills/integration-install',
+    });
 
     expect(read('integration-install', 'SKILL.md')).toBe(
       '# Install for Next.js\n\n- `references/next-js.md` - Next.js\n- `references/COMMANDMENTS.md` - Rules\n',
@@ -157,9 +162,9 @@ describe('installToolSkill', () => {
     expect(read('integration-install', 'references/next-js.md')).toBe(
       'the library page',
     );
-    expect(fs.readdirSync(path.join(dir, '.claude/skills'))).toEqual([
-      'integration-install',
-    ]);
+    expect(
+      fs.readdirSync(path.join(dir, '.posthog-wizard-cache/skills')),
+    ).toEqual(['integration-install']);
     const pack = installed.find((target) =>
       target.endsWith('integration-nextjs'),
     );
@@ -184,31 +189,6 @@ describe('installToolSkill', () => {
     );
   });
 
-  it.each([
-    ['the install would succeed', false],
-    ['the download fails', true],
-  ])(
-    'keeps a skill folder the project made itself when %s',
-    async (_, fails) => {
-      const mine = path.join(dir, '.claude/skills/integration-install');
-      fs.mkdirSync(mine, { recursive: true });
-      fs.writeFileSync(path.join(mine, 'my-notes.md'), 'mine');
-      if (fails) offline.add('integration-install');
-
-      expect(
-        await install('integration-install', { framework: 'nextjs' }),
-      ).toEqual({
-        kind: 'incomplete',
-        skillId: 'integration-install',
-        reason:
-          '.claude/skills/integration-install is already there and the wizard did not install it',
-      });
-
-      expect(fs.readdirSync(mine)).toEqual(['my-notes.md']);
-      expect(read('integration-install', 'my-notes.md')).toBe('mine');
-    },
-  );
-
   it('installs nothing, and says why, when the download of a step skill fails', async () => {
     offline.add('integration-install');
 
@@ -220,7 +200,9 @@ describe('installToolSkill', () => {
       reason: 'download-failed: offline',
     });
 
-    expect(fs.existsSync(path.join(dir, '.claude/skills'))).toBe(false);
+    expect(fs.existsSync(path.join(dir, '.posthog-wizard-cache/skills'))).toBe(
+      false,
+    );
   });
 
   it("refuses a step skill, says why and installs nothing when the framework's pack does not install", async () => {
@@ -235,7 +217,7 @@ describe('installToolSkill', () => {
     // Only the pack was tried, and its scratch folder is gone.
     expect(installed).toHaveLength(1);
     expect(fs.existsSync(path.dirname(path.dirname(installed[0])))).toBe(false);
-    expect(fs.existsSync(path.join(dir, '.claude'))).toBe(false);
+    expect(fs.existsSync(path.join(dir, '.posthog-wizard-cache'))).toBe(false);
     expect(analytics.wizardCapture).toHaveBeenCalledWith(
       'orchestrator repackaged skill unavailable',
       { skill: 'integration-install', reason, framework: 'nextjs' },
@@ -275,7 +257,10 @@ describe('installToolSkill', () => {
     try {
       expect(
         await install('integration-install', { framework: 'nextjs' }),
-      ).toEqual({ kind: 'ok', path: '.claude/skills/integration-install' });
+      ).toEqual({
+        kind: 'ok',
+        path: '.posthog-wizard-cache/skills/integration-install',
+      });
       expect(kept).toHaveLength(2);
     } finally {
       removing.mockRestore();

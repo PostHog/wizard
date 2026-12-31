@@ -182,8 +182,8 @@ function preQueuedTasks(
 
 /**
  * Points the agent at its installed task instructions (the HOW). They live under
- * the wizard's run dir, not `.claude/skills/`, so the SDK does not auto-load
- * them — the prompt has to name them.
+ * the wizard's run dir, where no agent discovers them, so the prompt has to name
+ * them.
  */
 function skillReference(paths: readonly string[]): string | null {
   if (paths.length === 0) return null;

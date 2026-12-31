@@ -712,8 +712,7 @@ export async function isFlaggedInput(content: string): Promise<boolean> {
 // ─── Skill File Scanner ──────────────────────────────────────────
 
 /**
- * Scan a freshly installed skill directory (any root — .claude/skills or the
- * orchestrator's run cache) and return a terminate reason when it is poisoned,
+ * Scan a freshly installed skill directory and return a terminate reason when it is poisoned,
  * else null. The choke point for TS-path installs (downloadSkill); agent Bash
  * installs are covered by the PostToolUse matcher above. Runs the same LLM
  * triage as the tool-use scans; fail-closed to treating every match as real when

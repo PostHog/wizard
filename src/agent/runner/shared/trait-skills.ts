@@ -2,7 +2,7 @@
 
 import * as path from 'path';
 import type { LLMProvider } from '@posthog/warlock';
-import { downloadSkill } from '@shared/skill-install';
+import { downloadSkill, RUN_SKILLS_ROOT } from '@shared/skill-install';
 import type { SkillEntry } from '@shared/skill-menu';
 import {
   DEFAULT_SKILL_TAG,
@@ -26,7 +26,7 @@ export function hasNonFrameworkMatchKeys(keys: MatchKeys): boolean {
   );
 }
 
-/** Resolve and download every matching trait skill into `.claude/skills/`, failing open if unavailable. */
+/** Resolve and download every matching trait skill into the run's skills folder, failing open if unavailable. */
 export async function installTraitSkills({
   entries,
   matchKeys,
@@ -69,7 +69,7 @@ export async function installTraitSkills({
     if (!skill.tags?.includes(DEFAULT_SKILL_TAG)) {
       nonDefaultIds.push(skill.id);
     }
-    const skillPath = path.join('.claude', 'skills', skill.id, 'SKILL.md');
+    const skillPath = path.join(RUN_SKILLS_ROOT, skill.id, 'SKILL.md');
     paths.push(skillPath);
     logToFile(`[sdk-skills] installed ${skill.id} at ${skillPath}`);
   }

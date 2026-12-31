@@ -295,7 +295,7 @@ describe('runOrchestrator with trait SDK skills', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  it('installs matching SDK trait skills into .claude/skills, forwards triageProvider, and injects sdkSkillPaths into task prompts', async () => {
+  it("installs matching SDK trait skills into the run's skills folder, forwards triageProvider, and injects sdkSkillPaths into task prompts", async () => {
     mockMenuAndZip();
     const orchProvider = { name: 'orch-triage-provider' } as never;
 
@@ -304,7 +304,12 @@ describe('runOrchestrator with trait SDK skills', () => {
     expect(result.outcome).toBe(RunOutcome.Success);
     expect(seenProviders).toContain(orchProvider);
     expect(seenTaskPrompt).toContain(
-      path.join('.claude', 'skills', 'sdk-posthog-node-v5', 'SKILL.md'),
+      path.join(
+        '.posthog-wizard-cache',
+        'skills',
+        'sdk-posthog-node-v5',
+        'SKILL.md',
+      ),
     );
     expect(analytics.setTag).toHaveBeenCalledWith(
       'sdk_skills',

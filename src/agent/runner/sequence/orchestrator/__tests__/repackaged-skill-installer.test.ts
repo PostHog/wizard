@@ -79,7 +79,6 @@ describe('repackagedSkillInstaller', () => {
     repackagedSkillInstaller({
       installDir: dir,
       skillsRoot: SKILLS_ROOT,
-      ownsSkillsRoot: true,
       referencePath: REFERENCE,
       install,
       scanFile: (file) => {
@@ -251,92 +250,4 @@ describe('repackagedSkillInstaller', () => {
       expect(unavailable).toEqual([{ skill: INSTALL.id, reason }]);
     },
   );
-
-  // `.claude/skills` is the project's: what the wizard did not put there is not its to replace.
-  describe('in a skills root the project owns', () => {
-    const ROOT = '.claude/skills';
-    const NOT_OURS = `${ROOT}/${INSTALL.id} is already there and the wizard did not install it`;
-    const project = (overrides: Partial<RepackagedSkillRun> = {}) =>
-      run({ skillsRoot: ROOT, ownsSkillsRoot: false, ...overrides });
-
-    it('installs into a folder that is not there yet, and marks it', async () => {
-      expect(await project()(INSTALL)).toBe(`${ROOT}/${INSTALL.id}`);
-
-      expect(read(INSTALL.id, 'SKILL.md', ROOT)).toBe(COMPLETED);
-      expect(read(INSTALL.id, WIZARD_MARKER, ROOT)).toBe('');
-    });
-
-    it('replaces a folder the wizard installed', async () => {
-      write(folder(INSTALL.id, ROOT), {
-        [WIZARD_MARKER]: '',
-        'references/gone.md': 'a page the pack no longer has',
-      });
-
-      await project()(INSTALL);
-
-      expect(read(INSTALL.id, 'SKILL.md', ROOT)).toBe(COMPLETED);
-      expect(read(INSTALL.id, 'references/gone.md', ROOT)).toBeUndefined();
-    });
-
-    it.each([
-      ['would succeed', {}],
-      [
-        'would fail',
-        {
-          install: (): Promise<InstallSkillResult> =>
-            Promise.resolve({ kind: 'download-failed', message: 'offline' }),
-        },
-      ],
-    ])(
-      'keeps a folder the wizard did not install, and fetches nothing, when the install %s',
-      async (_, overrides) => {
-        write(folder(INSTALL.id, ROOT), { 'my-notes.md': 'mine' });
-
-        await expect(project(overrides)(INSTALL)).rejects.toThrow(NOT_OURS);
-
-        expect(fs.readdirSync(folder(INSTALL.id, ROOT))).toEqual([
-          'my-notes.md',
-        ]);
-        expect(read(INSTALL.id, 'my-notes.md', ROOT)).toBe('mine');
-        expect(installed).toEqual([]);
-        expect(unavailable).toEqual([{ skill: INSTALL.id, reason: NOT_OURS }]);
-      },
-    );
-
-    it('keeps a folder that appears while the skill installs', async () => {
-      const appears = (id: string, stage: string) => {
-        write(folder(id, ROOT), { 'my-notes.md': 'mine' });
-        return install(id, stage);
-      };
-
-      await expect(project({ install: appears })(INSTALL)).rejects.toThrow(
-        NOT_OURS,
-      );
-
-      expect(fs.readdirSync(folder(INSTALL.id, ROOT))).toEqual(['my-notes.md']);
-      expect(leftStages()).toEqual([]);
-    });
-
-    it.skipIf(process.platform === 'win32')(
-      'refuses a link standing where the skill goes, even to a folder the wizard marked',
-      async () => {
-        write(path.join(dir, 'elsewhere'), {
-          [WIZARD_MARKER]: '',
-          'kept.md': 'kept',
-        });
-        fs.mkdirSync(path.join(dir, ROOT), { recursive: true });
-        fs.symlinkSync(path.join(dir, 'elsewhere'), folder(INSTALL.id, ROOT));
-
-        await expect(project()(INSTALL)).rejects.toThrow(NOT_OURS);
-
-        expect(
-          fs.readFileSync(path.join(dir, 'elsewhere/kept.md'), 'utf8'),
-        ).toBe('kept');
-        expect(fs.lstatSync(folder(INSTALL.id, ROOT)).isSymbolicLink()).toBe(
-          true,
-        );
-        expect(installed).toEqual([]);
-      },
-    );
-  });
 });

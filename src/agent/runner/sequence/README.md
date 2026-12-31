@@ -51,6 +51,12 @@ config's `matchKeys`, which the program runner fills from the project's traits.
 A run whose project has no `framework` trait resolves no family, so it has no
 framework pack.
 
+Every skill a run installs goes in `.posthog-wizard-cache/skills`
+(`RUN_SKILLS_ROOT`), whichever agent or IDE the project uses, and the folder is
+removed when the run ends. The project's own skills folders, such as
+`.claude/skills`, are never written. Agents are given each skill's path; none is
+discovered from a folder.
+
 A menu entry with `frameworkReferences` is a step skill written once for every
 framework. [repackaged-skills.ts](orchestrator/repackaged-skills.ts) installs it
 once a run. It builds the skill in a temp folder outside the project: it
@@ -60,28 +66,25 @@ rewrites and no install scan has read. Only a skill that is complete and scanned
 is put in place, and the temp folder is removed either way.
 
 The skill replaces its folder whole, so a page an earlier run left there does
-not survive. In the run's own cache any folder may be replaced. In
-`.claude/skills`, which is the project's, a folder is replaced only when it
-carries the wizard's `.posthog-wizard` marker: one the wizard did not install,
-or a link standing there, is refused and left as it is, before anything is
-downloaded.
+not survive. A link standing there is refused and left as it is, before anything
+is downloaded.
 
 The skill's id comes from the menu and names a folder, so an id that is not one
 plain name is refused before anything is installed. When the skill cannot be
 completed for any reason, a thrown error included, nothing reaches its folder,
 every task that names it fails as it does when a skill fails to install, and the
 run sends `orchestrator repackaged skill unavailable` once with the reason: a
-failed install, a pack that cannot complete it, a link on the way, a folder the
-wizard does not own, or a scan that rejects it or fails. A run that installed no
-reference skill cannot complete one, so it fails before any task starts, as it
-does for a skill the menu cannot supply.
+failed install, a pack that cannot complete it, a link on the way, or a scan
+that rejects it or fails. A run that installed no reference skill cannot
+complete one, so it fails before any task starts, as it does for a skill the
+menu cannot supply.
 
 The `install_skill` tool resolves the name it is given as a task prompt's is, a
 menu id or a skill family, and completes such a skill the same way, in both
 sequences: `installToolSkill` in the same file picks the framework's pack with
 the run's match keys, reads it from a scratch folder, and puts the completed
-skill in `.claude/skills`. A run with no framework gets an error that says so,
-and nothing is installed.
+skill in the run's skills folder. A run with no framework gets an error that
+says so, and nothing is installed.
 
 A run pinned to a context-mill release with `--context-mill-version` reads its
 skills from that release. The oldest release a pin may name is 1.67.0, the first

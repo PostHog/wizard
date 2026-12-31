@@ -16,6 +16,7 @@ import * as path from 'path';
 import { randomUUID } from 'crypto';
 import { writeJsonAtomic } from '@utils/atomic-ledger';
 import { writeFileAtomic } from '@utils/atomic-write';
+import { RUN_CACHE_DIR } from '@shared/skill-install';
 import { analytics } from '@utils/analytics';
 
 export const TaskStatus = {
@@ -166,7 +167,7 @@ export interface EnqueueInput {
   optional?: boolean;
 }
 
-export const QUEUE_DIR_NAME = '.posthog-wizard-cache';
+export const QUEUE_DIR_NAME = RUN_CACHE_DIR;
 const DEFAULT_MAX_ATTEMPTS = 2;
 
 function nowIso(): string {

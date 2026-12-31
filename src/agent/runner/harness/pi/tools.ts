@@ -204,7 +204,7 @@ export function createWizardPiTools(ctx: PiToolsContext): ToolDefinition[] {
     name: 'install_skill',
     label: 'Install skill',
     description:
-      'Download and install a PostHog skill by ID into .claude/skills/<skillId>/. Call load_skill_menu first. Then read the installed SKILL.md and follow it.',
+      'Download and install a PostHog skill by ID for this run. Call load_skill_menu first. Then read the installed SKILL.md at the path it returns and follow it.',
     promptSnippet:
       'install_skill(skillId) — install a skill, then read its SKILL.md',
     parameters: Type.Object({

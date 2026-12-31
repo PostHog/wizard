@@ -179,6 +179,12 @@ async function moveDir(
 /** The file the wizard drops in every skill folder it installs. */
 export const WIZARD_MARKER = '.posthog-wizard';
 
+/** The run's own folder in the project, removed when the run ends. */
+export const RUN_CACHE_DIR = '.posthog-wizard-cache';
+
+/** Where a run's skills install, relative to the install directory. */
+export const RUN_SKILLS_ROOT = `${RUN_CACHE_DIR}/skills`;
+
 /** Each skill folder this process installed, with the URL it came from. */
 const installedThisRun = new Map<string, string>();
 
@@ -187,54 +193,29 @@ export type SkillScanner = (skillDir: string) => Promise<string | null>;
 
 /** How to place a skill and what scans it — `scan` is stated by every caller so none inherits a silent default. */
 export interface SkillInstallOptions {
-  /** Base directory override, e.g. `.posthog/skills`. Default `.claude/skills`. */
+  /** Base directory override, e.g. `.posthog/skills`. Default `RUN_SKILLS_ROOT`. */
   skillsRoot?: string;
-  /** True when the caller owns `skillsRoot` and may replace an existing folder lacking `WIZARD_MARKER`. */
+  /** True when the caller owns `skillsRoot` and may replace an existing folder lacking `WIZARD_MARKER`. The default root is always the wizard's. */
   ownsSkillsRoot?: boolean;
   scan: SkillScanner;
 }
 
-/**
- * Resolve the target skill folder inside `absInstallDir`.
- * - Custom `skillsRoot`: refuses any link from `absInstallDir` down.
- * - Default `.claude/skills`: allows `.claude` or `.claude/skills` links whose
- *   canonical target stays strictly inside `absInstallDir` (matching `listSkillFolders`),
- *   and still refuses a symlinked `<id>` folder.
- */
+/** Resolve the target skill folder inside `absInstallDir`, refusing any link from there down. */
 function resolveSkillTarget(
   absInstallDir: string,
-  skillsRoot: string | undefined,
+  skillsRoot: string,
   skillId: string,
 ): { boundary: string; parentDir: string; skillDir: string } {
-  if (skillsRoot !== undefined) {
-    if (path.isAbsolute(skillsRoot)) {
-      throw new Error(`path escapes destination: ${skillsRoot}`);
-    }
-    const skillDir = path.resolve(absInstallDir, skillsRoot, skillId);
-    plainTarget(absInstallDir, skillDir, 'folder');
-    return {
-      boundary: absInstallDir,
-      parentDir: path.dirname(skillDir),
-      skillDir,
-    };
+  if (path.isAbsolute(skillsRoot)) {
+    throw new Error(`path escapes destination: ${skillsRoot}`);
   }
-  const realRoot = fs.realpathSync(absInstallDir);
-  const claudeDir = path.join(absInstallDir, '.claude');
-  const skillsDir = path.join(claudeDir, 'skills');
-  for (const dir of [claudeDir, skillsDir]) {
-    const st = fs.lstatSync(dir, { throwIfNoEntry: false });
-    if (!st) break;
-    const real = fs.realpathSync(dir);
-    if (!real.startsWith(realRoot + path.sep)) {
-      throw new Error(`path escapes destination: ${dir}`);
-    }
-    if (!fs.statSync(real).isDirectory()) {
-      throw new Error(`path passes through a link: ${dir}`);
-    }
-  }
-  const skillDir = path.join(skillsDir, skillId);
-  plainTarget(skillsDir, skillDir, 'folder');
-  return { boundary: skillsDir, parentDir: skillsDir, skillDir };
+  const skillDir = path.resolve(absInstallDir, skillsRoot, skillId);
+  plainTarget(absInstallDir, skillDir, 'folder');
+  return {
+    boundary: absInstallDir,
+    parentDir: path.dirname(skillDir),
+    skillDir,
+  };
 }
 
 function assertReplaceableSkillDir(
@@ -258,12 +239,16 @@ function assertReplaceableSkillDir(
 
 /**
  * Download and extract a skill.
- * By default installs to `<installDir>/.claude/skills/<id>/`.
+ * By default installs to `<installDir>/.posthog-wizard-cache/skills/<id>/`.
  */
 export async function downloadSkill(
   skillEntry: SkillEntry,
   installDir: string,
-  { skillsRoot, ownsSkillsRoot = false, scan }: SkillInstallOptions,
+  {
+    skillsRoot = RUN_SKILLS_ROOT,
+    ownsSkillsRoot = skillsRoot === RUN_SKILLS_ROOT,
+    scan,
+  }: SkillInstallOptions,
 ): Promise<{ success: boolean; error?: string }> {
   // The id comes from the menu and names the folder written to, so it is one plain name.
   if (!PLAIN_NAME.test(skillEntry.id)) {
@@ -406,68 +391,19 @@ export async function downloadSkill(
   }
 }
 
-const claudeSkillsDir = (installDir: string): string =>
-  path.join(installDir, '.claude', 'skills');
-
-/**
- * Every entry in `<installDir>/.claude/skills`, or null when the folder can't
- * be read or a symlinked `.claude` or `skills` leads out of installDir.
- */
-export function listSkillFolders(installDir: string): Set<string> | null {
-  const dir = claudeSkillsDir(installDir);
+/** Delete the skills a run installed, then the run's folder if that left it empty. Best-effort, and never through a link. */
+export function removeRunSkills(installDir: string): void {
+  const cache = path.join(installDir, RUN_CACHE_DIR);
   try {
-    if (!fs.existsSync(dir)) return new Set();
-    const root = fs.realpathSync(installDir);
-    if (!fs.realpathSync(dir).startsWith(root + path.sep)) {
-      logToFile(`listSkillFolders: ${dir} resolves outside ${installDir}`);
-      return null;
-    }
-    return new Set(fs.readdirSync(dir));
+    if (!fs.lstatSync(cache, { throwIfNoEntry: false })?.isDirectory()) return;
+    fs.rmSync(path.join(installDir, RUN_SKILLS_ROOT), {
+      recursive: true,
+      force: true,
+    });
+    if (fs.readdirSync(cache).length === 0) fs.rmdirSync(cache);
   } catch (err) {
-    logToFile(`listSkillFolders: could not read ${dir}: ${String(err)}`);
-    return null;
+    logToFile(`removeRunSkills: could not clear ${cache}: ${String(err)}`);
   }
-}
-
-/**
- * Delete the wizard-marked skill folders that `before` didn't have, then the
- * skills folder if that left it empty. Anything that was there before the run
- * stays, as do symlinks and unmarked folders. Best-effort: a folder that won't
- * delete is logged and left, and a listing that is null, before or now,
- * deletes nothing.
- */
-export function removeRunSkills(
-  installDir: string,
-  before: ReadonlySet<string> | null,
-): string[] {
-  const dir = claudeSkillsDir(installDir);
-  const removed: string[] = [];
-  const now = before && listSkillFolders(installDir);
-  if (!before || !now) return removed;
-  for (const id of now) {
-    if (before.has(id)) continue;
-    const skillDir = path.join(dir, id);
-    try {
-      if (!fs.lstatSync(skillDir).isDirectory()) continue;
-      if (!fs.existsSync(path.join(skillDir, WIZARD_MARKER))) continue;
-      fs.rmSync(skillDir, { recursive: true, force: true });
-      removed.push(id);
-    } catch (err) {
-      logToFile(`removeRunSkills: could not remove ${id}: ${String(err)}`);
-    }
-  }
-  try {
-    // rmdir removes only an empty folder, so it can never take contents with it.
-    if (fs.existsSync(dir) && fs.readdirSync(dir).length === 0) {
-      fs.rmdirSync(dir);
-    }
-  } catch {
-    // Best-effort: an empty skills folder is harmless.
-  }
-  if (removed.length > 0) {
-    logToFile(`removeRunSkills: removed ${removed.join(', ')}`);
-  }
-  return removed;
 }
 
 /**
@@ -509,36 +445,10 @@ export async function installSkillById(
     return { kind: 'download-failed', message: result.error ?? 'unknown' };
   }
 
-  const relPath = options.skillsRoot
-    ? `${options.skillsRoot}/${skillId}`
-    : `.claude/skills/${skillId}`;
-  return { kind: 'ok', path: relPath };
-}
-
-/**
- * Check if command is a PostHog skill installation from MCP.
- * We control the MCP server, so we only need to verify:
- * 1. It installs to .claude/skills/
- * 2. It downloads from a context-mill release origin (GitHub Releases or the
- *    AWS mirror) or localhost (dev)
- *
- * Extracted to its own module to avoid a circular dependency
- * between agent-interface.ts and yara-hooks.ts.
- */
-export function isSkillInstallCommand(command: string): boolean {
-  if (!command.startsWith('mkdir -p .claude/skills/')) return false;
-
-  const urlMatch = command.match(/curl -sL ['"]([^'"]+)['"]/);
-  if (!urlMatch) return false;
-
-  // Literal prefixes rather than the constants in `@shared/constants`: an
-  // allow-list is easier to audit when it reads as the URLs themselves.
-  const url = urlMatch[1];
-  return (
-    url.startsWith('https://github.com/PostHog/context-mill/releases/') ||
-    url.startsWith('https://context-mill.posthog.com/') ||
-    /^http:\/\/localhost:\d+\//.test(url)
-  );
+  return {
+    kind: 'ok',
+    path: `${options.skillsRoot ?? RUN_SKILLS_ROOT}/${skillId}`,
+  };
 }
 
 // ---------------------------------------------------------------------------
