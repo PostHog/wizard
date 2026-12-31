@@ -40,6 +40,7 @@ import type { WizardRunSync, TaskStreamOutcome } from './wizard-run-sync';
 import { logToFile } from '@utils/debug';
 import { WIZARD_RUN_SYNC_FLAG_KEY } from '@shared/constants';
 import { sanitizeErrorDetail } from '@shared/errors';
+import { redactSecrets } from '@shared/mcp-clients/results';
 
 /** Trailing-edge debounce window for non-phase-change emits. */
 const DEBOUNCE_MS = 250;
@@ -399,7 +400,8 @@ export class TaskStreamPush {
           buildConnectPendingInput(session.pendingConnect),
       // Included on every push once captured; the backend keeps it sticky, so
       // pushes that raced the capture cannot un-set it.
-      handoff_text: handoffText ?? undefined,
+      handoff_text:
+        handoffText === null ? undefined : redactSecrets(handoffText),
       timestamp: new Date().toISOString(),
     };
     logToFile(

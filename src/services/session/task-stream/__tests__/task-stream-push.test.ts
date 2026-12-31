@@ -352,6 +352,13 @@ describe('TaskStreamPush', () => {
       store._set({ handoffText: '# Setup report' });
       await push.push();
       expect(dest.calls[1][1].handoff_text).toBe('# Setup report');
+
+      store._set({ handoffText: '# Setup report\nKEY=phx_abc123\n' });
+      await push.push();
+      expect(dest.calls[2][1].handoff_text).toBe(
+        '# Setup report\nKEY=[redacted]\n',
+      );
+      expect(store.handoffText).toContain('phx_abc123');
     });
 
     it('sanitizes workflow_id and skill_id to channel-safe chars', async () => {
