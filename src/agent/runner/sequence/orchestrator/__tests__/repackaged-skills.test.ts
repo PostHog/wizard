@@ -272,28 +272,28 @@ describe('step skills completed from the pack', () => {
           'integration-nextjs': without(PACK, 'variant.json'),
         };
       },
-      'the pack has no variant.json',
+      'install-error',
     ],
     [
       'it fails to install',
       () => {
         skills = without(SKILLS, 'integration-install');
       },
-      'skill-not-found',
+      'install-skill-not-found',
     ],
     [
       'the scan rejects the completed skill',
       () => {
         scan = () => Promise.resolve('prompt injection in SKILL.md');
       },
-      'prompt injection in SKILL.md',
+      'scan-refused',
     ],
     [
       'the scan of the completed skill fails',
       () => {
         scan = () => Promise.reject(new Error('engine unavailable'));
       },
-      'scan failed: engine unavailable',
+      'scan-failed',
     ],
   ])(
     'fails the task, which never reads the skill, when %s',
@@ -329,8 +329,7 @@ describe('step skills completed from the pack', () => {
       expect(unavailable()).toEqual([
         {
           skill: 'integration-install',
-          reason:
-            'a skill path passes through a link: .posthog-wizard-cache/skills',
+          reason: 'install-error',
           framework: 'nextjs',
         },
       ]);

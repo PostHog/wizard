@@ -86,8 +86,8 @@ describe('repackagedSkillInstaller', () => {
         scanned.push(fs.readFileSync(file, 'utf8'));
         return Promise.resolve(null);
       },
-      onUnavailable: (skill, reason) =>
-        unavailable.push({ skill: skill.id, reason }),
+      onUnavailable: (skill, error) =>
+        unavailable.push({ skill: skill.id, reason: (error as Error).message }),
       ...overrides,
     });
 
