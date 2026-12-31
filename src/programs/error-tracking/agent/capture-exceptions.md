@@ -40,7 +40,8 @@ and init tasks before you did it (see their handoffs); build on that, do not
 re-check it.
 
 Install nothing except the server library your server-side capture imports,
-when the manifest lacks it: add it with the project's package manager
+when the manifest lacks it, or the Spring Boot starter described below: add it
+with the project's package manager
 (`detect_package_manager`). When it answers `No lockfile found. Default to
 npm`, look up the tree first: in a workspace package, use the manager whose
 lockfile sits at the workspace root above this directory, and npm only when no
@@ -100,7 +101,16 @@ global handler fires. Express error middleware, Fastify `setErrorHandler`, Hono
 because the framework swallows the error and the global listener never hears
 of it. `Bun.serve` is not one of them: posthog-node 6.9.0 and later
 captures what its handlers throw, with the request, so add no capture to its
-`error` hook. NestJS is one more layer up: its exception filters answer every request
+`error` hook. Spring Boot 3.5 and later is not one either:
+`posthog-spring-boot-starter` captures what controllers, filters, views,
+`@Async` and `@Scheduled` methods throw, and in Spring MVC also when the app's
+own handler answers with a 5xx. In WebFlux, call `captureException` in the
+app's own `@ExceptionHandler` where it answers with a 5xx. Write no other
+capture code. When the manifest has `posthog-server`, replace it with the
+starter and keep the client the app has, with `captureUncaughtExceptions(true)`
+and `inAppIncludes` on it. When that client is not a `PostHogInterface` bean,
+expose it as one. The bean must never be null: where it returns `null` without
+a token, return `new PostHog()`, which ignores every call. NestJS is one more layer up: its exception filters answer every request
 error before Express error middleware runs, so capture goes in a global filter
 (the app's existing `@Catch()` filter when it has one), not in
 `setupExpressErrorHandler`. A platform with no autocapture at all, such as Go,
@@ -121,11 +131,12 @@ offers for this framework (`setupExpressErrorHandler`,
 
 An error the app does not catch reaches PostHog from every runtime the app
 runs in, through the mechanism each SDK gives you rather than one you invented,
-and every PostHog library in the manifest is imported. No global error listener
+and every PostHog library in the manifest is imported (the Spring Boot starter
+needs no import). No global error listener
 of your own sits beside the SDK's autocapture, and a capture you added in a server
 error hook carries the request's person, session, method and route pattern. The project builds as well as it
-did before your edits. You installed nothing but the server library your
-capture imports, and did not run tests, search outside the project, or read
+did before your edits. You installed nothing but the Spring Boot starter or the
+server library your capture imports, and did not run tests, search outside the project, or read
 through the whole app or hand-wrap individual components or routes. Your handoff names the files you changed, the capture mechanism, and
 the build command you ran with its result, so the report can explain it to the
 user.
