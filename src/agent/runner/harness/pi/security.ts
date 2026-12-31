@@ -23,6 +23,12 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import type { LLMProvider, ScanMatch } from '@posthog/warlock';
 import { wizardCanUseTool } from '@agent/tool-policy';
+import {
+  postScanToolResult,
+  toReportViolation,
+  type PostScanResult,
+  type PostScanToolResult,
+} from './post-scan';
 import { POSTHOG_MCP_TOOL } from '../../../agent-prompt-loader';
 import {
   SUBAGENT_POSTHOG_TOOL,
@@ -43,7 +49,6 @@ import {
 import {
   publishBlockingMatch,
   flattenJsonForScan,
-  scanVerdict,
   type ScanContext,
 } from '../../../yara-policy';
 import {
@@ -54,16 +59,6 @@ import { isOnAppHost } from '@shared/host-resolution';
 import { logToFile } from '@utils/debug';
 import { analytics } from '@utils/analytics';
 import { mergeGrepExcludeGlob } from '@utils/env-scan';
-
-/** warlock ScanMatch → the report shape `recordExternalScan` expects. */
-function toReportViolation(m: ScanMatch) {
-  return {
-    rule: m.rule,
-    severity: m.metadata.severity ?? 'unknown',
-    category: m.metadata.category ?? 'unknown',
-    description: m.metadata.description ?? '',
-  };
-}
 
 /** Runaway backstop: hard cap on tool calls per (sub)agent session. */
 export const MAX_TOOL_CALLS = 250;
@@ -607,11 +602,6 @@ export async function evaluateToolCall(
   }
 }
 
-/** pi result tool names whose OUTPUT gets scanned for 'input'-context rules. */
-function isPostScanTool(toolName: string): boolean {
-  return toolName === 'read' || toolName === 'bash';
-}
-
 /** Mutable state the backend reads after the run to classify the outcome. */
 export interface SecurityState {
   criticalViolation: boolean;
@@ -710,44 +700,9 @@ export function createSecurityExtension(ctx: SecurityExtensionOptions): {
       return {};
     });
 
-    pi.on('tool_result', async (event) => {
-      if (!isPostScanTool(event.toolName)) return {};
-      const text = (event.content ?? [])
-        .map((c) => (c && c.type === 'text' ? c.text : ''))
-        .join('\n');
-      if (!text) return {};
-      try {
-        // 'input'-context rules (prompt injection in read content), with
-        // triage — same policy as the anthropic PostToolUse Read hook.
-        const matches = await scanAndTriage(text, 'input', llmProvider);
-        const verdict = scanVerdict(matches);
-        // Count the scan even when clean, like the anthropic hooks do.
-        recordExternalScan(
-          'PostToolUse',
-          event.toolName === 'read' ? 'Read' : 'Bash',
-          matches.map(toReportViolation),
-          verdict?.action ?? 'warned',
-        );
-        if (!verdict) return {};
-        if (verdict.terminal) {
-          state.criticalViolation = true;
-          logToFile(
-            `[pi-security] POST-SCAN VIOLATION ${event.toolName}: ${verdict.match.rule}`,
-          );
-        } else {
-          logToFile(
-            `[pi-security] POST-SCAN WARNING ${event.toolName}: ${
-              verdict.match.rule
-            } (severity: ${verdict.match.metadata.severity ?? 'unknown'})`,
-          );
-        }
-      } catch (err) {
-        // Fail closed: a scanner error on output latches a violation.
-        state.criticalViolation = true;
-        logToFile('[pi-security] post-scan error — failing closed:', err);
-      }
-      return {};
-    });
+    pi.on('tool_result', (event, session) =>
+      postScanToolResult(event, session, state, llmProvider),
+    );
   };
 
   const subagentCtx: ToolGateContext = {
@@ -780,10 +735,9 @@ export interface PiExtensionApiLike {
   ): void;
   on(
     event: 'tool_result',
-    handler: (event: {
-      toolName: string;
-      content?: Array<{ type: string; text?: string }>;
-      isError?: boolean;
-    }) => Record<string, never> | Promise<Record<string, never>>,
+    handler: (
+      event: PostScanToolResult,
+      session: { abort(): void },
+    ) => Promise<PostScanResult>,
   ): void;
 }
