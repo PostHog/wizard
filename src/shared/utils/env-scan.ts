@@ -17,10 +17,10 @@
  * returned, logged, or retained. Do not add a code path that does.
  */
 
-import fs from 'fs';
 import path from 'path';
 import { minimatch } from 'minimatch';
 import { walkProjectFiles, safeReadFile } from './bounded-fs';
+import { pathOrRealPathMatches } from './real-path';
 
 /**
  * Directory levels below the install dir that an env scan descends. Bounds the
@@ -71,25 +71,6 @@ function matchesClaudeSettingsSegments(targetPath: string): boolean {
   return parent === '.claude' && CLAUDE_SETTINGS_FILE_NAMES.has(file);
 }
 
-/** Resolve symlinks along `target`, falling back to its deepest existing ancestor when the tail does not exist yet. */
-function resolveRealPath(target: string): string {
-  try {
-    return fs.realpathSync(target);
-  } catch {
-    const missing: string[] = [];
-    for (let cur = target; ; cur = path.dirname(cur)) {
-      const parent = path.dirname(cur);
-      if (parent === cur) return target;
-      missing.unshift(path.basename(cur));
-      try {
-        return path.join(fs.realpathSync(parent), ...missing);
-      } catch {
-        // continue walking up
-      }
-    }
-  }
-}
-
 /**
  * True when `filePath` names (or resolves through symlinks to) a Claude Code
  * settings file (`.claude/settings.json`, `.claude/settings.local.json`, or
@@ -104,7 +85,7 @@ export function isClaudeSettingsPath(
   const resolved = workingDirectory
     ? path.resolve(workingDirectory, filePath)
     : path.resolve(filePath);
-  return matchesClaudeSettingsSegments(resolveRealPath(resolved));
+  return pathOrRealPathMatches(resolved, matchesClaudeSettingsSegments);
 }
 
 /** True when `targetPath` names or resolves through symlinks to a `.claude` directory. */
@@ -116,9 +97,9 @@ export function isClaudeDirPath(
   const resolved = workingDirectory
     ? path.resolve(workingDirectory, targetPath)
     : path.resolve(targetPath);
-  return (
-    path.basename(resolved).toLowerCase() === '.claude' ||
-    path.basename(resolveRealPath(resolved)).toLowerCase() === '.claude'
+  return pathOrRealPathMatches(
+    resolved,
+    (dir) => path.basename(dir).toLowerCase() === '.claude',
   );
 }
 

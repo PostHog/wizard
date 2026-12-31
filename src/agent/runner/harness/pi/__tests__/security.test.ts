@@ -10,6 +10,7 @@ import {
   MAX_TOOL_CALLS,
   type PiExtensionApiLike,
 } from '../security';
+import { piToolPath } from '../policy-call';
 import { analytics } from '@utils/analytics';
 
 vi.mock('@utils/analytics', () => ({
@@ -496,7 +497,7 @@ describe('pi-security: extension state machine (fail-closed + runaway + latch)',
     ).toEqual({});
   });
 
-  test('the subagent gate refuses rm and shares the parent state', async () => {
+  test('the subagent gate refuses rm, keeps file tools in the project, and shares the parent state', async () => {
     const { factory, subagentFactory, state } = createSecurityExtension({
       workingDirectory: PROJECT,
     });
@@ -512,6 +513,18 @@ describe('pi-security: extension state machine (fail-closed + runaway + latch)',
     });
     expect(state.toolCalls).toBe(2);
     expect(state.blockedCount).toBe(1);
+    for (const toolName of ['read', 'grep', 'find', 'ls']) {
+      const outside: unknown = await child.handlers.tool_call({
+        toolName,
+        input: { path: '/etc' },
+      });
+      expect(JSON.stringify(outside)).toMatch(
+        /"block":true.*outside the project directory/,
+      );
+      expect(
+        await child.handlers.tool_call({ toolName, input: { path: 'src' } }),
+      ).toEqual({});
+    }
   });
 
   test('a scanner error on publish_handoff latches and ends the run', async () => {
@@ -1076,6 +1089,60 @@ describe('read-only runs', () => {
           { readOnly: true },
         ),
       ).toEqual({ block: false });
+    }
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-confine-'));
+    const project = path.join(base, 'project');
+    fs.mkdirSync(project);
+    fs.writeFileSync(path.join(base, 'outside.txt'), 'outside\n');
+    fs.symlinkSync(
+      path.join(base, 'outside.txt'),
+      path.join(project, 'it\u2019s.txt'),
+    );
+    try {
+      expect(
+        await evaluateToolCall(
+          'read',
+          { path: "it's.txt" },
+          { readOnly: true, workingDirectory: project },
+        ),
+      ).toMatchObject({ block: true });
+      for (const tool of ['read', 'grep', 'find', 'ls']) {
+        for (const outside of ['/etc', '..', '~', '~/.ssh/id_rsa', '@/etc']) {
+          expect(
+            await evaluateToolCall(
+              tool,
+              { path: outside },
+              { readOnly: true, workingDirectory: project },
+            ),
+          ).toMatchObject({ block: true });
+        }
+        expect(
+          await evaluateToolCall(
+            tool,
+            { path: 'src' },
+            { readOnly: true, workingDirectory: project },
+          ),
+        ).toEqual({ block: false });
+      }
+      const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+      Object.defineProperty(process, 'platform', { value: 'win32' });
+      try {
+        expect(
+          await evaluateToolCall(
+            'read',
+            { path: '~\\.ssh\\id_rsa' },
+            { readOnly: true, workingDirectory: project },
+          ),
+        ).toMatchObject({ block: true });
+        expect(piToolPath('@/c/Users/me/.ssh/id_rsa')).toBe(
+          'C:\\Users\\me\\.ssh\\id_rsa',
+        );
+        expect(piToolPath('/mnt/d/notes.txt')).toBe('D:\\notes.txt');
+      } finally {
+        if (platform) Object.defineProperty(process, 'platform', platform);
+      }
+    } finally {
+      fs.rmSync(base, { recursive: true, force: true });
     }
   });
 });
