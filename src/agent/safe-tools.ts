@@ -73,9 +73,6 @@ export const LINTING_TOOLS: string[] = [
   // Cue
   'cue-fmt',
 
-  // Dart
-  'dart',
-
   // Dockerfile / Docker
   'hadolint',
 
@@ -129,9 +126,6 @@ export const LINTING_TOOLS: string[] = [
 
   // Next.js
   'next lint',
-
-  // JavaScript, JSON, Markdown, TypeScript
-  'deno',
 
   // JavaScript, TypeScript
   'rome',
