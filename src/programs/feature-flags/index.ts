@@ -58,6 +58,7 @@ export const config: ProgramConfig = {
   command: 'feature-flags',
   description: 'Set up example PostHog feature flags',
   id: 'feature-flags',
+  posthogTools: ['create-feature-flag', 'feature-flag-get-definition-by-key'],
   binding: {
     sequence: Sequence.orchestrator,
     harness: Harness.pi,

@@ -14,6 +14,7 @@ import type {
 import type { Credentials } from '@shared/api';
 import { analytics } from '@utils/analytics';
 import { REPLAY_VISION_SCOPE_ADDITIONS } from './scopes.js';
+import { REPLAY_VISION_POSTHOG_TOOLS } from '../shared/program-scopes';
 import {
   platformGatedCiPreRun,
   platformGatedOnReady,
@@ -95,6 +96,7 @@ const base = createSkillProgram({
   skillId: 'replay-vision-setup',
   command: 'replay-vision',
   id: 'replay-vision',
+  posthogTools: REPLAY_VISION_POSTHOG_TOOLS,
   description: 'Set up PostHog Replay Vision scanners for your product',
   integrationLabel: 'replay-vision',
   customPrompt:

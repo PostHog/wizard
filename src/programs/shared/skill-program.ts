@@ -49,6 +49,7 @@ export interface SkillProgramOptions {
   buildOutroNextSteps?: ProgramRun['buildOutroNextSteps'];
   /** Known `[ABORT] <reason>` cases the skill can emit. */
   abortCases?: AbortCase[];
+  posthogTools: readonly string[];
 }
 
 export function createSkillProgram(opts: SkillProgramOptions): ProgramConfig {
@@ -58,6 +59,7 @@ export function createSkillProgram(opts: SkillProgramOptions): ProgramConfig {
     id: opts.id,
     skillId: opts.skillId,
     reportFile: opts.reportFile,
+    posthogTools: opts.posthogTools,
     run: {
       skillId: opts.skillId,
       integrationLabel: opts.integrationLabel,

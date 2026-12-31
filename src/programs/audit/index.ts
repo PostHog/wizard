@@ -26,6 +26,14 @@ const baseConfig = createSkillProgram({
   skillId: 'audit',
   command: 'audit',
   id: 'audit',
+  posthogTools: [
+    'error-tracking-recommendations-list',
+    'health-issues-get',
+    'health-issues-list',
+    'notebooks-add-cell',
+    'notebooks-create-markdown',
+    'notebooks-get',
+  ],
   description: 'Audit and improve your PostHog setup',
   integrationLabel: 'audit',
   customPrompt:

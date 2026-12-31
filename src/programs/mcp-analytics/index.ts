@@ -146,6 +146,7 @@ const skillProgram = createSkillProgram({
   skillId: 'mcp-analytics',
   command: 'mcp-analytics',
   id: 'mcp-analytics',
+  posthogTools: ['project-get', 'projects-get'],
   description: 'Add PostHog MCP Analytics to your MCP server',
   integrationLabel: 'mcp-analytics',
   customPrompt:

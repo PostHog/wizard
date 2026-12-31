@@ -26,6 +26,12 @@ export const config: ProgramConfig = {
     skillId: 'web-analytics-doctor',
     command: 'web-analytics',
     id: 'web-analytics-doctor',
+    posthogTools: [
+      'docs-search',
+      'execute-sql',
+      'project-get',
+      'project-settings-update',
+    ],
     description: 'Audit and fix your PostHog web analytics setup',
     integrationLabel: 'web-analytics-doctor',
     customPrompt:

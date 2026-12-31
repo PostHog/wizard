@@ -21,6 +21,7 @@ const program: ProgramConfig = {
   id: 'example-setup',
   description: 'Set up the example integration.',
   agentFlow: 'example-flow',
+  posthogTools: [],
 };
 
 const skill = {
@@ -164,6 +165,7 @@ describe('writeWizardSpellbook', () => {
     const dynamicProgram: ProgramConfig = {
       id: 'ai-observability',
       description: 'Add PostHog AI Observability',
+      posthogTools: [],
       docsUrl: 'https://posthog.com/docs/ai-observability',
       run: () =>
         Promise.resolve({

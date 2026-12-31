@@ -25,8 +25,9 @@ function buildTestConfig(
     command: 'demo',
     description: 'demo program',
     id: 'demo',
+    posthogTools: [],
     ...overrides,
-  };
+  } as ProgramConfig;
 }
 
 describe('nativeCommandFactory', () => {

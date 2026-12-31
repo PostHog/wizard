@@ -15,6 +15,7 @@ const baseOpts: SkillProgramOptions = {
   docsUrl: 'https://posthog.com/docs/error-tracking',
   spinnerMessage: 'Setting up error tracking...',
   estimatedDurationMinutes: 5,
+  posthogTools: [],
 };
 
 describe('createSkillProgram', () => {

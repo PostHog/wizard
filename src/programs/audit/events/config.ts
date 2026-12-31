@@ -27,6 +27,14 @@ const DOCS_URL = 'https://posthog.com/docs/product-analytics/best-practices';
 export const config: ProgramConfig = {
   description: 'Audit PostHog event tracking in this project',
   id: 'events-audit',
+  posthogTools: [
+    'dashboard-create',
+    'execute-sql',
+    'insight-create',
+    'notebooks-add-cell',
+    'notebooks-create-markdown',
+    'notebooks-get',
+  ],
   skillId: 'events-audit',
   // Top-level reportFile so AuditRunScreen can resolve the report path
   // synchronously without unwrapping the deferred `run` function.

@@ -8,6 +8,20 @@ const SKILL_ID = 'sending-transactional-emails';
 const REPORT_FILE = 'posthog-transactional-email-report.md';
 const DOCS_URL = 'https://posthog.com/docs/workflows/transactional-emails';
 
+const TRANSACTIONAL_EMAIL_POSTHOG_TOOLS = [
+  'integrations-email-create',
+  'integrations-email-status-retrieve',
+  'integrations-email-verify-create',
+  'integrations-list',
+  'media-images-list',
+  'message-categories-list',
+  'workflows-make-email-template-transactional-execute',
+  'workflows-make-email-template-transactional-prepare',
+  'workflows-reputation-get',
+  'workflows-sending-rules-get',
+  'workflows-sending-rules-update',
+];
+
 const TRANSACTIONAL_EMAIL_ABORT_CASES: AbortCase[] = [
   {
     match: /^transactional email api not enabled$/i,
@@ -41,6 +55,7 @@ export const config: ProgramConfig = {
     skillId: SKILL_ID,
     command: 'email',
     id: 'transactional-email',
+    posthogTools: TRANSACTIONAL_EMAIL_POSTHOG_TOOLS,
     description: 'Send your first transactional email from code',
     integrationLabel: 'transactional-email',
     customPrompt:
