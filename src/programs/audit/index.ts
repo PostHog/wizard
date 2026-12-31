@@ -16,6 +16,7 @@ import { AUDIT_SEED_CHECKS, seedAuditLedger } from './seed.js';
 import { config as eventsAudit } from './events/config.js';
 import { AUDIT_SCOPE_ADDITIONS } from './scopes.js';
 import { hasPostHog, NEEDS_POSTHOG } from '../shared/project-exclusions';
+import { AUDIT_POSTHOG_TOOLS } from '../shared/program-scopes';
 
 const seedBeforeAuditRun = (session: ProgramSession): void => {
   seedAuditLedger(session.installDir);
@@ -26,14 +27,7 @@ const baseConfig = createSkillProgram({
   skillId: 'audit',
   command: 'audit',
   id: 'audit',
-  posthogTools: [
-    'error-tracking-recommendations-list',
-    'health-issues-get',
-    'health-issues-list',
-    'notebooks-add-cell',
-    'notebooks-create-markdown',
-    'notebooks-get',
-  ],
+  posthogTools: AUDIT_POSTHOG_TOOLS,
   description: 'Audit and improve your PostHog setup',
   integrationLabel: 'audit',
   customPrompt:

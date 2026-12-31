@@ -38,6 +38,7 @@ export const REPLAY_VISION_POSTHOG_TOOLS = [
   'vision-quota-get',
   'vision-scanners-create',
   'vision-scanners-estimate',
+  'vision-scanners-get',
   'vision-scanners-list',
   'vision-scanners-update',
 ] as const;
@@ -72,4 +73,39 @@ export const SPEND_AUDIT_POSTHOG_TOOLS = [
   'project-get',
   'query-session-recordings-list',
   'read-data-schema',
+] as const;
+
+export const AUDIT_POSTHOG_TOOLS = [
+  'error-tracking-recommendations-list',
+  'health-issues-get',
+  'health-issues-list',
+  'notebooks-add-cell',
+  'notebooks-create-markdown',
+  'notebooks-get',
+] as const;
+
+export const MCP_ANALYTICS_POSTHOG_TOOLS = [
+  'project-get',
+  'projects-get',
+] as const;
+
+export const SESSION_REPLAY_POSTHOG_TOOLS = [
+  'execute-sql',
+  'products-enable',
+  'project-get',
+  'vision-scanners-estimate',
+] as const;
+
+export const TRANSACTIONAL_EMAIL_POSTHOG_TOOLS = [
+  'integrations-email-create',
+  'integrations-email-status-retrieve',
+  'integrations-email-verify-create',
+  'integrations-list',
+  'media-images-list',
+  'message-categories-list',
+  'workflows-make-email-template-transactional-execute',
+  'workflows-make-email-template-transactional-prepare',
+  'workflows-reputation-get',
+  'workflows-sending-rules-get',
+  'workflows-sending-rules-update',
 ] as const;

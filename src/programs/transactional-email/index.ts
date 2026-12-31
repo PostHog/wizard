@@ -3,24 +3,11 @@ import type { AbortCase } from '@agent/types';
 import { createSkillProgram } from '../shared/skill-program';
 import type { ProgramConfig } from '@programs/program-contract';
 import { firstEligible } from '../shared/project-exclusions';
+import { TRANSACTIONAL_EMAIL_POSTHOG_TOOLS } from '../shared/program-scopes';
 
 const SKILL_ID = 'sending-transactional-emails';
 const REPORT_FILE = 'posthog-transactional-email-report.md';
 const DOCS_URL = 'https://posthog.com/docs/workflows/transactional-emails';
-
-const TRANSACTIONAL_EMAIL_POSTHOG_TOOLS = [
-  'integrations-email-create',
-  'integrations-email-status-retrieve',
-  'integrations-email-verify-create',
-  'integrations-list',
-  'media-images-list',
-  'message-categories-list',
-  'workflows-make-email-template-transactional-execute',
-  'workflows-make-email-template-transactional-prepare',
-  'workflows-reputation-get',
-  'workflows-sending-rules-get',
-  'workflows-sending-rules-update',
-];
 
 const TRANSACTIONAL_EMAIL_ABORT_CASES: AbortCase[] = [
   {
