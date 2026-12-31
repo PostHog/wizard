@@ -9,6 +9,7 @@ import { analytics } from '@utils/analytics';
 import { logToFile } from '@utils/debug';
 import { runtimeEnv } from '@env';
 import { syncHandoffNotebook, type NotebookResult } from './handoff-notebook';
+import { redactSecrets } from '@shared/mcp-clients/results';
 import { NEEDS_ATTENTION_HEADING } from '@utils/needs-attention';
 import { NotRegularFileError, writeFileAtomic } from '@utils/atomic-write';
 import path from 'node:path';
@@ -175,7 +176,7 @@ export async function publishHandoff(
   // The notebook gets the text the security gate already cleared; it never fails the handoff.
   const notebookRequested = opts.handoffNotebook === true;
   const notebook = notebookRequested
-    ? await syncHandoffNotebook(text, opts.programId)
+    ? await syncHandoffNotebook(redactSecrets(text), opts.programId)
     : undefined;
   if (notebook?.outcome === 'created' || notebook?.outcome === 'updated') {
     emit?.({ kind: 'url', which: 'notebook', url: notebook.url });

@@ -1,18 +1,11 @@
-import fs from 'fs';
 import { WIZARD_YARA_REPORT_FILE } from '@utils/paths';
+import { writeFileAtomic } from '@utils/atomic-write';
 
 vi.mock('@utils/debug');
 vi.mock('@utils/analytics', () => ({
   analytics: { wizardCapture: vi.fn(), captureException: vi.fn() },
 }));
-vi.mock('fs', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('fs')>();
-  return {
-    ...actual,
-    default: { ...actual, writeFileSync: vi.fn() },
-    writeFileSync: vi.fn(),
-  };
-});
+vi.mock('@utils/atomic-write');
 
 import {
   flushScanReport,
@@ -23,7 +16,7 @@ import {
 describe('flushScanReport', () => {
   beforeEach(() => {
     resetScanReport();
-    vi.mocked(fs.writeFileSync).mockClear();
+    vi.mocked(writeFileAtomic).mockClear();
   });
 
   it('returns the report line once when a report was requested', () => {
@@ -33,9 +26,10 @@ describe('flushScanReport', () => {
 
     expect(line).toContain(`YARA scan report: ${WIZARD_YARA_REPORT_FILE}`);
     expect(line).toContain('1 tool calls scanned, 0 violations detected');
-    expect(fs.writeFileSync).toHaveBeenCalledWith(
+    expect(writeFileAtomic).toHaveBeenCalledWith(
       WIZARD_YARA_REPORT_FILE,
       expect.stringContaining('"totalScans": 1'),
+      { mode: 0o600 },
     );
     // Idempotent: the first flush zeroed the scan state.
     expect(flushScanReport({ yaraReport: true })).toBeUndefined();
@@ -45,7 +39,7 @@ describe('flushScanReport', () => {
     recordExternalScan('PostToolUse', 'Write', [], 'warned');
 
     expect(flushScanReport({ yaraReport: false })).toBeUndefined();
-    expect(fs.writeFileSync).not.toHaveBeenCalled();
+    expect(writeFileAtomic).not.toHaveBeenCalled();
     expect(flushScanReport({ yaraReport: true })).toBeUndefined();
   });
 });

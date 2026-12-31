@@ -22,6 +22,7 @@ import type {
 } from '@posthog/warlock';
 import { logToFile } from '@utils/debug';
 import { readFileHead } from '@utils/bounded-fs';
+import { writeFileAtomic } from '@utils/atomic-write';
 import { analytics } from '@utils/analytics';
 import { scanVerdict } from './yara-policy';
 import type { ScanAction, ScanContext } from './yara-policy';
@@ -137,7 +138,6 @@ function recordMatch(
   });
 }
 
-/** Reset counters (for testing) */
 export function resetScanReport(): void {
   scanCount = 0;
   scanViolations.length = 0;
@@ -178,7 +178,6 @@ export function recordExternalScan(
   }
 }
 
-/** Format the scan report summary. Returns null if no scans occurred */
 export function formatScanReport(): string | null {
   if (scanCount === 0) return null;
 
@@ -215,7 +214,6 @@ export function formatScanReport(): string | null {
   return lines.join('\n');
 }
 
-/** Write the scan report to a JSON file. Returns the file path, or null if no scans occurred. */
 export function writeScanReport(): string | null {
   if (scanCount === 0) return null;
 
@@ -229,7 +227,9 @@ export function writeScanReport(): string | null {
   };
 
   try {
-    fs.writeFileSync(WIZARD_YARA_REPORT_FILE, JSON.stringify(report, null, 2));
+    writeFileAtomic(WIZARD_YARA_REPORT_FILE, JSON.stringify(report, null, 2), {
+      mode: 0o600,
+    });
   } catch (err) {
     logToFile('[YARA] Failed to write scan report:', err);
     return null;

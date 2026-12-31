@@ -121,6 +121,23 @@ describe('registered publish_handoff tool', () => {
     expect(syncHandoffNotebook).toHaveBeenLastCalledWith(REPORT, 'metrics');
   });
 
+  it('the notebook gets the report with credentials masked', async () => {
+    const piTool = piPublishTool({
+      programId: 'metrics',
+      handoffNotebook: true,
+    });
+
+    await (piTool.execute as (id: string, args: unknown) => Promise<unknown>)(
+      'call-1',
+      { content: `${REPORT}\n\nDB_PASSWORD=hunter2hunter2` },
+    );
+
+    const [sent] = vi.mocked(syncHandoffNotebook).mock.calls[0];
+    expect(sent).toContain('[redacted]');
+    expect(sent).not.toContain('hunter2hunter2');
+    expect(handoffs()[0]).toContain('hunter2hunter2');
+  });
+
   it('a program that does not mirror makes no notebook', async () => {
     const piTool = piPublishTool({ programId: 'audit' });
 

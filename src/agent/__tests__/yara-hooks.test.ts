@@ -15,6 +15,7 @@ import {
 import { scan, triageMatches } from '@posthog/warlock';
 import fs from 'fs';
 import fg from 'fast-glob';
+import { writeFileAtomic } from '@utils/atomic-write';
 import * as analyticsModule from '@utils/analytics';
 
 // Mock dependencies
@@ -22,9 +23,11 @@ vi.mock('@utils/debug');
 vi.mock('@utils/analytics');
 vi.mock('fs');
 vi.mock('fast-glob');
+vi.mock('@utils/atomic-write');
 
 const mockFs = vi.mocked(fs);
 const mockFg = vi.mocked(fg);
+const mockWriteFileAtomic = vi.mocked(writeFileAtomic);
 const mockAnalytics = vi.mocked(analyticsModule, true);
 
 // @posthog/warlock is mapped to __mocks__/@posthog/warlock.ts (ESM + WASM can't
@@ -416,7 +419,16 @@ describe('yara-hooks', () => {
       recordExternalScan('PreToolUse', 'Bash', [], 'blocked');
       const result = writeScanReport();
       expect(result).not.toBeNull();
-      expect(mockFs.writeFileSync).toHaveBeenCalled();
+      expect(mockWriteFileAtomic).toHaveBeenCalledWith(
+        result,
+        expect.any(String),
+        { mode: 0o600 },
+      );
+
+      mockWriteFileAtomic.mockImplementationOnce(() => {
+        throw new Error('not a regular file');
+      });
+      expect(writeScanReport()).toBeNull();
     });
 
     it('sends a per-run report to PostHog telemetry (not the user)', () => {
