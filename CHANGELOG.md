@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.8.1](https://github.com/PostHog/wizard/compare/v3.8.0...v3.8.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **tui:** keep model and repo text from driving the terminal ([#1741](https://github.com/PostHog/wizard/issues/1741)) ([3e9045e](https://github.com/PostHog/wizard/commit/3e9045e92c793f240a278465897008165b3c5b9a))
+
 ## [3.8.0](https://github.com/PostHog/wizard/compare/v3.7.0...v3.8.0) (2026-12-30)
 
 
